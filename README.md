@@ -1,98 +1,238 @@
-<p align="center">
-  <img src="desktop/assets/brand/openfolio-icon-master.png" alt="openFOLIO · Signal Prism" width="112" height="112" />
+<div align="center">
+
+<img src="desktop/assets/brand/openfolio-icon-master.png" alt="openFOLIO — Signal Prism" width="112" height="112" />
+
+<h1>openFOLIO</h1>
+
+<p>
+  <strong>Your local-first research radar.</strong><br />
+  <sub>你的本地开源科研雷达。</sub>
 </p>
 
-<h1 align="center">openFOLIO</h1>
-
-<p align="center">
-  <strong>你的本地开源科研雷达。</strong><br />
-  <em>Your local-first research radar.</em>
+<p>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0066cc.svg" alt="License: MIT" /></a>
-  <a href="https://github.com/DK-berry/openFOLIO/releases"><img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-18181b.svg" alt="macOS 13+ Apple Silicon" /></a>
-  <a href="https://github.com/DK-berry/openFOLIO/releases"><img src="https://img.shields.io/badge/Windows-10%2F11%20x64-18181b.svg" alt="Windows 10/11 x64" /></a>
-  <img src="https://img.shields.io/badge/Runtime-Node%2024%20LTS-15803d.svg" alt="Node 24 LTS" />
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0066cc?style=flat-square" alt="MIT License" /></a>
+  <a href="https://github.com/DK-berry/openFOLIO/releases"><img src="https://img.shields.io/github/v/release/DK-berry/openFOLIO?include_prereleases&style=flat-square&label=Release&color=18181b" alt="Latest Release" /></a>
+  <a href="https://github.com/DK-berry/openFOLIO/releases"><img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-18181b?style=flat-square" alt="macOS and Windows" /></a>
+  <img src="https://img.shields.io/badge/Stack-Tauri%202%20%2B%20Next.js%20%2B%20Node%2024-15803d?style=flat-square" alt="Tauri 2 + Next.js + Node 24" />
+  <img src="https://img.shields.io/badge/Privacy-Local--First%20%C2%B7%20Zero%20Telemetry-0f766e?style=flat-square" alt="Local-First Zero Telemetry" />
 </p>
 
-<p align="center">
-  <a href="https://github.com/DK-berry/openFOLIO">项目主页</a> ·
-  <a href="https://github.com/DK-berry/openFOLIO/releases">发行版下载</a> ·
-  <a href="desktop/docs/FULL-DESKTOP-ARCHITECTURE.md">架构文档</a> ·
-  <a href="CONTRIBUTING.md">参与贡献</a> ·
-  <a href="SECURITY.md">安全与隐私</a>
+<p>
+  <a href="#why-openfolio">Why openFOLIO</a> ·
+  <a href="#core-features">Features</a> ·
+  <a href="#60-second-quick-start">Quick Start</a> ·
+  <a href="#architecture--privacy-boundary">Architecture &amp; Privacy</a> ·
+  <a href="#build-from-source">Build from Source</a> ·
+  <a href="https://github.com/DK-berry/openFOLIO/releases">Releases</a>
 </p>
+
+<br />
+
+<img src="docs/screenshots/hero-triage.png" alt="openFOLIO immersive paper triage workspace with Signal Prism sidebar" width="100%" />
+
+</div>
 
 ---
 
-**openFOLIO** 是一款面向研究者的本地优先（local-first）开源桌面科研工作台。输入你的研究方向，即可自动匹配并并发核验核心顶会与期刊，持续追踪公开发表的论文标题与摘要，在一处完成每日文献筛选、历史补档、PDF 精读剪藏、学术热点跟踪与学者图谱洞察。
+## Why openFOLIO?
 
-桌面端由 **Tauri 2** 驱动，内置 **Node 24 LTS**、Next.js 独立引擎与本地 SQLite 数据库，开箱即用，无需本机配置任何开发环境。
+Researchers spend hours every week bouncing between journal tables of contents, preprint feeds, static reference managers, browser PDF tabs, and cloud AI wrappers. Your reading queue fragments, deadlines slip, and your annotations end up scattered across proprietary silos.
 
-## 核心功能一览
+**openFOLIO** brings the entire literature lifecycle into one local-first desktop workbench—no account required, no cloud lock-in, and zero telemetry. Powered by **Tauri 2**, an embedded **Node 24 LTS** engine, and **SQLite**, it launches out of the box with no local dev setup.
 
-- **研究雷达与刊会核验**：输入中英文研究方向，结合大模型与 OpenAlex / Crossref 公开索引推荐并并发核验 15–25 个核心顶会与期刊；未自动查到 ISSN 的刊会同样支持手动开启追踪或补填。
-- **每日待审阅与 2015–2026 历史补档**：按相关度排序高效筛选每日新论文，支持十年级历史回填、来源覆盖追踪与截稿倒计时（含 `.ics` 日历导出）。
-- **本地 PDF 精读与图表剪藏**：原生流畅渲染本地 PDF，支持区域截图剪藏、文字高亮、Markdown 笔记导出以及基于原文页码定位的 AI 摘要与问答。
-- **学术热点与学者洞察**：每日「今日破茧一文」与领域动态追踪，维护学者共著网络与主页外链。
-- **openFOLIO Connector 浏览器扩展**：在日常已登录机构账号的 Edge / Chrome 浏览器中一键将合法获取的论文 PDF 发送至本机桌面端精读（详见 [Connector 配对指南](extensions/folio-connector/README.md)）。
+| Capability | openFOLIO | Traditional Reference Managers | Cloud AI PDF Readers |
+| :--- | :--- | :--- | :--- |
+| **Storage & Ownership** | Local SQLite + OS Keychain + encrypted `.folio` snapshots; no sign-up | Local library, often tied to proprietary sync quotas | Cloud-hosted; requires account and uploads PDFs by default |
+| **AI Flexibility** | **Dual-mode**: reuse official CLI logins (Antigravity, Codex, Gemini, Claude) *or* API keys / local **Ollama**; full library works with no AI | Plugin-dependent, manual API setup | Fixed cloud models behind per-seat subscriptions |
+| **Venue Radar & Backfill** | 60-second topic match → 15–25+ concurrently verified venues (OpenAlex / Crossref) + 2015–2026 backfill | Manual RSS / browser saving only | Upload-only; no systematic venue tracking |
+| **Research Workbench** | 7 integrated views: Triage, Backfill, 8-column Library, PDF Reader + AI Q&A, Pulse, Deadlines (`.ics`), Insights | Reference storage & citation formatting | Single-document chat |
+| **Interaction Design** | Calm Apple HIG interface; zero mandatory keyboard shortcuts | Dense legacy toolbars | Chat-first web layout |
 
-## 双模式大模型接入
+---
 
-openFOLIO 支持灵活的双模式大模型配置，且**不配置任何模型也能完整管理本地文献、阅读 PDF 与记笔记**：
+## Core Features
 
-| 接入模式 | 支持方式 | 凭据存储与隐私 |
-| --- | --- | --- |
-| **模式一：官方 CLI 账号免密钥** | Google Antigravity（`agy`）、OpenAI Codex（`codex`）、Gemini CLI（`gemini`）、Claude Code（`claude`） | 直接复用本机官方 CLI 的登录态，凭据不写入 openFOLIO 配置文件 |
-| **模式二：API Key 与本地模型** | DeepSeek、Gemini、OpenAI 兼容接口，以及完全离线的 **Ollama** 本地模型 | API 密钥统一托管于系统钥匙串 / 凭据管理器（macOS Keychain / Windows Credential Manager），明文不落盘 |
+### 1. 60-Second Onboarding: Dual-Mode AI & Verified Venue Radar
 
-## 本地隐私边界与数据目录
+Describe your research interests in English, Chinese, or both. openFOLIO pairs your chosen model (or built-in local catalog) with live OpenAlex and Crossref lookups to concurrently verify 15–25+ top journals and conferences—including ISSNs and source IDs. Venues without an automated ISSN match remain toggleable for manual tracking.
 
-- **透明追踪原则**：openFOLIO 仅追踪公开发表的论文标题与摘要目录，**绝不**自动绕过权限或自动付费下载 PDF。
-- **诚实的联网边界**：文献库、PDF、批注与配置均保存在本机；仅在你触发联网检索/刊会巡检、调用云端大模型或使用云盘同步目录备份时，才会按需发送相应内容。请确认待提交给云端模型的论文或笔记具有合法分享权限。
-- **按需更新与保守默认**：仅在你主动点击「检查更新」时匿名查询公开正式版元数据，不开启后台静默上报；桌面端新建文库默认关闭「自动监听下载目录」，需要时可在设置页手动开启。
-- **默认本地数据目录**：
-  - macOS：`~/Library/Application Support/openFOLIO`
-  - Windows：`%APPDATA%\openFOLIO`
+<p align="center">
+  <img src="docs/screenshots/dual-mode-ai.png" alt="Dual-mode AI setup with official CLI accounts and API/Ollama" width="49%" />
+  <img src="docs/screenshots/onboarding-ai-venues.png" alt="Concurrent verification of 24 cross-disciplinary venues during onboarding" width="49%" />
+</p>
 
-## 桌面加密备份与受控恢复
+| AI Mode | Supported Providers | Credential & Privacy Model |
+| :--- | :--- | :--- |
+| **Account CLI Mode (Zero API Key)** | Google Antigravity (`agy`), OpenAI Codex (`codex`), Gemini CLI (`gemini`), Claude Code (`claude`) | Reuses your local official CLI session in an isolated temporary directory; credentials are never written to openFOLIO config files |
+| **API Key & Local Models** | DeepSeek, Google Gemini, OpenAI-compatible endpoints, and fully local **Ollama** | API keys are stored exclusively in **macOS Keychain** or **Windows Credential Manager**—never persisted in plaintext |
+| **Offline / No-AI Mode** | Built-in local catalog & rules | Manage your entire library, read PDFs, highlight, take notes, and export BibTeX/Markdown with no model configured |
 
-- 在「偏好与设置 → 数据备份」中可指定本地目录或云盘同步目录（如 iCloud Drive / OneDrive / Google Drive 同步文件夹）创建加密 `.folio` 快照，包含数据库、附件与脱敏设置。
-- 恢复时需选择同一目录内的已登记加密快照并明确确认：桌面端会使用原系统凭据库密钥解密并校验完整性、文件摘要与 `SQLite integrity_check`，验证全部通过后才原子切换 `active-library` 并在完全重启后进入新的恢复副本，原库完整保留以便随时回滚。
-- 跨机器迁移前请先安全备份并核对原系统凭据与快照；完整恢复与回滚步骤请参阅 [恢复与回滚文档](desktop/docs/FULL-DESKTOP-ARCHITECTURE.md#恢复与回滚)。
+<details>
+<summary><strong>More onboarding &amp; network details</strong></summary>
 
-## 安装、本地开发与构建
+- **Automatic system proxy inheritance**: Detects static macOS (`scutil`) and Windows proxy settings while keeping loopback traffic (`127.0.0.1`, `localhost`, `::1`) strictly direct.
+- **Transparent tracking rule**: openFOLIO tracks only publicly indexed titles and abstracts. It never bypasses publisher paywalls or auto-downloads paid PDFs.
+- **Real-time verification feedback**: Live connectivity timers for CLI accounts and streaming 3-step progress during concurrent venue checks.
 
-### 桌面正式版安装
+</details>
 
-- 支持 **macOS 13+ Apple 芯片** 与 **Windows 10/11 x64（需 WebView2）**。
-- 请仅从 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 获取正式发行版，并核对发布说明中的 `SHA-256` 校验值与系统签名；请勿将临时签名预览版视作正式公开安装包。
+---
 
-### 本地源码运行与构建
+### 2. Built-In PDF Reader, Page-Grounded AI Q&A & Auto-Saved Notes
 
-环境要求：**Node.js 24 LTS（Krypton）**；构建桌面壳另需 Rust 工具链与对应平台 WebView 依赖。
+Read local PDFs side by side with structured Markdown notes and a paper-aware AI assistant. Ask methodological or ablation questions and jump directly back to the exact cited page and passage (`p.1`, `p.2`).
+
+<p align="center">
+  <img src="docs/screenshots/reader-ai.png" alt="Split-pane PDF reader with highlights, vector figures, and page-grounded AI Q&A" width="100%" />
+</p>
+
+<details>
+<summary><strong>Reader &amp; annotation capabilities</strong></summary>
+
+- **Native PDF.js rendering**: Smooth 2× Retina canvas rendering, soft-paper / original tone toggle, page-width zoom, outline drawer, and in-document text search.
+- **Text highlights &amp; region clipping**: Highlight passages or crop figures and equations straight into your notes or send them to the AI assistant for explanation.
+- **Auto-saved structured notes**: Built-in split editor/preview with revision-safe persistence, quick reading templates, and one-click export to **Obsidian `.md`**, **Markdown**, and **BibTeX (`.bib`)**.
+- **openFOLIO Connector extension**: Send legally accessed publisher PDFs from your institutional Chrome or Edge browser directly to the local desktop app over `127.0.0.1` using a short-lived session pairing code (see [extensions/folio-connector/README.md](extensions/folio-connector/README.md)).
+
+</details>
+
+---
+
+### 3. Conference Deadlines, Release Radar & Full Research Workbench
+
+Beyond daily paper triage, openFOLIO tracks CCF-calibrated conference timelines (abstract deadline, full paper deadline, rebuttal, notification, acceptance rate) with one-click `.ics` calendar export, alongside venue coverage audits, an 8-column library, academic pulse, and co-authorship graphs.
+
+<p align="center">
+  <img src="docs/screenshots/venues-insights.png" alt="Conference deadlines, acceptance rates, release watch toggles, and .ics calendar export" width="100%" />
+</p>
+
+<details>
+<summary><strong>Explore all 7 integrated workspaces</strong></summary>
+
+1. **Triage (`/triage`)**: Dual Swipe-card and List modes with relevance ranking, one-sentence takeaways, cross-domain transfer notes, and negative feedback.
+2. **Historical Backfill (`/backfill`)**: Systematic 2015–2026 backfill per tracked venue with annual coverage ledgers.
+3. **My Library (`/library`)**: 8-column sortable table, custom collections, 1–3 star importance ratings, reading progress, and multi-source online search.
+4. **PDF Reader (`/reader/[id]`)**: Split-pane PDF viewer, region crops, auto-saved Markdown notes, and page-grounded AI Q&A.
+5. **Academic Pulse (`/pulse`)**: Daily cross-disciplinary **"Serendipity Paper"** ("今日破茧一文") plus curated community and conference news.
+6. **Venues &amp; Deadlines (`/venues`)**: Venue coverage health, CCF-calibrated deadline countdowns, acceptance-rate tracking, release watches, and `.ics` export.
+7. **Academic Insights (`/insights`)**: Venue-by-year heatmaps, prolific author breakdowns, and interactive co-authorship graphs.
+
+</details>
+
+---
+
+## 60-Second Quick Start
+
+### 1. Download Desktop Installer
+
+Download the official release for your platform from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) and verify its `SHA-256` checksum:
+
+- **macOS 13+ (Apple Silicon)**: Open the `.dmg`, drag **openFOLIO** to `Applications`, and launch.
+- **Windows 10 / 11 (x64)**: Run the NSIS `.exe` installer (uses the system **WebView2 Runtime**; if absent, the bootstrapper may fetch WebView2 online).
+
+> [!NOTE]
+> **First-launch OS prompts on unsigned / preview builds**: Until full notarization and Authenticode signing are active on a release tag, macOS Gatekeeper or Windows SmartScreen may warn about an unidentified developer. Verify the release tag and `SHA-256` checksum from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) first—on macOS, allow openFOLIO via **System Settings → Privacy & Security → Open Anyway**; on Windows, select **More info → Run anyway** only if you trust the verified release artifact. Never disable system-wide security protections.
+
+### 2. Configure in 3 Steps
+
+1. **Enter your research topic** (e.g., *Multimodal Computer Vision, Climate Modeling, Biomedical Imaging*).
+2. **Choose your AI mode**—pick a detected local CLI account (`agy` / `codex` / `gemini` / `claude`), configure an API key / local Ollama, or skip AI to run completely offline.
+3. **Confirm tracked venues**—toggle any of the 15–25+ concurrently verified venues and jump straight into your daily triage queue.
+
+---
+
+## Architecture & Privacy Boundary
+
+openFOLIO runs as a native **Tauri 2** desktop shell that supervises an ephemeral **Node 24 LTS + Next.js** engine bound strictly to a random `127.0.0.1` loopback port with a per-launch 256-bit session token (`HttpOnly` same-origin exchange).
+
+```mermaid
+flowchart LR
+  Shell["Tauri 2 Native Shell (Rust)"]
+  Keychain["OS Keychain / Credential Manager"]
+  Engine["Local Engine (Node 24 + Next.js on 127.0.0.1)"]
+  DB["SQLite (app.db) + Local PDFs + Encrypted .folio"]
+  AI["Dual-Mode AI (Official CLI / API / Local Ollama)"]
+  Meta["Public Metadata APIs (OpenAlex / Crossref / OpenReview)"]
+
+  Shell -->|"stdin/stdout pipe + 256-bit session token"| Engine
+  Shell <-->|"API keys & backup key"| Keychain
+  Engine <-->|"Local-only read/write"| DB
+  Engine -.->|"On-demand prompts"| AI
+  Engine -.->|"On-demand metadata & venue checks"| Meta
+```
+
+### Honest Privacy & Network Boundary
+
+We do not claim "magical zero-network AI." Here is the exact boundary between what stays on your machine and what leaves it when you trigger online features:
+
+| Data / Action | Where It Lives / Goes | Default Behavior |
+| :--- | :--- | :--- |
+| **Library DB, PDFs, Highlights, Notes** | Strictly on local disk (`~/Library/Application Support/openFOLIO` on macOS, `%APPDATA%\openFOLIO` on Windows) | Local-only; never uploaded to openFOLIO servers (there are none) |
+| **API Keys &amp; Backup Keys** | OS Keychain (macOS) / Credential Manager (Windows) | Never written to disk in plaintext |
+| **Encrypted `.folio` Backups** | User-selected local folder or cloud-sync folder (iCloud Drive / OneDrive / Google Drive) | Opt-in; verified via checksum + `SQLite integrity_check` before atomic restore |
+| **Venue Radar, Search &amp; Deadlines** | Queries public OpenAlex, Crossref, OpenReview, or official conference feeds | On-demand / user-configured sync; sends venue IDs, ISSNs, or search queries |
+| **Cloud AI Models / Official CLIs** | Sends the selected prompt, abstract, or PDF excerpt to the provider you chose | Opt-in; use local **Ollama** or No-AI mode to keep prompts 100% local |
+| **Update Checks &amp; Downloads Watcher** | Update check queries public GitHub Releases metadata; Downloads watcher reads local PDFs only | Both **manual / off by default** on new desktop libraries |
+
+For full IPC contracts, process supervision, and atomic backup rollback procedures, see [FULL-DESKTOP-ARCHITECTURE.md](desktop/docs/FULL-DESKTOP-ARCHITECTURE.md) and [IPC-CONTRACT.md](desktop/docs/IPC-CONTRACT.md).
+
+---
+
+## Build from Source
+
+Prerequisites: **Node.js 24 LTS (Krypton)**, **npm**, and (for desktop packaging) **Rust stable** plus platform WebView/Tauri 2 build tools.
 
 ```bash
-# 1. 安装依赖并启动本地开发服务（仅监听 127.0.0.1:13210）
+# 1. Install dependencies and start the local dev server (127.0.0.1:13210 only)
 npm ci
 npm run dev
 
-# 2. 类型检查、零警告 Lint 与单元测试
+# 2. Run typecheck, zero-warning lint, and unit tests
 npm run typecheck
 npm run lint
 npm test
 
-# 3. 打包桌面端内置引擎与启动资源（锁定 Node 24 LTS）
+# 3. Build the standalone desktop engine bundle (requires Node 24 LTS)
 cd desktop
 npm ci
 npm run build
 ```
 
-## 文档、贡献与开源许可
+<details>
+<summary><strong>Full desktop packaging &amp; Rust verification commands</strong></summary>
 
-- 源码仓库：[https://github.com/DK-berry/openFOLIO](https://github.com/DK-berry/openFOLIO)
-- 问题反馈：[https://github.com/DK-berry/openFOLIO/issues](https://github.com/DK-berry/openFOLIO/issues)
-- 架构与验证：[FULL-DESKTOP-ARCHITECTURE.md](desktop/docs/FULL-DESKTOP-ARCHITECTURE.md) · [IPC-CONTRACT.md](desktop/docs/IPC-CONTRACT.md) · [RELEASE-SIGNING.md](desktop/docs/RELEASE-SIGNING.md)
-- 贡献与安全：[CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
-- 开源许可：本项目原创代码与 Signal Prism 图标资产按 [MIT License](LICENSE) 开源；第三方组件与上游出处详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+```bash
+# Inside desktop/
+npm run typecheck
+npm run lint
+npm test
+
+# macOS Apple Silicon DMG
+bash package-mac.sh
+
+# Windows x64 NSIS installer
+npm run tauri build -- --bundles nsis --ci
+
+# Rust checks inside desktop/src-tauri/
+cargo fmt --check
+cargo test --release --locked
+cargo clippy --release --all-targets --locked -- -D warnings
+```
+
+See [RELEASE-SIGNING.md](desktop/docs/RELEASE-SIGNING.md) for signing and verification details.
+
+</details>
+
+---
+
+## Contributing, Security & License
+
+- **Repository**: [DK-berry/openFOLIO](https://github.com/DK-berry/openFOLIO)
+- **Issues &amp; Feature Requests**: [GitHub Issues](https://github.com/DK-berry/openFOLIO/issues)
+- **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md) for PR guidelines, local synthetic-data rules, and icon pipeline steps.
+- **Security &amp; Vulnerability Disclosure**: See [SECURITY.md](SECURITY.md) for private reporting channels and data-handling policies.
+- **License**: Original openFOLIO source code and the **Signal Prism** brand assets are released under the [MIT License](LICENSE). Third-party components and upstream attributions are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
