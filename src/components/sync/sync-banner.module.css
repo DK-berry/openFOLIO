@@ -1,0 +1,257 @@
+.bannerWrap {
+  flex-shrink: 0;
+  padding: 8px 18px 0;
+  background: var(--canvas);
+  z-index: 20;
+}
+
+.banner {
+  position: relative;
+  overflow: hidden;
+  min-height: 40px;
+  border-radius: 14px;
+  background: light-dark(rgba(255, 255, 255, 0.86), rgba(26, 27, 34, 0.88));
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 20px -10px rgba(15, 23, 42, 0.14);
+  display: flex;
+  flex-direction: column;
+  animation: slideDown 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px 7px 14px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--accent);
+}
+
+.dot[data-state="running"] {
+  animation: pulseDot 1.5s ease-in-out infinite;
+}
+
+.dot[data-state="succeeded"] {
+  background: var(--emerald);
+}
+
+.dot[data-state="failed"],
+.dot[data-state="stalled"] {
+  background: #d97706;
+}
+
+@keyframes pulseDot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.84);
+  }
+}
+
+.streamTag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.copy {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pillBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.pillBtn:hover {
+  filter: brightness(0.95);
+}
+
+.ghostBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.ghostBtn:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.warnBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: light-dark(rgba(217, 119, 6, 0.1), rgba(251, 191, 36, 0.14));
+  color: light-dark(#b45309, #fbbf24);
+}
+
+.warnBtn:hover {
+  filter: brightness(0.96);
+}
+
+.progressTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.progressFill[data-state="succeeded"] {
+  background: var(--emerald);
+}
+
+.progressFill[data-state="failed"] {
+  background: #d97706;
+}
+
+.failedList {
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.failedItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.collapsedBar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 18px 0;
+  background: var(--canvas);
+  flex-shrink: 0;
+}
+
+.collapsedChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  background: light-dark(rgba(255, 255, 255, 0.88), rgba(26, 27, 34, 0.88));
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 10px -4px rgba(15, 23, 42, 0.12);
+  font-variant-numeric: tabular-nums;
+}
+
+.collapsedChip:hover {
+  background: var(--surface);
+}
+
+@media (max-width: 680px) {
+  .bannerWrap {
+    padding: 4px 10px 0;
+  }
+  .banner {
+    min-height: 36px;
+    border-radius: 11px;
+  }
+  .row {
+    flex-wrap: nowrap;
+    min-height: 36px;
+    max-height: 40px;
+    padding: 4px 10px;
+    gap: 6px;
+  }
+  .streamTag {
+    display: none;
+  }
+  .copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .actions {
+    margin-left: auto;
+    gap: 4px;
+  }
+  .pillBtn,
+  .ghostBtn,
+  .warnBtn {
+    height: 24px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}

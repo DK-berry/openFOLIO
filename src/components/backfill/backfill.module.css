@@ -1,0 +1,209 @@
+.bar {
+  flex-shrink: 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: 7px 18px;
+}
+
+.compactRow {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.timelineTabBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.timelineToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.timelineToolbarRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.compactMetrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.compactMetrics strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.yearTabs {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  background: var(--fill);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 1px;
+}
+
+.yearTab {
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.yearTab:hover {
+  color: var(--ink);
+}
+
+.yearTab[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+}
+
+.selectGroup {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dirSelect {
+  height: 29px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  width: clamp(110px, 15vw, 172px);
+}
+
+.management {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.management summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  cursor: pointer;
+  white-space: nowrap;
+  list-style: none;
+}
+
+.management summary::-webkit-details-marker {
+  display: none;
+}
+
+.managementMenu {
+  position: absolute;
+  z-index: 25;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  min-width: max-content;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.managementMenu button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
+.managementMenu button:hover:not(:disabled) {
+  background: var(--fill);
+}
+
+.managementLabel {
+  display: inline;
+}
+
+@container (max-width: 1000px) {
+  .compactMetrics {
+    display: none;
+  }
+}
+
+@container (max-width: 960px) {
+  .managementLabel {
+    display: none;
+  }
+  .management summary {
+    padding: 6px 8px;
+  }
+  .timelineTabBtn svg {
+    display: none;
+  }
+}
+
+@container (max-width: 780px) {
+  .compactRow {
+    flex-wrap: wrap;
+    row-gap: 7px;
+    overflow-x: visible;
+  }
+  .yearTabs {
+    flex-wrap: wrap;
+  }
+  .selectGroup {
+    flex-wrap: wrap;
+  }
+  .dirSelect {
+    width: auto;
+    min-width: 132px;
+    max-width: 100%;
+  }
+}
+
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+@media (max-width: 759px) {
+  .bar {
+    padding: 7px 12px;
+  }
+}

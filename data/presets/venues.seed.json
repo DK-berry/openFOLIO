@@ -1,0 +1,15 @@
+{
+  "venues": [
+    {
+      "abbr": "arXiv",
+      "fullName": "arXiv",
+      "kind": "preprint",
+      "rankSystem": "other",
+      "rankValue": "预印本",
+      "connectorType": "arxiv",
+      "connectorConfig": {},
+      "homeUrl": "https://arxiv.org/",
+      "enabledByDefault": false
+    }
+  ]
+}

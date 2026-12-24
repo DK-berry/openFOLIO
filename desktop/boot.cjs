@@ -1,0 +1,184 @@
+// Runs before standalone server.js. Keep the control channel off TCP.
+const http = require("node:http");
+const crypto = require("node:crypto");
+const { createInterface } = require("node:readline");
+const fs = require("node:fs");
+const path = require("node:path");
+const control = createInterface({ input: process.stdin });
+// Reserve the parent pipe before loading any dependencies. Ordinary logs are
+// discarded. Rust consumes only framed control messages on this pipe.
+const writeControl = process.stdout.write.bind(process.stdout);
+process.stdout.write = () => true;
+process.stderr.write = () => true;
+const send = (msg) => writeControl(`OF:${JSON.stringify(msg)}\n`);
+const pending = new Map();
+let seq = 0;
+function persist(id, value) {
+	return new Promise((resolve, reject) => {
+		const n = ++seq;
+		const timer = setTimeout(() => {
+			pending.delete(n);
+			reject(Error("vault timeout"));
+		}, 30000);
+		pending.set(n, (ok) => {
+			clearTimeout(timer);
+			if (ok) resolve();
+			else reject(Error("vault unavailable"));
+		});
+		send({ op: "vault", seq: n, id, value });
+	});
+}
+control.on("close", () => process.exit(0));
+control.once("line", (line) => {
+	let { OPENFOLIO_SESSION_TOKEN: token, keys } = JSON.parse(line);
+	if (
+		!/^[a-f0-9]{64}$/.test(token) ||
+		process.env.HOSTNAME !== "127.0.0.1" ||
+		!Number(process.env.PORT) ||
+		+process.env.PORT === 3210
+	)
+		process.exit(1);
+	control.on("line", (line) => {
+		const { seq, ok } = JSON.parse(line);
+		pending.get(seq)?.(ok);
+		pending.delete(seq);
+	});
+	const host = `127.0.0.1:${process.env.PORT}`;
+	const origin = `http://${host}`;
+	const session = `of_${process.env.PORT}=${crypto.randomBytes(32).toString("hex")}`;
+	const connector = crypto.randomBytes(32).toString("hex");
+	globalThis.openfolio = { keys, persist, connector };
+	const emit = http.Server.prototype.emit;
+	let launched = false;
+	http.Server.prototype.emit = function (event, req, res, ...rest) {
+		const address = event === "listening" ? this.address() : null;
+		if (
+			address &&
+			typeof address !== "string" &&
+			address.port === Number(process.env.PORT)
+		)
+			send({
+				op: "listening",
+				pid: process.pid,
+				proxy: process.env.HTTPS_PROXY || null,
+			});
+		if (event === "upgrade" || event === "connect") {
+			res.destroy();
+			return true;
+		}
+		if (event !== "request") return emit.call(this, event, req, res, ...rest);
+		if (process.env.OPENFOLIO_SMOKE) {
+			res.once("finish", () => {
+				if (res.statusCode >= 500)
+					fs.appendFileSync(
+						path.join(process.env.FOLIO_DATA_DIR, "failures.txt"),
+						`${String(res.statusCode)}\n`,
+					);
+			});
+		}
+		const h = req.headers;
+		const reject = () => {
+			res.writeHead(401, { "Cache-Control": "no-store" });
+			res.end();
+			return true;
+		};
+		if (h.host !== host || !req.url.startsWith("/") || req.url.startsWith("//"))
+			return reject();
+		const extension =
+			/^(chrome-extension|extension):\/\/[a-z0-9_-]+$/i.test(h.origin || "") &&
+			[
+				"/api/connector/import",
+				"/api/connector/health",
+				"/api/publishers/downloads",
+			].includes(req.url);
+		if (extension) {
+			if (req.method !== "OPTIONS" || !h["access-control-request-method"]) {
+				if (h["x-folio-connector"] !== connector) return reject();
+			}
+			for (const name in h)
+				if (
+					![
+						"host",
+						"content-length",
+						"content-type",
+						"transfer-encoding",
+						"origin",
+						"access-control-request-method",
+						"access-control-request-headers",
+					].includes(name)
+				)
+					delete h[name];
+		} else {
+			if (h.origin && h.origin !== origin) return reject();
+			const bearer = !launched && h.authorization === `Bearer ${token}`;
+			if (!launched && req.url === "/_launch" && req.method === "GET") {
+				res.writeHead(200, {
+					"Content-Type": "text/html;charset=utf-8",
+					"Cache-Control": "no-store",
+					"Content-Security-Policy":
+						"default-src 'self'; frame-ancestors 'none'",
+				});
+				res.end("<!doctype html><title>openFOLIO</title>");
+				return true;
+			}
+			if (
+				!launched &&
+				req.url === "/_session" &&
+				req.method === "POST" &&
+				bearer
+			) {
+				launched = true;
+				token = "";
+				res.writeHead(204, {
+					"Set-Cookie": `${session}; Path=/; HttpOnly; SameSite=Strict`,
+					"Cache-Control": "no-store",
+				});
+				res.end();
+				return true;
+			}
+			if (req.url === "/_session") return reject();
+			if (
+				!(bearer && req.url === "/api/health" && req.method === "GET") &&
+				(!h.cookie?.split(/;\s*/).includes(session) ||
+					["cross-site", "same-site"].includes(h["sec-fetch-site"]))
+			)
+				return reject();
+			delete h.cookie;
+			delete h.authorization;
+			res.setHeader("Referrer-Policy", "no-referrer");
+			const nonce = crypto.randomBytes(24).toString("base64");
+			const policy = `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; connect-src 'self' blob:; worker-src 'self' blob:`;
+			h["content-security-policy"] = policy;
+			h["x-nonce"] = nonce;
+			res.setHeader("Content-Security-Policy", policy);
+			if (
+				process.env.OPENFOLIO_SMOKE &&
+				req.url === "/_smoke" &&
+				req.method === "POST"
+			) {
+				const route = h["x-page"];
+				if (
+					![
+						"/triage",
+						"/backfill",
+						"/library",
+						"/pulse",
+						"/venues",
+						"/insights",
+						"/settings",
+					].includes(route)
+				)
+					return reject();
+				fs.appendFileSync(
+					path.join(process.env.FOLIO_DATA_DIR, "pages.txt"),
+					`${route}\n`,
+				);
+				res.end();
+				if (route === "/settings") send({ op: "done" });
+				return true;
+			}
+		}
+		return emit.call(this, event, req, res, ...rest);
+	};
+	require(path.join(__dirname, "server.js"));
+});

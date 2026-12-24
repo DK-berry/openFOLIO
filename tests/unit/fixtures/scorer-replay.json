@@ -1,0 +1,398 @@
+[
+  {
+    "title": "Information Retrieval for collection 0",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "information-retrieval"
+    ]
+  },
+  {
+    "title": "Software Testing for collection 1",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "software-testing"
+    ]
+  },
+  {
+    "title": "Model Calibration for collection 2",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "model-calibration"
+    ]
+  },
+  {
+    "title": "Graph Analysis for collection 3",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "graph-analysis"
+    ]
+  },
+  {
+    "title": "Time Series for collection 4",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "time-series"
+    ]
+  },
+  {
+    "title": "Data Quality for collection 5",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "data-quality"
+    ]
+  },
+  {
+    "title": "Query Planning for collection 6",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "query-planning"
+    ]
+  },
+  {
+    "title": "Text Mining for collection 7",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "text-mining"
+    ]
+  },
+  {
+    "title": "Information Retrieval for collection 8",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "information-retrieval"
+    ]
+  },
+  {
+    "title": "Software Testing for collection 9",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "software-testing"
+    ]
+  },
+  {
+    "title": "Model Calibration for collection 10",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "mis-hit",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "model-calibration"
+    ]
+  },
+  {
+    "title": "Graph Analysis for collection 11",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "graph-analysis"
+    ]
+  },
+  {
+    "title": "Time Series for collection 12",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "time-series"
+    ]
+  },
+  {
+    "title": "Data Quality for collection 13",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "data-quality"
+    ]
+  },
+  {
+    "title": "Query Planning for collection 14",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "query-planning"
+    ]
+  },
+  {
+    "title": "Text Mining for collection 15",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "text-mining"
+    ]
+  },
+  {
+    "title": "Information Retrieval for collection 16",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "information-retrieval"
+    ]
+  },
+  {
+    "title": "Software Testing for collection 17",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "software-testing"
+    ]
+  },
+  {
+    "title": "Model Calibration for collection 18",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "model-calibration"
+    ]
+  },
+  {
+    "title": "Graph Analysis for collection 19",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "graph-analysis"
+    ]
+  },
+  {
+    "title": "Time Series for collection 20",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "time-series"
+    ]
+  },
+  {
+    "title": "Data Quality for collection 21",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "data-quality"
+    ]
+  },
+  {
+    "title": "Query Planning for collection 22",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "query-planning"
+    ]
+  },
+  {
+    "title": "Text Mining for collection 23",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "text-mining"
+    ]
+  },
+  {
+    "title": "Information Retrieval for collection 24",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "information-retrieval"
+    ]
+  },
+  {
+    "title": "Software Testing for collection 25",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "software-testing"
+    ]
+  },
+  {
+    "title": "Model Calibration for collection 26",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "model-calibration"
+    ]
+  },
+  {
+    "title": "Graph Analysis for collection 27",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "graph-analysis"
+    ]
+  },
+  {
+    "title": "Time Series for collection 28",
+    "venueAbbr": "ICML",
+    "abstract": "We compare baselines and evaluate replication across datasets.",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 82,
+    "expectedSlugs": [
+      "time-series"
+    ]
+  },
+  {
+    "title": "Data Quality for collection 29",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "data-quality"
+    ]
+  },
+  {
+    "title": "Query Planning for collection 30",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "query-planning"
+    ]
+  },
+  {
+    "title": "Text Mining for collection 31",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "text-mining"
+    ]
+  },
+  {
+    "title": "Information Retrieval for collection 32",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "information-retrieval"
+    ]
+  },
+  {
+    "title": "Software Testing for collection 33",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "software-testing"
+    ]
+  },
+  {
+    "title": "Model Calibration for collection 34",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "model-calibration"
+    ]
+  },
+  {
+    "title": "Graph Analysis for collection 35",
+    "venueAbbr": "ICML",
+    "abstract": "",
+    "label": "control",
+    "expectedBefore": 72,
+    "expectedAfter": 49,
+    "expectedSlugs": [
+      "graph-analysis"
+    ]
+  }
+]

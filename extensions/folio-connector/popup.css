@@ -1,0 +1,152 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: light dark;
+  font:
+    13px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    "PingFang SC",
+    "Segoe UI",
+    sans-serif;
+  background: light-dark(#fff, #171b24);
+  color: light-dark(#18181b, #f2f4f8);
+}
+body {
+  width: 340px;
+  margin: 0;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 16px;
+  border-bottom: 1px solid light-dark(#e8e8ed, rgba(255, 255, 255, 0.1));
+}
+header img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+.brand-copy {
+  min-width: 0;
+}
+header strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+#connection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: light-dark(#646873, #9aa4b2);
+}
+#connection::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #898992;
+  flex-shrink: 0;
+}
+#connection[data-connected="true"]::before {
+  background: light-dark(#1f9d45, #30d158);
+}
+main {
+  display: grid;
+  gap: 9px;
+  padding: 14px 16px 16px;
+}
+#pair-panel {
+  border: 1px solid light-dark(#e8e8ed, rgba(255, 255, 255, 0.1));
+  border-radius: 10px;
+  background: light-dark(#f7f7f5, #101319);
+  padding: 8px 10px;
+}
+#pair-panel summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: light-dark(#18181b, #f2f4f8);
+}
+.pair-controls {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+#pair {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid light-dark(#d5d7df, rgba(255, 255, 255, 0.16));
+  background: light-dark(#fff, #171b24);
+  color: inherit;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+#connect {
+  margin-top: 0;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+h1 {
+  font-size: 15px;
+  line-height: 1.35;
+  margin: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#doi,
+#pdf-state,
+#fallback {
+  color: light-dark(#646873, #9aa4b2);
+  font-size: 12px;
+}
+p:empty {
+  display: none;
+}
+button,
+#reader {
+  margin-top: 4px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 650;
+  text-align: center;
+}
+button {
+  border: 0;
+  background: light-dark(#0066cc, #1a6fd1);
+  color: #fff;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#reader {
+  color: light-dark(#0058bc, #87bbff);
+  background: light-dark(#eaf3ff, #1e324e);
+  text-decoration: none;
+}
+button:focus-visible,
+#reader:focus-visible,
+#pair:focus-visible {
+  outline: 2px solid light-dark(#0066cc, #58a6ff);
+  outline-offset: 2px;
+}

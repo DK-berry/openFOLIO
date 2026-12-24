@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { buildFixturePdf } from "../../tests/fixtures/reader-pdf.ts";
+
+export async function verifyBrowser(engine, base, cookie) {
+	const { chromium } = createRequire(join(engine, "server.js"))(
+		join(engine, "node_modules/playwright-core"),
+	);
+	const browser = await chromium.launch({
+		headless: true,
+		executablePath: process.env.OPENFOLIO_BROWSER,
+	});
+	try {
+		const ctx = await browser.newContext();
+		const [name, value] = cookie.split("=");
+		await ctx.addCookies([
+			{ name, value, url: base, httpOnly: true, sameSite: "Strict" },
+		]);
+		await ctx.addInitScript(() => localStorage.setItem("folio-theme", "dark"));
+		const errors = [];
+		const page = await ctx.newPage();
+		page.on("pageerror", (e) => errors.push(e.message));
+		page.on("console", (msg) => {
+			if (/Content Security Policy|violates the following/i.test(msg.text()))
+				errors.push(msg.text());
+		});
+		page.on("response", (r) => {
+			if (r.status() >= 500) errors.push(new URL(r.url()).pathname);
+		});
+		for (const path of [
+			"/triage",
+			"/backfill",
+			"/library",
+			"/pulse",
+			"/venues",
+			"/insights",
+			"/settings",
+			"/missing-page",
+		]) {
+			const response = await page.goto(base + path);
+			assert.equal(
+				response.status(),
+				path === "/missing-page" ? 404 : 200,
+				path,
+			);
+			assert.equal(
+				await page.locator("html").getAttribute("data-theme"),
+				"dark",
+			);
+			if (path === "/library")
+				assert(
+					await page
+						.locator('img[src="/icon.svg"]')
+						.first()
+						.evaluate((img) => img.naturalWidth > 0),
+				);
+			if (path === "/settings")
+				await page.locator("[data-desktop-settings]").waitFor();
+		}
+		const fixture = buildFixturePdf([
+			"A synthetic paper for desktop regression testing. ".repeat(20),
+		]);
+		const upload = await ctx.request.post(`${base}/api/papers/import`, {
+			multipart: {
+				title: "Desktop fixture",
+				file: {
+					name: "example.pdf",
+					mimeType: "application/pdf",
+					buffer: fixture,
+				},
+			},
+		});
+		assert.equal(upload.status(), 201, await upload.text());
+		const { paper } = await upload.json();
+		const clips = `${base}/api/papers/${paper.id}/highlights`;
+		const image = readFileSync(
+			join(engine, "extensions/folio-connector/icons/folio-32.png"),
+		);
+		const created = await ctx.request.post(`${clips}/area`, {
+			multipart: {
+				page: "1",
+				rects: JSON.stringify([{ x: 0.1, y: 0.2, width: 0.3, height: 0.4 }]),
+				image: { name: "clip.png", mimeType: "image/png", buffer: image },
+			},
+		});
+		assert.equal(created.status(), 201, await created.text());
+		const clip = await created.json();
+		const bytes = await ctx.request.get(`${clips}/${clip.id}/image`);
+		assert.deepEqual(await bytes.body(), image);
+		assert.equal(
+			(await ctx.request.get(`${clips}/missing/image`)).status(),
+			404,
+		);
+		await page.goto(`${base}/reader/${paper.id}`);
+		await page.locator('[data-pdf-page="1"] canvas').first().waitFor();
+		await page.locator('[data-pdf-page="1"] span').first().waitFor();
+		assert.deepEqual(errors, []);
+		console.log(
+			"Standalone Chromium: dark mode, 7 routes, icon, clips, missing image, 404, PDF import and worker passed",
+		);
+	} finally {
+		await browser.close();
+	}
+}

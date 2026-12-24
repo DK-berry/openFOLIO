@@ -1,0 +1,18 @@
+{
+  "directions": [
+    {
+      "name": "可复现研究",
+      "slug": "reproducible-research",
+      "color": "#2563eb",
+      "keywords": [
+        "reproducibility",
+        "replication study",
+        "可复现性"
+      ],
+      "exclude": [],
+      "rubricPrompt": "评估题名与摘要是否提供可复现性或独立复核的明确证据。",
+      "weight": 1,
+      "enabled": false
+    }
+  ]
+}

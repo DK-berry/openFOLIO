@@ -1,0 +1,72 @@
+import { z } from "zod";
+import {
+  count,
+  httpUrl,
+  id,
+  label,
+  paper,
+  paperImportance,
+  year,
+} from "@/shared";
+
+const publication = {
+  title: label.refine((value) => /[\p{L}\p{N}]/u.test(value)),
+  authors: z.array(label).max(300).default([]),
+  abstract: z.string().trim().max(80_000).optional(),
+  doi: z
+    .string()
+    .trim()
+    .max(512)
+    .regex(
+      /^(?:(?:doi:\s*|https?:\/\/(?:www\.|dx\.)?doi\.org\/))?10\.\d{4,9}\/\S+$/i,
+    )
+    .optional(),
+  arxivId: z
+    .string()
+    .trim()
+    .max(128)
+    .regex(
+      /^(?:(?:arxiv:\s*|https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/))?(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?(?:\.pdf)?$/i,
+    )
+    .optional(),
+  venueName: label.optional(),
+  year: year.optional(),
+  url: httpUrl.optional(),
+  openAccessPdfUrl: httpUrl.optional(),
+  citationCount: count.optional(),
+};
+
+export const paperSearchPublication = z.strictObject(publication);
+
+export const paperSearchAddInput = paperSearchPublication.extend({
+  importance: paperImportance.default(2),
+  collectionIds: z.array(id).max(100).default([]),
+  downloadOaPdf: z.boolean().default(true),
+});
+
+export const paperSearchCandidate = z.strictObject({
+  ...publication,
+  uniqueKey: label,
+  inLibrary: z.boolean(),
+  existingPaperId: id.optional(),
+  inRadar: z.boolean(),
+  existingRadarId: id.optional(),
+  matchedDirectionIds: z.array(id),
+});
+
+export const paperSearchResponse = z.strictObject({
+  results: z.array(paperSearchCandidate),
+  unavailableSources: z.array(
+    z.enum(["OpenAlex", "Crossref", "Semantic Scholar", "arXiv"]),
+  ),
+});
+
+export const paperSearchAddResponse = z.strictObject({
+  ok: z.literal(true),
+  paper,
+  alreadyExists: z.boolean(),
+  pdfQueuedOrReady: z.boolean(),
+});
+
+export type PaperSearchCandidate = z.infer<typeof paperSearchCandidate>;
+export type PaperSearchAddInput = z.infer<typeof paperSearchAddInput>;

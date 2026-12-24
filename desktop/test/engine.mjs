@@ -1,0 +1,284 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+
+const engine = resolve(process.argv[2] || "src-tauri/engine");
+const data = mkdtempSync(join(tmpdir(), "of-engine-"));
+const backup = mkdtempSync(join(tmpdir(), "of-backup-"));
+const bind = createServer().listen(0, "127.0.0.1");
+await once(bind, "listening");
+const address = bind.address();
+assert(address && typeof address !== "string");
+const port = address.port;
+assert.notEqual(port, 3210);
+bind.close();
+const base = `http://127.0.0.1:${port}`;
+const token = randomBytes(32).toString("hex");
+const headers = {
+	cookie: "",
+	authorization: `Bearer ${token}`,
+	"Content-Type": "application/json",
+};
+const env = {
+	HOSTNAME: "127.0.0.1",
+	PORT: String(port),
+	FOLIO_DATA_DIR: data,
+	FOLIO_DISABLE_SCHEDULERS: "1",
+	NO_PROXY: "127.0.0.1,localhost,::1",
+	NODE_USE_ENV_PROXY: "1",
+};
+for (const k of [
+	"HOME",
+	"USERPROFILE",
+	"PATH",
+	"APPDATA",
+	"LOCALAPPDATA",
+	"SystemRoot",
+	"TEMP",
+	"TMP",
+	"TMPDIR",
+	"HTTP_PROXY",
+	"ALL_PROXY",
+	"HTTPS_PROXY",
+])
+	if (process.env[k]) env[k] = process.env[k];
+const node = spawn(
+	join(engine, process.platform === "win32" ? "node.exe" : "node"),
+	["boot.cjs"],
+	{ env, cwd: engine, stdio: ["pipe", "pipe", "inherit"] },
+);
+const close = once(node, "close");
+const out = createInterface({ input: node.stdout });
+const ready = Promise.withResolvers();
+let writes = 0;
+out.on("line", (line) => {
+	if (!line.startsWith("OF:")) return;
+	const msg = JSON.parse(line.slice(3));
+	if (msg.op === "listening") ready.resolve();
+	if (msg.op === "vault") {
+		writes++;
+		node.stdin.write(`${JSON.stringify({ seq: msg.seq, ok: true })}\n`);
+	}
+});
+node.stdin.write(
+	`${JSON.stringify({ OPENFOLIO_SESSION_TOKEN: token, keys: { backup: randomBytes(32).toString("hex") } })}\n`,
+);
+const api = async (path, input, method = "POST") => {
+	const resp = await fetch(base + path, {
+		headers,
+		method: input ? method : "GET",
+		body: input ? JSON.stringify(input) : undefined,
+	});
+	assert.equal(resp.status, 200, path);
+	return resp;
+};
+const desk = async (input) => (await api("/api/desktop", input)).json();
+try {
+	await Promise.race([
+		ready.promise,
+		close.then(() => {
+			throw Error("engine exited");
+		}),
+		new Promise((_, reject) =>
+			setTimeout(() => reject(Error("timeout")), 10000).unref(),
+		),
+	]);
+	for (const route of [
+		"/api/health",
+		"/api/models",
+		"/api/desktop",
+		"/api/venues",
+		"/api/connector/health",
+		"/triage",
+	]) {
+		assert.equal((await fetch(base + route)).status, 401);
+	}
+	assert.equal(
+		(
+			await fetch(`${base}/api/health`, {
+				headers: { ...headers, origin: "https://example.org" },
+			})
+		).status,
+		401,
+	);
+	assert.equal((await (await api("/api/health")).json()).ok, true);
+	assert.equal((await fetch(`${base}/api/models`, { headers })).status, 401);
+	const auth = await fetch(`${base}/_session`, { method: "POST", headers });
+	assert.equal(auth.status, 204);
+	const cookie = auth.headers.get("set-cookie").split(";")[0];
+	assert.equal(
+		(await fetch(`${base}/api/health`, { headers: { cookie } })).status,
+		200,
+	);
+	assert.equal(
+		(await fetch(`${base}/_session`, { method: "POST", headers })).status,
+		401,
+	);
+	for (const route of ["/api/health", "/api/desktop", "/triage"])
+		assert.equal((await fetch(base + route, { headers })).status, 401);
+	headers.authorization = "";
+	headers.cookie = cookie;
+	const first = await fetch(`${base}/triage`, { headers });
+	const policy = first.headers.get("content-security-policy") || "";
+	const nonce = policy.match(/script-src 'self' 'nonce-([^']+)'/);
+	assert(nonce);
+	assert(
+		!policy
+			.split(";")
+			.find((x) => x.includes("script-src"))
+			?.includes("unsafe-inline"),
+	);
+	const html = await first.text();
+	assert(html.includes(`nonce="${nonce[1]}"`));
+	const again = await fetch(`${base}/triage`, { headers });
+	assert(!again.headers.get("content-security-policy")?.includes(nonce[1]));
+	if (process.env.OF_BROWSER)
+		await (await import("./browser.mjs")).verifyBrowser(engine, base, cookie);
+	await api("/api/backup", { targetDir: backup }, "PATCH");
+	const { snapshot } = await (await api("/api/backup", {})).json();
+	const restored = await (
+		await api("/api/backup", { snapshot, confirm: true }, "PUT")
+	).json();
+	assert(restored.restartRequired);
+	assert.equal(
+		readFileSync(join(data, "active-library"), "utf8"),
+		restored.library,
+	);
+	console.log("Encrypted restore copy verified");
+	const { code } = await desk({ action: "pair" });
+	const extHeaders = {
+		origin: "chrome-extension://abc",
+		"x-folio-connector": code.split(".")[1],
+	};
+	assert.equal(
+		(await fetch(`${base}/api/connector/health`, { headers: extHeaders }))
+			.status,
+		200,
+	);
+	assert.equal(
+		(await fetch(`${base}/api/models`, { headers: extHeaders })).status,
+		401,
+	);
+	assert.equal(
+		(
+			await fetch(`${base}/api/connector/health`, {
+				headers: { origin: extHeaders.origin },
+			})
+		).status,
+		401,
+	);
+	const secret = randomBytes(28).toString("hex");
+	const saved = await api(
+		"/api/models",
+		{ providerUpdate: { id: "deepseek", apiKey: secret } },
+		"PUT",
+	);
+	assert(!(await saved.text()).includes(secret));
+	assert(!readFileSync(join(data, "ai-models.json"), "utf8").includes(secret));
+	assert.equal(writes, 1);
+	await api(
+		"/api/models",
+		{
+			providerUpdate: { id: "deepseek", baseUrl: "https://api.example.org/v1" },
+		},
+		"PUT",
+	);
+	assert.equal(writes, 2);
+	const afterChange = await (await api("/api/models")).json();
+	assert.equal(
+		afterChange.providers.find((p) => p.id === "deepseek").hasKey,
+		false,
+	);
+	await api(
+		"/api/models",
+		{ providerUpdate: { id: "deepseek", clearKey: true } },
+		"PUT",
+	);
+	assert.equal(writes, 3);
+	const state = await desk();
+	assert.equal(
+		state.app.version,
+		JSON.parse(
+			readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+		).version,
+	);
+	console.log("authorization, SQLite and vault transport passed", {
+		version: state.app.version,
+		accounts: state.accounts.map(({ id, installed }) => ({ id, installed })),
+		proxyConfigured: Boolean(state.proxy.effective),
+	});
+	if (process.env.OF_LIVE) {
+		const agy = { mode: "agy", model: "gemini-4-neon-low" };
+		console.log(
+			"agy models",
+			(await desk({ action: "models" })).models?.length,
+		);
+		await Promise.all(
+			[agy, { mode: "codex" }].map(async (selection) => {
+				const result = await desk({ action: "test", selection });
+				console.log(selection.mode, {
+					ok: result.ok,
+					elapsedMs: result.elapsedMs,
+				});
+				assert.equal(result.ok, true, selection.mode);
+			}),
+		);
+		await desk({ action: "save", selection: agy });
+	}
+	const started = Date.now();
+	const stream = await api("/api/desktop/recommend", {
+		topic: "人工智能教育 / AI in Education",
+	});
+	const events = (await stream.text())
+		.split("\n")
+		.filter((line) => line.startsWith("data: "))
+		.map((line) => JSON.parse(line.slice(6)));
+	const done = events.at(-1);
+	console.log({
+		ms: Date.now() - started,
+		events: events.length,
+		verificationMs: done.verificationMs,
+		generated: done.generated,
+		verified: done.verified,
+		total: done.total,
+	});
+	console.log(done.rows?.map((row) => [row.abbr, row.issn, row.evidence]));
+	assert(done.total >= 15 && done.total <= 25);
+	assert.equal(done.checked, done.total);
+	assert.equal(events.filter((e) => e.item).length, done.total);
+	const unknown = {
+		abbr: "Niche",
+		fullName: "Niche Journal",
+		kind: "journal",
+		connectorType: "openalex",
+		connectorConfig: { byTitle: true },
+		enabled: true,
+	};
+	const manual = await fetch(`${base}/api/venues`, {
+		method: "POST",
+		headers,
+		body: JSON.stringify(unknown),
+	});
+	assert.equal(manual.status, 201);
+	const created = await manual.json();
+	assert.equal(created.enabled, true);
+	const changed = await api(
+		`/api/venues/${created.id}`,
+		{ connectorConfig: { issn: "2666-920X" } },
+		"PATCH",
+	);
+	assert.equal((await changed.json()).connectorConfig.issn, "2666-920X");
+	for (const name of ["IJAIED", "C&E: AI", "C&E", "AAAI"])
+		assert(done.rows.some((v) => v.abbr === name && v.verified));
+} finally {
+	node.stdin.end();
+	await close;
+	rmSync(backup, { recursive: true, force: true });
+	rmSync(data, { recursive: true, force: true });
+}

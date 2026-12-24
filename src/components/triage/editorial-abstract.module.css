@@ -1,0 +1,319 @@
+.editorialBox {
+  --ed-paper: var(--surface-subtle);
+  --ed-border: var(--line);
+  --ed-rail: color-mix(in srgb, var(--accent) 26%, transparent);
+  --ed-fade: var(--surface-subtle);
+  --ed-quant-bg: light-dark(rgba(0, 113, 227, 0.07), rgba(98, 172, 255, 0.14));
+  --ed-quant-ink: light-dark(#0f172a, #f1f5f9);
+  --ed-zh-bg: light-dark(rgba(0, 113, 227, 0.045), rgba(98, 172, 255, 0.09));
+  --ed-zh-border: light-dark(rgba(0, 113, 227, 0.14), rgba(98, 172, 255, 0.22));
+
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 18px 13px;
+  border-radius: 14px;
+  background: var(--ed-paper);
+  border: 1px solid var(--ed-border);
+  border-left: 3px solid var(--ed-rail);
+  flex-shrink: 0;
+  container-type: inline-size;
+}
+
+.editorialBox[data-variant="detail"] {
+  margin-top: 20px;
+  padding: 18px 22px 16px;
+}
+
+.headerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.headerControls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.eyebrowTitle {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.langSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--fill);
+}
+
+.langBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.langBtn:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.langBtn[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  font-weight: 600;
+}
+
+.langBtn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.bilingualGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+@media (min-width: 720px) {
+  .bilingualGrid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px;
+  }
+  .bilingualGrid .sectionBlock {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .bilingualGrid .sectionLabel {
+    line-height: 1.35;
+  }
+}
+
+@container (max-width: 599px) {
+  .bilingualGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.contentWrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.contentCollapsed {
+  /* Four lines at the abstract body line height. */
+  max-height: calc(4 * 14.5px * 1.75);
+  overflow: hidden;
+}
+
+.contentCollapsedGenerous {
+  /* 8-9 lines when no AI digest occupies space, eliminating bottom empty void. */
+  max-height: calc(9 * 14.5px * 1.75);
+  overflow: hidden;
+}
+
+.fadeMask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 25px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb, var(--ed-fade) 82%, transparent) 55%,
+    var(--ed-fade) 100%
+  );
+}
+
+.sectionGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.sectionBlock {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 6px 14px;
+  align-items: baseline;
+}
+
+.sectionLabel {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  font-variant-caps: all-small-caps;
+  color: color-mix(in srgb, var(--accent) 72%, var(--muted));
+  line-height: 1.75;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proseFlow {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.proseParagraph {
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: color-mix(in srgb, var(--ink) 91%, var(--muted));
+  letter-spacing: -0.004em;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.quantSignal {
+  background: var(--ed-quant-bg);
+  color: var(--ed-quant-ink);
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.translationBox {
+  margin-top: 0;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--ed-zh-bg);
+  border: 1px solid var(--ed-zh-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.translationLabel {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--accent);
+  letter-spacing: 0.02em;
+}
+
+.translationBody {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.zhParagraph {
+  margin: 0;
+}
+
+.zhSectionTag {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 680;
+  line-height: 1.6;
+  vertical-align: 1px;
+}
+
+.translationStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0;
+}
+
+.translationError {
+  font-size: 12.5px;
+  color: var(--amber);
+  margin: 0;
+}
+
+.emptyFallback {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--muted);
+  margin: 0;
+}
+
+.footerRow {
+  display: flex;
+  align-items: center;
+  padding-top: 2px;
+}
+
+.expandToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  margin-left: -10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--accent);
+}
+
+.expandToggle:hover {
+  background: var(--tint);
+}
+
+.expandToggle svg {
+  width: 14px;
+  height: 14px;
+}
+
+@container (max-width: 560px) {
+  .sectionBlock {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .sectionLabel {
+    line-height: 1.35;
+  }
+}
+
+@media (max-width: 640px) {
+  .editorialBox {
+    padding: 13px 14px 11px;
+  }
+  .sectionBlock {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .proseParagraph {
+    font-size: 14px;
+    line-height: 1.7;
+  }
+}

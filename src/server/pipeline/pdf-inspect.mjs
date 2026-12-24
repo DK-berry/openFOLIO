@@ -1,0 +1,57 @@
+import { parentPort, workerData } from "node:worker_threads";
+import { extractPagesBuiltin } from "./pdf-text.mjs";
+
+if (workerData.mode === "builtin") {
+  parentPort.postMessage(extractPagesBuiltin(Buffer.from(workerData.bytes)));
+} else {
+  await inspect();
+}
+
+async function inspect() {
+  const { getDocument, VerbosityLevel } =
+    await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // Load the handler explicitly so PDF.js finds it in the production bundle.
+  await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
+
+  const task = getDocument({
+    data: workerData.bytes,
+    stopAtErrors: true,
+    verbosity: VerbosityLevel.ERRORS,
+    maxImageSize: 16_000_000,
+    canvasMaxAreaInBytes: 64_000_000,
+  });
+  try {
+    const document = await task.promise;
+    const { numPages: pageCount } = document;
+    if (pageCount < 1 || pageCount > 1000) throw new Error("PDF page limit");
+    if (workerData.mode === "validate") {
+      for (let number = 1; number <= pageCount; number++) {
+        const page = await document.getPage(number);
+        await page.getOperatorList();
+        page.cleanup();
+      }
+      parentPort.postMessage({ pageCount, firstPageText: "", identifiers: [] });
+    } else {
+      const [{ metadata }, firstPage] = await Promise.all([
+        document.getMetadata(),
+        document.getPage(1),
+      ]);
+      const { items } = await firstPage.getTextContent();
+      const firstPageText = items
+        .slice(0, 20_000)
+        .map((item) =>
+          "str" in item
+            ? item.str.slice(0, 2000) + (item.hasEOL ? "\n" : "")
+            : "",
+        )
+        .join("")
+        .slice(0, 100_000);
+      const identifiers = ["prism:doi", "pdfx:doi", "dc:identifier"]
+        .map((key) => metadata?.get(key))
+        .filter((value) => typeof value === "string" && value.length <= 1024);
+      parentPort.postMessage({ pageCount, firstPageText, identifiers });
+    }
+  } finally {
+    await task.destroy();
+  }
+}

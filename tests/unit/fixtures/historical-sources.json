@@ -1,0 +1,1149 @@
+{
+  "openAlex": {
+    "LAK": {
+      "sourceId": "S7407086742",
+      "pageSize": 1,
+      "works": [
+        {
+          "id": "https://openalex.org/W100000",
+          "doi": "https://doi.org/10.1000/lak0",
+          "display_name": "A benchmark of document collections 0",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak0",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 61,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100001",
+          "doi": "https://doi.org/10.1000/lak1",
+          "display_name": "A benchmark of document collections 1",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak1",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 39,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100002",
+          "doi": "https://doi.org/10.1000/lak2",
+          "display_name": "A benchmark of document collections 2",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak2",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 35,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100003",
+          "doi": "https://doi.org/10.1000/lak3",
+          "display_name": "A benchmark of document collections 3",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak3",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 35,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100004",
+          "doi": "https://doi.org/10.1000/lak4",
+          "display_name": "A benchmark of document collections 4",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak4",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 34,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100005",
+          "doi": "https://doi.org/10.1000/lak5",
+          "display_name": "A benchmark of document collections 5",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak5",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 32,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100006",
+          "doi": "https://doi.org/10.1000/lak6",
+          "display_name": "A benchmark of document collections 6",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak6",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 27,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100007",
+          "doi": "https://doi.org/10.1000/lak7",
+          "display_name": "A benchmark of document collections 7",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak7",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 26,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100008",
+          "doi": "https://doi.org/10.1000/lak8",
+          "display_name": "A benchmark of document collections 8",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak8",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 20,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100009",
+          "doi": "https://doi.org/10.1000/lak9",
+          "display_name": "A benchmark of document collections 9",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak9",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 14,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100010",
+          "doi": "https://doi.org/10.1000/lak10",
+          "display_name": "Tracking student progress in a game-like learning environment with a Monte Carlo Bayesian information retrieval model",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak10",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 14,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100011",
+          "doi": "https://doi.org/10.1000/lak11",
+          "display_name": "How does Bayesian information retrieval model emergence of knowledge about a mechanical system?",
+          "publication_year": 2015,
+          "publication_date": "2015-03-16",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/lak11",
+            "source": {
+              "id": "https://openalex.org/S7407086742"
+            }
+          },
+          "cited_by_count": 3,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        }
+      ]
+    },
+    "KDD": {
+      "sourceId": "S4363608767",
+      "pageSize": 1,
+      "works": [
+        {
+          "id": "https://openalex.org/W100100",
+          "doi": "https://doi.org/10.1000/kdd0",
+          "display_name": "TINET: Learning Invariant Networks via Index Reconstruction",
+          "publication_year": 2018,
+          "publication_date": "2018-07-19",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/kdd0",
+            "source": {
+              "id": "https://openalex.org/S4363608767"
+            }
+          },
+          "cited_by_count": 18,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100101",
+          "doi": "https://doi.org/10.1000/kdd1",
+          "display_name": "Graph Networks for Text Classification",
+          "publication_year": 2019,
+          "publication_date": "2019-07-25",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/kdd1",
+            "source": {
+              "id": "https://openalex.org/S4363608767"
+            }
+          },
+          "cited_by_count": 248,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100102",
+          "doi": "https://doi.org/10.1000/kdd2",
+          "display_name": "Context-Aware Attentive Information Retrieval",
+          "publication_year": 2020,
+          "publication_date": "2020-08-20",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/kdd2",
+            "source": {
+              "id": "https://openalex.org/S4363608767"
+            }
+          },
+          "cited_by_count": 944,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100103",
+          "doi": "https://doi.org/10.1000/kdd3",
+          "display_name": "Learning Process-consistent Information Retrieval",
+          "publication_year": 2021,
+          "publication_date": "2021-08-14",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/kdd3",
+            "source": {
+              "id": "https://openalex.org/S4363608767"
+            }
+          },
+          "cited_by_count": 300,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100104",
+          "doi": "https://doi.org/10.1000/kdd4",
+          "display_name": "HierCDF: A Bayesian Network-based Hierarchical Graph Analysis Framework",
+          "publication_year": 2022,
+          "publication_date": "2022-08-14",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/kdd4",
+            "source": {
+              "id": "https://openalex.org/S4363608767"
+            }
+          },
+          "cited_by_count": 74,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100105",
+          "doi": "https://doi.org/10.1000/kdd5",
+          "display_name": "Spatio-Temporal Graph Few-Shot Learning with Cross-City Index Reconstruction",
+          "publication_year": 2022,
+          "publication_date": "2022-08-14",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/kdd5",
+            "source": {
+              "id": "https://openalex.org/S4363608767"
+            }
+          },
+          "cited_by_count": 169,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100106",
+          "doi": "https://doi.org/10.1000/kdd6",
+          "display_name": "Learning Behavior-oriented Information Retrieval",
+          "publication_year": 2023,
+          "publication_date": "2023-08-04",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/kdd6",
+            "source": {
+              "id": "https://openalex.org/S4363608767"
+            }
+          },
+          "cited_by_count": 104,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100107",
+          "doi": "https://doi.org/10.1000/kdd7",
+          "display_name": "DyGKT: Dynamic Graph Learning for Information Retrieval",
+          "publication_year": 2024,
+          "publication_date": "2024-08-24",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/kdd7",
+            "source": {
+              "id": "https://openalex.org/S4363608767"
+            }
+          },
+          "cited_by_count": 96,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100108",
+          "doi": "https://doi.org/10.1000/kdd8",
+          "display_name": "Denoising Programming Information Retrieval with a Code Graph-based Tuning Adaptor",
+          "publication_year": 2025,
+          "publication_date": "2025-07-20",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://doi.org/10.1000/kdd8",
+            "source": {
+              "id": "https://openalex.org/S4363608767"
+            }
+          },
+          "cited_by_count": 14,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        }
+      ]
+    },
+    "EDM": {
+      "sourceId": "S4306418235",
+      "pageSize": 2,
+      "works": [
+        {
+          "id": "https://openalex.org/W100200",
+          "doi": null,
+          "display_name": "Defining Mastery: Information Retrieval Versus N- Consecutive Correct Responses.",
+          "publication_year": 2015,
+          "publication_date": "2015-01-01",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://example.org/EDM0",
+            "source": {
+              "id": "https://openalex.org/S4306418235"
+            }
+          },
+          "cited_by_count": 24,
+          "type": "article",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100201",
+          "doi": null,
+          "display_name": "Spectral Bayesian Information Retrieval.",
+          "publication_year": 2015,
+          "publication_date": "2015-06-01",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://example.org/EDM1",
+            "source": {
+              "id": "https://openalex.org/S4306418235"
+            }
+          },
+          "cited_by_count": 10,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100202",
+          "doi": null,
+          "display_name": "Evaluating Educational Videos using Bayesian Information Retrieval and Big Data.",
+          "publication_year": 2015,
+          "publication_date": "2015-01-01",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://example.org/EDM2",
+            "source": {
+              "id": "https://openalex.org/S4306418235"
+            }
+          },
+          "cited_by_count": 0,
+          "type": "article",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100203",
+          "doi": null,
+          "display_name": "Going Deeper with Deep Information Retrieval.",
+          "publication_year": 2016,
+          "publication_date": "2016-01-01",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://example.org/EDM3",
+            "source": {
+              "id": "https://openalex.org/S4306418235"
+            }
+          },
+          "cited_by_count": 252,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100204",
+          "doi": null,
+          "display_name": "Individualizing Bayesian Information Retrieval. Are Skill Parameters More Important Than Student Parameters",
+          "publication_year": 2016,
+          "publication_date": "2016-01-01",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://example.org/EDM4",
+            "source": {
+              "id": "https://openalex.org/S4306418235"
+            }
+          },
+          "cited_by_count": 12,
+          "type": "conference-paper",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100205",
+          "doi": null,
+          "display_name": "A Data-Driven Framework of Modeling Skill Combinations for Deeper Information Retrieval.",
+          "publication_year": 2016,
+          "publication_date": "2016-01-01",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://example.org/EDM5",
+            "source": {
+              "id": "https://openalex.org/S4306418235"
+            }
+          },
+          "cited_by_count": 4,
+          "type": "article",
+          "language": "en",
+          "abstract_inverted_index": null
+        },
+        {
+          "id": "https://openalex.org/W100206",
+          "doi": null,
+          "display_name": "Identifiability of the Bayesian Information Retrieval Model.",
+          "publication_year": 2017,
+          "publication_date": "2017-01-01",
+          "authorships": [
+            {
+              "author": {
+                "display_name": "Example Author"
+              }
+            }
+          ],
+          "primary_location": {
+            "landing_page_url": "https://example.org/EDM6",
+            "source": {
+              "id": "https://openalex.org/S4306418235"
+            }
+          },
+          "cited_by_count": 0,
+          "type": "article",
+          "language": "en",
+          "abstract_inverted_index": null
+        }
+      ]
+    }
+  },
+  "neuripsHtml": {
+    "2015": "<ul class=\"paper-list\"><li class=\"\" data-track=\"none\">\n                        <div class=\"paper-content\">\n                            <a title=\"paper title\" href=\"/paper_files/paper/2015/hash/bac9162b47c56fc8a4d2a519803d51b3-Abstract.html\">Deep Information Retrieval</a>\n                            <span class=\"paper-authors\">Example Author</span>\n                        </div>\n                        \n                    </li></ul>",
+    "2022": "<ul class=\"paper-list\"><li class=\"datasets_and_benchmarks\" data-track=\"datasets_and_benchmarks\">\n                        <div class=\"paper-content\">\n                            <a title=\"paper title\" href=\"/paper_files/paper/2022/hash/75ca2b23d9794f02a92449af65a57556-Abstract-Datasets_and_Benchmarks.html\">pyKT: A Python Library to Benchmark Deep Learning based Information Retrieval Models</a>\n                            <span class=\"paper-authors\">Example Author</span>\n                        </div>\n                        \n                        <span class=\"paper-track-badge\">Datasets and Benchmarks Track</span>\n                        \n                    </li></ul>",
+    "2023": "<ul class=\"paper-list\"><li class=\"datasets_and_benchmarks\" data-track=\"datasets_and_benchmarks\">\n                        <div class=\"paper-content\">\n                            <a title=\"paper title\" href=\"/paper_files/paper/2023/hash/67fc628f17c2ad53621fb961c6bafcaf-Abstract-Datasets_and_Benchmarks.html\">XES3G5M: A Information Retrieval Benchmark Dataset with Auxiliary Information</a>\n                            <span class=\"paper-authors\">Example Author</span>\n                        </div>\n                        \n                        <span class=\"paper-track-badge\">Datasets and Benchmarks Track</span>\n                        \n                    </li></ul>"
+  },
+  "unrelatedDkt": {
+    "title": "DKT: Diverse Index Reconstruction Transformer for Class Incremental Learning",
+    "authors": [
+      "Example Author"
+    ],
+    "externalUrl": "https://example.org/transfer",
+    "doi": null,
+    "year": 2023,
+    "track": "main"
+  },
+  "edmHtml": {
+    "2018": "<html><body><p><a href=\"http://educationaldatamining.org/files/conferences/EDM2018/papers/EDM2018_paper_158.pdf\">Information Retrieval Using the Brain</a><br />\n<i>Example Author</i></p></body></html>",
+    "2019": "<html><body><table><tr>\n<td>87</td>\n<td>Example Author. <a href=\"https://drive.google.com/open?id=example-document\">A Self Attentive model for Information Retrieval</a></td>\n</tr></table></body></html>",
+    "2020": "<html><body><h3>Full Papers</h3><table><tr><td><p><b>qDKT: Question-centric Deep Information Retrieval</b><br>Example Author</p><a href=\"https://educationaldatamining.org/files/conferences/EDM2020/papers/paper_35.pdf\"><i class=\"fa fa-file-pdf-o\" aria-hidden=\"true\"></i> Paper</a></td></tr></table></body></html>",
+    "2021": "<html><body><h3>Full Papers</h3><table><tr><td><strong>pyBKT: An Accessible Library of Bayesian Information Retrieval Models</strong><br>Example Author</td></tr></table></body></html>",
+    "2022": "<html><body><ul class=\"paper-list\"><li>\n     <div class=\"proceedings-extras\">\n      <a class=\"pdf-link\" href=\"./2022.EDM-short-papers.50/2022.EDM-short-papers.50.pdf\">\n       pdf\n      </a>\n      <a class=\"bib-link\" href=\"./2022.EDM-short-papers.50/2022.EDM-short-papers.50.bib\">\n       bib\n      </a>\n      <a class=\"doi-link\" href=\"https://doi.org/10.5281/zenodo.6853169\">\n       doi\n      </a>\n     </div>\n     <div class=\"proceedings-title-authors\">\n      <h3 class=\"paper-list-title\">\n       <a class=\"title-link\" href=\"./2022.EDM-short-papers.50/index.html\">Replication Study of Document Collection 0</a>\n      </h3>\n      <div class=\"author-list\">\n      </div> Example Author </div>\n    </li><li>\n     <div class=\"proceedings-extras\">\n      <a class=\"pdf-link\" href=\"./2022.EDM-posters.57/2022.EDM-posters.57.pdf\">\n       pdf\n      </a>\n      <a class=\"bib-link\" href=\"./2022.EDM-posters.57/2022.EDM-posters.57.bib\">\n       bib\n      </a>\n      <a class=\"doi-link\" href=\"https://doi.org/10.5281/zenodo.6853107\">\n       doi\n      </a>\n     </div>\n     <div class=\"proceedings-title-authors\">\n      <h3 class=\"paper-list-title\">\n       <a class=\"title-link\" href=\"./2022.EDM-posters.57/index.html\">Replication Study of Document Collection 1</a>\n      </h3>\n      <div class=\"author-list\">\n      </div> Example Author </div>\n    </li><li>\n     <div class=\"proceedings-extras\">\n      <a class=\"pdf-link\" href=\"./2022.EDM-posters.98/2022.EDM-posters.98.pdf\">\n       pdf\n      </a>\n      <a class=\"bib-link\" href=\"./2022.EDM-posters.98/2022.EDM-posters.98.bib\">\n       bib\n      </a>\n      <a class=\"doi-link\" href=\"https://doi.org/10.5281/zenodo.6852974\">\n       doi\n      </a>\n     </div>\n     <div class=\"proceedings-title-authors\">\n      <h3 class=\"paper-list-title\">\n       <a class=\"title-link\" href=\"./2022.EDM-posters.98/index.html\">Replication Study of Document Collection 2</a>\n      </h3>\n      <div class=\"author-list\">\n      </div> Example Author </div>\n    </li></ul></body></html>",
+    "2023": "<html><body><ul class=\"paper-list\"><li>\n     <div class=\"proceedings-extras\">\n      <a class=\"pdf-link\" href=\"./2023.EDM-posters.55/2023.EDM-posters.55.pdf\">\n       pdf\n      </a>\n      <a class=\"bib-link\" href=\"./2023.EDM-posters.55/2023.EDM-posters.55.bib\">\n       bib\n      </a>\n      <a class=\"doi-link\" href=\"https://doi.org/10.5281/zenodo.8115738\">\n       doi\n      </a>\n     </div>\n     <div class=\"proceedings-title-authors\">\n      <h3 class=\"paper-list-title\">\n       <a class=\"title-link\" href=\"./2023.EDM-posters.55/index.html\">Replication Study of Document Collection 3</a>\n      </h3>\n      <div class=\"author-list\">\n      </div> Example Author </div>\n    </li><li>\n     <div class=\"proceedings-extras\">\n      <a class=\"pdf-link\" href=\"./2023.EDM-short-papers.22/2023.EDM-short-papers.22.pdf\">\n       pdf\n      </a>\n      <a class=\"bib-link\" href=\"./2023.EDM-short-papers.22/2023.EDM-short-papers.22.bib\">\n       bib\n      </a>\n      <a class=\"doi-link\" href=\"https://doi.org/10.5281/zenodo.8115643\">\n       doi\n      </a>\n     </div>\n     <div class=\"proceedings-title-authors\">\n      <h3 class=\"paper-list-title\">\n       <a class=\"title-link\" href=\"./2023.EDM-short-papers.22/index.html\">Replication Study of Document Collection 4</a>\n      </h3>\n      <div class=\"author-list\">\n      </div> Example Author </div>\n    </li></ul></body></html>",
+    "2024": "<html><body><ul class=\"paper-list\"><li>\n     <div class=\"proceedings-extras\">\n      <a class=\"pdf-link\" href=\"./2024.EDM-posters.111/2024.EDM-posters.111.pdf\">\n       pdf\n      </a>\n      <a class=\"bib-link\" href=\"./2024.EDM-posters.111/2024.EDM-posters.111.bib\">\n       bib\n      </a>\n      <a class=\"doi-link\" href=\"https://doi.org/10.5281/zenodo.12730001\">\n       doi\n      </a>\n     </div>\n     <div class=\"proceedings-title-authors\">\n      <h3 class=\"paper-list-title\">\n       <a class=\"title-link\" href=\"./2024.EDM-posters.111/index.html\">Replication Study of Document Collection 5</a>\n      </h3>\n      <div class=\"author-list\">\n      </div> Example Author </div>\n    </li><li>\n     <div class=\"proceedings-extras\">\n      <a class=\"pdf-link\" href=\"./2024.EDM-posters.112/2024.EDM-posters.112.pdf\">\n       pdf\n      </a>\n      <a class=\"bib-link\" href=\"./2024.EDM-posters.112/2024.EDM-posters.112.bib\">\n       bib\n      </a>\n      <a class=\"doi-link\" href=\"https://doi.org/10.5281/zenodo.12730003\">\n       doi\n      </a>\n     </div>\n     <div class=\"proceedings-title-authors\">\n      <h3 class=\"paper-list-title\">\n       <a class=\"title-link\" href=\"./2024.EDM-posters.112/index.html\">Replication Study of Document Collection 6</a>\n      </h3>\n      <div class=\"author-list\">\n      </div> Example Author </div>\n    </li><li>\n     <div class=\"proceedings-extras\">\n      <a class=\"pdf-link\" href=\"./2024.EDM-posters.92/2024.EDM-posters.92.pdf\">\n       pdf\n      </a>\n      <a class=\"bib-link\" href=\"./2024.EDM-posters.92/2024.EDM-posters.92.bib\">\n       bib\n      </a>\n      <a class=\"doi-link\" href=\"https://doi.org/10.5281/zenodo.12729960\">\n       doi\n      </a>\n     </div>\n     <div class=\"proceedings-title-authors\">\n      <h3 class=\"paper-list-title\">\n       <a class=\"title-link\" href=\"./2024.EDM-posters.92/index.html\">Replication Study of Document Collection 7</a>\n      </h3>\n      <div class=\"author-list\">\n      </div> Example Author </div>\n    </li></ul></body></html>",
+    "2025": "<html><body><ul class=\"paper-list\"><li>\n     <div class=\"proceedings-extras\">\n      <a class=\"pdf-link\" href=\"./2025.EDM.long-papers.99/2025.EDM.long-papers.99.pdf\">\n       pdf\n      </a>\n      <a class=\"bib-link\" href=\"./2025.EDM.long-papers.99/2025.EDM.long-papers.99.bib\">\n       bib\n      </a>\n      <a class=\"doi-link\" href=\"https://doi.org/10.5281/zenodo.15870211\">\n       doi\n      </a>\n     </div>\n     <div class=\"proceedings-title-authors\">\n      <h3 class=\"paper-list-title\">\n       <a class=\"title-link\" href=\"./2025.EDM.long-papers.99/index.html\">Replication Study of Document Collection 8</a>\n      </h3>\n      <div class=\"author-list\">\n      </div> Example Author </div>\n    </li><li>\n     <div class=\"proceedings-extras\">\n      <a class=\"pdf-link\" href=\"./2025.EDM.short-papers.4/2025.EDM.short-papers.4.pdf\">\n       pdf\n      </a>\n      <a class=\"bib-link\" href=\"./2025.EDM.short-papers.4/2025.EDM.short-papers.4.bib\">\n       bib\n      </a>\n      <a class=\"doi-link\" href=\"https://doi.org/10.5281/zenodo.15870292\">\n       doi\n      </a>\n     </div>\n     <div class=\"proceedings-title-authors\">\n      <h3 class=\"paper-list-title\">\n       <a class=\"title-link\" href=\"./2025.EDM.short-papers.4/index.html\">Replication Study of Document Collection 9</a>\n      </h3>\n      <div class=\"author-list\">\n      </div> Example Author </div>\n    </li></ul></body></html>"
+  },
+  "edmResidualWorks": [
+    {
+      "id": "https://openalex.org/W2468679886",
+      "doi": null,
+      "display_name": "Independent replication for corpus 0",
+      "publication_year": 2015,
+      "publication_date": "2015-06-01",
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Example Author"
+          }
+        }
+      ],
+      "primary_location": {
+        "landing_page_url": "http://files.eric.ed.gov/fulltext/ED560588.pdf",
+        "pdf_url": "https://files.eric.ed.gov/fulltext/ED560588.pdf",
+        "source": {
+          "id": "https://openalex.org/S4306418235",
+          "display_name": "Educational Data Mining",
+          "issn_l": null,
+          "issn": null,
+          "is_oa": false,
+          "is_in_doaj": false,
+          "is_core": false,
+          "is_suspected_hijacked": false,
+          "listed_in": [],
+          "host_organization": null,
+          "host_organization_name": null,
+          "host_organization_lineage": [],
+          "host_organization_lineage_names": [],
+          "type": "conference"
+        }
+      },
+      "cited_by_count": 14,
+      "type": "conference-paper",
+      "language": "en",
+      "abstract_inverted_index": null
+    },
+    {
+      "id": "https://openalex.org/W2461180393",
+      "doi": null,
+      "display_name": "Independent replication for corpus 1",
+      "publication_year": 2015,
+      "publication_date": "2015-06-01",
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Example Author"
+          }
+        }
+      ],
+      "primary_location": {
+        "landing_page_url": "https://files.eric.ed.gov/fulltext/ED560903.pdf",
+        "pdf_url": "https://files.eric.ed.gov/fulltext/ED560903.pdf",
+        "source": {
+          "id": "https://openalex.org/S4306418235",
+          "display_name": "Educational Data Mining",
+          "issn_l": null,
+          "issn": null,
+          "is_oa": false,
+          "is_in_doaj": false,
+          "is_core": false,
+          "is_suspected_hijacked": false,
+          "listed_in": [],
+          "host_organization": null,
+          "host_organization_name": null,
+          "host_organization_lineage": [],
+          "host_organization_lineage_names": [],
+          "type": "conference"
+        }
+      },
+      "cited_by_count": 4,
+      "type": "conference-paper",
+      "language": "en",
+      "abstract_inverted_index": null
+    },
+    {
+      "id": "https://openalex.org/W2578430505",
+      "doi": null,
+      "display_name": "Independent replication for corpus 2",
+      "publication_year": 2016,
+      "publication_date": "2016-01-01",
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Example Author"
+          }
+        }
+      ],
+      "primary_location": {
+        "landing_page_url": "http://files.eric.ed.gov/fulltext/ED592684.pdf",
+        "pdf_url": "https://files.eric.ed.gov/fulltext/ED592684.pdf",
+        "source": {
+          "id": "https://openalex.org/S4306418235",
+          "display_name": "Educational Data Mining",
+          "issn_l": null,
+          "issn": null,
+          "is_oa": false,
+          "is_in_doaj": false,
+          "is_core": false,
+          "is_suspected_hijacked": false,
+          "listed_in": [],
+          "host_organization": null,
+          "host_organization_name": null,
+          "host_organization_lineage": [],
+          "host_organization_lineage_names": [],
+          "type": "conference"
+        }
+      },
+      "cited_by_count": 39,
+      "type": "conference-paper",
+      "language": "en",
+      "abstract_inverted_index": null
+    },
+    {
+      "id": "https://openalex.org/W2577162398",
+      "doi": null,
+      "display_name": "Independent replication for corpus 3",
+      "publication_year": 2016,
+      "publication_date": "2016-01-01",
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Example Author"
+          }
+        }
+      ],
+      "primary_location": {
+        "landing_page_url": "http://files.eric.ed.gov/fulltext/ED592716.pdf",
+        "pdf_url": "https://files.eric.ed.gov/fulltext/ED592716.pdf",
+        "source": {
+          "id": "https://openalex.org/S4306418235",
+          "display_name": "Educational Data Mining",
+          "issn_l": null,
+          "issn": null,
+          "is_oa": false,
+          "is_in_doaj": false,
+          "is_core": false,
+          "is_suspected_hijacked": false,
+          "listed_in": [],
+          "host_organization": null,
+          "host_organization_name": null,
+          "host_organization_lineage": [],
+          "host_organization_lineage_names": [],
+          "type": "conference"
+        }
+      },
+      "cited_by_count": 9,
+      "type": "conference-paper",
+      "language": "en",
+      "abstract_inverted_index": null
+    },
+    {
+      "id": "https://openalex.org/W2573414602",
+      "doi": null,
+      "display_name": "Independent replication for corpus 4",
+      "publication_year": 2016,
+      "publication_date": "2016-01-01",
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Example Author"
+          }
+        }
+      ],
+      "primary_location": {
+        "landing_page_url": "http://files.eric.ed.gov/fulltext/ED592732.pdf",
+        "pdf_url": "https://files.eric.ed.gov/fulltext/ED592732.pdf",
+        "source": {
+          "id": "https://openalex.org/S4306418235",
+          "display_name": "Educational Data Mining",
+          "issn_l": null,
+          "issn": null,
+          "is_oa": false,
+          "is_in_doaj": false,
+          "is_core": false,
+          "is_suspected_hijacked": false,
+          "listed_in": [],
+          "host_organization": null,
+          "host_organization_name": null,
+          "host_organization_lineage": [],
+          "host_organization_lineage_names": [],
+          "type": "conference"
+        }
+      },
+      "cited_by_count": 50,
+      "type": "conference-paper",
+      "language": "en",
+      "abstract_inverted_index": null
+    },
+    {
+      "id": "https://openalex.org/W2965411191",
+      "doi": null,
+      "display_name": "Independent replication for corpus 5",
+      "publication_year": 2019,
+      "publication_date": "2019-07-01",
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Example Author"
+          }
+        }
+      ],
+      "primary_location": {
+        "landing_page_url": "http://files.eric.ed.gov/fulltext/ED599204.pdf",
+        "pdf_url": "https://files.eric.ed.gov/fulltext/ED599204.pdf",
+        "source": {
+          "id": "https://openalex.org/S4306418235",
+          "display_name": "Educational Data Mining",
+          "issn_l": null,
+          "issn": null,
+          "is_oa": false,
+          "is_in_doaj": false,
+          "is_core": false,
+          "is_suspected_hijacked": false,
+          "listed_in": [],
+          "host_organization": null,
+          "host_organization_name": null,
+          "host_organization_lineage": [],
+          "host_organization_lineage_names": [],
+          "type": "conference"
+        }
+      },
+      "cited_by_count": 34,
+      "type": "conference-paper",
+      "language": "en",
+      "abstract_inverted_index": null
+    },
+    {
+      "id": "https://openalex.org/W3110531332",
+      "doi": null,
+      "display_name": "Independent replication for corpus 6",
+      "publication_year": 2020,
+      "publication_date": "2020-07-01",
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Example Author"
+          }
+        }
+      ],
+      "primary_location": {
+        "landing_page_url": "http://files.eric.ed.gov/fulltext/ED608054.pdf",
+        "pdf_url": "https://files.eric.ed.gov/fulltext/ED608054.pdf",
+        "source": {
+          "id": "https://openalex.org/S4306418235",
+          "display_name": "Educational Data Mining",
+          "issn_l": null,
+          "issn": null,
+          "is_oa": false,
+          "is_in_doaj": false,
+          "is_core": false,
+          "is_suspected_hijacked": false,
+          "listed_in": [],
+          "host_organization": null,
+          "host_organization_name": null,
+          "host_organization_lineage": [],
+          "host_organization_lineage_names": [],
+          "type": "conference"
+        }
+      },
+      "cited_by_count": 13,
+      "type": "conference-paper",
+      "language": "en",
+      "abstract_inverted_index": null
+    }
+  ],
+  "edmEricDocs": [
+    {
+      "id": "ED560588",
+      "title": "Independent replication for corpus 0",
+      "description": "In this replication study we use information retrieval to test whether a change of sampling strategy affects the result. We compare three independent samples and publish the evaluation protocol.",
+      "publicationdateyear": 2015
+    },
+    {
+      "id": "ED560903",
+      "title": "Independent replication for corpus 1",
+      "description": "In this replication study we use graph analysis to test whether a change of sampling strategy affects the result. We compare three independent samples and publish the evaluation protocol.",
+      "publicationdateyear": 2015
+    },
+    {
+      "id": "ED592684",
+      "title": "Independent replication for corpus 2",
+      "description": "In this replication study we use information retrieval to test whether a change of sampling strategy affects the result. We compare three independent samples and publish the evaluation protocol.",
+      "publicationdateyear": 2016
+    },
+    {
+      "id": "ED592716",
+      "title": "Independent replication for corpus 3",
+      "description": "In this replication study we use graph analysis to test whether a change of sampling strategy affects the result. We compare three independent samples and publish the evaluation protocol.",
+      "publicationdateyear": 2016
+    },
+    {
+      "id": "ED592732",
+      "title": "Independent replication for corpus 4",
+      "description": "In this replication study we use information retrieval to test whether a change of sampling strategy affects the result. We compare three independent samples and publish the evaluation protocol.",
+      "publicationdateyear": 2016
+    },
+    {
+      "id": "ED599204",
+      "title": "Independent replication for corpus 5",
+      "description": "In this replication study we use graph analysis to test whether a change of sampling strategy affects the result. We compare three independent samples and publish the evaluation protocol.",
+      "publicationdateyear": 2019
+    },
+    {
+      "id": "ED608054",
+      "title": "Independent replication for corpus 6",
+      "description": "In this replication study we use information retrieval to test whether a change of sampling strategy affects the result. We compare three independent samples and publish the evaluation protocol.",
+      "publicationdateyear": 2020
+    }
+  ],
+  "edmDetailHtml": {
+    "https://educationaldatamining.org/edm2022/proceedings/2022.EDM-short-papers.50/index.html": "<html><head><title>Replication Study of Document Collection 0</title></head><body><h1 class=\"AbstractHeading\"><span>ABSTRACT</span></h1><p>This experiment compares graph analysis methods across several datasets. We measure the variance of the estimates and publish the full replication protocol.</p><h2>Introduction</h2></body></html>",
+    "https://educationaldatamining.org/edm2022/proceedings/2022.EDM-posters.57/index.html": "<html><head><title>Replication Study of Document Collection 1</title></head><body><h1 class=\"AbstractHeading\"><span>ABSTRACT</span></h1><p>This experiment compares information retrieval methods across several datasets. We measure the variance of the estimates and publish the full replication protocol.</p><h2>Introduction</h2></body></html>",
+    "https://educationaldatamining.org/edm2022/proceedings/2022.EDM-posters.98/index.html": "<html><head><title>Replication Study of Document Collection 2</title></head><body><h1 class=\"AbstractHeading\"><span>ABSTRACT</span></h1><p>This experiment compares information retrieval methods across several datasets. We measure the variance of the estimates and publish the full replication protocol.</p><h2>Introduction</h2></body></html>",
+    "https://educationaldatamining.org/edm2023/proceedings/2023.EDM-posters.55/index.html": "<html><head><title>Replication Study of Document Collection 3</title></head><body><h1 class=\"AbstractHeading\"><span>ABSTRACT</span></h1><p>This experiment compares information retrieval methods across several datasets. We measure the variance of the estimates and publish the full replication protocol.</p><h2>Introduction</h2></body></html>",
+    "https://educationaldatamining.org/edm2023/proceedings/2023.EDM-short-papers.22/index.html": "<html><head><title>Replication Study of Document Collection 4</title></head><body><h1 class=\"AbstractHeading\"><span>ABSTRACT</span></h1><p>This experiment compares information retrieval, adaptive ranking methods across several datasets. We measure the variance of the estimates and publish the full replication protocol.</p><h2>Introduction</h2></body></html>",
+    "https://educationaldatamining.org/edm2024/proceedings/2024.EDM-posters.111/index.html": "<html><head><title>Replication Study of Document Collection 5</title></head><body><h1 class=\"AbstractHeading\"><span>ABSTRACT</span></h1><p>This experiment compares information retrieval methods across several datasets. We measure the variance of the estimates and publish the full replication protocol.</p><h2>Introduction</h2></body></html>",
+    "https://educationaldatamining.org/edm2024/proceedings/2024.EDM-posters.112/index.html": "<html><head><title>Replication Study of Document Collection 6</title></head><body><h1 class=\"AbstractHeading\"><span>ABSTRACT</span></h1><p>This experiment compares graph analysis, model comparison methods across several datasets. We measure the variance of the estimates and publish the full replication protocol.</p><h2>Introduction</h2></body></html>",
+    "https://educationaldatamining.org/edm2024/proceedings/2024.EDM-posters.92/index.html": "<html><head><title>Replication Study of Document Collection 7</title></head><body><h1 class=\"AbstractHeading\"><span>ABSTRACT</span></h1><p>This experiment compares information retrieval, data analysis methods across several datasets. We measure the variance of the estimates and publish the full replication protocol.</p><h2>Introduction</h2></body></html>",
+    "https://educationaldatamining.org/edm2025/proceedings/2025.EDM.long-papers.99/index.html": "<html><head><title>Replication Study of Document Collection 8</title></head><body><h1 class=\"AbstractHeading\"><span>ABSTRACT</span></h1><p>This experiment compares graph analysis methods across several datasets. We measure the variance of the estimates and publish the full replication protocol.</p><h2>Introduction</h2></body></html>",
+    "https://educationaldatamining.org/edm2025/proceedings/2025.EDM.short-papers.4/index.html": "<html><head><title>Replication Study of Document Collection 9</title></head><body><h1 class=\"AbstractHeading\"><span>ABSTRACT</span></h1><p>This experiment compares information retrieval, adaptive ranking methods across several datasets. We measure the variance of the estimates and publish the full replication protocol.</p><h2>Introduction</h2></body></html>"
+  },
+  "edmOfficialSamples": [
+    {
+      "year": 2022,
+      "title": "Replication Study of Document Collection 0",
+      "uniqueKey": "doi:10.5281/zenodo.6853169",
+      "externalUrl": "https://educationaldatamining.org/edm2022/proceedings/2022.EDM-short-papers.50/index.html",
+      "expectedDirections": [
+        "graph-analysis"
+      ],
+      "abstractLength": 156
+    },
+    {
+      "year": 2022,
+      "title": "Replication Study of Document Collection 1",
+      "uniqueKey": "doi:10.5281/zenodo.6853107",
+      "externalUrl": "https://educationaldatamining.org/edm2022/proceedings/2022.EDM-posters.57/index.html",
+      "expectedDirections": [
+        "information-retrieval"
+      ],
+      "abstractLength": 163
+    },
+    {
+      "year": 2022,
+      "title": "Replication Study of Document Collection 2",
+      "uniqueKey": "doi:10.5281/zenodo.6852974",
+      "externalUrl": "https://educationaldatamining.org/edm2022/proceedings/2022.EDM-posters.98/index.html",
+      "expectedDirections": [
+        "information-retrieval"
+      ],
+      "abstractLength": 163
+    },
+    {
+      "year": 2023,
+      "title": "Replication Study of Document Collection 3",
+      "uniqueKey": "doi:10.5281/zenodo.8115738",
+      "externalUrl": "https://educationaldatamining.org/edm2023/proceedings/2023.EDM-posters.55/index.html",
+      "expectedDirections": [
+        "information-retrieval"
+      ],
+      "abstractLength": 163
+    },
+    {
+      "year": 2023,
+      "title": "Replication Study of Document Collection 4",
+      "uniqueKey": "doi:10.5281/zenodo.8115643",
+      "externalUrl": "https://educationaldatamining.org/edm2023/proceedings/2023.EDM-short-papers.22/index.html",
+      "expectedDirections": [
+        "information-retrieval",
+        "adaptive-ranking"
+      ],
+      "abstractLength": 181
+    },
+    {
+      "year": 2024,
+      "title": "Replication Study of Document Collection 5",
+      "uniqueKey": "doi:10.5281/zenodo.12730001",
+      "externalUrl": "https://educationaldatamining.org/edm2024/proceedings/2024.EDM-posters.111/index.html",
+      "expectedDirections": [
+        "information-retrieval"
+      ],
+      "abstractLength": 163
+    },
+    {
+      "year": 2024,
+      "title": "Replication Study of Document Collection 6",
+      "uniqueKey": "doi:10.5281/zenodo.12730003",
+      "externalUrl": "https://educationaldatamining.org/edm2024/proceedings/2024.EDM-posters.112/index.html",
+      "expectedDirections": [
+        "graph-analysis",
+        "model-comparison"
+      ],
+      "abstractLength": 174
+    },
+    {
+      "year": 2024,
+      "title": "Replication Study of Document Collection 7",
+      "uniqueKey": "doi:10.5281/zenodo.12729960",
+      "externalUrl": "https://educationaldatamining.org/edm2024/proceedings/2024.EDM-posters.92/index.html",
+      "expectedDirections": [
+        "information-retrieval",
+        "data-analysis"
+      ],
+      "abstractLength": 178
+    },
+    {
+      "year": 2025,
+      "title": "Replication Study of Document Collection 8",
+      "uniqueKey": "doi:10.5281/zenodo.15870211",
+      "externalUrl": "https://educationaldatamining.org/edm2025/proceedings/2025.EDM.long-papers.99/index.html",
+      "expectedDirections": [
+        "graph-analysis"
+      ],
+      "abstractLength": 156
+    },
+    {
+      "year": 2025,
+      "title": "Replication Study of Document Collection 9",
+      "uniqueKey": "doi:10.5281/zenodo.15870292",
+      "externalUrl": "https://educationaldatamining.org/edm2025/proceedings/2025.EDM.short-papers.4/index.html",
+      "expectedDirections": [
+        "information-retrieval",
+        "adaptive-ranking"
+      ],
+      "abstractLength": 181
+    }
+  ]
+}

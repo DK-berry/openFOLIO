@@ -1,0 +1,652 @@
+.toolbarTabs {
+  flex-shrink: 0;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.container {
+  max-width: 1440px;
+  margin-inline: auto;
+  padding: 20px 24px 48px;
+  display: grid;
+  gap: 18px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.select,
+.search {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.select select {
+  max-width: min(190px, 36vw);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.search input {
+  width: min(215px, 56vw);
+  padding-block: 6px;
+  color: var(--ink);
+}
+
+.overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.overview > div,
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.overview > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 12px 15px;
+}
+
+.overview dt,
+.detailMetrics dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.overview dd {
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 620;
+  letter-spacing: -0.035em;
+}
+
+.panel h2 {
+  font-size: 15px;
+  font-weight: 650;
+  margin: 0;
+  padding: 14px 16px;
+}
+
+.panelHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 16px;
+  gap: 8px 12px;
+}
+
+.panelHeadingGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.panelCaption {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 450;
+}
+
+.updatingBadge {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-left: auto;
+}
+
+.tableScroll,
+.matrixScroll {
+  overflow: auto;
+  max-height: 410px;
+}
+
+.venueRanking {
+  --table-columns: 40px minmax(120px, 1.05fr) 50px minmax(100px, 1fr) 96px
+    minmax(120px, 1.4fr);
+  min-width: 590px;
+}
+
+.scholarRanking {
+  --table-columns: minmax(148px, 1.2fr) 68px 48px 48px 74px minmax(125px, 1fr);
+  min-width: 580px;
+}
+
+.headingRow,
+.dataRow {
+  display: grid;
+  grid-template-columns: var(--table-columns);
+  align-items: center;
+  gap: 10px;
+  padding-inline: 16px;
+}
+
+.headingRow {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 36px;
+  color: var(--muted);
+  border-block: 1px solid var(--line);
+  background: var(--surface-subtle);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.headingRow button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 0;
+  min-height: 28px;
+  justify-content: flex-start;
+  white-space: nowrap;
+}
+
+.headingRow [aria-sort="ascending"],
+.headingRow [aria-sort="descending"] {
+  color: var(--accent);
+}
+
+.dataRow {
+  min-height: 46px;
+  padding-block: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dataRow + .dataRow {
+  border-top: 1px solid var(--line);
+}
+
+.dataRow:hover {
+  background: var(--surface-subtle);
+}
+
+.dataRow > * {
+  min-width: 0;
+}
+
+.venueName,
+.trendCell,
+.distribution {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.rowAction {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  text-align: left;
+  font-weight: 650;
+}
+
+.rowAction:hover {
+  color: var(--accent);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.truncate,
+.rowAction,
+.matrixColumn,
+.matrixLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tier {
+  padding: 1px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.distribution {
+  display: grid;
+  grid-template-columns: minmax(3ch, max-content) minmax(20px, 1fr);
+  font-weight: 600;
+}
+
+.track {
+  height: 4px;
+  background: var(--tint);
+  border-radius: 5px;
+}
+
+.track > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+}
+
+.sparkline {
+  display: flex;
+  align-items: end;
+  gap: 2px;
+  min-height: 26px;
+  margin-left: 2px;
+}
+
+.sparkline > span,
+.yearBar > span:nth-child(2) {
+  background: color-mix(in srgb, var(--accent) 70%, var(--surface));
+  border-radius: 2px 2px 0 0;
+}
+
+.sparkline > span {
+  width: 5px;
+}
+
+.sparkline > span:last-child {
+  background: var(--accent);
+}
+
+.matrixScrollWrap {
+  position: relative;
+}
+
+.matrixScroll {
+  padding: 0 12px 12px;
+}
+
+.matrixScrollFadeRight {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 12px;
+  width: 30px;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  background: linear-gradient(
+    to left,
+    var(--surface) 14%,
+    color-mix(in srgb, var(--surface) 76%, transparent) 52%,
+    transparent 100%
+  );
+  box-shadow: inset -8px 0 10px -10px rgba(15, 23, 42, 0.22);
+}
+
+:global([data-theme="dark"]) .matrixScrollFadeRight {
+  box-shadow: inset -8px 0 12px -10px rgba(0, 0, 0, 0.65);
+}
+
+.matrixScrollWrap[data-can-scroll-right="true"] .matrixScrollFadeRight {
+  opacity: 1;
+}
+
+.venueMatrix,
+.scholarMatrix {
+  min-width: max-content;
+}
+
+.venueMatrix {
+  --matrix-label: minmax(86px, 1.4fr);
+  --matrix-cell: minmax(44px, 1fr);
+  width: min(100%, calc(116px + 88px * var(--column-count)));
+}
+
+.scholarMatrix {
+  --matrix-label: 166px;
+  --matrix-cell: minmax(53px, 1fr);
+  width: min(100%, calc(166px + 100px * var(--column-count)));
+}
+
+.matrixRow {
+  display: grid;
+  grid-template-columns: var(--matrix-columns);
+  align-items: stretch;
+  gap: 4px;
+  margin-bottom: 4px;
+  position: relative;
+}
+
+.matrixRow:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+}
+
+.matrixColumn,
+.heat,
+.matrixLabel {
+  display: flex;
+  align-items: center;
+  min-height: 31px;
+  font-size: 11px;
+}
+
+.matrixLabel {
+  padding: 4px 8px;
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.scholarMatrix .matrixLabel {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-right: 1px solid var(--line);
+}
+
+.scholarMatrix .matrixRow:not(:first-child) {
+  cursor: pointer;
+}
+
+.scholarMatrix .matrixRow:hover .matrixLabel {
+  background: var(--surface-subtle);
+}
+
+.matrixColumn {
+  justify-content: center;
+  color: var(--muted);
+}
+
+.person {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  width: 100%;
+}
+
+.person > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.heat {
+  justify-content: center;
+  height: 100%;
+  border-radius: 5px;
+  font-weight: 620;
+}
+
+.heat[data-heat="0"] {
+  color: var(--muted);
+  background: var(--fill);
+  cursor: default;
+}
+
+.heatEmptyDot {
+  opacity: 0.7;
+}
+
+a.heat:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+:is(.heat, .legend i)[data-heat="1"] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+:is(.heat, .legend i)[data-heat="2"] {
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+}
+:is(.heat, .legend i)[data-heat="3"] {
+  background: color-mix(in srgb, var(--accent) 32%, var(--surface));
+}
+:is(.heat, .legend i)[data-heat="4"] {
+  background: color-mix(in srgb, var(--accent) 44%, var(--surface));
+}
+:is(.heat, .legend i)[data-heat="5"] {
+  background: color-mix(in srgb, var(--accent) 58%, var(--surface));
+}
+
+:global([data-theme="dark"]) .heat[data-heat="0"] {
+  background: rgba(255, 255, 255, 0.028);
+}
+
+:global([data-theme="dark"]) .heatEmptyDot {
+  opacity: 0.35;
+}
+
+/* Dark mode heat scale: deeper blue base (#2278e0) gives crisp 18%-78% separation
+   and >= 5.0:1 contrast (5.93:1) for #ffffff text at level 5. */
+:global([data-theme="dark"]) :is(.heat, .legend i)[data-heat="1"] {
+  background: color-mix(in srgb, #2278e0 18%, var(--surface));
+}
+:global([data-theme="dark"]) :is(.heat, .legend i)[data-heat="2"] {
+  background: color-mix(in srgb, #2278e0 30%, var(--surface));
+}
+:global([data-theme="dark"]) :is(.heat, .legend i)[data-heat="3"] {
+  background: color-mix(in srgb, #2278e0 44%, var(--surface));
+}
+:global([data-theme="dark"]) :is(.heat, .legend i)[data-heat="4"] {
+  background: color-mix(in srgb, #2278e0 60%, var(--surface));
+}
+:global([data-theme="dark"]) :is(.heat, .legend i)[data-heat="5"] {
+  background: color-mix(in srgb, #2278e0 78%, var(--surface));
+}
+
+:global([data-theme="dark"]) .heat[data-heat="5"] {
+  color: #ffffff;
+}
+
+.empty {
+  color: var(--muted);
+  padding: 24px 16px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(480px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+}
+
+.drawer::backdrop {
+  background: var(--scrim-bg, #0f182a42);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.drawerInner {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.drawerHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 16px 8px 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.drawerHeader h2 {
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.drawerBody {
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  padding: 18px 22px 28px;
+  font-size: 13px;
+}
+
+.detailSubtitle {
+  font-size: 14px;
+  font-weight: 580;
+  margin-bottom: 4px;
+}
+
+.detailSection h3 {
+  font-size: 13px;
+  font-weight: 650;
+  margin-bottom: 9px;
+}
+
+.yearChart {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(26px, 1fr);
+  align-items: end;
+  gap: 3px;
+  overflow: auto;
+}
+
+.yearBar {
+  display: grid;
+  justify-items: center;
+  align-content: end;
+  gap: 4px;
+  min-height: 96px;
+  font-size: 11px;
+}
+
+.yearBar > span:nth-child(2) {
+  width: min(20px, 85%);
+}
+
+.yearBar small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.detailList li,
+.paperList li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-block: 8px;
+}
+
+.detailList .distribution {
+  width: 108px;
+}
+
+.paperList small {
+  color: var(--muted);
+}
+
+.paperList svg,
+.backfillLink svg {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.backfillLink,
+.paperList a,
+.followState {
+  color: var(--accent);
+}
+
+.followState {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.personInfo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.detailMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.detailMetrics > div {
+  border-radius: 8px;
+  background: var(--fill);
+  padding: 9px 10px;
+}
+
+.detailMetrics dd {
+  font-size: 16px;
+  font-weight: 620;
+}
+
+@media (max-width: 1120px) {
+  .scholarMatrix {
+    --matrix-label: 144px;
+    --matrix-cell: minmax(46px, 1fr);
+    width: min(100%, calc(144px + 86px * var(--column-count)));
+  }
+}
+
+@media (max-width: 760px) {
+  .container {
+    padding-inline: 12px;
+  }
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

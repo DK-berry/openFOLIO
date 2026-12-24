@@ -1,0 +1,264 @@
+:global(dialog):has(.addPaperModal) {
+  width: min(760px, 94vw);
+}
+
+.addPaperModal {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.searchPanel:not([hidden]),
+.searchForm,
+.localForm {
+  display: grid;
+  gap: 12px;
+}
+
+.query,
+.filters,
+.options,
+.manualPublication {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.filters {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 1fr);
+}
+
+.addPaperModal input,
+.addPaperModal select {
+  min-width: 0;
+  width: 100%;
+}
+
+.searchForm input {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-subtle);
+  padding: 7px 10px;
+}
+
+.searchForm input:focus {
+  border-color: var(--accent);
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.options select {
+  width: auto;
+  max-width: min(220px, 50vw);
+  text-overflow: ellipsis;
+}
+
+.results {
+  max-height: min(460px, calc(90dvh - 290px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.results:empty {
+  display: none;
+}
+
+.resultList,
+.result p {
+  margin: 0;
+}
+
+.resultList {
+  padding: 0;
+  list-style: none;
+}
+
+.result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 12px 2px;
+  border-top: 1px solid var(--line);
+}
+
+.result h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.result p,
+.abstract,
+.action,
+.notice,
+.empty,
+.error {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.result p,
+.abstract,
+.notice,
+.empty,
+.saved {
+  color: var(--muted);
+}
+
+.publication {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding-block: 3px;
+}
+
+.oaLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 5px;
+  padding: 0 6px;
+  color: var(--accent);
+  background: var(--tint);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.oaLink:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.radarBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--fill);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.updatingBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.abstract summary {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.abstract summary::before {
+  content: "▸";
+}
+
+.abstract[open] summary::before {
+  content: "▾";
+}
+
+.abstract:not([open]) summary span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.action a {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--accent);
+}
+
+.notice,
+.empty {
+  padding: 8px 2px;
+  margin: 0;
+}
+
+.empty {
+  text-align: center;
+  padding-block: 24px;
+}
+
+.error {
+  color: var(--danger);
+}
+
+.skeletons > div {
+  display: grid;
+  gap: 7px;
+  padding: 14px 2px;
+  border-top: 1px solid var(--line);
+}
+
+.skeletons span {
+  width: 55%;
+  height: 9px;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.skeletons span:nth-child(2) {
+  width: 32%;
+}
+
+.skeletons span:nth-child(3) {
+  width: 70%;
+}
+
+.manualPublication {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+}
+
+@media (max-width: 520px) {
+  .filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .filters input {
+    font-size: 12px;
+  }
+
+  .result {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}

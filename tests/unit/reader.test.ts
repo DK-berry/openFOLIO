@@ -1,0 +1,1063 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { repository } from "@/server/db";
+import { jobs } from "@/server/db/schema";
+import { saveManualPublisherSession } from "@/server/publishers/session";
+import {
+  assertPathInside,
+  deriveOaPdfCandidates,
+  deriveOaPdfUrl,
+  downloadAndParsePaperPdf,
+  extractPagesBuiltin,
+  isValidPdfBuffer,
+  PDF_ACCESS_ERROR,
+  readParsedDocument,
+  sha256Hex,
+  storeAndParsePaperPdf,
+} from "@/server/pipeline/pdf";
+import { getAiConfig } from "@/server/ai/provider";
+import { configuredStewardModel } from "@/server/ai/steward";
+import {
+  answerPaperQuestion,
+  buildBibtex,
+  buildMarkdownExport,
+  generatePaperBrief,
+} from "@/server/ai/reader";
+import {
+  DELETE as deleteImport,
+  POST as importPaper,
+} from "@/app/api/papers/import/route";
+import { POST as downloadPdfRoute } from "@/app/api/papers/[id]/download/route";
+import { GET as streamPdfRoute } from "@/app/api/papers/[id]/pdf/route";
+import {
+  GET as getBriefRoute,
+  POST as postBriefRoute,
+} from "@/app/api/papers/[id]/brief/route";
+import { POST as postQaRoute } from "@/app/api/papers/[id]/qa/route";
+import {
+  GET as getHighlightsRoute,
+  POST as postHighlightRoute,
+} from "@/app/api/papers/[id]/highlights/route";
+import {
+  DELETE as deleteHighlightRoute,
+  PATCH as patchHighlightRoute,
+} from "@/app/api/papers/[id]/highlights/[highlightId]/route";
+import {
+  GET as getNotesRoute,
+  PUT as putNotesRoute,
+} from "@/app/api/papers/[id]/notes/route";
+import { GET as exportPaperRoute } from "@/app/api/papers/[id]/export/route";
+import { paperInput } from "@/shared";
+
+/** Build a minimal, spec-valid multi-page PDF with wrapped selectable Helvetica text. */
+function buildFixturePdf(pages: string[], doi?: string): Buffer {
+  const objects: string[] = [];
+  const pageObjNums: number[] = [];
+  const fontObjNum = 3 + pages.length * 2;
+
+  const metadata = doi ? ` /Metadata ${fontObjNum + 1} 0 R` : "";
+  objects.push(
+    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R${metadata} >>\nendobj\n`,
+  );
+  objects.push(""); // placeholder for Pages object 2
+
+  for (let i = 0; i < pages.length; i++) {
+    const pageObjNum = 3 + i * 2;
+    const contentObjNum = 4 + i * 2;
+    pageObjNums.push(pageObjNum);
+
+    const words = pages[i]!.split(/\s+/);
+    const wrapped: string[] = [];
+    let current = "";
+    for (const word of words) {
+      if (current && current.length + 1 + word.length > 62) {
+        wrapped.push(current);
+        current = word;
+      } else {
+        current = current ? `${current} ${word}` : word;
+      }
+    }
+    if (current) wrapped.push(current);
+
+    const commands = wrapped.map((line, idx) => {
+      const escaped = line
+        .replace(/\\/g, "\\\\")
+        .replace(/\(/g, "\\(")
+        .replace(/\)/g, "\\)");
+      return idx === 0
+        ? `50 720 Td\n(${escaped}) Tj`
+        : `0 -22 Td\n(${escaped}) Tj`;
+    });
+    const stream = `BT\n/F1 13 Tf\n${commands.join("\n")}\nET\n`;
+
+    objects.push(
+      `${pageObjNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontObjNum} 0 R >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`,
+    );
+    objects.push(
+      `${contentObjNum} 0 obj\n<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}endstream\nendobj\n`,
+    );
+  }
+
+  objects[1] = `2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(" ")}] /Count ${pages.length} >>\nendobj\n`;
+  objects.push(
+    `${fontObjNum} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`,
+  );
+  if (doi) {
+    const xml = `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/"><prism:doi>${doi}</prism:doi></rdf:Description></rdf:RDF>`;
+    objects.push(
+      `${fontObjNum + 1} 0 obj\n<< /Type /Metadata /Subtype /XML /Length ${Buffer.byteLength(xml)} >>\nstream\n${xml}\nendstream\nendobj\n`,
+    );
+  }
+
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, "latin1"));
+    pdf += obj;
+  }
+  const xrefPos = Buffer.byteLength(pdf, "latin1");
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += "0000000000 65535 f \n";
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += `${String(offsets[i]!).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
+}
+
+const samplePdf = buildFixturePdf([
+  "Index Construction under AI Interventions. We disentangle retrieval latency from indexing costs via controlled experiments.",
+  "Experiments and Ablations. Cross-domain evaluation results confirm that index size and document length predict retrieval latency on multilingual text collections.",
+]);
+
+let tempDataDir = "";
+
+beforeAll(() => {
+  process.env.FOLIO_DB_PATH = ":memory:";
+  tempDataDir = mkdtempSync(join(tmpdir(), "folio-reader-unit-"));
+  process.env.FOLIO_DATA_DIR = tempDataDir;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  process.env.FOLIO_DB_PATH = ":memory:";
+  process.env.FOLIO_DATA_DIR = tempDataDir;
+});
+
+afterAll(() => {
+  if (tempDataDir) {
+    rmSync(tempDataDir, { recursive: true, force: true });
+  }
+});
+
+function jsonReq(url: string, body: unknown, method = "POST") {
+  return new Request(url, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+it("validates PDF buffers, extracts page-indexed text, and blocks path traversal", () => {
+  expect(isValidPdfBuffer(samplePdf)).toBe(true);
+  expect(isValidPdfBuffer(Buffer.from("<html>not a pdf</html>"))).toBe(false);
+  expect(isValidPdfBuffer(Buffer.from("<html>Download %PDF-1.4</html>"))).toBe(false);
+  expect(sha256Hex(samplePdf)).toMatch(/^[0-9a-f]{64}$/);
+
+  const pages = extractPagesBuiltin(samplePdf);
+  expect(pages).toHaveLength(2);
+  expect(pages[0]!.page).toBe(1);
+  expect(pages[0]!.text).toContain("Index Construction");
+  expect(pages[1]!.page).toBe(2);
+  expect(pages[1]!.text).toContain("Cross-domain evaluation");
+
+  expect(() => assertPathInside(tempDataDir, join(tempDataDir, "../etc/passwd"))).toThrow();
+});
+
+it("downloads OA PDF with SHA-256 verification and records failures cleanly", async () => {
+  const repo = repository();
+  const created = repo.addPaper(
+    paperInput.parse({
+      uniqueKey: "arxiv:2601.00001",
+      title: "Model Calibration on Synthetic Data",
+      authors: ["Sample Author One", "Sample Author Two"],
+      abstract: "We model retrieval performance under AI assistance.",
+      publishedAt: "2026-03-01",
+      arxivId: "2601.00001",
+      externalUrl: "https://arxiv.org/abs/2601.00001",
+      oaPdfUrl: "https://example.org/disentangle.pdf",
+    }),
+  );
+
+  const okFetch = vi.fn().mockResolvedValue(
+    new Response(new Uint8Array(samplePdf), {
+      status: 200,
+      headers: { "content-type": "application/pdf" },
+    }),
+  );
+
+  const { paper: ready, parsed } = await downloadAndParsePaperPdf(
+    repo,
+    created.id,
+    { fetchImpl: okFetch },
+  );
+
+  expect(ready.pdfStatus).toBe("ready");
+  expect(ready.metadata.pdfSha256).toBe(sha256Hex(samplePdf));
+  expect(parsed.pageCount).toBe(2);
+  expect(readParsedDocument(ready)?.pages[1]?.text).toContain("Cross-domain evaluation");
+
+  const failFetch = vi.fn().mockResolvedValue(
+    new Response("Forbidden", { status: 403 }),
+  );
+  await expect(
+    downloadAndParsePaperPdf(repo, created.id, { fetchImpl: failFetch }),
+  ).rejects.toThrow("HTTP 403");
+  expect(repo.getPaper(created.id)?.pdfStatus).toBe("ready");
+});
+
+it("derives arXiv PDF URLs from abs links, falls back across candidates, and reports HTML paywalls in plain Chinese", async () => {
+  expect(
+    deriveOaPdfUrl({
+      oaPdfUrl: "https://arxiv.org/abs/2503.12345v2",
+      arxivId: null,
+      externalUrl: "https://arxiv.org/abs/2503.12345v2",
+    }),
+  ).toBe("https://arxiv.org/pdf/2503.12345v2.pdf");
+
+  expect(
+    deriveOaPdfUrl({
+      oaPdfUrl: null,
+      arxivId: null,
+      externalUrl: "https://arxiv.org/abs/2504.54321",
+    }),
+  ).toBe("https://arxiv.org/pdf/2504.54321.pdf");
+
+  expect(
+    deriveOaPdfCandidates({
+      oaPdfUrl: "https://publisher.example.org/paywalled.pdf",
+      arxivId: "arXiv:2504.99999",
+      externalUrl: "https://publisher.example.org/article",
+    }),
+  ).toEqual([
+    "https://publisher.example.org/paywalled.pdf",
+    "https://arxiv.org/pdf/2504.99999.pdf",
+  ]);
+
+  const repo = repository();
+
+  // Case 1: oaPdfUrl returns HTML paywall, automatically falls back to arXiv PDF URL derived from externalUrl
+  const fallbackPaper = repo.addPaper(
+    paperInput.parse({
+      uniqueKey: "arxiv:2603.11111",
+      title: "ArXiv Fallback Verification Paper",
+      authors: ["Lin Mei"],
+      externalUrl: "https://arxiv.org/abs/2603.11111",
+      oaPdfUrl: "https://publisher.example.org/article/2603.11111",
+    }),
+  );
+
+  const fallbackFetch = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      new Response("<!DOCTYPE html><html><body>Sign in to read</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+    )
+    .mockResolvedValueOnce(
+      new Response(new Uint8Array(samplePdf), {
+        status: 200,
+        headers: { "content-type": "application/pdf" },
+      }),
+    );
+
+  const recovered = await downloadAndParsePaperPdf(repo, fallbackPaper.id, {
+    fetchImpl: fallbackFetch,
+  });
+  expect(recovered.paper.pdfStatus).toBe("ready");
+  expect(fallbackFetch).toHaveBeenCalledTimes(2);
+  expect(fallbackFetch.mock.calls[0]?.[0]).toBe(
+    "https://publisher.example.org/article/2603.11111",
+  );
+  expect(fallbackFetch.mock.calls[1]?.[0]).toBe(
+    "https://arxiv.org/pdf/2603.11111.pdf",
+  );
+  expect(fallbackFetch.mock.calls[1]?.[1]).toMatchObject({
+    redirect: "manual",
+    headers: expect.objectContaining({
+      Accept: "application/pdf,*/*;q=0.8",
+    }),
+  });
+
+  // Case 2: Publisher HTML paywall without arXiv fallback returns friendly Chinese error
+  const paywalledPaper = repo.addPaper(
+    paperInput.parse({
+      uniqueKey: "doi:10.1000/paywall-only",
+      title: "Paywalled Journal Article",
+      authors: ["Chen Bo"],
+      doi: "10.1000/paywall-only",
+      externalUrl: "https://journal.example.org/doi/10.1000/paywall-only",
+      oaPdfUrl: "https://journal.example.org/pdf/10.1000/paywall-only",
+    }),
+  );
+
+  const htmlPaywallFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    new Response("<!DOCTYPE html><html><body>Institutional login required</body></html>", {
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8" },
+    }),
+  );
+
+  await expect(
+    downloadAndParsePaperPdf(repo, paywalledPaper.id, {
+      fetchImpl: htmlPaywallFetch,
+    }),
+  ).rejects.toThrow(PDF_ACCESS_ERROR);
+
+  const failedPaper = repo.getPaper(paywalledPaper.id);
+  expect(failedPaper?.pdfStatus).toBe("failed");
+  expect(failedPaper?.metadata.pdfError).toBe(PDF_ACCESS_ERROR);
+  expect(PDF_ACCESS_ERROR).toContain("无法判断访问权限");
+});
+
+it("generates offline and mocked LLM briefs, transfer lenses, and page-cited Q&A", async () => {
+  vi.stubEnv("AI_API_KEY", "");
+  vi.stubEnv("DEEPSEEK_API_KEY", "");
+
+  const repo = repository();
+  const created = repo.addPaper(
+    paperInput.parse({
+      uniqueKey: "doi:10.1000/replication-genai",
+      title: "Diffusion Cognitive Structure Generation and Dynamic Causal Inference",
+      authors: ["Alice Chen", "Bob Lin"],
+      abstract:
+        "We combine cognitive structure generation with causal intervention analysis to separate retrieval quality from ranking quality.",
+      publishedAt: "2026-04-12",
+      doi: "10.1000/replication-genai",
+      externalUrl: "https://doi.org/10.1000/replication-genai",
+    }),
+  );
+
+  const { paper: ready, parsed } = await storeAndParsePaperPdf(
+    repo,
+    created.id,
+    samplePdf,
+  );
+
+  const offlineBrief = await generatePaperBrief({
+    paper: ready,
+    parsed,
+    profile: repo.profile(),
+    useLlm: false,
+  });
+
+  expect(offlineBrief.mode).toBe("offline");
+  expect(offlineBrief.briefMd).toContain("## 一句话结论");
+  expect(offlineBrief.briefMd).toContain("## 精读建议");
+  expect(offlineBrief.briefMd).toMatch(/\[p\.\d+\]/);
+  expect(offlineBrief.transferMd).toContain("迁移锚点");
+  expect(offlineBrief.transferMd).toContain("边界条件与验证实验");
+
+  const offlineQa = await answerPaperQuestion({
+    paper: ready,
+    parsed,
+    profile: repo.profile(),
+    question: "Cross-domain evaluation ablations show what?",
+    useLlm: false,
+  });
+
+  expect(offlineQa.mode).toBe("offline");
+  expect(offlineQa.citations.length).toBeGreaterThan(0);
+  expect(offlineQa.citations[0]!.page).toBe(2);
+  expect(offlineQa.answer).toContain("[p.2]");
+
+  // Mocked LLM brief + Q&A
+  vi.stubEnv("AI_API_KEY", "test-key");
+  vi.stubEnv("AI_BASE_URL", "https://llm.example.org/v1");
+  vi.stubEnv("AI_MODEL_STRONG", "deepseek-reasoner");
+
+  const mockFetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                oneLiner: "【已证实】该研究解耦了 索引容量与检索表现 [p.1]。",
+                contributions: ["提出动态因果质量评估框架 [p.1]"],
+                methodology: "通过索引状态与排序状态双通道建模检索延迟 [p.2]。",
+                evidenceAndGaps: "需在独立验证集上进一步核验 [p.2]。",
+                readingAdvice: "建议精读第 1 页问题定义与第 2 页消融实验 [p.1]。",
+                transferAnchors: ["可比较重复观测的一致性 [p.1]"],
+                computableTransferPlan: "将跨域测试约束纳入序贯介入模型 [p.2]。",
+                validationExperiment: "在合成样本上验证同一测量协议 [p.2]。",
+              }),
+            },
+          },
+        ],
+        usage: { total_tokens: 120 },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                answer: "【已证实】第 2 页消融实验表明索引大小与文档长度可预测检索延迟 [p.2]。",
+                citations: [
+                  {
+                    page: 2,
+                    quote: "Cross-domain evaluation results confirm that index size and document length predict retrieval latency",
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+        usage: { total_tokens: 64 },
+      }),
+    );
+
+  vi.stubGlobal("fetch", mockFetch);
+
+  const llmBrief = await generatePaperBrief({
+    paper: ready,
+    parsed,
+    profile: repo.profile(),
+  });
+  expect(llmBrief.mode).toBe("llm");
+  expect(llmBrief.tokens).toBe(120);
+  expect(JSON.parse(mockFetch.mock.calls[0]![1].body).model).toBe(
+    "deepseek-reasoner",
+  );
+
+  const llmQa = await answerPaperQuestion({
+    paper: ready,
+    parsed,
+    profile: repo.profile(),
+    question: "消融实验的结论是什么？",
+    selectedText: "Cross-domain evaluation results",
+    selectedPage: 2,
+  });
+  expect(llmQa.mode).toBe("llm");
+  expect(llmQa.citations[0]!.page).toBe(2);
+
+  // Export builders
+  const bib = buildBibtex(ready);
+  expect(bib).toContain("@article{");
+  expect(bib).toContain("doi = {10.1000/replication-genai}");
+
+  const md = buildMarkdownExport({
+    paper: { ...ready, briefMd: llmBrief.briefMd, transferMd: llmBrief.transferMd },
+    highlights: [],
+    note: null,
+  });
+  expect(md).toContain("## AI 读前简报");
+  expect(md).toContain("## 研究迁移与验证");
+});
+
+it("accepts extra LLM keys, longer strings, and string page numbers in brief and Q&A", async () => {
+  vi.stubEnv("AI_API_KEY", "test-key");
+  vi.stubEnv("AI_BASE_URL", "https://llm.example.org/v1");
+  vi.stubEnv("AI_MODEL_STRONG", "deepseek-reasoner");
+
+  const repo = repository();
+  const created = repo.addPaper(
+    paperInput.parse({
+      uniqueKey: "doi:10.1000/resilient-llm",
+      title: "Resilient LLM Parsing for Paper Briefs",
+      authors: ["Sample Author One"],
+      abstract: "We test robust extraction against overly verbose model output.",
+      publishedAt: "2026-12-15",
+      doi: "10.1000/resilient-llm",
+      externalUrl: "https://doi.org/10.1000/resilient-llm",
+    }),
+  );
+  const { paper: ready, parsed } = await storeAndParsePaperPdf(
+    repo,
+    created.id,
+    samplePdf,
+  );
+
+  const contributions = Array.from(
+    { length: 8 },
+    (_, index) => `贡献${index + 1}：` + "贡".repeat(650),
+  );
+  const transferAnchors = Array.from(
+    { length: 8 },
+    (_, index) => `锚点${index + 1}：` + "锚".repeat(650),
+  );
+  const mockFetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                oneLiner: "结".repeat(900),
+                contributions,
+                methodology: "方".repeat(3500),
+                evidenceAndGaps: "证".repeat(3400),
+                readingAdvice: "读".repeat(1600),
+                transferAnchors,
+                computableTransferPlan: "计".repeat(3600),
+                validationExperiment: "验".repeat(3500),
+                unexpectedExtra: { nested: true },
+              }),
+            },
+          },
+        ],
+        usage: { total_tokens: 321 },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                answer: "答".repeat(6000),
+                citations: Array.from({ length: 8 }, (_, index) => ({
+                  page: index % 2 === 0 ? "2" : "0",
+                  quote: `quote-${index} ` + "x".repeat(500),
+                  extraField: "ignored",
+                })),
+                unexpectedExtra: true,
+              }),
+            },
+          },
+        ],
+        usage: { total_tokens: 77 },
+      }),
+    );
+  vi.stubGlobal("fetch", mockFetch);
+
+  const brief = await generatePaperBrief({
+    paper: ready,
+    parsed,
+    profile: repo.profile(),
+  });
+  expect(brief.mode).toBe("llm");
+  expect(brief.tokens).toBe(321);
+  expect(brief.briefMd).toContain("结".repeat(800));
+  expect(brief.briefMd).not.toContain("结".repeat(801));
+  expect(brief.briefMd).toContain("- 贡献1：");
+  expect(brief.briefMd).toContain("- 贡献5：");
+  expect(brief.briefMd).not.toContain("贡献6：");
+  expect(brief.briefMd).toContain("方".repeat(3000));
+  expect(brief.briefMd).not.toContain("方".repeat(3001));
+  expect(brief.transferMd).toContain("- 锚点1：");
+  expect(brief.transferMd).toContain("- 锚点4：");
+  expect(brief.transferMd).not.toContain("锚点5：");
+  expect(brief.transferMd).toContain("计".repeat(3000));
+  expect(brief.transferMd).not.toContain("计".repeat(3001));
+
+  const qa = await answerPaperQuestion({
+    paper: ready,
+    parsed,
+    profile: repo.profile(),
+    question: "What do the ablations show?",
+    selectedText: "Cross-domain evaluation results",
+    selectedPage: 2,
+  });
+  expect(qa.mode).toBe("llm");
+  expect(qa.tokens).toBe(77);
+  expect(qa.answer).toHaveLength(5000);
+  expect(qa.citations).toHaveLength(6);
+  expect(qa.citations[0]!.page).toBe(2);
+  expect(qa.citations[1]!.page).toBe(1);
+  expect(qa.citations[0]!.quote.length).toBeLessThanOrEqual(300);
+});
+
+it("downloads a DOI-only Elsevier radar item using matched Crossref metadata", async () => {
+  const { POST: addRadar } = await import("@/app/api/radar/route");
+  const { POST: triage } = await import("@/app/api/radar/[id]/triage/route");
+  const title = "A Verified Example of Institutional Access";
+  const doi = "10.1016/j.example.2026.1234";
+  const pii = "S1234567890123456";
+  const created = await addRadar(
+    jsonReq("http://localhost/api/radar", {
+      uniqueKey: `doi:${doi}`,
+      title,
+      doi,
+      authors: [],
+      externalUrl: `https://doi.org/${doi}`,
+    }),
+  );
+  expect(created.status).toBe(201);
+  const item = await created.json();
+  const saved = await triage(
+    jsonReq("http://localhost/triage", { action: "save" }),
+    { params: Promise.resolve({ id: item.id }) },
+  );
+  const { paper } = await saved.json();
+  vi.stubEnv("FOLIO_DISABLE_LLM", "1");
+  await saveManualPublisherSession("elsevier", {
+    cookieHeader: "sid=fixture-only",
+  });
+  const pdf = buildFixturePdf([title, "Methods and findings."], doi);
+  const fetched: Array<{
+    host: string;
+    path: string;
+    sentCredentials: boolean;
+  }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, options: RequestInit) => {
+      const target = new URL(url);
+      fetched.push({
+        host: target.hostname,
+        path: target.pathname,
+        sentCredentials: new Headers(options.headers).has("cookie"),
+      });
+      if (target.hostname === "api.crossref.org")
+        return Response.json({
+          message: { DOI: doi, "alternative-id": [pii] },
+        });
+      if (target.hostname === "www.sciencedirect.com") {
+        if (!new Headers(options.headers).has("cookie"))
+          return new Response(null, { status: 403 });
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location:
+              "https://pdf.sciencedirectassets.com/file.pdf?ticket=fixture-only",
+          },
+        });
+      }
+      if (target.hostname === "pdf.sciencedirectassets.com")
+        return new Response(new Uint8Array(pdf), {
+          headers: { "content-type": "application/pdf" },
+        });
+      throw new Error("unexpected target");
+    }),
+  );
+  const result = await downloadPdfRoute(
+    jsonReq("http://localhost/download", {}),
+    { params: Promise.resolve({ id: paper.id }) },
+  );
+  expect(result.status).toBe(200);
+  expect((await result.json()).pageCount).toBe(2);
+  expect(fetched).toEqual([
+    {
+      host: "api.crossref.org",
+      path: `/works/${encodeURIComponent(doi)}`,
+      sentCredentials: false,
+    },
+    {
+      host: "www.sciencedirect.com",
+      path: `/science/article/pii/${pii}/pdfft`,
+      sentCredentials: true,
+    },
+    {
+      host: "pdf.sciencedirectassets.com",
+      path: "/file.pdf",
+      sentCredentials: false,
+    },
+  ]);
+  const entry = repository()
+    .db.select()
+    .from(jobs)
+    .all()
+    .find((job) => job.payload.paperId === paper.id);
+  expect(entry).toMatchObject({
+    status: "succeeded",
+    payload: {
+      elsevier: {
+        metadata: "crossref",
+        httpStatus: 200,
+        source: "publisher_asset",
+        browser: "not_attempted",
+        identity: "doi",
+      },
+    },
+  });
+  expect(JSON.stringify(entry)).not.toContain("fixture-only");
+});
+
+it.each([
+  "missing PII",
+  "wrong DOI",
+  "outside redirect",
+  "HTML challenge",
+  "wrong paper",
+])(
+  "does not publish an Elsevier DOI-only download with %s",
+  async (scenario) => {
+    const title = "Another Institutional Research Article";
+    const doi = `10.1016/j.example.${scenario.toLowerCase().replaceAll(" ", "-")}`;
+    const pii = "S1234567890123456";
+    const repo = repository();
+    const created = repo.addPaper(
+      paperInput.parse({
+        uniqueKey: `doi:${doi}`,
+        title,
+        doi,
+        authors: [],
+        externalUrl: `https://doi.org/${doi}`,
+      }),
+    );
+    const original =
+      scenario === "wrong paper"
+        ? (
+            await storeAndParsePaperPdf(
+              repo,
+              created.id,
+              buildFixturePdf([title], doi),
+            )
+          ).paper
+        : created;
+    const targets: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const { hostname } = new URL(url);
+        targets.push(hostname);
+        if (hostname === "api.crossref.org") {
+          return Response.json({
+            message: {
+              DOI: scenario === "wrong DOI" ? "10.1016/j.example.another" : doi,
+              resource: {
+                primary: {
+                  URL: `https://${scenario === "missing PII" ? "linkinghub.elsevier.com.example.test" : "linkinghub.elsevier.com"}/retrieve/pii/${pii}`,
+                },
+              },
+            },
+          });
+        }
+        expect(hostname).toBe("www.sciencedirect.com");
+        if (scenario === "outside redirect")
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: "https://example.test/download?private=value",
+            },
+          });
+        if (scenario === "HTML challenge")
+          return new Response("<html>Verify you are human</html>", {
+            headers: { "content-type": "text/html" },
+          });
+        return new Response(
+          new Uint8Array(
+            buildFixturePdf([title], "10.1016/j.example.unrelated"),
+          ),
+          { headers: { "content-type": "application/pdf" } },
+        );
+      }),
+    );
+    const context = { params: Promise.resolve({ id: created.id }) };
+    const result = await downloadPdfRoute(
+      jsonReq("http://localhost/download", {}),
+      context,
+    );
+    expect(result.status).toBe(400);
+    const metadataOnly = ["missing PII", "wrong DOI"].includes(scenario);
+    expect(targets).toEqual(
+      metadataOnly
+        ? ["api.crossref.org"]
+        : ["api.crossref.org", "www.sciencedirect.com"],
+    );
+    const actual = repo.getPaper(created.id);
+    expect(actual?.pdfPath).toBe(original.pdfPath);
+    expect(actual?.metadata.pdfSha256).toBe(original.metadata.pdfSha256);
+    expect(actual?.pdfStatus).toBe(original.pdfPath ? "ready" : "failed");
+    const job = repo.db
+      .select()
+      .from(jobs)
+      .all()
+      .find((entry) => entry.payload.paperId === created.id);
+    expect(job).toMatchObject({
+      status: "failed",
+      payload: {
+        elsevier: {
+          metadata:
+            scenario === "missing PII"
+              ? "missing_pii"
+              : scenario === "wrong DOI"
+                ? "doi_mismatch"
+                : "crossref",
+          browser: "not_attempted",
+          ...(scenario === "outside redirect"
+            ? { httpStatus: 302, redirectRejected: true }
+            : {}),
+          ...(scenario === "wrong paper" ? { identity: "rejected" } : {}),
+        },
+      },
+    });
+    expect(JSON.stringify(job)).not.toContain("private=value");
+  },
+);
+
+it("attaches a matching browser download and preserves it on invalid or unrelated uploads", async () => {
+  const title =
+    "Portable Metadata Indexes for Reproducible Archive Searches";
+  const doi = "10.5555/example.2026.0002";
+  const { paper } = await (
+    await importPaper(
+      jsonReq("http://localhost/api/papers/import", {
+        title,
+        doi,
+        lookupRemote: false,
+      }),
+    )
+  ).json();
+  const url = `http://localhost/api/papers/${paper.id}`;
+  const context = { params: Promise.resolve({ id: paper.id }) };
+  vi.stubEnv("MINERU_API_URL", "https://parser.example.test/");
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const attach = (bytes: Buffer) => {
+    const body = new FormData();
+    body.append("file", new File([new Uint8Array(bytes)], "download.pdf"));
+    body.append("source", "browser");
+    return downloadPdfRoute(
+      new Request(`${url}/download`, { method: "POST", body }),
+      context,
+    );
+  };
+  const pdf = buildFixturePdf([title, "Abstract. A sample archive study."]);
+  const success = await attach(pdf);
+  expect(success.status).toBe(200);
+  expect((await success.json()).paper.metadata.pdfBrowserMatch).toBe("title");
+
+  for (const wrong of [
+    Buffer.from("<html>Institutional access required</html>"),
+    Buffer.from("%PDF-1.4\nNot a PDF"),
+    buildFixturePdf([
+      `Another Article. Abstract: a work that cites ${title} and doi:${doi}.`,
+    ]),
+    buildFixturePdf([title], "10.1000/another-article"),
+  ]) {
+    expect((await attach(wrong)).status).toBe(400);
+  }
+  const saved = await streamPdfRoute(new Request(`${url}/pdf`), context);
+  expect(sha256Hex(new Uint8Array(await saved.arrayBuffer()))).toBe(
+    sha256Hex(pdf),
+  );
+  const doiMatch = await attach(
+    buildFixturePdf(
+      ["Accepted manuscript with a different title layout."],
+      doi,
+    ),
+  );
+  expect(doiMatch.status).toBe(200);
+  expect((await doiMatch.json()).paper.metadata.pdfBrowserMatch).toBe("doi");
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("runs the full vertical slice across import, pdf stream, brief, qa, highlights, notes, and export routes", async () => {
+  vi.stubEnv("AI_API_KEY", "");
+  vi.stubEnv("DEEPSEEK_API_KEY", "");
+
+  // 1. JSON manual import (offline, no remote lookup)
+  const importedJsonRes = await importPaper(
+    jsonReq("http://localhost/api/papers/import", {
+      identifier: "2602.12345",
+      title: "Process Reward Models for Learner Feedback",
+      authors: ["Zhang Wei"],
+      lookupRemote: false,
+    }),
+  );
+  expect(importedJsonRes.status).toBe(201);
+  const importedJson = await importedJsonRes.json();
+  expect(importedJson.paper.arxivId).toBe("2602.12345");
+  const paperId: string = importedJson.paper.id;
+  const ctx = { params: Promise.resolve({ id: paperId }) };
+
+  // 2. Upload local PDF to existing paper via /download multipart
+  const uploadForm = new FormData();
+  uploadForm.append(
+    "file",
+    new File([new Uint8Array(samplePdf)], "prm-learner.pdf", {
+      type: "application/pdf",
+    }),
+  );
+  const uploadRes = await downloadPdfRoute(
+    new Request(`http://localhost/api/papers/${paperId}/download`, {
+      method: "POST",
+      body: uploadForm,
+    }),
+    ctx,
+  );
+  expect(uploadRes.status).toBe(200);
+  const uploaded = await uploadRes.json();
+  expect(uploaded.pageCount).toBe(2);
+  expect(uploaded.paper.pdfStatus).toBe("ready");
+
+  // 3. Stream PDF
+  const pdfRes = await streamPdfRoute(
+    new Request(`http://localhost/api/papers/${paperId}/pdf`),
+    ctx,
+  );
+  expect(pdfRes.status).toBe(200);
+  expect(pdfRes.headers.get("content-type")).toBe("application/pdf");
+  const streamedBytes = Buffer.from(await pdfRes.arrayBuffer());
+  expect(sha256Hex(streamedBytes)).toBe(sha256Hex(samplePdf));
+
+  // 4. Generate & persist brief
+  const briefRes = await postBriefRoute(
+    jsonReq(`http://localhost/api/papers/${paperId}/brief`, {
+      force: true,
+      useLlm: false,
+    }),
+    ctx,
+  );
+  expect(briefRes.status).toBe(200);
+  const briefData = await briefRes.json();
+  expect(briefData.briefMd).toContain("## 一句话结论");
+  expect(briefData.transferMd).toContain("## 迁移锚点");
+
+  const cachedBriefRes = await getBriefRoute(
+    new Request(`http://localhost/api/papers/${paperId}/brief`),
+    ctx,
+  );
+  expect((await cachedBriefRes.json()).briefMd).toBe(briefData.briefMd);
+
+  // 5. Q&A with citations
+  const qaRes = await postQaRoute(
+    jsonReq(`http://localhost/api/papers/${paperId}/qa`, {
+      question: "What do cross-domain evaluation experiments show?",
+      useLlm: false,
+    }),
+    ctx,
+  );
+  expect(qaRes.status).toBe(200);
+  const qaData = await qaRes.json();
+  expect(qaData.citations[0].page).toBe(2);
+
+  // 6. Highlights CRUD
+  const hlCreateRes = await postHighlightRoute(
+    jsonReq(`http://localhost/api/papers/${paperId}/highlights`, {
+      page: 1,
+      rects: [{ x: 10, y: 20, width: 45, height: 4 }],
+      text: "Index Construction under AI Interventions",
+      color: "#facc15",
+      annotation: "直接关联主线一",
+    }),
+    ctx,
+  );
+  expect(hlCreateRes.status).toBe(201);
+  const createdHl = await hlCreateRes.json();
+
+  const hlListRes = await getHighlightsRoute(
+    new Request(`http://localhost/api/papers/${paperId}/highlights`),
+    ctx,
+  );
+  expect(await hlListRes.json()).toHaveLength(1);
+
+  const hlCtx = {
+    params: Promise.resolve({ id: paperId, highlightId: createdHl.id }),
+  };
+  const hlPatchRes = await patchHighlightRoute(
+    jsonReq(
+      `http://localhost/api/papers/${paperId}/highlights/${createdHl.id}`,
+      { annotation: "补充：需做跨域测试对照" },
+      "PATCH",
+    ),
+    hlCtx,
+  );
+  expect((await hlPatchRes.json()).annotation).toBe("补充：需做跨域测试对照");
+
+  // 7. Notes PUT & GET
+  const notePutRes = await putNotesRoute(
+    jsonReq(
+      `http://localhost/api/papers/${paperId}/notes`,
+      { markdown: "# 精读总结\n\n- 关键发现：质量评估需要延迟测试。" },
+      "PUT",
+    ),
+    ctx,
+  );
+  expect(notePutRes.status).toBe(200);
+  const noteGetRes = await getNotesRoute(
+    new Request(`http://localhost/api/papers/${paperId}/notes`),
+    ctx,
+  );
+  expect((await noteGetRes.json()).note.markdown).toContain("质量评估需要延迟测试");
+
+  // 8. Export Markdown & BibTeX
+  const mdRes = await exportPaperRoute(
+    new Request(`http://localhost/api/papers/${paperId}/export?format=md`),
+    ctx,
+  );
+  expect(mdRes.status).toBe(200);
+  expect(mdRes.headers.get("content-type")).toContain("text/markdown");
+  const mdBody = await mdRes.text();
+  expect(mdBody).toContain("Process Reward Models for Learner Feedback");
+  expect(mdBody).toContain("补充：需做跨域测试对照");
+  expect(mdBody).toContain("质量评估需要延迟测试");
+
+  const bibRes = await exportPaperRoute(
+    new Request(`http://localhost/api/papers/${paperId}/export?format=bib`),
+    ctx,
+  );
+  expect(bibRes.status).toBe(200);
+  expect(bibRes.headers.get("content-type")).toContain("application/x-bibtex");
+  const bibBody = await bibRes.text();
+  expect(bibBody).toContain("eprint = {2602.12345}");
+
+  // 9. Delete highlight & cleanup imported paper
+  const hlDelRes = await deleteHighlightRoute(
+    new Request(
+      `http://localhost/api/papers/${paperId}/highlights/${createdHl.id}`,
+      { method: "DELETE" },
+    ),
+    hlCtx,
+  );
+  expect(hlDelRes.status).toBe(200);
+
+  const cleanupRes = await deleteImport(
+    new Request(`http://localhost/api/papers/import?id=${paperId}`, {
+      method: "DELETE",
+    }),
+  );
+  expect(cleanupRes.status).toBe(200);
+});
+
+it("disables all live LLM calls when FOLIO_DISABLE_LLM=1 even if API keys are set", async () => {
+  const repo = repository();
+  const storedPaper = repo.addPaper(
+    paperInput.parse({
+      uniqueKey: "doi:10.1000/disable-llm-check",
+      title: "Testing Offline Determinism with FOLIO_DISABLE_LLM",
+      authors: ["Sample Author One"],
+      abstract: "Delayed transfer reveals independent capability.",
+      externalUrl: "https://example.org/disable-llm",
+    }),
+  );
+
+  vi.stubEnv("FOLIO_DISABLE_LLM", "1");
+  vi.stubEnv("AI_API_KEY", "test-test");
+  vi.stubEnv("DEEPSEEK_API_KEY", "test-deepseek-test");
+  vi.stubEnv("CI", "");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("FOLIO_DB_PATH", "/tmp/folio-test.db");
+
+  expect(getAiConfig().apiKey).toBeUndefined();
+  expect(configuredStewardModel()).toBeNull();
+
+  const mockFetch = vi.fn();
+  vi.stubGlobal("fetch", mockFetch);
+
+  const brief = await generatePaperBrief({
+    paper: storedPaper,
+    parsed: null,
+    useLlm: true,
+  });
+  expect(brief.mode).toBe("offline");
+
+  const qa = await answerPaperQuestion({
+    paper: storedPaper,
+    parsed: null,
+    question: "What does delayed transfer reveal?",
+    useLlm: true,
+  });
+  expect(qa.mode).toBe("offline");
+  expect(mockFetch).not.toHaveBeenCalled();
+});

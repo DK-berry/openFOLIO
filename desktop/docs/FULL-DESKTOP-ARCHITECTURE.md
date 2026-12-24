@@ -1,0 +1,80 @@
+# openFOLIO 0.6.0 全引擎桌面架构
+
+## 运行路径
+
+桌面端使用 Tauri 启动内置的 Node.js 引擎，在独立的数据目录中管理本地文库。应用不会自动打开或迁移其他文库。
+
+```text
+Tauri 2 主进程 ── stdin/stdout 管道 ── Node boot.cjs → standalone server.js
+  │                    │                           │
+  ├─系统代理            └─ Keychain / Credential Manager
+  ├─进程组或 Job Object                            ├─ SQLite / PDF / 备份
+  └─系统 WebView ─── 认证的 127.0.0.1 随机端口 ────┼─ 公开元数据、调度与同步
+                                                  └─ 官方 CLI / API / Ollama
+```
+
+1. Rust 通过 127.0.0.1:0 选择端口，拒绝 3210，以系统随机源生成每次启动独立的 256 位 OPENFOLIO_SESSION_TOKEN。窗口先显示包内启动页。释放临时端口后才启动内置 Node，只有管道收到该子进程的绑定通知才开始认证健康检查。若绑定失败则停止进入工作区。
+2. Node 从白名单环境和私有管道取得配置。boot.cjs 在加载 Next 前安装 HTTP 请求保护，校验 Host、Origin、会话和扩展权限。Rust 直连检查 GET /api/health，成功后窗口在专用启动页以一次性交换取得 HttpOnly 同源会话。凭据不进入 URL、localStorage、命令行或构建文件。WebView 不开放系统命令。外部 HTTP(S) 链接由系统处理，本地阅读器在工作区打开。
+3. 根目录 src/instrumentation.ts 启动数据库、任务队列、定时巡检、热点、下载桥和备份。数据库执行 src/server/db/migrations 与 drizzle 的迁移及原有增量初始化。默认目录为 macOS 的 ~/Library/Application Support/openFOLIO 和 Windows 的 %APPDATA%\\openFOLIO。OPENFOLIO_DATA_DIR 仅接受绝对路径。使用新目录会创建 app.db，附件与设置也随目录隔离。
+4. macOS 在独立进程组中启动 Node。壳退出或被 SIGKILL 时，监护管道关闭并清理整个组。Windows 在发送启动配置前将 Node 加入带 KILL_ON_JOB_CLOSE 的 Job Object。Node 也在控制管道 EOF 时退出。推理 CLI 继承生命周期，显式发起的官方登录终端由用户控制。
+5. macOS 读取 scutil 的静态 HTTPS/HTTP 代理。Windows 优先读用户 Internet Settings，再读 WinHTTP。系统未提供时尝试 HTTPS_PROXY。设置可指定无凭据 HTTP(S) 地址、direct 或自动模式，重启生效。引擎与 CLI 获得 HTTP_PROXY、HTTPS_PROXY、ALL_PROXY 和 NO_PROXY=127.0.0.1,localhost,::1。Node 使用 NODE_USE_ENV_PROXY，健康检查显式禁用代理。暂不解析 PAC 脚本。
+
+## 功能与入口
+
+| 界面 | 引擎功能 |
+| --- | --- |
+| /triage、/backfill | 双模式待审阅、新入库优先、负反馈和历史补档 |
+| /library、/reader/[id] | 八列表格、分组、星级、联网检索、PDF.js、笔记和 AI 精读 |
+| /pulse | 破茧一文、热点和新闻 |
+| /venues、/directions | 追踪刊会、覆盖审计、研究兴趣、CCF 校准的截稿和放榜日历、ICS |
+| /insights、/scholars | 同一学术洞察组件、学者图谱与刊会交叉统计 |
+| /settings | 账号、模型、代理、下载桥、扩展、同步健康和加密备份 |
+| 全局助手 | Steward 流式对话、工具和确认流程 |
+
+下载目录默认取用户 Downloads。新桌面文库默认关闭监听，可在设置启用只读监听，导入后原文件保留。扩展使用独立短期配对码。需要出版商授权的网页仍由用户自行登录。0.6 的新手入口设在空待审阅队列和刊会覆盖页，后续视觉工作可直接复用 [IPC 契约](IPC-CONTRACT.md)。
+
+## 模型与隐私
+
+初始为 API 模式，未配置可离线使用。桌面模式覆盖精读、评分、中文看点、热点、破茧一文、推荐与 Steward 使用的共享模型解析。API 模式保留原引擎聊天与精读的独立默认值。Ollama 使用回环 OpenAI 兼容接口。账号模式在空临时目录执行厂商 CLI，提示词经 stdin 传递。Antigravity 使用独立服务、沙箱、禁用斜杠命令和 stream-json。Codex 使用只读、临时会话、忽略项目和用户规则并关闭外部工具。CLI 的输出粒度取决于厂商，Codex 可按完整消息返回。官方 CLI 自行管理账号和自身数据。不要向云端模型提交未获授权的内容。
+
+桌面模式下，API Key 连同允许的 Base URL 存入服务 org.openfolio.desktop.engine.v1 的系统凭据条目。ai-models.json 仅写入非秘密配置，目标变化时清除旧绑定。保存失败不降级为明文。独立 Web 开发模式保留社区版行为，请勿用其管理桌面凭据。备份使用独立的随机系统凭据，凭据库不可用时拒绝明文降级。请保留原系统凭据，跨设备恢复仍需安全转移备份密钥。
+
+## 开发与构建
+
+要求官方 Node 24 LTS、npm、Rust stable、macOS arm64 的 Xcode 命令行工具或 Windows x64 的 MSVC、SDK 和 WebView2。请在对应架构的干净检出上原生构建。仓库根部只允许示例环境文件。常规单测使用模拟网络，执行测试前清除外部代理环境变量。
+
+```sh
+npm ci
+npm run typecheck
+npm run lint
+npm test
+cd desktop
+npm ci
+npm run typecheck
+npm run lint
+npm run build
+npm test
+cd src-tauri
+cargo fmt --check
+cargo test --release --locked
+cargo clippy --release --all-targets --locked -- -D warnings
+```
+
+desktop/build.mjs 通过 engine-files.mjs 统一 Windows 和 POSIX 分隔符，仅从 Next standalone 复制运行时入口、依赖及服务端产物，排除项目源码、追踪清单、构建记录与 source map，再补入静态资源、扩展、两套迁移、预置目录、当前平台 Node 和匹配的 better-sqlite3 二进制。Turbopack 的符号链接转为相对模块入口，移除绝对构建路径。无草稿模式且 Server Function 清单为空，打包时移除框架生成的闲置密钥。如果引入 Server Function，构建会停止，要求先处理密钥生命周期。打包前由实际运行时打开内存 SQLite。desktop/src-tauri/engine 为生成目录，不进 Git。
+
+在 desktop 目录执行 bash package-mac.sh 制作并验证 DMG，在 Windows 执行 npm run tauri build -- --bundles nsis --ci。推送到 `main` 或推送 `v*` 标签时自动触发[双平台打包工作流](RELEASE-SIGNING.md)，也可在 Actions 中手动运行。Windows 的 WebView2 缺失时安装器可能需要联网。未签名或临时签名制品未完成公开分发验收。
+
+## 复测与证据
+
+- desktop/test/engine.mjs 用临时数据和模拟凭据管道启动内置 Node。检查未授权访问、同源交换、防重放、扩展权限、模型保存与清除、SSE 及手动追踪。仅在明确授权的机器上设置 OF_LIVE=1 运行，会通过官方账号发送合成请求。不得在 CI 使用真实账号。
+- desktop/test/smoke.mjs 接收应用主程序路径，在独立空库执行首次启动、重启和强制结束。OPENFOLIO_SMOKE 仅与数据目录覆盖同时使用，跳过真实凭据和调度器。WebView 实际载入七页、检查工作区和设置控件，监视 HTTP 5xx，并检查壳与 Node PID 消失。Windows 无密钥验证与受保护打包共用 test/install-windows.ps1，在安装目录复查引擎文件，按每轮独立 WebView2 配置目录与进程父子关系采集就绪时的 WorkingSetSize，分别记录壳、Node、WebView2、全树及各 PID 的字节数。总和会重复计入共享页，属于单点采样。退出后最多等待 15 秒，已知后代或相同配置目录的 WebView2 仍存活则失败。
+
+## 恢复与回滚
+
+1. 新设备先通过系统工具迁移凭据服务 org.openfolio.desktop.engine.v1 的 backup 项。迁移能力依系统而异。原凭据丢失时不能恢复，验证前保留原机和文库。
+2. 在设置选择原备份位置并保存，选择加密快照。校验在本机完成，生成独立 restored-* 目录。只有认证、清单摘要、附件和 SQLite 完整性全部通过后才原子写入 active-library。每次恢复前请备份当前库，并记下已有的 active-library 内容。
+3. 完全退出并重新启动，核对笔记、附件和剪藏。下载监听默认关闭。原目录及旧恢复副本保留。需要回滚时退出，恢复上一次 active-library 文件，或移走它回到最初文库。不要在运行中改动 app.db。
+
+## 打包核对
+
+OPENFOLIO_NODE_BINARY 可指定官方 Node 24 LTS 可执行文件。未指定时按当前运行时、nvm 和 Homebrew 检查。构建日志记录版本和 SHA-256。系统架构、许可原文及原生 SQLite 必须匹配。运行 npx playwright install chromium --only-shell 后，在 desktop 设置 OF_BROWSER=1 运行 npm test 可验证精简后引擎的 SSR、深色模式、剪藏、PDF 和 404。打包审计应比较 app 文件总字节和 DMG 实际字节，核对 NOTICES 与 SBOM。

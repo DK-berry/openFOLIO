@@ -1,0 +1,511 @@
+.root {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--panel);
+  padding: 12px 20px 24px;
+}
+
+.inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Legend & Summary Bar */
+.legendBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 13px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.directionPills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dirPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dirPill:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 20%, var(--line));
+}
+
+.dirPill[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+  font-weight: 600;
+}
+
+.dirCount {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.metaLegend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.metaLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.haloSwatch {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 68%, transparent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.haloSwatch::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.savedSwatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--emerald);
+  background: var(--emerald-tint);
+}
+
+/* Warm Apple Editorial SVG Canvas */
+.stage {
+  position: relative;
+  width: 100%;
+  border-radius: 20px;
+  background: light-dark(
+    linear-gradient(180deg, #fffdf9 0%, #fcfbf7 100%),
+    linear-gradient(180deg, var(--surface) 0%, var(--panel) 100%)
+  );
+  border: 1px solid var(--line);
+  box-shadow: var(--card-specular), var(--shadow-card);
+  overflow: hidden;
+}
+
+.svg {
+  width: 100%;
+  height: auto;
+  min-height: 260px;
+  max-height: min(368px, calc(100dvh - 300px));
+  display: block;
+  user-select: none;
+}
+
+.densityBar {
+  fill: light-dark(rgba(15, 23, 42, 0.032), rgba(255, 255, 255, 0.04));
+  pointer-events: none;
+}
+
+.densityBarInteractive {
+  fill: light-dark(rgba(15, 23, 42, 0.036), rgba(255, 255, 255, 0.048));
+  cursor: pointer;
+  transition: fill 0.14s ease;
+}
+
+.densityBarInteractive:hover {
+  fill: light-dark(rgba(0, 102, 204, 0.085), rgba(88, 166, 255, 0.12));
+}
+
+.columnCount {
+  fill: var(--muted);
+  font-size: 10.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+
+.columnCountInteractive {
+  fill: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: fill 0.14s ease;
+}
+
+.columnCountInteractive:hover {
+  fill: var(--accent);
+}
+
+.axisTickInteractive {
+  fill: var(--muted);
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: fill 0.14s ease;
+}
+
+.axisTickInteractive:hover {
+  fill: var(--accent);
+}
+
+.chartCaption {
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.gridLine {
+  stroke: light-dark(rgba(15, 23, 42, 0.07), rgba(255, 255, 255, 0.08));
+  stroke-width: 1;
+}
+
+.gridLineDashed {
+  stroke: light-dark(rgba(15, 23, 42, 0.06), rgba(255, 255, 255, 0.07));
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.milestoneBand {
+  fill: light-dark(rgba(0, 113, 227, 0.055), rgba(98, 172, 255, 0.08));
+}
+
+.milestoneLine {
+  stroke: color-mix(in srgb, var(--accent) 42%, transparent);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.milestonePill {
+  fill: var(--tint);
+  stroke: color-mix(in srgb, var(--accent) 32%, transparent);
+  stroke-width: 1;
+}
+
+.milestoneLabel {
+  fill: var(--accent);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.axisTick {
+  fill: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.axisTickStrong {
+  fill: var(--ink);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.axisTitle {
+  fill: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.nodeGroup {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.nodeGroup:focus {
+  outline: none;
+}
+
+.nodeHalo {
+  fill: color-mix(in srgb, var(--accent) 18%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 62%, transparent);
+  stroke-width: 1.5;
+}
+
+.nodeSelectedRing {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.nodeSavedRing {
+  fill: none;
+  stroke: var(--emerald);
+  stroke-width: 1.8;
+}
+
+.nodeDot {
+  stroke: light-dark(#ffffff, #161920);
+  stroke-width: 1.25;
+  transition:
+    r 0.14s ease,
+    opacity 0.14s ease,
+    fill 0.14s ease;
+}
+
+.nodeDotAccent {
+  fill: var(--accent);
+}
+
+.nodeDotNeutral {
+  fill: light-dark(#8b95a5, #667085);
+}
+
+/* Floating Apple Tooltip */
+.tooltip {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  width: 300px;
+  max-width: calc(100% - 24px);
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: var(--drawer);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tooltipTitle {
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.38;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tooltipMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tooltipVenue {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.tooltipAuthor {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Bottom Sleek Preview Card */
+.previewCard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 10px 28px -22px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  animation: previewFadeIn 0.16s ease-out;
+}
+
+@keyframes previewFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.previewTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.previewBadges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.venueBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.tierBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--indigo-tint);
+  color: var(--indigo);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.metaPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.followedBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.savedBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--emerald-tint);
+  color: var(--emerald);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.previewTitle {
+  font-size: 16.5px;
+  font-weight: 650;
+  line-height: 1.38;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.previewAuthors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.previewAuthorItem {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.previewAuthorName {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.previewTldr {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.previewAbstract {
+  font-size: 13px;
+  line-height: 1.65;
+  color: color-mix(in srgb, var(--ink) 86%, var(--muted));
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.previewActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+@media (max-width: 759px) {
+  .root {
+    padding: 10px 12px 28px;
+  }
+  .previewCard {
+    padding: 14px 15px;
+  }
+  .svg {
+    min-height: 280px;
+  }
+}

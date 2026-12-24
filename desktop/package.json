@@ -1,0 +1,30 @@
+{
+  "name": "openfolio-desktop",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "lint": "biome check test icons.mjs notices.mjs engine-files.mjs build.mjs boot.cjs",
+    "tauri": "tauri",
+    "test": "node test/engine.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "icons": "node icons.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@tauri-apps/cli": "2.13.1",
+    "sharp": "0.35.6",
+    "spdx-license-list": "6.12.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DK-berry/openFOLIO.git",
+    "directory": "desktop"
+  },
+  "homepage": "https://github.com/DK-berry/openFOLIO",
+  "bugs": {
+    "url": "https://github.com/DK-berry/openFOLIO/issues"
+  }
+}

@@ -1,0 +1,378 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(windows)]
+mod job;
+mod proxy;
+
+use serde_json::{json, Value};
+use std::{
+    env, fs,
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{webview::NewWindowResponse, Manager, RunEvent, WebviewWindowBuilder};
+
+const BUILD: &str = env!("OPENFOLIO_BUILD");
+const KEYS: [&str; 4] = ["openai", "gemini", "deepseek", "backup"];
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+struct Engine {
+    child: Child,
+    #[cfg(unix)]
+    guard: Option<Child>,
+    #[cfg(windows)]
+    _job: job::Tree,
+}
+impl Drop for Engine {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(mut guard) = self.guard.take() {
+            drop(guard.stdin.take());
+            let _ = guard.wait();
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+fn random() -> String {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).expect("OS randomness unavailable");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn key(id: &str) -> keyring::Result<keyring::Entry> {
+    keyring::Entry::new("org.openfolio.desktop.engine.v1", id)
+}
+fn save_key(id: &str, data: &Value) -> bool {
+    if !KEYS[..3].contains(&id) {
+        return false;
+    }
+    let Ok(entry) = key(id) else { return false };
+    if data.is_null() {
+        matches!(
+            entry.delete_credential(),
+            Ok(()) | Err(keyring::Error::NoEntry)
+        )
+    } else {
+        entry.set_password(&data.to_string()).is_ok()
+    }
+}
+fn credentials(test: bool) -> Value {
+    let mut map = json!({});
+    if test {
+        return map;
+    }
+    for id in KEYS {
+        let Ok(entry) = key(id) else { continue };
+        match entry.get_password() {
+            Ok(raw) => map[id] = serde_json::from_str(&raw).unwrap_or(Value::Null),
+            Err(keyring::Error::NoEntry) if id == "backup" => {
+                let secret = json!(random());
+                if entry.set_password(&secret.to_string()).is_ok() {
+                    map[id] = secret
+                }
+            }
+            _ => {}
+        }
+    }
+    map
+}
+fn active_library(root: &std::path::Path) -> Result<PathBuf> {
+    let id = match fs::read_to_string(root.join("active-library")) {
+        Ok(id) => id,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(root.to_owned()),
+        Err(e) => return Err(e.into()),
+    };
+    let suffix = id.strip_prefix("restored-").ok_or("Invalid library")?;
+    if suffix.len() != 36 || !suffix.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-') {
+        return Err("Invalid library".into());
+    }
+    let path = root.join(id);
+    if !path.symlink_metadata()?.is_dir() || !path.join("app.db").symlink_metadata()?.is_file() {
+        return Err("Missing restored library".into());
+    }
+    Ok(path)
+}
+fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> Result<Engine> {
+    let root = app.path().resource_dir()?.join("engine");
+    let data = env::var_os("OPENFOLIO_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or(app.path().config_dir()?.join("openFOLIO"));
+    if !data.is_absolute() {
+        return Err("Absolute data path required".into());
+    }
+    fs::create_dir_all(&data)?;
+    let library_root = data;
+    let data = active_library(&library_root)?;
+    let test =
+        env::var_os("OPENFOLIO_DATA_DIR").is_some() && env::var_os("OPENFOLIO_SMOKE").is_some();
+    let mut cmd = Command::new(root.join(if cfg!(windows) { "node.exe" } else { "node" }));
+    cmd.arg("boot.cjs")
+        .env_clear()
+        .current_dir(&root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for name in [
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramData",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "LANG",
+        "PATH",
+        "OPENFOLIO_UPDATE_REPO",
+        "OneDrive",
+        "OneDriveCommercial",
+        "OneDriveConsumer",
+    ] {
+        if let Some(value) = env::var_os(name) {
+            cmd.env(name, value);
+        }
+    }
+    proxy::apply(&mut cmd, &data);
+    cmd.env("OPENFOLIO_LIBRARY_ROOT", &library_root)
+        .env("FOLIO_DATA_DIR", &data)
+        .env("PORT", port.to_string())
+        .env("HOSTNAME", "127.0.0.1")
+        .env("NEXT_TELEMETRY_DISABLED", "1")
+        .env("FOLIO_ENABLE_SCHEDULES", "1")
+        .env("OPENFOLIO_BUILD", BUILD);
+    if test {
+        cmd.env("OPENFOLIO_SMOKE", "1")
+            .env("FOLIO_DISABLE_SCHEDULERS", "1");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = cmd.spawn()?;
+    let mut input = child.stdin.take().unwrap();
+    let output = child.stdout.take().unwrap();
+    #[cfg(windows)]
+    let job = job::Tree::new(&child).inspect_err(|_| {
+        let _ = child.kill();
+        let _ = child.wait();
+    })?;
+    let engine = Engine {
+        child,
+        #[cfg(unix)]
+        guard: None,
+        #[cfg(windows)]
+        _job: job,
+    };
+    #[cfg(unix)]
+    let mut engine = engine;
+    // EOF survives SIGKILL of the GUI. Only this parent holds the write end.
+    #[cfg(unix)]
+    {
+        engine.guard = Some(
+            Command::new("/bin/sh")
+                .env_clear()
+                .args([
+                    "-c",
+                    r#"read -r unused; kill -KILL -- "-$1""#,
+                    "watch",
+                    &engine.child.id().to_string(),
+                ])
+                .stdin(Stdio::piped())
+                .spawn()?,
+        );
+    }
+    let handle = app.clone();
+    thread::spawn(move || {
+        let keys = credentials(test);
+        if writeln!(
+            input,
+            "{}",
+            json!({"OPENFOLIO_SESSION_TOKEN":token,"keys":keys})
+        )
+        .is_err()
+        {
+            return;
+        }
+        drop(keys);
+        let mut startup = Some(token);
+        let origin = format!("http://127.0.0.1:{port}");
+        for line in BufReader::new(output)
+            .lines()
+            .map_while(std::result::Result::ok)
+        {
+            let Some(raw) = line.strip_prefix("OF:") else {
+                continue;
+            };
+            let Ok(msg) = serde_json::from_str::<Value>(raw) else {
+                continue;
+            };
+            match msg["op"].as_str() {
+                Some("listening") => {
+                    let Some(token) = startup.take() else { break };
+                    let Ok(client) = reqwest::blocking::Client::builder()
+                        .no_proxy()
+                        .timeout(Duration::from_secs(12))
+                        .build()
+                    else {
+                        break;
+                    };
+                    if !client
+                        .get(format!("{origin}/api/health"))
+                        .bearer_auth(&token)
+                        .send()
+                        .is_ok_and(|r| r.status().is_success())
+                    {
+                        break;
+                    }
+                    if test {
+                        let ready = json!({"ms":started.elapsed().as_millis(),"port":port,"pid":msg["pid"],"proxy":msg["proxy"]});
+                        let _ =
+                            fs::write(data.join("ready.tmp"), ready.to_string()).and_then(|()| {
+                                fs::rename(data.join("ready.tmp"), data.join("ready.json"))
+                            });
+                    }
+                    if let Some(win) = handle.get_webview_window("main") {
+                        let _ = win.navigate(format!("{origin}/_launch").parse().unwrap());
+                    }
+                }
+                Some("vault") => {
+                    let ok =
+                        !test && save_key(msg["id"].as_str().unwrap_or_default(), &msg["value"]);
+                    if writeln!(input, "{}", json!({"seq":msg["seq"],"ok":ok})).is_err() {
+                        break;
+                    }
+                }
+                Some("done") if test => {
+                    handle.exit(0);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if let Some(win) = handle.get_webview_window("main") {
+            let _ =
+                win.eval("document.body.textContent='本地引擎无法启动，请重新打开 openFOLIO。'");
+        }
+    });
+    Ok(engine)
+}
+fn external(url: &tauri::Url) {
+    if !matches!(url.scheme(), "https" | "http") || url.host_str() == Some("127.0.0.1") {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let mut cmd = Command::new("/usr/bin/open");
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = Command::new("rundll32.exe");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    let _ = cmd.arg(url.as_str()).spawn();
+}
+fn setup(app: &mut tauri::App, started: Instant) -> Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    assert_ne!(port, 3210);
+    let origin = format!("http://127.0.0.1:{port}");
+    let token = random();
+    let init = format!(
+        r#"if(location.href==='{origin}/_launch')fetch('/_session',{{method:'POST',headers:{{Authorization:'Bearer {token}'}}}}).then(r=>{{if(r.ok)location.replace('/triage')}})"#
+    );
+    let smoke =
+        env::var_os("OPENFOLIO_DATA_DIR").is_some() && env::var_os("OPENFOLIO_SMOKE").is_some();
+    let handle = app.handle().clone();
+    WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+        .initialization_script(init)
+        .initialization_script(if smoke { include_str!("smoke.js") } else { "" })
+        .on_navigation(move |url| {
+            if url.origin().ascii_serialization() == origin
+                || matches!(url.scheme(), "tauri" | "about")
+                || url.host_str() == Some("tauri.localhost")
+            {
+                return true;
+            }
+            external(url);
+            false
+        })
+        .on_new_window(move |url, _| {
+            if url.host_str() == Some("127.0.0.1")
+                && url.port() == Some(port)
+                && url.scheme() == "http"
+            {
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.navigate(url);
+                }
+            } else {
+                external(&url);
+            }
+            NewWindowResponse::Deny
+        })
+        .build()?;
+    drop(listener);
+    let engine = start(app.handle(), port, token, started)?;
+    app.manage(Mutex::new(Some(engine)));
+    Ok(())
+}
+fn main() {
+    let started = Instant::now();
+    let app = tauri::Builder::default()
+        .setup(move |app| setup(app, started))
+        .build(tauri::generate_context!())
+        .expect("Desktop initialization failed");
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            handle
+                .state::<Mutex<Option<Engine>>>()
+                .lock()
+                .unwrap()
+                .take();
+        }
+    });
+}
+#[test]
+fn distinct_sessions() {
+    assert_ne!(random(), random());
+    assert_eq!(random().len(), 64)
+}
+
+#[test]
+fn disposable_vault_round_trip() {
+    let id = random();
+    let entry = keyring::Entry::new("org.openfolio.desktop.test", &id).unwrap();
+    let value = random();
+    entry.set_password(&value).unwrap();
+    let restored = entry.get_password();
+    entry.delete_credential().unwrap();
+    assert!(restored.is_ok_and(|text| text == value));
+    assert!(matches!(entry.get_password(), Err(keyring::Error::NoEntry)));
+}
+
+#[test]
+fn restored_library_is_selected_only_with_a_local_database() {
+    let root = std::env::temp_dir().join(random());
+    fs::create_dir(&root).unwrap();
+    assert_eq!(active_library(&root).unwrap(), root);
+    let marker = root.join("active-library");
+    fs::write(&marker, "../invalid").unwrap();
+    assert!(active_library(&root).is_err());
+    let id = "restored-00000000-0000-4000-8000-000000000000";
+    fs::write(&marker, id).unwrap();
+    let restored = root.join(id);
+    fs::create_dir(&restored).unwrap();
+    assert!(active_library(&root).is_err());
+    fs::write(restored.join("app.db"), []).unwrap();
+    assert_eq!(active_library(&root).unwrap(), restored);
+    fs::remove_dir_all(&root).unwrap();
+}

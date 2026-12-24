@@ -1,0 +1,160 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import {
+	containsBuildPath,
+	normalized,
+	runtimePath,
+	stagedPath,
+} from "../engine-files.mjs";
+import { descendants, measureTree } from "./windows-tree.mjs";
+
+test("standalone filter rejects checkout and build products with either separator", () => {
+	for (const path of [
+		".next/server/app/api/route.js.nft.json",
+		".next/next-server.js.nft.json",
+		".next/trace",
+		".next/diagnostics/build-diagnostics.json",
+		".next/cache/stats.json",
+		"src/app/layout.tsx",
+		"src/server/backup/index.ts",
+		"desktop/src-tauri/target/release/app.exe",
+		"tests/e2e/reader.spec.ts",
+		"test-results/screenshot.png",
+		".next/server/pages/x.js.map",
+		"node_modules/pkg/a.d.ts",
+		"node_modules/pkg/obj.tsbuildinfo",
+		"node_modules/better-sqlite3/build/config.gypi",
+		"node_modules/better-sqlite3/build/binding.sln",
+		"node_modules/better-sqlite3/build/better_sqlite3.vcxproj",
+		"node_modules/better-sqlite3/build/test_extension.vcxproj.filters",
+		"node_modules/better-sqlite3/build/Release/obj/addon.recipe",
+		"node_modules/better-sqlite3/build/Release/obj/addon.lastbuildstate",
+		"node_modules/better-sqlite3/build/Release/obj/addon.tlog/Cl.items.tlog",
+		"node_modules/better-sqlite3/build/Release/better_sqlite3.node",
+		"node_modules/better-sqlite3/deps/sqlite3/sqlite3.c",
+		".github/workflows/ci.yml",
+		"node_modules/typescript/lib/typescript.js",
+		"node_modules/@next/swc-win32-x64-msvc/next-swc.win32-x64-msvc.node",
+	]) {
+		for (const file of [path, path.replaceAll("/", "\\")]) {
+			assert.equal(runtimePath(file), false, file);
+			assert.equal(stagedPath(file), false, file);
+		}
+	}
+	for (const file of [
+		".next/server/app/api/route.js",
+		".next/static/chunks/a.js",
+		"node_modules/better-sqlite3/prebuilds/win32-x64.node",
+		"node_modules/better-sqlite3/lib/binding.js",
+		"node_modules/better-sqlite3/LICENSE",
+		"node_modules/playwright-core/lib/coreBundle.js",
+		"drizzle/meta/_journal.json",
+		"src/server/db/migrations/0000_foundation.sql",
+		"node.exe",
+	]) {
+		assert(stagedPath(file.replaceAll("/", "\\")), file);
+	}
+	assert.equal(
+		normalized(JSON.stringify("D:\\a\\repo\\repo")),
+		'"d:/a/repo/repo"',
+	);
+});
+test("Windows working sets include nested WebViews, exclude other profiles and retain late descendants", () => {
+	const row = (pid, parent, name = "msedgewebview2.exe", owned = false) => ({
+		pid,
+		parent,
+		name,
+		owned,
+		bytes: pid * 100,
+	});
+	const ids = new Set([1]);
+	const sample = descendants(
+		[
+			row(4, 3),
+			row(7, 5),
+			row(3, 1),
+			row(2, 1, "node.exe"),
+			row(1, 0, "openfolio.exe"),
+		],
+		ids,
+	);
+	const measured = measureTree(sample, 1, 2);
+	assert.equal(measured.treeBytes, 1000);
+	assert.equal(measured.webView2Count, 2);
+	assert.equal(measured.webView2Bytes, 700);
+	assert.throws(() =>
+		measureTree([row(1, 0, "openfolio.exe"), row(2, 1, "node.exe")], 1, 2),
+	);
+	assert.deepEqual(
+		descendants([row(6, 4), row(8, 0, undefined, true), row(7, 5)], ids).map(
+			(p) => p.pid,
+		),
+		[6, 8],
+	);
+	assert.deepEqual(descendants([row(7, 5)], ids), []);
+});
+
+test("CI build paths are rejected without flagging PostCSS regex literals", () => {
+	const root = "D:\\a\\example\\example";
+	const css = readFileSync(
+		new URL(
+			"../../node_modules/next/dist/compiled/postcss-preset-env/index.cjs",
+			import.meta.url,
+		),
+		"utf8",
+	);
+	assert.equal(containsBuildPath(css, root), false);
+	assert.equal(
+		containsBuildPath("match:/a/sx/},(_=>{if(/ie/.test(_))", root),
+		false,
+	);
+	for (const text of [
+		root,
+		JSON.stringify(`${root}\\.next`),
+		"file:///D:/a/Other/Repo/server.js",
+		"C:\\Users\\runneradmin\\work",
+		"panicC:\\Users\\runneradmin\\.cargo\\registry\\src",
+		"/Users/example/project/file",
+	]) {
+		assert(containsBuildPath(text, "/Users/example/project"), text);
+	}
+	assert(containsBuildPath(css + JSON.stringify(root), root));
+});
+
+test("desktop version agrees across package locks, shell, API and About", () => {
+	const file = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+	const version = JSON.parse(file("../../package.json")).version;
+	for (const path of [
+		"../package.json",
+		"../src-tauri/tauri.conf.json",
+		"../package-lock.json",
+		"../../package-lock.json",
+	]) {
+		const pkg = JSON.parse(file(path));
+		assert.equal(pkg.version, version, path);
+		if (pkg.packages) assert.equal(pkg.packages[""].version, version, path);
+	}
+	assert.equal(
+		file("../src-tauri/Cargo.toml").match(/^version = "([^"]+)"/m)?.[1],
+		version,
+	);
+	assert.equal(
+		file("../src-tauri/Cargo.lock").match(
+			/name = "openfolio"\r?\nversion = "([^"]+)"/,
+		)?.[1],
+		version,
+	);
+	assert.equal(
+		file("../../src/app/api/desktop/route.ts").match(
+			/DESKTOP_VERSION = "([^"]+)"/,
+		)?.[1],
+		version,
+	);
+	assert.equal(
+		file("../../src/components/settings/desktop.tsx").match(
+			/versionText = .*\?\? "([^"]+)"/,
+		)?.[1],
+		version,
+	);
+});

@@ -1,0 +1,66 @@
+name: Validate openFOLIO
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+      - run: npm ci && npm ci --prefix desktop
+      - run: npm audit && npm audit --prefix desktop
+      - run: npm run typecheck && npm run lint && npm test
+      - run: npm run typecheck --prefix desktop && npm run lint --prefix desktop
+      - run: node --test desktop/test/release.test.mjs
+      - run: npm run build --prefix desktop
+      - run: npx playwright install chromium --only-shell
+      - run: OF_BROWSER=1 npm test --prefix desktop
+      - name: Verify Rust and audit the lockfile
+        working-directory: desktop/src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --release --all-targets --locked -- -D warnings
+          cargo test --release --locked
+          cargo install cargo-audit --locked --version 0.23.0
+          cargo audit
+
+  windows-smoke:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      OPENFOLIO_BUILD: ${{ github.sha }}
+      RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/workspace
+    defaults:
+      run:
+        working-directory: desktop
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+      - run: npm ci --prefix .. && npm ci
+      - run: node --test test/release.test.mjs
+      - name: Build unsigned NSIS without signing credentials
+        run: ./test/build-windows.ps1
+      - name: Inspect installed files, sample process trees and check shutdown
+        run: ./test/install-windows.ps1

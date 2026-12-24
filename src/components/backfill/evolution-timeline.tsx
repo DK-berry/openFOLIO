@@ -1,0 +1,1180 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import useSWR, { useSWRConfig } from "swr";
+import { z } from "zod";
+import {
+  Archive,
+  ArrowUpRight,
+  Bookmark,
+  BookmarkCheck,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  LoaderCircle,
+  X,
+} from "lucide-react";
+import {
+  PAPER_COUNT_URL,
+  authorProfile,
+  harvestedScholar,
+  id,
+  radarItem,
+  radarList,
+  type Direction,
+  type Venue,
+} from "@/shared";
+import { RADAR_BACKFILL_COUNT } from "@/shared/radar-feed-contract";
+import { formatVenueTierLabel } from "@/shared/venue-badge";
+import { formatHttpErrorMessage, request } from "../api";
+import { useScholarDrawer } from "../scholars/scholar-context";
+import { cleanAcademicTitle } from "../triage/editorial-abstract";
+import { formatVenueWithYear } from "../triage/publication";
+import { Empty, LoadError, Loading, useToast } from "../ui/feedback";
+import {
+  buildEvolutionTimelineLayout,
+  citationsToTimelineY,
+  columnIndexToX,
+  formatCompactCount,
+  parseBackfillTimelinePayload,
+  parseTimelineDate,
+  resolveTimelineAxisMode,
+  type ParsedTimelinePayload,
+  TIMELINE_CITATION_TICKS,
+  TIMELINE_PAD_BOTTOM,
+  TIMELINE_PAD_LEFT,
+  TIMELINE_PAD_RIGHT,
+  TIMELINE_PAD_TOP,
+  TIMELINE_PLOT_H,
+  TIMELINE_PLOT_W,
+  TIMELINE_SVG_H,
+  TIMELINE_SVG_W,
+} from "./evolution-timeline-layout";
+import styles from "./evolution-timeline.module.css";
+
+const triageResultSchema = z.object({
+  item: radarItem,
+  undoPaperId: id.optional(),
+  addedScholars: z.array(harvestedScholar).optional(),
+});
+
+export const timelineItemSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  venueId: z.string().nullable().optional().default(null),
+  venueAbbr: z.string().nullable().optional().default(null),
+  rawVenue: z.string().nullable().optional().default(null),
+  venueTier: z.string().nullable().optional().default(null),
+  publishedAt: z.string().nullable().optional().default(null),
+  publicationDate: z.string().nullable().optional().default(null),
+  citationCount: z.number().nullable().optional().default(null),
+  entryScore: z.number().nullable().optional().default(null),
+  aiScore: z.number().nullable().optional().default(null),
+  triageStatus: z.string().optional().default("new"),
+  classic: z.boolean().optional().default(false),
+  matchedDirectionIds: z.array(z.string()).optional().default([]),
+  matchedScholarIds: z.array(z.string()).optional().default([]),
+  authors: z.array(z.string()).optional().default([]),
+  authorProfiles: z.array(authorProfile).optional().default([]),
+  aiTldr: z.string().nullable().optional().default(null),
+  abstract: z.string().nullable().optional().default(null),
+  externalUrl: z.string().nullable().optional().default(null),
+});
+
+export type TimelineRadarItem = z.infer<typeof timelineItemSchema>;
+
+export async function fetchBackfillTimelinePayload(
+  timelineUrl: string,
+  fallbackRadarUrl: string,
+): Promise<ParsedTimelinePayload<TimelineRadarItem>> {
+  const response = await fetch(timelineUrl);
+  if (response.status === 404) {
+    const fallbackItems = await request(fallbackRadarUrl, radarList);
+    return {
+      mode: "legacy",
+      items: fallbackItems.map((item) => timelineItemSchema.parse(item)),
+      totalItems: null,
+      directionCounts: null,
+      columnStats: null,
+    };
+  }
+  const raw = await response.text();
+  let parsedJson: unknown;
+  let hasJson = false;
+  if (raw.trim()) {
+    try {
+      parsedJson = JSON.parse(raw) as unknown;
+      hasJson = true;
+    } catch {
+      hasJson = false;
+    }
+  }
+  if (!response.ok) {
+    throw new Error(
+      formatHttpErrorMessage(response.status, hasJson ? parsedJson : undefined),
+    );
+  }
+  if (!hasJson) {
+    throw new Error(
+      `服务端返回了无效响应（HTTP ${response.status}），请稍后重试`,
+    );
+  }
+  return parseBackfillTimelinePayload(parsedJson, (item) =>
+    timelineItemSchema.parse(item),
+  );
+}
+
+export async function fetchBackfillTimelineItems(
+  timelineUrl: string,
+  fallbackRadarUrl: string,
+): Promise<TimelineRadarItem[]> {
+  const payload = await fetchBackfillTimelinePayload(
+    timelineUrl,
+    fallbackRadarUrl,
+  );
+  return payload.items;
+}
+
+function formatCitations(count: number | null | undefined): string {
+  if (count === null || count === undefined) return "0";
+  if (count >= 1000) return `${(count / 1000).toFixed(1)}k`;
+  return String(count);
+}
+
+function firstAuthorSummary(item: TimelineRadarItem): string {
+  const firstProfile =
+    item.authorProfiles?.find((a) => a.position === "first") ??
+    item.authorProfiles?.[0];
+  if (firstProfile) {
+    return firstProfile.affiliation
+      ? `${firstProfile.name} · ${firstProfile.affiliation}`
+      : firstProfile.name;
+  }
+  return item.authors[0] ?? "未知作者";
+}
+
+export function EvolutionTimeline({
+  directions,
+  venues,
+  yearFilter,
+  yearRange,
+  externalDirection,
+  externalVenue,
+  onTriggerBackfill,
+  onSelectYear,
+  isSyncingBackfill,
+}: {
+  directions: Direction[];
+  venues: Venue[];
+  yearFilter?: string;
+  yearRange?: [number, number];
+  externalDirection: string;
+  externalVenue: string;
+  onTriggerBackfill: () => void;
+  onSelectYear?: (year: number) => void;
+  isSyncingBackfill: boolean;
+}) {
+  const toast = useToast();
+  const { mutate: globalMutate } = useSWRConfig();
+  const { isFollowedAuthor } = useScholarDrawer();
+
+  const [legendDirectionId, setLegendDirectionId] = useState<string>("");
+  const [serverOverviewActive, setServerOverviewActive] = useState(false);
+  const [unfilteredOverviewTotal, setUnfilteredOverviewTotal] = useState<{
+    scopeKey: string;
+    total: number;
+  } | null>(null);
+
+  const baseScopeKey = `${yearFilter ?? ""}|${yearRange ? `${yearRange[0]}-${yearRange[1]}` : ""}|${externalVenue}`;
+  const effectiveDirection =
+    externalDirection || (serverOverviewActive ? legendDirectionId : "");
+
+  const { timelineUrl, fallbackRadarUrl } = useMemo(() => {
+    const timelineParams = new URLSearchParams({ mode: "overview" });
+    const radarParams = new URLSearchParams({ stream: "backfill" });
+    if (yearFilter && yearFilter !== "all") {
+      timelineParams.set("year", yearFilter);
+      radarParams.set("year", yearFilter);
+    }
+    if (yearRange) {
+      timelineParams.set("yearFrom", String(yearRange[0]));
+      timelineParams.set("yearTo", String(yearRange[1]));
+    }
+    if (effectiveDirection) {
+      timelineParams.set("directionId", effectiveDirection);
+      radarParams.set("directionId", effectiveDirection);
+    }
+    if (externalVenue) {
+      timelineParams.set("venueId", externalVenue);
+    }
+    const qs = timelineParams.toString();
+    return {
+      timelineUrl: qs ? `/api/backfill/timeline?${qs}` : "/api/backfill/timeline",
+      fallbackRadarUrl: `/api/radar?${radarParams.toString()}`,
+    };
+  }, [
+    yearFilter,
+    yearRange,
+    effectiveDirection,
+    externalVenue,
+  ]);
+
+  const radarRes = useSWR(
+    timelineUrl,
+    async (url) => {
+      const payload = await fetchBackfillTimelinePayload(url, fallbackRadarUrl);
+      if (payload.mode === "overview") {
+        setServerOverviewActive(true);
+        if (!effectiveDirection && payload.totalItems !== null) {
+          setUnfilteredOverviewTotal({
+            scopeKey: baseScopeKey,
+            total: payload.totalItems,
+          });
+        }
+      }
+      return payload;
+    },
+    { keepPreviousData: true, shouldRetryOnError: false },
+  );
+
+  const [hoveredDirectionId, setHoveredDirectionId] = useState<string | null>(
+    null,
+  );
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [abstractExpanded, setAbstractExpanded] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  const venueMap = useMemo(
+    () => new Map(venues.map((v) => [v.id, v])),
+    [venues],
+  );
+
+  const axisMode = useMemo(
+    () => resolveTimelineAxisMode(yearFilter, yearRange),
+    [yearFilter, yearRange],
+  );
+
+  const payload = radarRes.data;
+  const baseFilteredItems = useMemo(() => {
+    const raw = payload?.items ?? [];
+    return raw.filter((item) => {
+      if (externalVenue && item.venueId !== externalVenue) return false;
+      if (yearRange) {
+        const y = parseTimelineDate(item).year;
+        if (y < yearRange[0] || y > yearRange[1]) return false;
+      }
+      return true;
+    });
+  }, [payload?.items, externalVenue, yearRange]);
+
+  const directionCounts = useMemo(() => {
+    if (payload?.mode === "overview" && payload.directionCounts) {
+      return new Map(Object.entries(payload.directionCounts));
+    }
+    const counts = new Map<string, number>();
+    for (const item of baseFilteredItems) {
+      for (const dirId of new Set(item.matchedDirectionIds)) {
+        counts.set(dirId, (counts.get(dirId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [payload, baseFilteredItems]);
+
+  const activeLegendDirection = externalDirection || legendDirectionId;
+  const focusDirectionId = hoveredDirectionId || activeLegendDirection || null;
+
+  const visibleItems = useMemo(() => {
+    if (!activeLegendDirection) return baseFilteredItems;
+    return baseFilteredItems.filter((item) =>
+      item.matchedDirectionIds.includes(activeLegendDirection),
+    );
+  }, [baseFilteredItems, activeLegendDirection]);
+
+  const serverPlottedNodes = useMemo(() => {
+    if (
+      payload?.mode !== "overview" ||
+      !payload.nodes ||
+      (payload.axisMode && payload.axisMode.kind !== axisMode.kind)
+    ) {
+      return null;
+    }
+    return payload.nodes
+      .filter(({ item }) => {
+        if (externalVenue && item.venueId !== externalVenue) return false;
+        if (yearRange) {
+          const y = parseTimelineDate(item).year;
+          if (y < yearRange[0] || y > yearRange[1]) return false;
+        }
+        if (
+          activeLegendDirection &&
+          !item.matchedDirectionIds.includes(activeLegendDirection)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map((node) => ({
+        item: node.item,
+        x: node.x,
+        y: node.y,
+        r: node.r,
+        directionIds: node.item.matchedDirectionIds,
+        primaryDirectionId: node.item.matchedDirectionIds[0] ?? null,
+        year: node.year,
+        month: node.month,
+        citations: node.item.citationCount ?? 0,
+        priority: node.priority,
+        hasFollowedAuthor:
+          node.hasFollowedAuthor ||
+          node.item.authors.some((authorName) =>
+            isFollowedAuthor(authorName, node.item.matchedScholarIds),
+          ),
+        isSaved: node.item.triageStatus === "saved",
+      }));
+  }, [
+    payload,
+    axisMode.kind,
+    externalVenue,
+    yearRange,
+    activeLegendDirection,
+    isFollowedAuthor,
+  ]);
+
+  const clientLayout = useMemo(() => {
+    if (serverPlottedNodes) return null;
+    return buildEvolutionTimelineLayout({
+      items: visibleItems,
+      axisMode,
+      isFollowed: (item) =>
+        item.authors.some((authorName) =>
+          isFollowedAuthor(authorName, item.matchedScholarIds),
+        ),
+    });
+  }, [serverPlottedNodes, visibleItems, axisMode, isFollowedAuthor]);
+
+  const plottedNodes = serverPlottedNodes ?? clientLayout!.plottedNodes;
+  const keys =
+    axisMode.kind === "single_year" ? axisMode.months : axisMode.years;
+  const columnStep = clientLayout
+    ? clientLayout.columnStep
+    : keys.length > 1
+      ? TIMELINE_PLOT_W / (keys.length - 1)
+      : TIMELINE_PLOT_W;
+
+  const columnStats = useMemo(() => {
+    if (clientLayout && (payload?.mode !== "overview" || !payload.columnStats)) {
+      return clientLayout.columnStats;
+    }
+    const byKey = new Map((payload?.columnStats ?? []).map((s) => [s.key, s]));
+    if (clientLayout) {
+      return clientLayout.columnStats.map((stat) => {
+        const serverStat = byKey.get(stat.key);
+        if (!serverStat) return stat;
+        const total = Math.max(stat.shown, serverStat.total);
+        return {
+          ...stat,
+          total,
+          overflow: serverStat.overflow ?? Math.max(0, total - stat.shown),
+          compactCount: formatCompactCount(total),
+        };
+      });
+    }
+    const shownByKey = new Map<number, number>();
+    for (const node of plottedNodes) {
+      const key = axisMode.kind === "single_year" ? node.month : node.year;
+      shownByKey.set(key, (shownByKey.get(key) ?? 0) + 1);
+    }
+    return keys.map((key, idx) => {
+      const shown = shownByKey.get(key) ?? 0;
+      const serverStat = byKey.get(key);
+      const total = Math.max(shown, serverStat?.total ?? shown);
+      return {
+        key,
+        label: axisMode.kind === "single_year" ? `${key}月` : String(key),
+        x: columnIndexToX(idx, keys.length),
+        total,
+        shown,
+        overflow: serverStat?.overflow ?? Math.max(0, total - shown),
+        compactCount: formatCompactCount(total),
+      };
+    });
+  }, [clientLayout, payload, plottedNodes, axisMode.kind, keys]);
+
+  const totalBaseCount =
+    payload?.mode === "overview"
+      ? unfilteredOverviewTotal?.scopeKey === baseScopeKey
+        ? unfilteredOverviewTotal.total
+        : (payload.totalItems ?? baseFilteredItems.length)
+      : baseFilteredItems.length;
+  const totalVisibleCount =
+    payload?.mode === "overview" && activeLegendDirection
+      ? (directionCounts.get(activeLegendDirection) ??
+        payload.totalItems ??
+        visibleItems.length)
+      : payload?.mode === "overview" && payload.totalItems !== null
+        ? payload.totalItems
+        : visibleItems.length;
+
+  const maxBucketTotal = useMemo(
+    () => Math.max(1, ...columnStats.map((s) => s.total)),
+    [columnStats],
+  );
+
+  const hoveredNode = useMemo(
+    () =>
+      hoveredId
+        ? (plottedNodes.find((n) => n.item.id === hoveredId) ?? null)
+        : null,
+    [hoveredId, plottedNodes],
+  );
+
+  const selectedNode = useMemo(
+    () =>
+      selectedId
+        ? (plottedNodes.find((n) => n.item.id === selectedId) ?? null)
+        : null,
+    [selectedId, plottedNodes],
+  );
+
+  const milestoneColumn = useMemo(
+    () =>
+      axisMode.kind === "multi_year"
+        ? (columnStats.find((s) => s.key === 2015) ?? null)
+        : null,
+    [axisMode.kind, columnStats],
+  );
+
+  async function handleSavePaper(item: TimelineRadarItem) {
+    if (savingId || item.triageStatus === "saved") return;
+    setSavingId(item.id);
+    try {
+      const updated = await request(
+        `/api/radar/${item.id}/triage`,
+        triageResultSchema,
+        "POST",
+        { action: "save" },
+      );
+      await radarRes.mutate(
+        (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.map((r) =>
+                  r.id === item.id ? { ...r, ...updated.item } : r,
+                ),
+                ...(current.nodes
+                  ? {
+                      nodes: current.nodes.map((node) =>
+                        node.item.id === item.id
+                          ? { ...node, item: { ...node.item, ...updated.item } }
+                          : node,
+                      ),
+                    }
+                  : {}),
+              }
+            : current,
+        false,
+      );
+      await globalMutate(
+        (k) =>
+          typeof k === "string" &&
+          (k === "/api/papers" ||
+            k.startsWith("/api/papers?") ||
+            k === PAPER_COUNT_URL ||
+            k === RADAR_BACKFILL_COUNT ||
+            k.startsWith("/api/radar?") ||
+            k.startsWith("/api/backfill/timeline")),
+      );
+      const harvested = updated.addedScholars ?? [];
+      if (harvested.length > 0) {
+        window.dispatchEvent(new Event("folio:scholars-updated"));
+      }
+      toast("已收藏到「我的文献」");
+    } catch {
+      toast("收藏失败，请稍后重试", true);
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  function selectNode(nodeId: string) {
+    setSelectedId(nodeId);
+    setAbstractExpanded(false);
+  }
+
+  if (radarRes.error) {
+    return <LoadError retry={() => void radarRes.mutate()} />;
+  }
+
+  if (!radarRes.data) {
+    return <Loading />;
+  }
+
+  if (baseFilteredItems.length === 0) {
+    return (
+      <Empty
+        icon={<Archive size={38} className="accent" />}
+        title="十年演进图谱暂无文献数据"
+        description="点击「启动 2015–2026 深度补档」拉取白名单刊会核心文献后，即可在此按发表年份与引用影响力全景探索研究脉络。"
+      >
+        <button
+          type="button"
+          className="primary"
+          disabled={isSyncingBackfill}
+          onClick={onTriggerBackfill}
+        >
+          <Archive size={16} />
+          启动 2015–2026 深度补档
+        </button>
+      </Empty>
+    );
+  }
+
+  const tooltipLeftPct = hoveredNode
+    ? (hoveredNode.x / TIMELINE_SVG_W) * 100
+    : 50;
+  const tooltipTopPct = hoveredNode
+    ? (hoveredNode.y / TIMELINE_SVG_H) * 100
+    : 50;
+  const flipTooltipLeft = tooltipLeftPct > 64;
+  const flipTooltipBottom = tooltipTopPct > 62;
+
+  const visibleDirections = directions.filter(
+    (dir) =>
+      (directionCounts.get(dir.id) ?? 0) > 0 || activeLegendDirection === dir.id,
+  );
+
+  return (
+    <div
+      className={styles.root}
+      data-evolution-timeline="true"
+      data-timeline-mode={axisMode.kind}
+    >
+      <div className={styles.inner}>
+        {/* Restrained Monochrome / Single-Accent Direction Legend */}
+        <div
+          className={styles.legendBar}
+          role="group"
+          aria-label="按研究方向图例筛选"
+        >
+          <div className={styles.directionPills}>
+            <button
+              type="button"
+              className={styles.dirPill}
+              aria-pressed={!activeLegendDirection}
+              disabled={Boolean(externalDirection)}
+              onMouseEnter={() => setHoveredDirectionId(null)}
+              onClick={() => setLegendDirectionId("")}
+            >
+              <span>全部方向</span>
+              <span className={styles.dirCount}>{totalBaseCount}</span>
+            </button>
+            {visibleDirections.map((dir) => {
+              const count = directionCounts.get(dir.id) ?? 0;
+              const pressed = activeLegendDirection === dir.id;
+              return (
+                <button
+                  key={dir.id}
+                  type="button"
+                  className={styles.dirPill}
+                  aria-pressed={pressed}
+                  disabled={
+                    Boolean(externalDirection) && externalDirection !== dir.id
+                  }
+                  onMouseEnter={() => setHoveredDirectionId(dir.id)}
+                  onMouseLeave={() =>
+                    setHoveredDirectionId((curr) =>
+                      curr === dir.id ? null : curr,
+                    )
+                  }
+                  onClick={() =>
+                    setLegendDirectionId((prev) =>
+                      prev === dir.id ? "" : dir.id,
+                    )
+                  }
+                >
+                  <span>{dir.name}</span>
+                  <span className={styles.dirCount}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className={styles.metaLegend}>
+            <span className={styles.metaLegendItem}>
+              <span className={styles.haloSwatch} aria-hidden="true" />
+              关注学者
+            </span>
+            <span className={styles.metaLegendItem}>
+              <span className={styles.savedSwatch} aria-hidden="true" />
+              已入库
+            </span>
+            <span>
+              {axisMode.kind === "single_year"
+                ? `${axisMode.year} 年按月分布 · 展示 ${plottedNodes.length} / ${totalVisibleCount} 篇`
+                : plottedNodes.length < totalVisibleCount
+                  ? `精选展示 ${plottedNodes.length} / 共 ${totalVisibleCount} 篇`
+                  : `当前展示 ${plottedNodes.length} 篇`}
+            </span>
+          </div>
+        </div>
+
+        {/* 2D SVG Timeline Canvas */}
+        <div className={styles.stage}>
+          <svg
+            className={styles.svg}
+            viewBox={`0 0 ${TIMELINE_SVG_W} ${TIMELINE_SVG_H}`}
+            role="img"
+            aria-label={
+              axisMode.kind === "single_year"
+                ? `${axisMode.year} 年论文月度分布图`
+                : "2015–2026 十年演进图谱"
+            }
+            data-timeline-svg="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setSelectedId(null);
+              }
+            }}
+          >
+            {/* 2015 timeline Milestone Backdrop Band & Line */}
+            {milestoneColumn && (
+              <g data-timeline-milestone-guide="2015">
+                <rect
+                  x={milestoneColumn.x - 18}
+                  y={TIMELINE_PAD_TOP}
+                  width={36}
+                  height={TIMELINE_PLOT_H}
+                  rx={8}
+                  className={styles.milestoneBand}
+                />
+                <line
+                  x1={milestoneColumn.x}
+                  y1={47}
+                  x2={milestoneColumn.x}
+                  y2={TIMELINE_SVG_H - TIMELINE_PAD_BOTTOM}
+                  className={styles.milestoneLine}
+                />
+              </g>
+            )}
+
+            {/* Horizontal Citation Gridlines (log scale) */}
+            {TIMELINE_CITATION_TICKS.map((tick) => {
+              const y = citationsToTimelineY(tick);
+              return (
+                <g key={tick} data-timeline-ytick={tick}>
+                  <line
+                    x1={TIMELINE_PAD_LEFT}
+                    y1={y}
+                    x2={TIMELINE_SVG_W - TIMELINE_PAD_RIGHT}
+                    y2={y}
+                    className={
+                      tick === 0 ? styles.gridLine : styles.gridLineDashed
+                    }
+                  />
+                  <text
+                    x={TIMELINE_PAD_LEFT - 10}
+                    y={y + 4}
+                    textAnchor="end"
+                    className={styles.axisTick}
+                  >
+                    {tick === 1000 ? "1000+" : String(tick)}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Y-axis label */}
+            <text
+              x={16}
+              y={TIMELINE_PAD_TOP + TIMELINE_PLOT_H / 2}
+              textAnchor="middle"
+              transform={`rotate(-90 16 ${TIMELINE_PAD_TOP + TIMELINE_PLOT_H / 2})`}
+              className={styles.axisTitle}
+            >
+              引用影响力（对数尺度）
+            </text>
+
+            {/* Vertical Column Gridlines, Density Backdrop & Single-Row Aligned Counts */}
+            {columnStats.map((stat) => {
+              const canFilterYear =
+                axisMode.kind === "multi_year" &&
+                Boolean(onSelectYear) &&
+                stat.total > 0;
+              const barW = Math.min(44, columnStep * 0.54);
+              const densityRatio =
+                stat.total > 0
+                  ? Math.log10(stat.total + 1) / Math.log10(maxBucketTotal + 1)
+                  : 0;
+              const barH =
+                stat.total > 0
+                  ? Math.max(20, densityRatio * TIMELINE_PLOT_H)
+                  : 0;
+              const barY = TIMELINE_SVG_H - TIMELINE_PAD_BOTTOM - barH;
+              const tickAttr =
+                axisMode.kind === "single_year"
+                  ? `${axisMode.year}-${String(stat.key).padStart(2, "0")}`
+                  : String(stat.key);
+
+              return (
+                <g key={`col-${stat.key}`} data-timeline-xtick={tickAttr}>
+                  {!(axisMode.kind === "multi_year" && stat.key === 2015) && (
+                    <line
+                      x1={stat.x}
+                      y1={TIMELINE_PAD_TOP}
+                      x2={stat.x}
+                      y2={TIMELINE_SVG_H - TIMELINE_PAD_BOTTOM}
+                      className={styles.gridLine}
+                    />
+                  )}
+
+                  {/* Clickable Column Hit-Target & Density Bar */}
+                  {stat.total > 0 && (
+                    <rect
+                      x={stat.x - barW / 2}
+                      y={barY}
+                      width={barW}
+                      height={barH}
+                      rx={8}
+                      className={
+                        canFilterYear
+                          ? styles.densityBarInteractive
+                          : styles.densityBar
+                      }
+                      onClick={(e) => {
+                        if (!canFilterYear) return;
+                        e.stopPropagation();
+                        onSelectYear?.(stat.key);
+                      }}
+                    />
+                  )}
+
+                  {/* Compact Non-Colliding Top Count Aligned Directly With Column */}
+                  {stat.total > 0 && (
+                    <text
+                      x={stat.x}
+                      y={18}
+                      textAnchor="middle"
+                      data-timeline-col-count={tickAttr}
+                      className={
+                        canFilterYear
+                          ? styles.columnCountInteractive
+                          : styles.columnCount
+                      }
+                      role={canFilterYear ? "button" : undefined}
+                      tabIndex={canFilterYear ? 0 : undefined}
+                      aria-label={
+                        canFilterYear
+                          ? `${stat.key} 年共 ${stat.total} 篇，点击筛选本年`
+                          : `${stat.label} 共 ${stat.total} 篇`
+                      }
+                      onClick={(e) => {
+                        if (!canFilterYear) return;
+                        e.stopPropagation();
+                        onSelectYear?.(stat.key);
+                      }}
+                      onKeyDown={(e) => {
+                        if (
+                          canFilterYear &&
+                          (e.key === "Enter" || e.key === " ")
+                        ) {
+                          e.preventDefault();
+                          onSelectYear?.(stat.key);
+                        }
+                      }}
+                    >
+                      {stat.overflow > 0
+                        ? `+${stat.compactCount}`
+                        : stat.compactCount}
+                    </text>
+                  )}
+
+                  {/* Bottom Axis Tick Label (Clickable in Multi-Year Mode) */}
+                  <text
+                    x={stat.x}
+                    y={TIMELINE_SVG_H - TIMELINE_PAD_BOTTOM + 22}
+                    textAnchor="middle"
+                    className={
+                      canFilterYear
+                        ? styles.axisTickInteractive
+                        : axisMode.kind === "multi_year" &&
+                            (stat.key === 2015 || stat.key === 2026)
+                          ? styles.axisTickStrong
+                          : styles.axisTick
+                    }
+                    onClick={(e) => {
+                      if (!canFilterYear) return;
+                      e.stopPropagation();
+                      onSelectYear?.(stat.key);
+                    }}
+                  >
+                    {stat.label}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Paper Nodes (Restrained Single Accent + Neutral Gray Palette) */}
+            {plottedNodes.map((node) => {
+              const isSelected = selectedId === node.item.id;
+              const isHovered = hoveredId === node.item.id;
+              const matchesFocusDir = focusDirectionId
+                ? node.directionIds.includes(focusDirectionId)
+                : false;
+              const isHighlighted =
+                isSelected ||
+                isHovered ||
+                matchesFocusDir ||
+                (!focusDirectionId &&
+                  (node.hasFollowedAuthor ||
+                    node.isSaved ||
+                    node.citations >= 100));
+              const dimmed =
+                (Boolean(hoveredId) && !isHovered && !isSelected) ||
+                (Boolean(focusDirectionId) && !matchesFocusDir && !isSelected);
+
+              return (
+                <g
+                  key={node.item.id}
+                  className={styles.nodeGroup}
+                  style={{ opacity: dimmed ? 0.22 : 1 }}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`${node.item.title} (${node.year}, 引用 ${node.citations})`}
+                  data-timeline-node={node.item.id}
+                  onMouseEnter={() => setHoveredId(node.item.id)}
+                  onMouseLeave={() =>
+                    setHoveredId((prev) =>
+                      prev === node.item.id ? null : prev,
+                    )
+                  }
+                  onFocus={() => setHoveredId(node.item.id)}
+                  onBlur={() =>
+                    setHoveredId((prev) =>
+                      prev === node.item.id ? null : prev,
+                    )
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    selectNode(node.item.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      selectNode(node.item.id);
+                    }
+                  }}
+                >
+                  {node.hasFollowedAuthor && (
+                    <circle
+                      cx={node.x}
+                      cy={node.y}
+                      r={node.r + 3.8}
+                      className={styles.nodeHalo}
+                    />
+                  )}
+                  {node.isSaved && (
+                    <circle
+                      cx={node.x}
+                      cy={node.y}
+                      r={node.r + 2.2}
+                      className={styles.nodeSavedRing}
+                    />
+                  )}
+                  {isSelected && (
+                    <circle
+                      cx={node.x}
+                      cy={node.y}
+                      r={node.r + 5}
+                      className={styles.nodeSelectedRing}
+                    />
+                  )}
+                  <circle
+                    cx={node.x}
+                    cy={node.y}
+                    r={isHovered || isSelected ? node.r + 1.6 : node.r}
+                    className={
+                      isHighlighted
+                        ? `${styles.nodeDot} ${styles.nodeDotAccent}`
+                        : `${styles.nodeDot} ${styles.nodeDotNeutral}`
+                    }
+                    fillOpacity={
+                      isHovered || isSelected
+                        ? 0.96
+                        : isHighlighted
+                          ? 0.82
+                          : 0.62
+                    }
+                  />
+                </g>
+              );
+            })}
+
+            {/* 2015 timeline Milestone Pill rendered in dedicated top track above scatter dots (0px overlap) */}
+            {milestoneColumn && (
+              <g data-timeline-milestone="2015">
+                <rect
+                  x={milestoneColumn.x - 18}
+                  y={TIMELINE_PAD_TOP}
+                  width={36}
+                  height={TIMELINE_PLOT_H}
+                  rx={8}
+                  fill="none"
+                  pointerEvents="none"
+                />
+                <g transform={`translate(${milestoneColumn.x - 4}, 27)`}>
+                  <rect
+                    x={0}
+                    y={0}
+                    width={92}
+                    height={20}
+                    rx={10}
+                    className={styles.milestonePill}
+                  />
+                  <text
+                    x={46}
+                    y={13.5}
+                    textAnchor="middle"
+                    className={styles.milestoneLabel}
+                  >
+                    2015 补档起点
+                  </text>
+                </g>
+              </g>
+            )}
+          </svg>
+
+          {/* Floating Apple Tooltip on Hover */}
+          {hoveredNode &&
+            (() => {
+              const hoveredVenue = venueMap.get(hoveredNode.item.venueId ?? "");
+              const hoveredVenueBadge = formatVenueWithYear(
+                hoveredNode.item.venueAbbr ??
+                  hoveredVenue?.abbr ??
+                  hoveredNode.item.rawVenue ??
+                  "白名单刊会",
+                hoveredVenue?.kind,
+                hoveredNode.year,
+              );
+              const hoveredTier = formatVenueTierLabel(
+                hoveredNode.item.venueTier,
+                hoveredVenueBadge.abbr,
+              );
+              return (
+                <div
+                  className={styles.tooltip}
+                  data-timeline-tooltip="true"
+                  style={{
+                    left: `${Math.min(92, Math.max(8, tooltipLeftPct))}%`,
+                    top: `${Math.min(88, Math.max(10, tooltipTopPct))}%`,
+                    transform: `translate(${flipTooltipLeft ? "calc(-100% - 14px)" : "14px"}, ${flipTooltipBottom ? "calc(-100% - 12px)" : "-50%"})`,
+                  }}
+                >
+                  <div className={styles.tooltipTitle}>
+                    {cleanAcademicTitle(hoveredNode.item.title)}
+                  </div>
+                  <div className={styles.tooltipMeta}>
+                    <span
+                      className={styles.tooltipVenue}
+                      data-venue-badge="true"
+                      data-venue-kind={
+                        hoveredVenueBadge.isConference
+                          ? "conference"
+                          : "journal"
+                      }
+                    >
+                      {hoveredVenueBadge.label}
+                    </span>
+                    {hoveredTier && <span>{hoveredTier}</span>}
+                    {!hoveredVenueBadge.yearIncluded && (
+                      <span>{hoveredNode.year}</span>
+                    )}
+                    <span>引用 {formatCitations(hoveredNode.citations)}</span>
+                  </div>
+                  <div className={styles.tooltipAuthor}>
+                    {firstAuthorSummary(hoveredNode.item)}
+                  </div>
+                </div>
+              );
+            })()}
+
+          {/* Restrained Single-Line Interaction Footer (No duplicate hintCard) */}
+          <div className={styles.chartCaption}>
+            {axisMode.kind === "single_year" ? (
+              <span>
+                已切换至 {axisMode.year} 年 1–12 月分布 · 悬停预览 · 点击展开详情并收藏 · 纵轴为对数引用尺度
+              </span>
+            ) : (
+              <span>
+                悬停预览 · 点击展开详情并收藏 · 点击年份列筛选本年 · 纵轴为对数引用尺度
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Selected Paper Sleek Bottom Preview Card */}
+        {selectedNode &&
+          (() => {
+            const selectedVenue = venueMap.get(selectedNode.item.venueId ?? "");
+            const selectedVenueBadge = formatVenueWithYear(
+              selectedNode.item.venueAbbr ??
+                selectedVenue?.abbr ??
+                selectedNode.item.rawVenue ??
+                "白名单刊会",
+              selectedVenue?.kind,
+              selectedNode.year,
+            );
+            const selectedTier = formatVenueTierLabel(
+              selectedNode.item.venueTier,
+              selectedVenueBadge.abbr,
+            );
+            return (
+              <section
+                className={styles.previewCard}
+                aria-label="选中论文预览"
+                data-timeline-preview="true"
+              >
+                <div className={styles.previewTop}>
+                  <div className={styles.previewBadges}>
+                    <span
+                      className={styles.venueBadge}
+                      data-venue-badge="true"
+                      data-venue-kind={
+                        selectedVenueBadge.isConference
+                          ? "conference"
+                          : "journal"
+                      }
+                    >
+                      {selectedVenueBadge.label}
+                    </span>
+                    {selectedTier && (
+                      <span className={styles.tierBadge}>{selectedTier}</span>
+                    )}
+                    {!selectedVenueBadge.yearIncluded && (
+                      <span className={styles.metaPill}>
+                        {selectedNode.year}
+                      </span>
+                    )}
+                    <span className={styles.metaPill}>
+                      引用 {formatCitations(selectedNode.citations)}
+                    </span>
+                    {selectedNode.hasFollowedAuthor && (
+                      <span className={styles.followedBadge}>关注学者论文</span>
+                    )}
+                    {selectedNode.isSaved && (
+                      <span className={styles.savedBadge}>
+                        <CheckCircle2 size={12} />
+                        已收藏入库
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="icon"
+                    aria-label="关闭论文预览"
+                    onClick={() => setSelectedId(null)}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <h3 className={styles.previewTitle}>
+                  {cleanAcademicTitle(selectedNode.item.title)}
+                </h3>
+
+                <div className={styles.previewAuthors}>
+                  {selectedNode.item.authorProfiles.length > 0
+                    ? selectedNode.item.authorProfiles
+                        .slice(0, 5)
+                        .map((ap, idx) => (
+                          <span
+                            key={`${ap.name}-${idx}`}
+                            className={styles.previewAuthorItem}
+                          >
+                            <span className={styles.previewAuthorName}>
+                              {ap.name}
+                              {ap.isCorresponding ? "*" : ""}
+                            </span>
+                            {ap.affiliation && <span>({ap.affiliation})</span>}
+                          </span>
+                        ))
+                    : selectedNode.item.authors.slice(0, 6).join(", ")}
+                </div>
+
+                {selectedNode.item.aiTldr && (
+                  <div className={styles.previewTldr}>
+                    <strong>一句话看懂：</strong>
+                    {selectedNode.item.aiTldr}
+                  </div>
+                )}
+
+                {abstractExpanded && selectedNode.item.abstract && (
+                  <p className={styles.previewAbstract}>
+                    {selectedNode.item.abstract}
+                  </p>
+                )}
+
+                <div className={styles.previewActions}>
+                  {selectedNode.isSaved ? (
+                    <Link href="/library" className="secondary">
+                      <BookmarkCheck size={15} />
+                      已在我的文献
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={savingId === selectedNode.item.id}
+                      onClick={() => void handleSavePaper(selectedNode.item)}
+                    >
+                      {savingId === selectedNode.item.id ? (
+                        <LoaderCircle className="animate-spin" />
+                      ) : (
+                        <Bookmark size={15} />
+                      )}
+                      收藏入库
+                    </button>
+                  )}
+
+                  {selectedNode.item.externalUrl && (
+                    <a
+                      href={selectedNode.item.externalUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="secondary"
+                    >
+                      查看原文
+                      <ArrowUpRight size={15} />
+                    </a>
+                  )}
+
+                  {selectedNode.item.abstract && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setAbstractExpanded((v) => !v)}
+                    >
+                      {abstractExpanded ? (
+                        <>
+                          <ChevronUp size={15} />
+                          收起摘要
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown size={15} />
+                          展开摘要
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
+      </div>
+    </div>
+  );
+}

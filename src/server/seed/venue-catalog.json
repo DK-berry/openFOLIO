@@ -1,0 +1,1004 @@
+[
+  {
+    "abbr": "NeurIPS",
+    "fullName": "Conference on Neural Information Processing Systems",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4363606243"
+    },
+    "homeUrl": "https://neurips.cc/"
+  },
+  {
+    "abbr": "ICML",
+    "fullName": "International Conference on Machine Learning",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4306419644"
+    },
+    "homeUrl": "https://icml.cc/"
+  },
+  {
+    "abbr": "ICLR",
+    "fullName": "International Conference on Learning Representations",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openreview",
+    "connectorConfig": {
+      "groupId": "ICLR.cc"
+    },
+    "homeUrl": "https://iclr.cc/"
+  },
+  {
+    "abbr": "AAAI",
+    "fullName": "AAAI Conference on Artificial Intelligence",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4210191458"
+    },
+    "homeUrl": "https://aaai.org/conference/aaai/"
+  },
+  {
+    "abbr": "ACL",
+    "fullName": "Annual Meeting of the Association for Computational Linguistics",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4393915740"
+    },
+    "homeUrl": "https://aclanthology.org/"
+  },
+  {
+    "abbr": "CVPR",
+    "fullName": "IEEE/CVF Conference on Computer Vision and Pattern Recognition",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4210176548"
+    },
+    "homeUrl": "https://cvpr.thecvf.com/"
+  },
+  {
+    "abbr": "KDD",
+    "fullName": "ACM SIGKDD Conference on Knowledge Discovery and Data Mining",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4363608767"
+    },
+    "homeUrl": "https://kdd.org/"
+  },
+  {
+    "abbr": "WWW",
+    "fullName": "The Web Conference (TheWebConf / WWW)",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S7407088480"
+    },
+    "homeUrl": "https://thewebconf.org/"
+  },
+  {
+    "abbr": "SIGIR",
+    "fullName": "International ACM SIGIR Conference on Research and Development in Information Retrieval",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4363608773"
+    },
+    "homeUrl": "https://sigir.org/"
+  },
+  {
+    "abbr": "CHI",
+    "fullName": "ACM CHI Conference on Human Factors in Computing Systems",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4363607743"
+    },
+    "homeUrl": "https://chi.acm.org/"
+  },
+  {
+    "abbr": "CSCW",
+    "fullName": "ACM Conference on Computer-Supported Cooperative Work and Social Computing",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S7407086087"
+    },
+    "homeUrl": "https://cscw.acm.org/"
+  },
+  {
+    "abbr": "UIST",
+    "fullName": "ACM Symposium on User Interface Software and Technology",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S7407087746"
+    },
+    "homeUrl": "https://uist.acm.org/"
+  },
+  {
+    "abbr": "ACM MM",
+    "fullName": "ACM International Conference on Multimedia",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4363608757"
+    },
+    "homeUrl": "https://www.acmmm.org/"
+  },
+  {
+    "abbr": "ICDE",
+    "fullName": "IEEE International Conference on Data Engineering",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4210210321"
+    },
+    "homeUrl": "https://www.computer.org/conferences/icde"
+  },
+  {
+    "abbr": "IJCAI",
+    "fullName": "International Joint Conference on Artificial Intelligence",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4306419999"
+    },
+    "homeUrl": "https://www.ijcai.org/"
+  },
+  {
+    "abbr": "EMNLP",
+    "fullName": "Conference on Empirical Methods in Natural Language Processing",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4363608991"
+    },
+    "homeUrl": "https://sigdat.org/"
+  },
+  {
+    "abbr": "COLT",
+    "fullName": "Annual Conference on Computational Learning Theory",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4306418075"
+    },
+    "homeUrl": "https://learningtheory.org/"
+  },
+  {
+    "abbr": "AAMAS",
+    "fullName": "International Joint Conference on Autonomous Agents and Multiagent Systems",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4306417597"
+    },
+    "homeUrl": "https://www.ifaamas.org/"
+  },
+  {
+    "abbr": "CIKM",
+    "fullName": "ACM International Conference on Information and Knowledge Management",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4393918199"
+    },
+    "homeUrl": "https://www.cikmconference.org/"
+  },
+  {
+    "abbr": "WSDM",
+    "fullName": "ACM International Conference on Web Search and Data Mining",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4363608885"
+    },
+    "homeUrl": "https://www.wsdm-conference.org/"
+  },
+  {
+    "abbr": "ECML-PKDD",
+    "fullName": "European Conference on Machine Learning and Principles and Practice of Knowledge Discovery in Databases",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "dblp",
+    "connectorConfig": {
+      "venueKey": "conf/ecml"
+    },
+    "homeUrl": "https://ecmlpkdd.org/"
+  },
+  {
+    "abbr": "ICDM",
+    "fullName": "IEEE International Conference on Data Mining",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "dblp",
+    "connectorConfig": {
+      "venueKey": "conf/icdm"
+    },
+    "homeUrl": "https://www.ieee-icdm.org/"
+  },
+  {
+    "abbr": "RecSys",
+    "fullName": "ACM Conference on Recommender Systems",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S7407086088"
+    },
+    "homeUrl": "https://recsys.acm.org/"
+  },
+  {
+    "abbr": "IUI",
+    "fullName": "ACM International Conference on Intelligent User Interfaces",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S7407086775"
+    },
+    "homeUrl": "https://iui.acm.org/"
+  },
+  {
+    "abbr": "ICWSM",
+    "fullName": "International AAAI Conference on Web and Social Media",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4387284482"
+    },
+    "homeUrl": "https://www.icwsm.org/"
+  },
+  {
+    "abbr": "NAACL",
+    "fullName": "Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4363608774"
+    },
+    "homeUrl": "https://naacl.org/"
+  },
+  {
+    "abbr": "COLING",
+    "fullName": "International Conference on Computational Linguistics",
+    "kind": "conference",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4306419219"
+    },
+    "homeUrl": "https://colingportal.org/"
+  },
+  {
+    "abbr": "UMAP",
+    "fullName": "ACM Conference on User Modeling, Adaptation and Personalization",
+    "kind": "conference",
+    "rankSystem": "other",
+    "rankValue": "领域核心会议（非 CCF）",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S7407087750"
+    },
+    "homeUrl": "https://www.um.org/"
+  },
+  {
+    "abbr": "AIED",
+    "fullName": "International Conference on Artificial Intelligence in Education",
+    "kind": "conference",
+    "rankSystem": "other",
+    "rankValue": "AIED 领域顶会",
+    "connectorType": "dblp",
+    "connectorConfig": {
+      "venueKey": "conf/aied"
+    },
+    "homeUrl": "https://iaied.org/"
+  },
+  {
+    "abbr": "EDM",
+    "fullName": "International Conference on Educational Data Mining",
+    "kind": "conference",
+    "rankSystem": "other",
+    "rankValue": "EDM 领域顶会",
+    "connectorType": "dblp",
+    "connectorConfig": {
+      "venueKey": "conf/edm"
+    },
+    "homeUrl": "https://educationaldatamining.org/conferences/"
+  },
+  {
+    "abbr": "LAK",
+    "fullName": "International Conference on Learning Analytics and Knowledge",
+    "kind": "conference",
+    "rankSystem": "other",
+    "rankValue": "LAK 领域顶会",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S7407086742"
+    },
+    "homeUrl": "https://www.solaresearch.org/events/lak/"
+  },
+  {
+    "abbr": "ITS",
+    "fullName": "International Conference on Intelligent Tutoring Systems",
+    "kind": "conference",
+    "rankSystem": "other",
+    "rankValue": "ITS 领域传统会议",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4306418947"
+    },
+    "homeUrl": "https://iis-international.org/"
+  },
+  {
+    "abbr": "L@S",
+    "fullName": "ACM Conference on Learning @ Scale",
+    "kind": "conference",
+    "rankSystem": "other",
+    "rankValue": "L@S 领域顶会",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S7407087266"
+    },
+    "homeUrl": "https://learningatscale.hosting.acm.org/"
+  },
+  {
+    "abbr": "ICLS",
+    "fullName": "International Conference of the Learning Sciences",
+    "kind": "conference",
+    "rankSystem": "other",
+    "rankValue": "ICLS 领域顶会",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4404674679"
+    },
+    "homeUrl": "https://www.isls.org/"
+  },
+  {
+    "abbr": "CSCL",
+    "fullName": "International Conference on Computer-Supported Collaborative Learning",
+    "kind": "conference",
+    "rankSystem": "other",
+    "rankValue": "CSCL 领域顶会",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4210204758"
+    },
+    "homeUrl": "https://www.isls.org/"
+  },
+  {
+    "abbr": "ICALT",
+    "fullName": "IEEE International Conference on Advanced Learning Technologies",
+    "kind": "conference",
+    "rankSystem": "other",
+    "rankValue": "ICALT 领域核心会议",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4363608377"
+    },
+    "homeUrl": "https://icalt.ieee-tsc.org/"
+  },
+  {
+    "abbr": "C&E",
+    "fullName": "Computers & Education",
+    "kind": "journal",
+    "rankSystem": "cas",
+    "rankValue": "CAS Q1 Top",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4210172634"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/computers-and-education"
+  },
+  {
+    "abbr": "BJET",
+    "fullName": "British Journal of Educational Technology",
+    "kind": "journal",
+    "rankSystem": "cas",
+    "rankValue": "CAS Q1",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S110346167"
+    },
+    "homeUrl": "https://bera-journals.onlinelibrary.wiley.com/journal/14678535"
+  },
+  {
+    "abbr": "TLT",
+    "fullName": "IEEE Transactions on Learning Technologies",
+    "kind": "journal",
+    "rankSystem": "jcr",
+    "rankValue": "JCR Q1",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S130363450"
+    },
+    "homeUrl": "https://www.computer.org/csdl/journal/lt"
+  },
+  {
+    "abbr": "IJAIED",
+    "fullName": "International Journal of Artificial Intelligence in Education",
+    "kind": "journal",
+    "rankSystem": "jcr",
+    "rankValue": "JCR Q1",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S171267539"
+    },
+    "homeUrl": "https://link.springer.com/journal/40593"
+  },
+  {
+    "abbr": "C&E: AI",
+    "fullName": "Computers and Education: Artificial Intelligence",
+    "kind": "journal",
+    "rankSystem": "jcr",
+    "rankValue": "JCR Q1",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4210183364"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/computers-and-education-artificial-intelligence"
+  },
+  {
+    "abbr": "JLA",
+    "fullName": "Journal of Learning Analytics",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "JLA 领域顶刊",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S2764890288"
+    },
+    "homeUrl": "https://learning-analytics.info/"
+  },
+  {
+    "abbr": "JEDM",
+    "fullName": "Journal of Educational Data Mining",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "JEDM 领域顶刊",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S7407065558"
+    },
+    "homeUrl": "https://jedm.educationaldatamining.org/"
+  },
+  {
+    "abbr": "JCAL",
+    "fullName": "Journal of Computer Assisted Learning",
+    "kind": "journal",
+    "rankSystem": "jcr",
+    "rankValue": "JCR Q1",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S5743915"
+    },
+    "homeUrl": "https://onlinelibrary.wiley.com/journal/13652729"
+  },
+  {
+    "abbr": "L&I",
+    "fullName": "Learning and Instruction",
+    "kind": "journal",
+    "rankSystem": "cas",
+    "rankValue": "CAS Q1 Top",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S78398831"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/learning-and-instruction"
+  },
+  {
+    "abbr": "ETR&D",
+    "fullName": "Educational Technology Research and Development",
+    "kind": "journal",
+    "rankSystem": "jcr",
+    "rankValue": "JCR Q1",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S114840262"
+    },
+    "homeUrl": "https://link.springer.com/journal/11423"
+  },
+  {
+    "abbr": "EAIT",
+    "fullName": "Education and Information Technologies",
+    "kind": "journal",
+    "rankSystem": "jcr",
+    "rankValue": "JCR Q1",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S166722454"
+    },
+    "homeUrl": "https://link.springer.com/journal/10639"
+  },
+  {
+    "abbr": "ILE",
+    "fullName": "Interactive Learning Environments",
+    "kind": "journal",
+    "rankSystem": "jcr",
+    "rankValue": "JCR Q1",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S90466346"
+    },
+    "homeUrl": "https://www.tandfonline.com/journals/nile20"
+  },
+  {
+    "abbr": "CHB",
+    "fullName": "Computers in Human Behavior",
+    "kind": "journal",
+    "rankSystem": "cas",
+    "rankValue": "CAS Q1 Top",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S204030396"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/computers-in-human-behavior"
+  },
+  {
+    "abbr": "TPAMI",
+    "fullName": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S199944782"
+    },
+    "homeUrl": "https://www.computer.org/csdl/journal/tp"
+  },
+  {
+    "abbr": "AIJ",
+    "fullName": "Artificial Intelligence",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S196139623"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/artificial-intelligence"
+  },
+  {
+    "abbr": "JMLR",
+    "fullName": "Journal of Machine Learning Research",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S118988714"
+    },
+    "homeUrl": "https://www.jmlr.org/"
+  },
+  {
+    "abbr": "IJCV",
+    "fullName": "International Journal of Computer Vision",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S25538012"
+    },
+    "homeUrl": "https://link.springer.com/journal/11263"
+  },
+  {
+    "abbr": "TKDE",
+    "fullName": "IEEE Transactions on Knowledge and Data Engineering",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S30698027"
+    },
+    "homeUrl": "https://www.computer.org/csdl/journal/tk"
+  },
+  {
+    "abbr": "TOIS",
+    "fullName": "ACM Transactions on Information Systems",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4394735545"
+    },
+    "homeUrl": "https://dl.acm.org/journal/tois"
+  },
+  {
+    "abbr": "TOCHI",
+    "fullName": "ACM Transactions on Computer-Human Interaction",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S89276529"
+    },
+    "homeUrl": "https://dl.acm.org/journal/tochi"
+  },
+  {
+    "abbr": "IJHCS",
+    "fullName": "International Journal of Human-Computer Studies",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4210190811"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/international-journal-of-human-computer-studies"
+  },
+  {
+    "abbr": "VLDBJ",
+    "fullName": "The VLDB Journal",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-A",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S78926909"
+    },
+    "homeUrl": "https://link.springer.com/journal/778"
+  },
+  {
+    "abbr": "TKDD",
+    "fullName": "ACM Transactions on Knowledge Discovery from Data",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S41523882"
+    },
+    "homeUrl": "https://dl.acm.org/journal/tkdd"
+  },
+  {
+    "abbr": "TWEB",
+    "fullName": "ACM Transactions on the Web",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S131231701"
+    },
+    "homeUrl": "https://dl.acm.org/journal/tweb"
+  },
+  {
+    "abbr": "IPM",
+    "fullName": "Information Processing & Management",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S174847851"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/information-processing-and-management"
+  },
+  {
+    "abbr": "Inf. Sci.",
+    "fullName": "Information Sciences",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S192650101"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/information-sciences"
+  },
+  {
+    "abbr": "DKE",
+    "fullName": "Data & Knowledge Engineering",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S136993123"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/data-and-knowledge-engineering"
+  },
+  {
+    "abbr": "DMKD",
+    "fullName": "Data Mining and Knowledge Discovery",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S121920818"
+    },
+    "homeUrl": "https://link.springer.com/journal/10618"
+  },
+  {
+    "abbr": "KAIS",
+    "fullName": "Knowledge and Information Systems",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S81770430"
+    },
+    "homeUrl": "https://link.springer.com/journal/10115"
+  },
+  {
+    "abbr": "JASIST",
+    "fullName": "Journal of the Association for Information Science and Technology",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4210197613"
+    },
+    "homeUrl": "https://asistdl.onlinelibrary.wiley.com/journal/23301643"
+  },
+  {
+    "abbr": "JWS",
+    "fullName": "Journal of Web Semantics",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S20211220"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/journal-of-web-semantics"
+  },
+  {
+    "abbr": "TNNLS",
+    "fullName": "IEEE Transactions on Neural Networks and Learning Systems",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4210175523"
+    },
+    "homeUrl": "https://ieeexplore.ieee.org/xpl/RecentIssue.jsp?punumber=5962385"
+  },
+  {
+    "abbr": "TAC",
+    "fullName": "IEEE Transactions on Affective Computing",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S104780363"
+    },
+    "homeUrl": "https://www.computer.org/csdl/journal/ta"
+  },
+  {
+    "abbr": "TCYB",
+    "fullName": "IEEE Transactions on Cybernetics",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S4210191041"
+    },
+    "homeUrl": "https://www.computer.org/csdl/journal/cy"
+  },
+  {
+    "abbr": "TFS",
+    "fullName": "IEEE Transactions on Fuzzy Systems",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S134177497"
+    },
+    "homeUrl": "https://ieeexplore.ieee.org/xpl/RecentIssue.jsp?punumber=91"
+  },
+  {
+    "abbr": "TASLP",
+    "fullName": "IEEE/ACM Transactions on Audio, Speech, and Language Processing",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S5407042752"
+    },
+    "homeUrl": "https://ieeexplore.ieee.org/xpl/RecentIssue.jsp?punumber=6570655"
+  },
+  {
+    "abbr": "CL",
+    "fullName": "Computational Linguistics",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S155526855"
+    },
+    "homeUrl": "https://direct.mit.edu/coli"
+  },
+  {
+    "abbr": "TACL",
+    "fullName": "Transactions of the Association for Computational Linguistics",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S2729999759"
+    },
+    "homeUrl": "https://direct.mit.edu/tacl"
+  },
+  {
+    "abbr": "MLJ",
+    "fullName": "Machine Learning",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S62148650"
+    },
+    "homeUrl": "https://link.springer.com/journal/10994"
+  },
+  {
+    "abbr": "Neural Networks",
+    "fullName": "Neural Networks",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S123019304"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/neural-networks"
+  },
+  {
+    "abbr": "PR",
+    "fullName": "Pattern Recognition",
+    "kind": "journal",
+    "rankSystem": "ccf",
+    "rankValue": "CCF-B",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S414566"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/pattern-recognition"
+  },
+  {
+    "abbr": "KBS",
+    "fullName": "Knowledge-Based Systems",
+    "kind": "journal",
+    "rankSystem": "cas",
+    "rankValue": "CAS Q1 Top",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S10169007"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/knowledge-based-systems"
+  },
+  {
+    "abbr": "ESWA",
+    "fullName": "Expert Systems with Applications",
+    "kind": "journal",
+    "rankSystem": "cas",
+    "rankValue": "CAS Q1 Top",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S13144211"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/expert-systems-with-applications"
+  },
+  {
+    "abbr": "EAAI",
+    "fullName": "Engineering Applications of Artificial Intelligence",
+    "kind": "journal",
+    "rankSystem": "cas",
+    "rankValue": "CAS Q1 Top",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S900972176"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/engineering-applications-of-artificial-intelligence"
+  },
+  {
+    "abbr": "Inf. Fusion",
+    "fullName": "Information Fusion",
+    "kind": "journal",
+    "rankSystem": "cas",
+    "rankValue": "CAS Q1 Top",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "sourceId": "S7560371"
+    },
+    "homeUrl": "https://www.sciencedirect.com/journal/information-fusion"
+  },
+  {
+    "abbr": "arXiv",
+    "fullName": "arXiv (cs.AI / cs.LG / cs.CL / cs.CY)",
+    "kind": "preprint",
+    "rankSystem": "other",
+    "rankValue": "预印本平台",
+    "connectorType": "arxiv",
+    "connectorConfig": {
+      "categories": [
+        "cs.AI",
+        "cs.LG",
+        "cs.CL",
+        "cs.CY"
+      ]
+    },
+    "homeUrl": "https://arxiv.org/"
+  },
+  {
+    "abbr": "HF Papers",
+    "fullName": "HuggingFace Daily Papers",
+    "kind": "feed",
+    "rankSystem": "other",
+    "rankValue": "社区热榜",
+    "connectorType": "hf_papers",
+    "connectorConfig": {
+      "endpoint": "https://huggingface.co/api/daily_papers",
+      "limit": 50
+    },
+    "homeUrl": "https://huggingface.co/papers"
+  }
+]

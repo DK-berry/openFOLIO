@@ -1,0 +1,468 @@
+.stage {
+  position: relative;
+  width: 100%;
+  min-height: 540px;
+  border-radius: 22px;
+  background: var(--surface);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--ink) 11%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 22px 22px;
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 36px -24px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.svg {
+  width: 100%;
+  height: 540px;
+  display: block;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.svg:active {
+  cursor: grabbing;
+}
+
+.zoomControls {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--drawer);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.zoomBtn,
+.zoomReset {
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.zoomBtn {
+  width: 28px;
+}
+
+.zoomReset {
+  padding: 0 9px;
+  color: var(--muted);
+}
+
+.zoomBtn:hover,
+.zoomReset:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.edgeGroup {
+  cursor: pointer;
+  transition: opacity 0.16s ease;
+}
+
+.edgeHitPath {
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.edgePath {
+  stroke: light-dark(rgba(79, 70, 229, 0.28), rgba(129, 140, 248, 0.36));
+  transition: stroke 0.16s ease;
+  pointer-events: none;
+}
+
+.edgePathHover {
+  stroke: var(--accent);
+}
+
+.edgePathActive {
+  stroke: var(--accent);
+}
+
+.edgeBadge {
+  opacity: 0.68;
+  transition: opacity 0.16s ease;
+}
+
+.edgeBadgeScale {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.edgeBadgeActive {
+  opacity: 1;
+}
+
+.edgeBadgeActive .edgeBadgeScale {
+  transform: scale(1.12);
+}
+
+.edgeWeightBg {
+  fill: color-mix(in srgb, var(--surface) 88%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 34%, var(--line));
+  stroke-width: 1;
+  pointer-events: all;
+  cursor: pointer;
+  transition: fill 0.16s ease, stroke 0.16s ease;
+}
+
+.edgeBadgeActive .edgeWeightBg {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1.4;
+}
+
+.edgeWeightText {
+  fill: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.nodeGroup {
+  cursor: pointer;
+  pointer-events: all;
+  transition: opacity 0.16s ease;
+}
+
+.followedHalo {
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 30%, transparent);
+  stroke-width: 3;
+  pointer-events: all;
+}
+
+.nodeCircle {
+  fill: var(--surface);
+  stroke: light-dark(rgba(15, 23, 42, 0.22), rgba(255, 255, 255, 0.28));
+  stroke-width: 1.5;
+  filter: drop-shadow(0 4px 10px rgba(15, 23, 42, 0.08));
+  pointer-events: all;
+  cursor: pointer;
+  transition: stroke 0.14s ease, filter 0.14s ease;
+}
+
+.nodeGroup:hover .nodeCircle {
+  stroke: var(--accent);
+}
+
+.nodeCircleFollowed {
+  fill: var(--tint);
+  stroke: var(--accent);
+  stroke-width: 2.4;
+}
+
+.nodeMonogram {
+  fill: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  pointer-events: all;
+  cursor: pointer;
+  user-select: none;
+}
+
+.nodeMonogramFollowed {
+  fill: var(--accent);
+}
+
+.missingDot {
+  fill: #f59e0b;
+  stroke: var(--surface);
+  stroke-width: 2;
+  pointer-events: all;
+  cursor: pointer;
+}
+
+.nodeHitBridge {
+  pointer-events: all;
+  cursor: pointer;
+}
+
+.nodeLabelPill {
+  fill: light-dark(rgba(255, 255, 255, 0.92), rgba(22, 25, 32, 0.92));
+  stroke: var(--line);
+  stroke-width: 1;
+  pointer-events: all;
+  cursor: pointer;
+  transition: stroke 0.14s ease, fill 0.14s ease;
+}
+
+.nodeGroup:hover .nodeLabelPill {
+  stroke: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.nodeLabel {
+  fill: var(--ink);
+  font-size: 12px;
+  font-weight: 560;
+  pointer-events: all;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Isolated Scholars Compact Tray */
+.isolatedTray {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+
+.isolatedTrayHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.isolatedTrayTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.isolatedTrayHint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.isolatedTrayList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.isolatedChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  max-width: 240px;
+}
+
+.isolatedChip:hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.isolatedAvatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 650;
+  flex-shrink: 0;
+}
+
+.isolatedAvatarFollowed {
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.isolatedName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.isolatedMissingDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+  flex-shrink: 0;
+}
+
+/* Edge Detail Floating Card */
+.edgeCard {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 7;
+  width: min(360px, calc(100% - 28px));
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--drawer);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(22px) saturate(165%);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.edgeCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.edgeCardTitle {
+  display: block;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.edgeCardMeta {
+  display: block;
+  font-size: 11.5px;
+  color: var(--accent);
+  font-weight: 600;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sharedList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sharedItem {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sharedTitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.sharedMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sharedLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.footerBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legendRing {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: var(--tint);
+}
+
+.legendAmber {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.emptyEdgesHint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hintBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.hintBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+@media (max-width: 720px) {
+  .stage {
+    min-height: 400px;
+  }
+  .svg {
+    height: 400px;
+  }
+}

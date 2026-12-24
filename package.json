@@ -1,0 +1,59 @@
+{
+  "name": "folio-community",
+  "version": "0.6.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 13210",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 13210",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "lucide-react": "^1.91.0",
+    "next": "^16",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19",
+    "react-dom": "^19",
+    "swr": "^2.5.1",
+    "zod": "^4",
+    "playwright-core": "1.66.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/postcss": "^4",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "drizzle-kit": "^0.31",
+    "esbuild": "0.28.2",
+    "eslint": "^9",
+    "eslint-config-next": "^16",
+    "tailwindcss": "^4",
+    "typescript": "^5.9",
+    "vitest": "^4"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DK-berry/openFOLIO.git"
+  },
+  "homepage": "https://github.com/DK-berry/openFOLIO",
+  "bugs": {
+    "url": "https://github.com/DK-berry/openFOLIO/issues"
+  }
+}

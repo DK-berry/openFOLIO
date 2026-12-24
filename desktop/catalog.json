@@ -1,0 +1,946 @@
+[
+  {
+    "id": "2374-3468",
+    "title": "Proceedings of the AAAI Conference on Artificial Intelligence",
+    "tags": [
+      "计算机",
+      "人工智能",
+      "智能体",
+      "大模型",
+      "强化学习",
+      "ai",
+      "agent",
+      "人工智慧",
+      "aaai",
+      "人工智能体",
+      "llm",
+      "生成式智能"
+    ]
+  },
+  {
+    "id": "2307-387X",
+    "title": "Transactions of the Association for Computational Linguistics",
+    "tags": [
+      "自然语言",
+      "语言学",
+      "文本",
+      "对话",
+      "nlp",
+      "language",
+      "大模型",
+      "计算语言",
+      "自然语言处理",
+      "transformer",
+      "llm",
+      "大语言模型"
+    ]
+  },
+  {
+    "id": "0004-3702",
+    "title": "Artificial Intelligence",
+    "tags": [
+      "人工智能",
+      "推理",
+      "规划",
+      "知识图谱",
+      "ai",
+      "reasoning"
+    ]
+  },
+  {
+    "id": "0885-6125",
+    "title": "Machine Learning",
+    "tags": [
+      "机器学习",
+      "深度学习",
+      "强化学习",
+      "learning",
+      "分类算法",
+      "machine",
+      "ml",
+      "训练算法"
+    ]
+  },
+  {
+    "id": "0162-8828",
+    "title": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+    "tags": [
+      "计算机视觉",
+      "图像",
+      "视频",
+      "模式识别",
+      "vision",
+      "图像识别",
+      "多模态"
+    ]
+  },
+  {
+    "id": "0925-2312",
+    "title": "Neurocomputing",
+    "tags": [
+      "神经网络",
+      "深度学习",
+      "脑科学",
+      "neural"
+    ]
+  },
+  {
+    "id": "1532-0464",
+    "title": "Journal of Biomedical Informatics",
+    "tags": [
+      "医疗",
+      "医学",
+      "健康",
+      "医疗人工智能",
+      "医学影像",
+      "medical",
+      "health",
+      "医疗信息",
+      "医学人工智能",
+      "智慧医疗",
+      "健康信息"
+    ]
+  },
+  {
+    "id": "1471-2105",
+    "title": "BMC Bioinformatics",
+    "tags": [
+      "生物信息",
+      "基因",
+      "组学",
+      "生物学",
+      "蛋白",
+      "bioinformatics",
+      "计算生物学",
+      "多组学",
+      "蛋白质结构"
+    ]
+  },
+  {
+    "id": "0002-9440",
+    "title": "American Journal Of Pathology",
+    "tags": [
+      "病理",
+      "肿瘤",
+      "医学",
+      "病毒",
+      "pathology"
+    ]
+  },
+  {
+    "id": "0360-1315",
+    "title": "Computers & Education",
+    "tags": [
+      "教育技术",
+      "在线学习",
+      "数字教育",
+      "教育",
+      "人机交互",
+      "education",
+      "智能教育",
+      "人工智能教育",
+      "教育数字化"
+    ]
+  },
+  {
+    "id": "0022-0663",
+    "title": "Journal of Educational Psychology",
+    "tags": [
+      "教育",
+      "学习动机",
+      "教育心理",
+      "心理学",
+      "教学"
+    ]
+  },
+  {
+    "id": "0022-3514",
+    "title": "Journal of Personality and Social Psychology",
+    "tags": [
+      "社会心理",
+      "人格",
+      "心理学",
+      "情绪",
+      "psychology",
+      "社会心理学",
+      "行为科学"
+    ]
+  },
+  {
+    "id": "0002-9602",
+    "title": "American Journal of Sociology",
+    "tags": [
+      "社会学",
+      "社会网络",
+      "社会分层",
+      "sociology",
+      "社会研究",
+      "社会治理"
+    ]
+  },
+  {
+    "id": "0021-9118",
+    "title": "The Journal of Asian Studies",
+    "tags": [
+      "历史",
+      "亚洲",
+      "人文",
+      "中国史",
+      "文化",
+      "history",
+      "亚洲史",
+      "东亚",
+      "汉学",
+      "历史学"
+    ]
+  },
+  {
+    "id": "0002-8282",
+    "title": "American Economic Review",
+    "tags": [
+      "经济学",
+      "金融",
+      "经济增长",
+      "贸易",
+      "economics",
+      "经济",
+      "经济发展",
+      "产业经济"
+    ]
+  },
+  {
+    "id": "0048-7333",
+    "title": "Research Policy",
+    "tags": [
+      "创新",
+      "管理学",
+      "科技政策",
+      "产业",
+      "管理",
+      "innovation"
+    ]
+  },
+  {
+    "id": "0095-0696",
+    "title": "Journal of Environmental Economics and Management",
+    "tags": [
+      "环境经济",
+      "环境",
+      "资源",
+      "碳排放",
+      "可持续"
+    ]
+  },
+  {
+    "id": "0301-4215",
+    "title": "Energy Policy",
+    "tags": [
+      "能源",
+      "气候",
+      "电力",
+      "政策",
+      "能源经济",
+      "energy",
+      "能源转型",
+      "双碳"
+    ]
+  },
+  {
+    "id": "0016-7185",
+    "title": "Geoforum",
+    "tags": [
+      "地理",
+      "城市",
+      "空间",
+      "人文地理",
+      "geography"
+    ]
+  },
+  {
+    "id": "0021-9606",
+    "title": "The Journal of Chemical Physics",
+    "tags": [
+      "化学",
+      "物理",
+      "材料",
+      "分子",
+      "chemistry"
+    ]
+  },
+  {
+    "id": "2041-1723",
+    "title": "Nature Communications",
+    "tags": [
+      "自然科学",
+      "多学科",
+      "交叉科学",
+      "材料科学"
+    ]
+  },
+  {
+    "id": "0140-6736",
+    "title": "The Lancet",
+    "tags": [
+      "临床医学",
+      "公共卫生",
+      "临床",
+      "流行病学",
+      "医疗",
+      "medicine"
+    ]
+  },
+  {
+    "id": "1367-4803",
+    "title": "Bioinformatics",
+    "tags": [
+      "生物信息",
+      "蛋白质",
+      "计算生物",
+      "基因",
+      "组学",
+      "bioinformatics"
+    ]
+  },
+  {
+    "id": "1758-678X",
+    "title": "Nature Climate Change",
+    "tags": [
+      "气候变化",
+      "全球变暖",
+      "碳中和",
+      "气候",
+      "climate"
+    ]
+  },
+  {
+    "id": "0004-637X",
+    "title": "The Astrophysical Journal",
+    "tags": [
+      "天文",
+      "宇宙",
+      "天体物理",
+      "astrophysics"
+    ]
+  },
+  {
+    "id": "0036-8075",
+    "title": "Science",
+    "tags": [
+      "科学",
+      "交叉科学",
+      "自然科学",
+      "science"
+    ]
+  },
+  {
+    "id": "0092-8674",
+    "title": "Cell",
+    "tags": [
+      "细胞",
+      "生物学",
+      "遗传学",
+      "细胞生物学",
+      "cell"
+    ]
+  },
+  {
+    "id": "0027-8424",
+    "title": "Proceedings of the National Academy of Sciences",
+    "tags": [
+      "多学科",
+      "自然科学",
+      "基础研究",
+      "pnas"
+    ]
+  },
+  {
+    "id": "1471-0056",
+    "title": "Nature Reviews Genetics",
+    "tags": [
+      "遗传学",
+      "基因组",
+      "基因编辑",
+      "genetics"
+    ]
+  },
+  {
+    "id": "0022-2836",
+    "title": "Journal of Molecular Biology",
+    "tags": [
+      "蛋白质",
+      "分子生物学",
+      "生物物理",
+      "molecular"
+    ]
+  },
+  {
+    "id": "0022-3263",
+    "title": "The Journal of Organic Chemistry",
+    "tags": [
+      "有机化学",
+      "催化",
+      "合成",
+      "organic"
+    ]
+  },
+  {
+    "id": "0002-7863",
+    "title": "Journal of the American Chemical Society",
+    "tags": [
+      "化学",
+      "有机合成",
+      "催化",
+      "化合物",
+      "chemistry"
+    ]
+  },
+  {
+    "id": "0022-2461",
+    "title": "Journal of Materials Science",
+    "tags": [
+      "材料科学",
+      "材料",
+      "材料工程",
+      "纳米材料",
+      "materials"
+    ]
+  },
+  {
+    "id": "0022-0248",
+    "title": "Journal of Crystal Growth",
+    "tags": [
+      "晶体",
+      "材料",
+      "半导体",
+      "crystals"
+    ]
+  },
+  {
+    "id": "1050-2947",
+    "title": "Physical Review A",
+    "tags": [
+      "量子光学",
+      "原子物理",
+      "量子计算",
+      "quantum"
+    ]
+  },
+  {
+    "id": "1098-0121",
+    "title": "Physical Review B",
+    "tags": [
+      "凝聚态",
+      "超导",
+      "物理",
+      "材料物理"
+    ]
+  },
+  {
+    "id": "0001-5962",
+    "title": "Acta Mathematica",
+    "tags": [
+      "数学",
+      "分析",
+      "几何",
+      "代数",
+      "mathematics"
+    ]
+  },
+  {
+    "id": "0003-486X",
+    "title": "Annals of Mathematics",
+    "tags": [
+      "数学",
+      "拓扑",
+      "代数",
+      "数论",
+      "geometry"
+    ]
+  },
+  {
+    "id": "0090-5364",
+    "title": "The Annals of Statistics",
+    "tags": [
+      "统计学",
+      "统计推断",
+      "高维统计",
+      "statistics"
+    ]
+  },
+  {
+    "id": "0162-1459",
+    "title": "Journal of the American Statistical Association",
+    "tags": [
+      "统计学",
+      "统计分析",
+      "贝叶斯",
+      "因果推断",
+      "statistics"
+    ]
+  },
+  {
+    "id": "0304-405X",
+    "title": "Journal of Financial Economics",
+    "tags": [
+      "金融学",
+      "公司金融",
+      "资本市场",
+      "financial"
+    ]
+  },
+  {
+    "id": "0025-1909",
+    "title": "Management Science",
+    "tags": [
+      "管理科学",
+      "运筹优化",
+      "供应链",
+      "决策",
+      "management"
+    ]
+  },
+  {
+    "id": "0001-4273",
+    "title": "Academy of Management Journal",
+    "tags": [
+      "组织行为",
+      "企业管理",
+      "管理学",
+      "management"
+    ]
+  },
+  {
+    "id": "0143-2095",
+    "title": "Strategic Management Journal",
+    "tags": [
+      "企业战略",
+      "战略管理",
+      "创业",
+      "strategy"
+    ]
+  },
+  {
+    "id": "0003-0554",
+    "title": "American Political Science Review",
+    "tags": [
+      "政治学",
+      "政治",
+      "政策",
+      "political"
+    ]
+  },
+  {
+    "id": "0020-8183",
+    "title": "International Organization",
+    "tags": [
+      "国际关系",
+      "国际政治",
+      "外交",
+      "international"
+    ]
+  },
+  {
+    "id": "0003-1224",
+    "title": "American Sociological Review",
+    "tags": [
+      "社会学",
+      "社会分层",
+      "社会网络",
+      "sociology"
+    ]
+  },
+  {
+    "id": "0022-3808",
+    "title": "Journal of Political Economy",
+    "tags": [
+      "政治经济学",
+      "经济学",
+      "宏观经济",
+      "economics"
+    ]
+  },
+  {
+    "id": "0033-5533",
+    "title": "The Quarterly Journal of Economics",
+    "tags": [
+      "劳动经济学",
+      "经济学",
+      "微观经济",
+      "economics"
+    ]
+  },
+  {
+    "id": "0034-6543",
+    "title": "Review of Educational Research",
+    "tags": [
+      "教育学",
+      "教育政策",
+      "课程",
+      "教育评价",
+      "education"
+    ]
+  },
+  {
+    "id": "0033-295X",
+    "title": "Psychological Review",
+    "tags": [
+      "心理学",
+      "认知心理",
+      "心理理论",
+      "psychology"
+    ]
+  },
+  {
+    "id": "0898-929X",
+    "title": "Journal of Cognitive Neuroscience",
+    "tags": [
+      "认知神经",
+      "神经科学",
+      "脑科学",
+      "neuroscience"
+    ]
+  },
+  {
+    "id": "0270-6474",
+    "title": "Journal of Neuroscience",
+    "tags": [
+      "神经科学",
+      "脑科学",
+      "神经网络",
+      "neuroscience"
+    ]
+  },
+  {
+    "id": "0001-4966",
+    "title": "The Journal of the Acoustical Society of America",
+    "tags": [
+      "声学",
+      "语音",
+      "听觉",
+      "音乐",
+      "acoustics"
+    ]
+  },
+  {
+    "id": "0022-0000",
+    "title": "Journal of Computer and System Sciences",
+    "tags": [
+      "理论计算机",
+      "算法",
+      "复杂性",
+      "计算理论",
+      "algorithms"
+    ]
+  },
+  {
+    "id": "0360-0300",
+    "title": "ACM Computing Surveys",
+    "tags": [
+      "计算机科学",
+      "计算机综述",
+      "软件系统",
+      "computing"
+    ]
+  },
+  {
+    "id": "0730-0301",
+    "title": "ACM Transactions on Graphics",
+    "tags": [
+      "图形学",
+      "三维重建",
+      "渲染",
+      "计算机图形",
+      "graphics"
+    ]
+  },
+  {
+    "id": "1077-2626",
+    "title": "IEEE Transactions on Visualization and Computer Graphics",
+    "tags": [
+      "可视化",
+      "虚拟现实",
+      "图形学",
+      "visualization"
+    ]
+  },
+  {
+    "id": "1552-3098",
+    "title": "IEEE Transactions on Robotics",
+    "tags": [
+      "机器人",
+      "具身智能",
+      "机械臂",
+      "robotics"
+    ]
+  },
+  {
+    "id": "1063-6692",
+    "title": "IEEE/ACM Transactions on Networking",
+    "tags": [
+      "计算机网络",
+      "网络协议",
+      "互联网",
+      "networking"
+    ]
+  },
+  {
+    "id": "1053-587X",
+    "title": "IEEE Transactions on Signal Processing",
+    "tags": [
+      "信号处理",
+      "通信",
+      "信号",
+      "signal"
+    ]
+  },
+  {
+    "id": "0018-9219",
+    "title": "Proceedings of the IEEE",
+    "tags": [
+      "电子工程",
+      "电气工程",
+      "通信工程",
+      "电子信息",
+      "electrical"
+    ]
+  },
+  {
+    "id": "0005-1098",
+    "title": "Automatica",
+    "tags": [
+      "自动控制",
+      "控制理论",
+      "自动化",
+      "control"
+    ]
+  },
+  {
+    "id": "0378-4754",
+    "title": "Mathematics and Computers in Simulation",
+    "tags": [
+      "建模",
+      "仿真",
+      "数学模型",
+      "simulation"
+    ]
+  },
+  {
+    "id": "1364-0321",
+    "title": "Renewable and Sustainable Energy Reviews",
+    "tags": [
+      "可再生能源",
+      "光伏",
+      "风能",
+      "储能",
+      "能源",
+      "renewable",
+      "可持续发展",
+      "碳中和"
+    ]
+  },
+  {
+    "id": "0306-2619",
+    "title": "Applied Energy",
+    "tags": [
+      "能源工程",
+      "智能电网",
+      "电力",
+      "能源",
+      "energy"
+    ]
+  },
+  {
+    "id": "0013-936X",
+    "title": "Environmental Science & Technology",
+    "tags": [
+      "环境科学",
+      "污染",
+      "水处理",
+      "环境工程",
+      "environment"
+    ]
+  },
+  {
+    "id": "0043-1354",
+    "title": "Water Research",
+    "tags": [
+      "水资源",
+      "水环境",
+      "污水处理",
+      "水污染",
+      "water"
+    ]
+  },
+  {
+    "id": "0169-2046",
+    "title": "Landscape and Urban Planning",
+    "tags": [
+      "景观设计",
+      "城市规划",
+      "园林",
+      "城市生态",
+      "landscape"
+    ]
+  },
+  {
+    "id": "0094-1190",
+    "title": "Journal of Urban Economics",
+    "tags": [
+      "城市经济",
+      "房地产",
+      "城市规划",
+      "urban"
+    ]
+  },
+  {
+    "id": "0002-8762",
+    "title": "The American Historical Review",
+    "tags": [
+      "历史学",
+      "历史",
+      "世界史",
+      "史学",
+      "history"
+    ]
+  },
+  {
+    "id": "0277-9536",
+    "title": "Social Science & Medicine",
+    "tags": [
+      "健康",
+      "社会医学",
+      "医疗政策",
+      "卫生",
+      "health"
+    ]
+  },
+  {
+    "id": "0021-9738",
+    "title": "Journal of Clinical Investigation",
+    "tags": [
+      "临床医学",
+      "免疫学",
+      "疾病",
+      "medicine"
+    ]
+  },
+  {
+    "id": "0022-0957",
+    "title": "Journal of Experimental Botany",
+    "tags": [
+      "植物学",
+      "作物",
+      "植物生理",
+      "plant"
+    ]
+  },
+  {
+    "id": "0021-8561",
+    "title": "Journal of Agricultural and Food Chemistry",
+    "tags": [
+      "农业",
+      "食品科学",
+      "农学",
+      "agricultural"
+    ]
+  },
+  {
+    "id": "1071-5819",
+    "title": "International Journal of Human-Computer Studies",
+    "tags": [
+      "人机交互",
+      "交互设计",
+      "用户体验",
+      "hci"
+    ]
+  },
+  {
+    "id": "0002-9262",
+    "title": "American Journal of Epidemiology",
+    "tags": [
+      "流行病学",
+      "公共卫生",
+      "队列研究",
+      "epidemiology"
+    ]
+  },
+  {
+    "id": "0012-9682",
+    "title": "Econometrica",
+    "tags": [
+      "经济学",
+      "计量经济",
+      "经济理论",
+      "econometrics"
+    ]
+  },
+  {
+    "id": "0013-189X",
+    "title": "Educational Researcher",
+    "tags": [
+      "教育研究",
+      "教育政策",
+      "教育公平",
+      "education"
+    ]
+  },
+  {
+    "id": "0031-9007",
+    "title": "Physical Review Letters",
+    "tags": [
+      "物理学",
+      "粒子物理",
+      "凝聚态",
+      "physics"
+    ]
+  },
+  {
+    "id": "0950-7051",
+    "title": "Knowledge-Based Systems",
+    "tags": [
+      "知识工程",
+      "知识图谱",
+      "专家系统",
+      "knowledge"
+    ]
+  },
+  {
+    "id": "0006-3207",
+    "title": "Biological Conservation",
+    "tags": [
+      "保护生物学",
+      "生物多样性",
+      "生态保护",
+      "conservation"
+    ]
+  },
+  {
+    "id": "0022-2852",
+    "title": "Journal of Molecular Spectroscopy",
+    "tags": [
+      "分子光谱",
+      "光谱学",
+      "spectroscopy"
+    ]
+  },
+  {
+    "id": "0033-2909",
+    "title": "Psychological Bulletin",
+    "tags": [
+      "心理学",
+      "心理综述",
+      "元分析",
+      "psychology"
+    ]
+  },
+  {
+    "id": "0017-9310",
+    "title": "International Journal of Heat and Mass Transfer",
+    "tags": [
+      "传热",
+      "传质",
+      "热力学",
+      "heat"
+    ]
+  }
+]

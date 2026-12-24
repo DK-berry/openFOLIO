@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="night" x2=".6" y2="1">
+      <stop stop-color="#41536e"/><stop offset="1" stop-color="#101726"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".9" y2=".55">
+      <stop stop-color="#9cadca"/><stop offset=".28" stop-color="#fff"/>
+      <stop offset=".52" stop-color="#7e94b5"/><stop offset=".75" stop-color="#d6eaff"/><stop offset="1" stop-color="#fff1dd"/>
+    </linearGradient>
+    <linearGradient id="ray" x2="1" y2="0">
+      <stop stop-color="#b4e8ff"/><stop offset=".68" stop-color="#fff"/><stop offset="1" stop-color="#ffc68b"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#night)" d="M32 0C5 0 0 5 0 32s5 32 32 32 32-5 32-32S59 0 32 0"/>
+  <path fill="none" stroke="url(#glass)" stroke-width="5" stroke-linejoin="round" d="M17 40V23l11-7c10-6 16 4 8 14l-7 8c-6 9 0 14 7 10l11-7V24"/>
+  <path fill="#bddaff" opacity=".56" d="m15 22 7 4v11l-7 5zm34 0-7 5v11l7 5z"/>
+  <path fill="none" stroke="url(#ray)" stroke-width="1.7" d="M2 28h17l28 4 15-8M2 32h45l15-6M2 36h17l28-4 15-4"/>
+  <circle cx="47" cy="32" r="2.2" fill="#fff7e4"/>
+</svg>

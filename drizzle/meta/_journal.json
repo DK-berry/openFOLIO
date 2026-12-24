@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797390602287,
+      "tag": "0004_v6_scholars_serendipity_commentary",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797490000000,
+      "tag": "0005_venue_year_coverage",
+      "breakpoints": true
+    }
+  ]
+}
