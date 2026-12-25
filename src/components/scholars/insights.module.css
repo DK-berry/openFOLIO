@@ -319,9 +319,9 @@
 }
 
 .venueMatrix {
-  --matrix-label: minmax(86px, 1.4fr);
+  --matrix-label: 148px;
   --matrix-cell: minmax(36px, 1fr);
-  width: min(100%, calc(116px + 44px * var(--column-count)));
+  width: min(100%, calc(148px + 44px * var(--column-count)));
 }
 
 .scholarMatrix {
@@ -361,11 +361,25 @@
   font-weight: 600;
 }
 
+.venueMatrix .matrixLabel,
 .scholarMatrix .matrixLabel {
   position: sticky;
   left: 0;
   z-index: 1;
+  background: var(--surface);
   border-right: 1px solid var(--line);
+}
+
+.venueMatrix .matrixLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.venueMatrix .matrixRow:first-child .matrixLabel,
+.scholarMatrix .matrixRow:first-child .matrixLabel {
+  z-index: 3;
+  background: var(--surface);
 }
 
 .scholarMatrix .matrixRow:not(:first-child) {

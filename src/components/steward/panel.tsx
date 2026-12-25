@@ -1228,10 +1228,15 @@ export function Steward({
     const map: Record<string, TurnMeta> = {};
     for (const entry of history?.turns ?? []) {
       const msgId = entry.turn.assistantMessage.id;
+      const stepElapsed = (entry.turn.steps ?? []).reduce(
+        (sum, step) => sum + (step.elapsedMs ?? 0),
+        0,
+      );
       const toolElapsed = (entry.turn.toolActivities ?? []).reduce(
         (sum, act) => sum + (act.elapsedMs ?? 0),
         0,
       );
+      const totalElapsed = Math.max(stepElapsed, toolElapsed);
       map[msgId] = {
         modelInfo: entry.turn.modelInfo,
         steps: entry.turn.steps,
@@ -1239,7 +1244,7 @@ export function Steward({
         artifactIds: entry.turn.artifactIds,
         toolTrace: entry.turn.toolTrace,
         viewLink: entry.turn.viewLink,
-        elapsedMs: toolElapsed > 0 ? toolElapsed : undefined,
+        elapsedMs: totalElapsed > 0 ? totalElapsed : undefined,
       };
     }
     return map;
@@ -1607,11 +1612,19 @@ export function Steward({
         ? executeUiActions(turn.uiActions, mutatedScopes)
         : { badges: [], refreshed: false };
 
+      const stepElapsed = (turn.steps ?? []).reduce(
+        (sum, step) => sum + (step.elapsedMs ?? 0),
+        0,
+      );
       const toolElapsed = (turn.toolActivities ?? []).reduce(
         (sum, act) => sum + (act.elapsedMs ?? 0),
         0,
       );
-      const finalElapsed = Math.max(liveElapsedRef.current, toolElapsed);
+      const finalElapsed = Math.max(
+        liveElapsedRef.current,
+        stepElapsed,
+        toolElapsed,
+      );
 
       setTurnMetaMap((prev) => ({
         ...prev,

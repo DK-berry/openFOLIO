@@ -279,6 +279,27 @@ test.describe("openFOLIO v0.8.0 Apple HIG & Power-User 2x Retina Regression", ()
             nowIso,
             nowIso,
           );
+        if (i === 0) {
+          repo.client
+            .prepare(
+              `INSERT INTO radar_entries(id, radar_item_id, stream, day, publication_date, score, recommend_reason, direction_ids_json, scholar_ids_json, classic, created_at, updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+            )
+            .run(
+              `entry-bf-${rid}`,
+              rid,
+              "backfill",
+              today,
+              today,
+              94,
+              "高相关历史补档",
+              JSON.stringify(dids),
+              "[]",
+              0,
+              nowIso,
+              nowIso,
+            );
+        }
       }
     } finally {
       repo.client.close();
@@ -363,17 +384,145 @@ test.describe("openFOLIO v0.8.0 Apple HIG & Power-User 2x Retina Regression", ()
       await page.waitForTimeout(200);
       await assertZeroShortcutsAndOverflow(page, "triage-list-820-collapsed");
 
-      // 4) /backfill 27-year Coverage Popover floats cleanly without crushing swipe rail & dismisses on Escape
-      await page.setViewportSize({ width: 1280, height: 800 });
+      // 4) /backfill 27-year Coverage Popover: zero rail collision at 1140x780 + exact 3x9 [9,9,9] grid at 820x580
+      await page.setViewportSize({ width: 1140, height: 780 });
       await page.goto("/backfill");
+      await setTheme(page, "light");
       const covToggle = page.getByRole("button", { name: /覆盖总览/ });
       await covToggle.click();
       const strip = page.locator('[data-year-coverage-strip="true"]');
       await expect(strip).toBeVisible();
       const posType = await strip.evaluate((el) => getComputedStyle(el).position);
       expect(posType).toBe("absolute");
+      const rail = page.locator('[class*="actionRail"]').first();
+      if (await rail.isVisible().catch(() => false)) {
+        const [stripBox, railBox] = await Promise.all([
+          strip.boundingBox(),
+          rail.boundingBox(),
+        ]);
+        expect(stripBox).not.toBeNull();
+        expect(railBox).not.toBeNull();
+        expect(
+          stripBox!.x + stripBox!.width,
+          `1140px backfill popover right (${stripBox!.x + stripBox!.width}) must stay left of rail (${railBox!.x})`,
+        ).toBeLessThanOrEqual(railBox!.x + 1);
+      }
+      await assertZeroShortcutsAndOverflow(page, "backfill-popover-1140");
+
+      // Narrow 820x580: coverage popover stays exact 3 rows x 9 tiles ([9,9,9]) with zero orphan tiles
+      await page.setViewportSize({ width: 820, height: 580 });
+      await page.waitForTimeout(200);
+      await expect(strip).toBeVisible();
+      const rowCounts = await strip.evaluate((el) => {
+        const tiles = Array.from(el.querySelectorAll<HTMLElement>("[data-coverage-year]"));
+        const buckets = new Map<number, number>();
+        for (const t of tiles) {
+          const r = t.getBoundingClientRect();
+          const key = Math.round(r.top / 12);
+          buckets.set(key, (buckets.get(key) ?? 0) + 1);
+        }
+        return Array.from(buckets.entries())
+          .sort((a, b) => a[0] - b[0])
+          .map(([, c]) => c);
+      });
+      expect(rowCounts, "820x580 backfill 27-year grid must be strictly [9,9,9]").toEqual([
+        9, 9, 9,
+      ]);
+      await assertZeroShortcutsAndOverflow(page, "backfill-popover-820");
       await page.keyboard.press("Escape");
       await expect(strip).toHaveCount(0);
+
+      // 5) /insights 27-year heatmap: auto-scrolled to latest year (2026) while venue label column stays sticky & visible
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto("/insights");
+      const venueSection = page.locator('section[aria-labelledby="venue-matrix-title"]');
+      await expect(venueSection).toBeVisible();
+      await page.waitForTimeout(300);
+      const stickyCheck = await venueSection.evaluate((sec) => {
+        const wrap = sec.querySelector<HTMLElement>('[data-matrix-scroll-wrap="true"]');
+        const scroller = sec.querySelector<HTMLElement>('[class*="matrixScroll"]:not([data-matrix-scroll-wrap])');
+        const firstLabel = sec.querySelector<HTMLElement>('[role="rowheader"]');
+        const cols = Array.from(sec.querySelectorAll<HTMLElement>('[role="columnheader"]'));
+        const latestCol = cols[cols.length - 1];
+        if (!wrap || !scroller || !firstLabel || !latestCol) return null;
+        const wrapRect = wrap.getBoundingClientRect();
+        const labelRect = firstLabel.getBoundingClientRect();
+        const latestRect = latestCol.getBoundingClientRect();
+        return {
+          scrollLeft: scroller.scrollLeft,
+          position: getComputedStyle(firstLabel).position,
+          labelVisible:
+            labelRect.left >= wrapRect.left - 1 &&
+            labelRect.right <= wrapRect.right &&
+            labelRect.width >= 100,
+          latestVisible:
+            latestRect.left >= wrapRect.left &&
+            latestRect.right <= wrapRect.right + 2,
+          latestText: latestCol.textContent?.trim() ?? "",
+        };
+      });
+      expect(stickyCheck).not.toBeNull();
+      expect(stickyCheck!.scrollLeft, "/insights heatmap should auto-scroll to latest year").toBeGreaterThan(0);
+      expect(stickyCheck!.position).toBe("sticky");
+      expect(stickyCheck!.labelVisible, "first venue rowheader must stay sticky & visible").toBe(true);
+      expect(stickyCheck!.latestVisible, `latest year (${stickyCheck!.latestText}) must be in viewport`).toBe(true);
+
+      // 6) /settings: single-row anchorTabs even at 1440x900 with 380px Steward open + web plaintext API key consent
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/settings#models");
+      await page.locator("button.agent-toggle").click();
+      await page.waitForTimeout(250);
+      const anchorTops = await page.locator('[class*="anchorTab"]:not([class*="anchorTabs"])').evaluateAll((els) =>
+        els.map((el) => Math.round(el.getBoundingClientRect().top)),
+      );
+      expect(anchorTops.length).toBeGreaterThanOrEqual(4);
+      expect(Math.max(...anchorTops) - Math.min(...anchorTops)).toBeLessThanOrEqual(2);
+      await page.locator("button.agent-toggle").click();
+
+      // Verify non-desktop plaintext key consent disables Save until checked and passes allowPlaintextDev: true
+      const interceptedPut: Array<Record<string, unknown>> = [];
+      await page.route("**/api/models", async (route) => {
+        if (route.request().method() === "PUT") {
+          interceptedPut.push(route.request().postDataJSON() as Record<string, unknown>);
+          await route.fulfill({
+            status: 200,
+            json: {
+              providers: [
+                {
+                  id: "deepseek",
+                  label: "DeepSeek",
+                  configured: true,
+                  hasKey: true,
+                  maskedKey: "sk-****dev",
+                  source: "saved",
+                  baseUrl: "https://api.deepseek.com",
+                  defaultModel: "deepseek-chat",
+                  availableModels: ["deepseek-chat"],
+                },
+              ],
+              activeChat: { provider: "deepseek", model: "deepseek-chat", label: "DeepSeek Chat" },
+              activeReader: { provider: "deepseek", model: "deepseek-chat", label: "DeepSeek Chat" },
+            },
+          });
+          return;
+        }
+        await route.continue();
+      });
+      const deepseekCard = page.locator('[data-model-provider-card="deepseek"]');
+      if (await deepseekCard.isVisible().catch(() => false)) {
+        await deepseekCard.locator("button").first().click();
+        await deepseekCard.getByLabel("DeepSeek API Key").fill("sk-web-dev-consent-test");
+        const consent = deepseekCard.locator('[data-plaintext-dev-consent="deepseek"]');
+        await expect(consent).toBeVisible();
+        const saveBtn = deepseekCard.locator('[data-save-model-btn="deepseek"]');
+        await expect(saveBtn).toBeDisabled();
+        await consent.locator('input[type="checkbox"]').check();
+        await expect(saveBtn).toBeEnabled();
+        await saveBtn.click();
+        await expect.poll(() => interceptedPut.length).toBeGreaterThan(0);
+        expect(interceptedPut[0]?.allowPlaintextDev).toBe(true);
+      }
+      await page.unroute("**/api/models");
     } finally {
       await request.delete(`/api/papers/import?id=${paper.id}`);
       const cleanup = openRepository(dbPath);

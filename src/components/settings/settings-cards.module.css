@@ -28,26 +28,20 @@
 
 .anchorTabs {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 3px;
   padding: 3px;
   border-radius: 10px;
   background: var(--fill);
   max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
 .anchorTabs::-webkit-scrollbar {
   display: none;
-}
-
-@media (max-width: 860px) {
-  .anchorTabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
 }
 
 .anchorTab {
@@ -290,6 +284,26 @@
   gap: 8px 10px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
+}
+
+.plaintextConsentBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--amber) 34%, var(--line));
+  background: color-mix(in srgb, var(--amber) 7%, var(--surface));
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.plaintextConsentBox input[type="checkbox"] {
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
 }
 
 .actionGroup {

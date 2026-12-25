@@ -191,20 +191,22 @@
   position: absolute;
   top: calc(100% + 6px);
   left: 18px;
-  right: 18px;
-  max-width: 780px;
+  right: 124px;
+  max-width: 740px;
   max-height: min(360px, calc(100dvh - 130px));
   overflow-y: auto;
   z-index: 32;
   padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid var(--line-strong);
-  background: color-mix(in srgb, var(--drawer) 96%, var(--surface));
-  backdrop-filter: blur(26px) saturate(175%);
-  -webkit-backdrop-filter: blur(26px) saturate(175%);
+  background: var(--surface);
   box-shadow: var(--shadow-elevated);
   display: grid;
   gap: 10px;
+}
+
+:global([data-theme="dark"]) .coverageStrip {
+  background: color-mix(in srgb, var(--drawer) 98%, var(--surface));
 }
 
 .coverageHeader {
@@ -305,9 +307,14 @@
   .coverageStrip {
     left: 10px;
     right: 10px;
+    max-width: none;
   }
   .coverageGrid {
-    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .coverageTile {
+    padding: 5px 4px 4px;
   }
 }
 

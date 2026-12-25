@@ -114,7 +114,7 @@
 | 接入通道 | 支持服务 | 凭据存储与隐私边界 |
 | :--- | :--- | :--- |
 | **官方 CLI 账号（免密钥）** | Google Antigravity（`agy`）、OpenAI Codex（`codex`）、Gemini CLI（`gemini`）、Claude Code（`claude`） | 在隔离目录复用本机官方 CLI 登录态，凭据绝不写入 openFOLIO 配置文件 |
-| **API 密钥与本机离线** | DeepSeek、Google Gemini、OpenAI 兼容接口，以及支持自动探测标签与自由输入模型名的本地 **Ollama** | API 密钥仅托管于 **macOS Keychain** / **Windows Credential Manager**，明文不落盘 |
+| **API 密钥与本机离线** | DeepSeek、Google Gemini、OpenAI 兼容接口，以及支持自动探测标签与自由输入模型名的本地 **Ollama** | 桌面端通过 **macOS Keychain** / **Windows Credential Manager** 托管 API 密钥，明文绝不落盘；自托管 Web 开发模式建议使用环境变量或显式确认后的本机 `0600` 配置 |
 | **零模型离线模式** | 内置六学科目录与本地规则引擎 | 不配置任何大模型也可完整使用文献库、PDF 精读、划线笔记、截稿日历与导出功能 |
 
 ---
@@ -170,7 +170,7 @@ openFOLIO **零埋点、零遥测、零设备指纹上报**，也不宣称「断
 | 数据或功能 | 存储位置 / 联网去向 | 默认行为 |
 | :--- | :--- | :--- |
 | **SQLite 文献库、PDF、高亮、笔记与科研记忆** | 严格保存在本机目录（macOS：`~/Library/Application Support/openFOLIO`；Windows：`%APPDATA%\openFOLIO`） | 纯本地存储；openFOLIO 不设任何官方云端服务器 |
-| **API 密钥与加密备份主密钥** | macOS Keychain / Windows Credential Manager | 绝不以明文落盘至任何配置文件 |
+| **API 密钥与加密备份主密钥** | 桌面端：macOS Keychain / Windows Credential Manager | 桌面端明文绝不落盘；自托管 Web 开发模式建议使用环境变量或显式确认后的本机 `0600` 配置 |
 | **加密 `.folio` 备份与旧版无损迁移** | 用户自选本地目录或云盘同步目录（iCloud Drive / OneDrive / Google Drive） | 按需触发；双端 SHA-256 与 `SQLite integrity_check` 通过后原子切换，保留原库随时可回滚 |
 | **刊会雷达、多源检索与截稿日历** | 请求公开 OpenAlex、Crossref、OpenReview 或会议官方日历源 | 按需或定时触发，仅发送刊会 ID、ISSN 或检索词，绝不绕过付费墙 |
 | **云端大模型 / 官方 CLI / 本地 Ollama** | 将当前提问、摘要或所选 PDF 片段发送至你自行选择的通道 | 按需触发；选用本地 **Ollama** 或无 AI 模式可实现推理全程 100% 留在本机 |

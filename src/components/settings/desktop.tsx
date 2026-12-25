@@ -152,7 +152,7 @@ export function DesktopSettings() {
           <input
             aria-label="手动代理"
             className={styles.input}
-            placeholder="留空自动继承系统代理，输入 direct 直连，或填写 http://127.0.0.1:7890"
+            placeholder="留空继承系统代理，或填写代理 URL / direct 直连"
             value={proxyInput ?? data.proxy.override}
             onChange={(e) => setProxyInput(e.target.value)}
           />

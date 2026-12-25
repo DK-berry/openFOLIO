@@ -41,6 +41,7 @@ type ProviderDraft = {
   model: string;
   customModel?: string;
   showKey: boolean;
+  allowPlaintextDev: boolean;
 };
 
 type TestStatus = {
@@ -101,6 +102,7 @@ export function AiModelsCard() {
       baseUrl: provider.baseUrl,
       model: provider.defaultModel,
       showKey: false,
+      allowPlaintextDev: false,
     };
   }
 
@@ -118,6 +120,11 @@ export function AiModelsCard() {
   async function saveProvider(provider: AiModelConfigItem) {
     if (savingId) return;
     const draft = getDraft(provider);
+    const hasNewKey = Boolean(draft.apiKey.trim());
+    if (!isDesktop && hasNewKey && !draft.allowPlaintextDev) {
+      toast("请先勾选确认自托管 Web 开发模式的本地密钥保存说明", true);
+      return;
+    }
     setSavingId(provider.id);
     try {
       const updated = await request(
@@ -125,9 +132,10 @@ export function AiModelsCard() {
         stewardModelsResponse,
         "PUT",
         {
+          ...(!isDesktop && hasNewKey ? { allowPlaintextDev: true } : {}),
           providerUpdate: {
             id: provider.id,
-            ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
+            ...(hasNewKey ? { apiKey: draft.apiKey.trim() } : {}),
             baseUrl: draft.baseUrl.trim(),
             model: draft.model,
           },
@@ -135,7 +143,7 @@ export function AiModelsCard() {
       );
       await mutate(updated, false);
       void mutateGlobal("/api/models/routing");
-      updateDraft(provider, { apiKey: "" });
+      updateDraft(provider, { apiKey: "", allowPlaintextDev: false });
       toast(`${provider.label} 凭据已保存`);
     } catch (err) {
       toast(
@@ -300,6 +308,10 @@ export function AiModelsCard() {
               const isSaving = savingId === provider.id;
               const isTesting = testingId === provider.id;
               const testRes = testResults[provider.id];
+              const needsPlaintextConsent =
+                !isDesktop && Boolean(draft.apiKey.trim());
+              const saveBlockedByConsent =
+                needsPlaintextConsent && !draft.allowPlaintextDev;
 
               return (
                 <article
@@ -433,6 +445,26 @@ export function AiModelsCard() {
                         </label>
                       </div>
 
+                      {needsPlaintextConsent && (
+                        <label
+                          className={styles.plaintextConsentBox}
+                          data-plaintext-dev-consent={provider.id}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={draft.allowPlaintextDev}
+                            onChange={(e) =>
+                              updateDraft(provider, {
+                                allowPlaintextDev: e.target.checked,
+                              })
+                            }
+                          />
+                          <span>
+                            我已知晓：自托管 Web 开发模式会将密钥以 0600 权限保存在本机数据目录（推荐使用环境变量或桌面端系统钥匙串）
+                          </span>
+                        </label>
+                      )}
+
                       {isTesting && (
                         <div
                           className={styles.testFeedback}
@@ -503,7 +535,7 @@ export function AiModelsCard() {
                           <button
                             type="button"
                             className="primary"
-                            disabled={isSaving}
+                            disabled={isSaving || saveBlockedByConsent}
                             data-save-model-btn={provider.id}
                             onClick={() => void saveProvider(provider)}
                           >

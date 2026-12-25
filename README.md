@@ -114,7 +114,7 @@ Split lightweight tasks (**Fast** model—such as local **Ollama**) from deep sy
 | AI Channel Mode | Supported Providers | Credential &amp; Privacy Model |
 | :--- | :--- | :--- |
 | **Official CLI Accounts (Zero Key)** | Google Antigravity (`agy`), OpenAI Codex (`codex`), Gemini CLI (`gemini`), Claude Code (`claude`) | Reuses your local official CLI session in an isolated directory; credentials are never written to openFOLIO config files |
-| **API Keys &amp; Local Offline** | DeepSeek, Google Gemini, OpenAI-compatible APIs, and local **Ollama** (live tag discovery + custom model input) | API keys are stored exclusively in **macOS Keychain** or **Windows Credential Manager**—never persisted in plaintext |
+| **API Keys &amp; Local Offline** | DeepSeek, Google Gemini, OpenAI-compatible APIs, and local **Ollama** (live tag discovery + custom model input) | Desktop app stores API keys exclusively in **macOS Keychain** or **Windows Credential Manager**—never persisted in plaintext; self-hosted Web dev mode recommends environment variables or an explicitly confirmed local `0600` config |
 | **Offline / No-AI Mode** | Built-in 6-field catalog &amp; local rules | Full library, PDF reading, highlights, notes, deadlines, and exports work with zero AI configured |
 
 ---
@@ -170,7 +170,7 @@ We never collect analytics, device IDs, or usage telemetry, and we never claim "
 | Data / Feature | Where It Lives / Goes | Default Behavior |
 | :--- | :--- | :--- |
 | **SQLite DB, PDFs, Highlights, Notes, Memory** | Strictly local disk (`~/Library/Application Support/openFOLIO` on macOS, `%APPDATA%\openFOLIO` on Windows) | Local-only; openFOLIO operates zero cloud servers |
-| **API Keys &amp; Backup Master Keys** | macOS Keychain / Windows Credential Manager | Never written to disk in plaintext |
+| **API Keys &amp; Backup Master Keys** | Desktop: macOS Keychain / Windows Credential Manager | Never written to disk in plaintext in desktop mode; self-hosted Web dev mode recommends environment variables or an explicitly confirmed local `0600` config |
 | **Encrypted `.folio` Backups &amp; Lossless Migration** | User-selected local folder or cloud-sync folder (iCloud Drive / OneDrive / Google Drive) | Opt-in; SHA-256 + `SQLite integrity_check` verified before atomic switch with one-click rollback |
 | **Venue Radar, Search &amp; Deadlines** | Public OpenAlex, Crossref, OpenReview, or official conference feeds | On-demand / user-configured sync; sends only venue IDs, ISSNs, or queries—never bypasses paywalls |
 | **Cloud AI / Official CLIs / Local Ollama** | Sends the selected prompt, abstract, or PDF excerpt to the provider you chose | Opt-in; choose local **Ollama** or No-AI mode to keep prompts 100% local |

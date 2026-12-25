@@ -1602,7 +1602,7 @@
   }
 
   .filterTrigger {
-    max-width: 104px;
+    max-width: 132px;
     padding: 0 8px;
     font-size: 12px;
   }
@@ -1728,7 +1728,8 @@
     z-index: 2;
   }
   .tableHeader .colActions {
-    background: var(--panel);
+    height: 100%;
+    background: var(--surface-subtle);
   }
   .tableRow:hover .colActions {
     background: color-mix(in srgb, var(--fill) 100%, var(--surface));

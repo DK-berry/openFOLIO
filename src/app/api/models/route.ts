@@ -15,6 +15,7 @@ const modelsUpdateSchema = z.strictObject({
   activeChatModel: modelId.optional(),
   activeReaderProvider: providerIdSchema.optional(),
   activeReaderModel: modelId.optional(),
+  allowPlaintextDev: z.boolean().optional(),
   providerUpdate: z
     .strictObject({
       id: providerIdSchema,
@@ -59,7 +60,15 @@ export function GET() {
 export async function PUT(request: Request) {
   try {
     const input = await body(request, modelsUpdateSchema, 16_384);
-    return Response.json(await saveModels(input));
+    return Response.json(
+      await saveModels({
+        activeChatProvider: input.activeChatProvider,
+        activeChatModel: input.activeChatModel,
+        activeReaderProvider: input.activeReaderProvider,
+        activeReaderModel: input.activeReaderModel,
+        providerUpdate: input.providerUpdate,
+      }),
+    );
   } catch (error) {
     return modelErrorResponse(error);
   }
