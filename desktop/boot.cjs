@@ -164,7 +164,7 @@ control.once("frame", (frame) => {
 			res.once("finish", () => {
 				if (
 					req.method === "GET" &&
-					/^\/api\/(?:backfill\/status|memory|models\/routing|tasks|automations|desktop\/update\/status)$/.test(
+					/^\/api\/(?:backfill\/status|memory|models\/routing|tasks|automations|desktop\/(?:update\/status|import\/copies))$/.test(
 						req.url,
 					)
 				) {

@@ -27,6 +27,7 @@ if (location.hostname === "127.0.0.1") {
         "/api/tasks",
         "/api/automations",
         "/api/desktop/update/status",
+        "/api/desktop/import/copies",
       ]) {
         const check = await fetch(path, { cache: "no-store" });
         if (check.status !== 200) return;
@@ -53,6 +54,9 @@ if (location.hostname === "127.0.0.1") {
       if (!(await waitForElement(topic))) return;
     }
     if (routes[i] === "/settings") {
+      const tab = await waitForElement('[data-settings-tab="models"]');
+      if (!tab) return;
+      tab.click();
       const models = '[data-desktop-settings] [aria-label="模型接入方式"]';
       if (!(await waitForElement(models))) return;
     }

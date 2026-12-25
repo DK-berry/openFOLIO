@@ -185,7 +185,7 @@ export function DesktopAboutUpdateCard() {
     await updater.checkUpdate(true);
   }
 
-  const versionText = data.app?.version ?? "0.8.0";
+  const versionText = data.app?.version ?? "0.9.0";
   const buildShort = (data.app?.build || "dev").slice(0, 7);
   const hasReadyUpdate =
     updater.phase === "available" ||

@@ -91,8 +91,10 @@ export async function verifyBrowser(engine, base, cookie) {
 						.first()
 						.evaluate((img) => img.naturalWidth > 0),
 				);
-			if (path === "/settings")
+			if (path === "/settings") {
+				await page.locator('[data-settings-tab="models"]').click();
 				await page.locator("[data-desktop-settings]").waitFor();
+			}
 		}
 		const fixture = buildFixturePdf([
 			"A synthetic paper for desktop regression testing. ".repeat(20),

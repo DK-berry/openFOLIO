@@ -15,7 +15,8 @@ import { cleanupWebView } from "./cleanup.mjs";
 import { marker, safeTail, waitForReady } from "./smoke-state.mjs";
 import { observeWindows } from "./windows-tree.mjs";
 
-const data = mkdtempSync(join(tmpdir(), "of-webview-"));
+// Use a physical library root even when the system temp directory is an alias.
+const data = mkdtempSync(join(realpathSync(tmpdir()), "of-webview-"));
 const ready = join(data, "ready.json"),
 	pages = join(data, "pages.txt");
 const dead = (pid) => {
@@ -34,6 +35,7 @@ const requiredApis = [
 	"/api/tasks",
 	"/api/automations",
 	"/api/desktop/update/status",
+	"/api/desktop/import/copies",
 ];
 const routes = [
 	"/triage",

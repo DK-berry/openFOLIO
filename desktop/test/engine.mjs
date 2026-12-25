@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -12,7 +12,8 @@ const { version } = JSON.parse(
 	readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 );
 const engine = resolve(process.argv[2] || "src-tauri/engine");
-const data = mkdtempSync(join(tmpdir(), "of-engine-"));
+// Use a physical library root even when the system temp directory is an alias.
+const data = mkdtempSync(join(realpathSync(tmpdir()), "of-engine-"));
 const backup = mkdtempSync(join(tmpdir(), "of-backup-"));
 const bind = createServer().listen(0, "127.0.0.1");
 await once(bind, "listening");
@@ -32,6 +33,7 @@ const env = {
 	HOSTNAME: "127.0.0.1",
 	PORT: String(port),
 	FOLIO_DATA_DIR: data,
+	OPENFOLIO_LIBRARY_ROOT: data,
 	FOLIO_DISABLE_SCHEDULERS: "1",
 	NO_PROXY: "127.0.0.1,localhost,::1",
 	NODE_USE_ENV_PROXY: "1",
@@ -155,6 +157,11 @@ try {
 		(await (await api("/api/desktop/update/status")).json()).info,
 		info,
 	);
+	assert.deepEqual(await (await api("/api/desktop/import/copies")).json(), {
+		activeLibrary: "",
+		reclaimableBytes: 0,
+		copies: [],
+	});
 	for (const path of ["/api/profile", "/api/desktop"]) {
 		const workspace = await (await api(path)).json();
 		assert.equal(workspace.onboardingCompleted, false);
