@@ -60,8 +60,8 @@
   border-radius: 16px;
   border: 1px solid var(--line);
   background: var(--drawer);
-  backdrop-filter: blur(26px) saturate(175%);
   -webkit-backdrop-filter: blur(26px) saturate(175%);
+  backdrop-filter: blur(26px) saturate(175%);
   box-shadow: var(--shadow-elevated);
   z-index: 42;
   display: flex;

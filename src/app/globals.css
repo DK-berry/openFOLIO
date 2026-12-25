@@ -228,6 +228,7 @@ aside {
 /* 220px Apple Editorial Sidebar */
 .sidebar {
   background: var(--rail);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
   backdrop-filter: blur(24px) saturate(150%);
   border-right: 1px solid var(--line);
   z-index: 36;
@@ -291,7 +292,7 @@ aside {
   border-radius: 10px;
 }
 
-nav {
+.sidebar nav {
   padding: 8px 10px 12px;
   overflow-y: auto;
   overflow-x: hidden;
@@ -741,8 +742,8 @@ nav {
   width: 380px;
   max-width: 94vw;
   background: var(--drawer);
-  backdrop-filter: blur(28px) saturate(180%);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
   border-left: 1px solid var(--line);
   box-shadow: -8px 0 32px rgba(15, 23, 42, 0.1);
   z-index: 40;

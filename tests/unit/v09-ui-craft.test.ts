@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -235,6 +235,32 @@ describe("v0.9.0 HIG & Owner iron-law static invariants", () => {
         /赋能|闭环|一站式|抓手|沉淀/,
       );
       expect(src, `${rel} must not use innerHTML`).not.toContain("innerHTML");
+    }
+  });
+
+  it("orders -webkit-backdrop-filter before standard backdrop-filter across all CSS files so LightningCSS never drops standard blur", () => {
+    const cssFiles: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        const st = statSync(full);
+        if (st.isDirectory()) walk(full);
+        else if (entry.endsWith(".css")) cssFiles.push(full);
+      }
+    };
+    walk(join(ROOT, "src"));
+
+    for (const file of cssFiles) {
+      const lines = readFileSync(file, "utf8").split("\n");
+      for (let i = 0; i < lines.length; i += 1) {
+        if (/^\s*backdrop-filter\s*:/.test(lines[i]!)) {
+          const next = lines[i + 1] ?? "";
+          expect(
+            /^\s*-webkit-backdrop-filter\s*:/.test(next),
+            `${file}:${i + 1} must put -webkit-backdrop-filter BEFORE standard backdrop-filter`,
+          ).toBe(false);
+        }
+      }
     }
   });
 });

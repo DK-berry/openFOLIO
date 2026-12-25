@@ -180,7 +180,9 @@ export function MemorySuggestionBar({
             ) : (
               <>
                 <p className={styles.suggestionContent}>
-                  「{suggestion.content}」
+                  {suggestion.content.includes("「")
+                    ? suggestion.content
+                    : `「${suggestion.content}」`}
                 </p>
                 {protectionNote && (
                   <p

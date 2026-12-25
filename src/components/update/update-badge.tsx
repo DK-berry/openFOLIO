@@ -26,7 +26,11 @@ export function UpdateBadge() {
   const isVerified = phase === "verified";
   const label =
     phase === "downloading"
-      ? `更新下载中 ${progress?.percent ?? 0}%`
+      ? progress && progress.totalBytes > 0
+        ? `更新下载中 ${progress.percent}%`
+        : progress && progress.downloadedBytes > 0
+          ? `更新下载中 ${(progress.downloadedBytes / (1024 * 1024)).toFixed(1)} MB`
+          : "更新下载中…"
       : phase === "verifying"
         ? "正在核验 SHA-256…"
         : isVerified

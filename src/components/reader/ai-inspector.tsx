@@ -476,7 +476,17 @@ export function AiInspector({
         },
       );
 
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        setTurns((prev) =>
+          prev.map((turn) =>
+            turn.id === tempTurnId &&
+            (turn.status === "connecting" || turn.status === "streaming")
+              ? { ...turn, status: "stopped" }
+              : turn,
+          ),
+        );
+        return;
+      }
 
       if (outcome.fallbackResult) {
         const res = outcome.fallbackResult;

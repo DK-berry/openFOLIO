@@ -106,12 +106,20 @@ test.describe("openFOLIO v0.9.0 Apple Design Award Craft 2x Retina Regression", 
         });
       }
 
-      // A) Select text -> single-row frosted selection capsule -> 1-click color bead highlight
+      // A) Select text -> single-row frosted selection capsule -> real backdrop-filter blur -> 1-click color bead highlight
       await selectFirstPdfSpan();
       const popover = page.locator('[data-selection-popover="true"]');
       await expect(popover).toBeVisible();
       const popBox = (await popover.boundingBox())!;
       expect(popBox.height, "Selection popover should be compact single-row").toBeLessThanOrEqual(52);
+      const popBackdrop = await popover.evaluate(
+        (el) => getComputedStyle(el).backdropFilter,
+      );
+      expect(
+        popBackdrop,
+        "Selection popover must preserve standard backdrop-filter blur after CSS build",
+      ).not.toBe("none");
+      expect(popBackdrop).toContain("blur");
       await expect(popover.locator("[data-highlight-bead]")).toHaveCount(4);
 
       await popover.locator("[data-highlight-bead]").first().click();
@@ -383,12 +391,54 @@ test.describe("openFOLIO v0.9.0 Apple Design Award Craft 2x Retina Regression", 
       });
     });
 
-    // A) Desktop 1440x900 Sequoia 5-group pagination & height budget
+    // Seed realistic memory items so /settings#memory deep-link has full scrollable height
+    await page.route("**/api/memory", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        json: {
+          autoLearn: true,
+          promptPreview: "关注气候动力学与多模态医学影像。",
+          suggestions: [],
+          items: Array.from({ length: 6 }, (_, i) => ({
+            id: `mem_anchor_${i + 1}`,
+            revision: 1,
+            category: "direction",
+            content: `科研偏好条目 ${i + 1}：注重定量消融实验与开源复现。`,
+            source: "manual",
+            enabled: true,
+            createdAt: "2026-12-20T09:00:00.000Z",
+            updatedAt: "2026-12-20T09:00:00.000Z",
+          })),
+        },
+      });
+    });
+
+    // A) Desktop 1440x900 & 1140x780 Sequoia 5-group pagination, strict 214px sidebar width & height budget
+    for (const vp of [
+      { width: 1440, height: 900 },
+      { width: 1140, height: 780 },
+    ]) {
+      await page.setViewportSize(vp);
+      await page.goto("/settings");
+      await expect(page.locator('[data-settings-sequoia="true"]')).toBeVisible();
+      await expect(page.locator("[data-settings-tab]")).toHaveCount(5);
+
+      const navBox = (await page
+        .locator('[data-settings-anchor-bar="true"]')
+        .boundingBox())!;
+      expect(
+        navBox.width,
+        `Sequoia nav width at ${vp.width}x${vp.height} must stay ~214px (not 50% flex:1)`,
+      ).toBeGreaterThanOrEqual(200);
+      expect(navBox.width).toBeLessThanOrEqual(230);
+    }
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/settings");
-    await expect(page.locator('[data-settings-sequoia="true"]')).toBeVisible();
-    await expect(page.locator("[data-settings-tab]")).toHaveCount(5);
-
     for (const groupId of ["appearance", "models", "research", "publishers", "backup"] as const) {
       await page.locator(`[data-settings-tab="${groupId}"]`).click();
       await expect(page.locator('[data-settings-sequoia="true"]')).toHaveAttribute(
@@ -405,7 +455,7 @@ test.describe("openFOLIO v0.9.0 Apple Design Award Craft 2x Retina Regression", 
       await assertIronLaws(page, `settings-${groupId}-1440`);
     }
 
-    // B) Legacy #hash & ?tab= deep links resolve cleanly
+    // B) Legacy #hash & ?tab= deep links resolve cleanly + /triage -> /settings#memory truly scrolls #memory into view
     for (const [url, expectedGroup] of [
       ["/settings#models", "models"],
       ["/settings?tab=memory", "research"],
@@ -420,10 +470,45 @@ test.describe("openFOLIO v0.9.0 Apple Design Award Craft 2x Retina Regression", 
       );
     }
 
-    // C) Narrow 820x580 collapses cleanly to single-row top segmented pill bar
+    await page.goto("/triage");
+    await page.goto("/settings#memory");
+    await expect(page.locator('[data-settings-sequoia="true"]')).toHaveAttribute(
+      "data-settings-active-group",
+      "research",
+    );
+    await page.waitForTimeout(300);
+    const memoryScrollMetrics = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('[data-settings-scroll="true"]');
+      const target = document.getElementById("memory");
+      if (!scroller || !target) return null;
+      const sr = scroller.getBoundingClientRect();
+      const tr = target.getBoundingClientRect();
+      return {
+        scrollTop: scroller.scrollTop,
+        offsetFromTop: Math.round(tr.top - sr.top),
+      };
+    });
+    expect(memoryScrollMetrics).not.toBeNull();
+    expect(
+      memoryScrollMetrics!.scrollTop,
+      "/settings#memory must stay scrolled down without snapping back to top",
+    ).toBeGreaterThan(100);
+    expect(
+      memoryScrollMetrics!.offsetFromTop,
+      "#memory section must be aligned near top of detail scroller (< 220px)",
+    ).toBeLessThan(220);
+
+    // C) Narrow 820x580 collapses cleanly to single-row top segmented pill bar (height <= 64px, zero 264px gap!)
     await page.setViewportSize({ width: 820, height: 580 });
-    await page.goto("/settings?tab=backup");
-    await assertIronLaws(page, "settings-backup-820");
+    await page.goto("/settings?tab=appearance");
+    const narrowNavBox = (await page
+      .locator('[data-settings-anchor-bar="true"]')
+      .boundingBox())!;
+    expect(
+      narrowNavBox.height,
+      "820x580 Sequoia nav bar must stay compact single-row (<= 64px, no flex:1 blank gap)",
+    ).toBeLessThanOrEqual(64);
+    await assertIronLaws(page, "settings-appearance-820");
 
     // D) Desktop Legacy/Restored Copies inspection & Apple Sheet confirmation cleanup
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -667,11 +752,12 @@ test.describe("openFOLIO v0.9.0 Apple Design Award Craft 2x Retina Regression", 
       await backToBottom.click();
       await expect(backToBottom).toHaveCount(0);
 
-      // Sub-topic memory suggestion: shows subtopic phrasing + parentDirection protection + inline "微调"
+      // Sub-topic memory suggestion: shows subtopic phrasing + no nested double 「「 quotes + parentDirection protection + inline "微调"
       await page.goto("/settings?tab=research");
       const sugCard = page.locator('[data-memory-suggestion="sug_subtopic_1"]');
       await expect(sugCard).toBeVisible();
       await expect(sugCard).toContainText("建议降低子主题权重");
+      await expect(sugCard).not.toContainText("「降低「");
       await expect(sugCard.locator('[data-subtopic-protection-note="true"]')).toContainText(
         "遥感与气候变化",
       );

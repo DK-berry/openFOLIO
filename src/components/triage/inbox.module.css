@@ -63,6 +63,7 @@
   letter-spacing: 0.01em;
   color: var(--muted);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
 

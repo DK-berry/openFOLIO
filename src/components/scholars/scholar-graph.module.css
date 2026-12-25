@@ -41,6 +41,7 @@
   border-radius: 11px;
   background: var(--drawer);
   border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
 }
@@ -322,6 +323,7 @@
   border-radius: 16px;
   background: var(--drawer);
   border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
   backdrop-filter: blur(22px) saturate(165%);
   box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16);
   display: flex;

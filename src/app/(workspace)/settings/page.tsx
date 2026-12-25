@@ -401,11 +401,15 @@ function SettingsInner() {
     null,
   );
   const detailScrollRef = useRef<HTMLDivElement>(null);
+  const prevGroupRef = useRef<SettingsGroupId>("appearance");
+  const pendingSubAnchorRef = useRef<string | null>(null);
 
   const syncFromLocation = useCallback(() => {
     const resolved = readLocationTarget();
+    const nextAnchor = resolved.subAnchor ?? null;
+    pendingSubAnchorRef.current = nextAnchor;
     setActiveGroup(resolved.group);
-    setPendingSubAnchor(resolved.subAnchor ?? null);
+    setPendingSubAnchor(nextAnchor);
   }, []);
 
   // Hydrate initial ?tab= / #hash deep link & keep synced with router/hashchange/popstate
@@ -420,45 +424,118 @@ function SettingsInner() {
     };
   }, [syncFromLocation, tabParam]);
 
-  // Smoothly align sub-anchors inside the active Sequoia pane (e.g., #memory, #sync-health)
+  // Reset detail scroll to top ONLY when activeGroup actually changes without a target sub-anchor
   useEffect(() => {
-    if (!data) return;
-    const scroller = detailScrollRef.current;
-    if (!scroller) return;
-
-    if (!pendingSubAnchor) {
-      scroller.scrollTo({ top: 0, behavior: "instant" });
-      return;
+    if (prevGroupRef.current === activeGroup) return;
+    prevGroupRef.current = activeGroup;
+    if (!pendingSubAnchorRef.current) {
+      detailScrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
     }
+  }, [activeGroup]);
 
-    const frame = requestAnimationFrame(() => {
-      const target = document.getElementById(pendingSubAnchor);
-      if (target && detailScrollRef.current) {
-        const scrollerRect = detailScrollRef.current.getBoundingClientRect();
-        const targetRect = target.getBoundingClientRect();
-        const nextTop = Math.max(
-          0,
-          Math.round(
-            targetRect.top -
-              scrollerRect.top +
-              detailScrollRef.current.scrollTop -
-              18,
-          ),
-        );
-        const reduced = window.matchMedia(
-          "(prefers-reduced-motion: reduce)",
-        ).matches;
-        detailScrollRef.current.scrollTo({
-          top: nextTop,
-          behavior: reduced ? "instant" : "smooth",
-        });
+  // Align sub-anchors inside the active Sequoia pane (e.g., #memory, #sync-health)
+  // without cancelling the scroll when pendingSubAnchor is cleared, and re-align
+  // briefly if async cards below expand the scrollable height after initial mount.
+  useEffect(() => {
+    if (!data || !pendingSubAnchor) return;
+    const anchorId = pendingSubAnchor;
+    let cancelled = false;
+    let attempts = 0;
+    let frame = 0;
+    let observer: ResizeObserver | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let attachedScroller: HTMLDivElement | null = null;
+
+    const cleanupWatch = () => {
+      observer?.disconnect();
+      observer = null;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
       }
+      if (attachedScroller) {
+        attachedScroller.removeEventListener("wheel", cleanupWatch);
+        attachedScroller.removeEventListener("pointerdown", cleanupWatch);
+        attachedScroller.removeEventListener("touchstart", cleanupWatch);
+        attachedScroller = null;
+      }
+    };
+
+    const scrollToTarget = (): boolean => {
+      const scroller = detailScrollRef.current;
+      const target = document.getElementById(anchorId);
+      if (!scroller || !target) return false;
+      const scrollerRect = scroller.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const nextTop = Math.max(
+        0,
+        Math.round(targetRect.top - scrollerRect.top + scroller.scrollTop - 18),
+      );
+      scroller.scrollTo({ top: nextTop, behavior: "instant" });
+      // True when the scroller had enough height to place the target near the top
+      return Math.abs(scroller.scrollTop - nextTop) <= 4;
+    };
+
+    const align = () => {
+      if (cancelled) return;
+      const scroller = detailScrollRef.current;
+      const target = document.getElementById(anchorId);
+      if (!scroller || !target) {
+        if (attempts < 8) {
+          attempts += 1;
+          frame = requestAnimationFrame(align);
+        } else {
+          pendingSubAnchorRef.current = null;
+          setPendingSubAnchor(null);
+        }
+        return;
+      }
+
+      const settled = scrollToTarget();
+      if (!settled && typeof ResizeObserver !== "undefined") {
+        attachedScroller = scroller;
+        scroller.addEventListener("wheel", cleanupWatch, { passive: true });
+        scroller.addEventListener("pointerdown", cleanupWatch, {
+          passive: true,
+        });
+        scroller.addEventListener("touchstart", cleanupWatch, {
+          passive: true,
+        });
+        observer = new ResizeObserver(() => {
+          if (cancelled) return;
+          if (scrollToTarget()) {
+            cleanupWatch();
+            pendingSubAnchorRef.current = null;
+            setPendingSubAnchor(null);
+          }
+        });
+        const contentNode = scroller.firstElementChild ?? scroller;
+        observer.observe(contentNode);
+        timer = setTimeout(() => {
+          cleanupWatch();
+          if (!cancelled) {
+            pendingSubAnchorRef.current = null;
+            setPendingSubAnchor(null);
+          }
+        }, 900);
+        return;
+      }
+
+      pendingSubAnchorRef.current = null;
       setPendingSubAnchor(null);
-    });
-    return () => cancelAnimationFrame(frame);
+    };
+
+    frame = requestAnimationFrame(align);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      cleanupWatch();
+    };
   }, [activeGroup, data, pendingSubAnchor]);
 
   function selectGroup(group: SettingsGroupId) {
+    pendingSubAnchorRef.current = null;
+    prevGroupRef.current = group;
     setActiveGroup(group);
     setPendingSubAnchor(null);
     detailScrollRef.current?.scrollTo({ top: 0, behavior: "instant" });

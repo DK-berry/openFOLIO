@@ -247,6 +247,8 @@
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .optionLabel svg {
@@ -266,6 +268,8 @@
   border-radius: 999px;
   background: var(--tint);
   color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .optionDesc {

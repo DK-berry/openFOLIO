@@ -8,8 +8,9 @@
 }
 
 .sequoiaNav {
+  flex: 0 0 214px;
   width: 214px;
-  flex-shrink: 0;
+  min-width: 214px;
   border-right: 1px solid var(--line);
   background: var(--panel);
   padding: 16px 10px;
@@ -151,13 +152,15 @@
   }
 
   .sequoiaNav {
+    flex: 0 0 auto;
     width: 100%;
+    min-width: 0;
     border-right: 0;
     border-bottom: 1px solid var(--line);
     padding: 8px 12px;
     background: color-mix(in srgb, var(--surface) 92%, transparent);
-    backdrop-filter: blur(18px) saturate(165%);
     -webkit-backdrop-filter: blur(18px) saturate(165%);
+    backdrop-filter: blur(18px) saturate(165%);
     overflow-y: visible;
     overflow-x: auto;
     scrollbar-width: none;
@@ -330,6 +333,8 @@
   font-weight: 600;
   background: var(--fill);
   color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .statusPill[data-state="ready"] {

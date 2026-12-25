@@ -164,7 +164,13 @@ function RoleSlotCard({
               })}
             </optgroup>
           )}
-          <optgroup label="API 密钥（系统钥匙串托管）">
+          <optgroup
+            label={
+              isDesktop
+                ? "API 密钥（系统钥匙串托管）"
+                : "API 密钥（环境变量 / 确认后本机保存）"
+            }
+          >
             {apiChannels.map((ch) => {
               const p = models?.providers.find(
                 (item) => item.id === CHANNEL_META[ch].apiProviderId,
