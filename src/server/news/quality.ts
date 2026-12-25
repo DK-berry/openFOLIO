@@ -186,7 +186,12 @@ export function isRelevantNews(title: string, summary: string) {
   if (CONSUMER_LAUNCH_PRICE.test(text)) return false;
   if (AUTOMOTIVE_BRAND.test(title) && AUTOMOTIVE_LAUNCH.test(title)) return false;
   if (CONSUMER_PRODUCT.test(title) && PRODUCT_LAUNCH.test(title)) return false;
-  return TOPIC.test(text);
+  return (
+    TOPIC.test(text) ||
+    /\b(?:genomes?|transcriptomics|oncology|immunity|biomedical|neuroscience|cancer|climate|emissions|biodiversity|ecology|quantum|cosmology|physics|solar energy|electrodes?|nanomaterials?|macroeconomic|monetary policy|interest rates?|inflation|economics|labou?r market|sociology|social inequality|mathematics|statistics)\b|单细胞|免疫|肿瘤|基因|医学研究|临床试验|天文|气候|碳排放|生物多样性|生态环境|可再生能源|电极材料|纳米材料|量子|宇宙|货币政策|通胀|社会学|社会分层|数学研究|统计学/i.test(
+      text,
+    )
+  );
 }
 
 export function hasNewsDetail(text: string, minimum: number) {

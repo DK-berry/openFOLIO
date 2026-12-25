@@ -18,6 +18,7 @@ export const memoryInput = z.strictObject({
 });
 export const researchMemory = memoryInput.extend({
   id: z.string(),
+  revision: z.int().positive().optional(),
   source: memorySource,
   sourceDetail: z.string().nullish(),
   enabled: z.boolean(),

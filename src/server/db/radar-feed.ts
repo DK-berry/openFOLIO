@@ -352,6 +352,11 @@ export function createRadarFeed(
   ) {
     const source = radarFeedSource(filters, shanghaiDay(Date.now() - 29 * 86400_000));
     return db.transaction(() => ({
+      ...(filters.stream === "backfill" && {
+        totalAll: db.get<{ n: number }>(
+          sql`SELECT count(*) n FROM radar_entries WHERE stream='backfill'`,
+        )!.n,
+      }),
       total: db.get<{ n: number }>(
         sql`SELECT count(*) n FROM ${source.from} ${source.where}`,
       )!.n,

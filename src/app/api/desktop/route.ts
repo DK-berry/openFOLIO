@@ -17,6 +17,8 @@ import {
   complete,
 } from "@/server/desktop/accounts";
 
+import { workspaceStatus } from "@/server/seed/bootstrap";
+import { repository } from "@/server/db";
 const DESKTOP_VERSION = "0.7.0";
 
 function compareSemver(a: string, b: string): number {
@@ -39,11 +41,13 @@ const action = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("check_update") }),
 ]);
 export function GET() {
-  if (!globalThis.openfolio) return Response.json({ desktop: false });
+  const status = workspaceStatus(repository());
+  if (!globalThis.openfolio) return Response.json({ desktop: false, ...status });
   const skipSubprocess = process.env.OPENFOLIO_SMOKE === "1";
   return Response.json(
     {
       desktop: true,
+      ...status,
       app: {
         version: DESKTOP_VERSION,
         build: process.env.OPENFOLIO_BUILD ?? "dev",
@@ -71,7 +75,7 @@ export async function POST(request: Request) {
     const v = body.data;
     switch (v.action) {
       case "save":
-        (await import("@/server/ai/routing")).saveLegacySelection(v.selection);
+        await (await import("@/server/ai/routing")).saveLegacySelection(v.selection);
         return reply(true);
       case "pair":
         return reply(true, { code: process.env.PORT + "." + native.connector });

@@ -147,7 +147,7 @@ async function installSocialPulseMocks(page: Page) {
             weight: 2,
             sharedWorks: [
               {
-                title: "Information Retrieval Across Open-Ended Classrooms",
+                title: "Information Retrieval Across Open-Ended Laboratories",
                 year: 2025,
                 doi: "10.1145/example-shared-1",
                 venue: "LANGX",

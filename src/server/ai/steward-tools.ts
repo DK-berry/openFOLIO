@@ -1,3 +1,4 @@
+import { calibrate } from "../deadlines/ccf-7th";
 import { stewardHref } from "@/shared/steward-navigation";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -186,7 +187,11 @@ function inScope(
   if (scope === "all")
     return !presetOnly || presetVenues.get(row.abbr.toLowerCase())?.kind === row.kind;
   if (scope === "priority") return row.connectorConfig.priority === true;
-  return row.kind === "conference" && /CCF-A|顶会/i.test(row.rankValue ?? "");
+  return (
+    row.kind === "conference" &&
+    ((row.rankSystem === "ccf" && row.rankValue === "A") ||
+      /CCF[- ]A|顶会/i.test(row.rankValue ?? ""))
+  );
 }
 
 function venueCounts(rows: { kind: Venue["kind"]; total: number }[]) {
@@ -685,6 +690,9 @@ const tools = {
         );
       const changes = { ...patch, managedBy: "agent" as const };
       if (current) {
+        const rank = calibrate(current.abbr);
+        if ((patch.rankSystem ?? current.rankSystem) === "ccf" && rank.ccfNote)
+          changes.rankValue = rank.ccfRank;
         const updated = changedFields(current, changes);
         if (!updated.length)
           return result(`学术源 ${current.abbr} 已是所需配置`, current);
@@ -733,6 +741,8 @@ const tools = {
         connectorType,
         connectorConfig,
       });
+      const tier = calibrate(input.abbr);
+      if (input.rankSystem === "ccf" && tier.ccfNote) input.rankValue = tier.ccfRank;
       const row = db
         .insert(venues)
         .values({ ...input, managedBy: "agent" })

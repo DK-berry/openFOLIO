@@ -278,7 +278,7 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
         hIndex: 102,
         worksCount: 520,
         citedByCount: 59000,
-        topics: ["Cognitive Tutors", "Integrated Trial Systems"],
+        topics: ["Adaptive Systems", "Integrated Trial Systems"],
         group: "primary",
         followedAt: "2026-12-01T00:00:00.000Z",
         lastSyncedAt: null,
@@ -359,7 +359,7 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
           scholar: mockScholars[0],
           works: [
             {
-              title: "Adaptive Control in Generative AI Classrooms",
+              title: "Adaptive Control in Generative AI Laboratories",
               venue: "LANGX",
               year: 2026,
               citedByCount: 24,
@@ -422,7 +422,7 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
     await expect(drawer.getByRole("link", { name: /ORCID/ })).toHaveCount(1);
     // Recent works load right after
     await expect(drawer).toContainText(
-      "Adaptive Control in Generative AI Classrooms",
+      "Adaptive Control in Generative AI Laboratories",
     );
 
     expect(consoleErrors).toEqual([]);

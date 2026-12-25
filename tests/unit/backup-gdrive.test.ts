@@ -62,6 +62,7 @@ beforeEach(async () => {
 afterEach(async () => {
   source?.close();
   source = undefined;
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   await rm(root, { force: true, recursive: true });
 });
@@ -281,6 +282,24 @@ describe("Google Drive backup", () => {
       JSON.parse(await readFile(join(target, "downloads-bridge.json"), "utf8")),
     ).toEqual({ enabled: false });
   });
+
+  it.each(["deepseek", "openai", "gemini"])(
+    "detects arbitrary managed %s credentials in the snapshot",
+    async (provider) => {
+      const target = await drive();
+      const db = writeDatabase();
+      const apiKey = crypto.randomUUID();
+      vi.stubGlobal("openfolio", {
+        keys: {
+          backup: "ef".repeat(32),
+          [provider]: { apiKey, keyBaseUrl: "https://example.org" },
+        },
+      });
+      db.prepare("INSERT INTO notes VALUES (?)").run(apiKey);
+      await expect(runBackup()).rejects.toThrow("疑似凭据");
+      await expect(readdir(target)).rejects.toMatchObject({ code: "ENOENT" });
+    },
+  );
 
   it("rejects a credential in the database before creating any cloud backup", async () => {
     const target = await drive();

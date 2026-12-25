@@ -11,7 +11,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { createInterface } from "node:readline";
+import { StringDecoder } from "node:string_decoder";
 import { type Account, type Selection } from "./runtime";
 
 const win = process.platform === "win32";
@@ -205,11 +205,17 @@ async function run(
   child.stdin.end(input);
   try {
     let bytes = 0;
-    for await (const line of createInterface({ input: child.stdout })) {
+    const decoder = new StringDecoder("utf8");
+    let rest = "";
+    for await (const chunk of child.stdout) {
       signal.throwIfAborted();
-      if ((bytes += line.length) > 2_000_000) throw Error("CLI output limit");
-      consume(line);
+      if ((bytes += chunk.length) > 2_000_000) throw Error("CLI output limit");
+      const lines = (rest + decoder.write(chunk)).split(/\r?\n/);
+      rest = lines.pop() ?? "";
+      for (const line of lines) consume(line);
     }
+    rest += decoder.end();
+    if (rest) consume(rest);
     if (!(await exit)) throw Error("CLI failed");
     signal.throwIfAborted();
   } finally {
@@ -368,7 +374,8 @@ export async function listOllamaModels(signal: AbortSignal): Promise<string[]> {
   const json = (await res.json().catch(() => null)) as {
     models?: Array<{ name?: string; model?: string }>;
   } | null;
-  const list = Array.isArray(json?.models) ? json.models : [];
+  if (!Array.isArray(json?.models)) throw Error("Invalid Ollama response");
+  const list = json.models;
   return [
     ...new Set(
       list

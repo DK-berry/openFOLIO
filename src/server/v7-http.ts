@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { repository, type Repository } from "./db";
-import { InvalidInput, getId, body, type Context } from "./http";
+import { isBusy, InvalidInput, getId, body, type Context } from "./http";
 export { body, InvalidInput, getId, type Context };
 export function endpoint(
   work: (repo: Repository) => unknown | Promise<unknown>,
@@ -14,6 +14,11 @@ export function endpoint(
         return Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 });
       return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
     } catch (error) {
+      if (isBusy(error))
+        return Response.json(
+          { error: { code: "DATABASE_BUSY", message: "数据库繁忙，请稍后重试" } },
+          { status: 503, headers: { "Retry-After": "1" } },
+        );
       const conflict =
         error instanceof Error &&
         "code" in error &&
@@ -30,11 +35,13 @@ export function endpoint(
         {
           error: {
             code:
-              code === 409
-                ? "CONFLICT"
-                : code === 500
-                  ? "INTERNAL_ERROR"
-                  : "INVALID_INPUT",
+              code === 502
+                ? "UPDATE_UNAVAILABLE"
+                : code === 409
+                  ? "CONFLICT"
+                  : code === 500
+                    ? "INTERNAL_ERROR"
+                    : "INVALID_INPUT",
             message:
               error instanceof InvalidInput
                 ? error.message

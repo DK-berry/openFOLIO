@@ -146,7 +146,23 @@ try {
 		headers: { ...headers, origin: base },
 	});
 	assert.equal(checked.status, 200);
-	assert.equal((await checked.json()).available, false);
+	const info = await checked.json();
+	assert.equal(info.available, false);
+	assert.deepEqual(
+		(await (await api("/api/desktop/update/status")).json()).info,
+		info,
+	);
+	for (const path of ["/api/profile", "/api/desktop"]) {
+		const workspace = await (await api(path)).json();
+		assert.equal(workspace.onboardingCompleted, false);
+		assert.equal(workspace.totalPapersCount, 0);
+	}
+	assert.equal(
+		(await (await api("/api/radar/counts?stream=backfill")).json()).totalAll,
+		0,
+	);
+	assert.equal((await (await api("/api/models/routing")).json()).ready, false);
+	assert.equal((await api("/api/news?cachedOnly=1")).status, 200);
 	node.stdin.write(`${JSON.stringify({ v: 2, kind: "resumed" })}\n`);
 
 	const first = await fetch(`${base}/triage`, { headers });
@@ -163,6 +179,13 @@ try {
 	assert(html.includes(`nonce="${nonce[1]}"`));
 	const again = await fetch(`${base}/triage`, { headers });
 	assert(!again.headers.get("content-security-policy")?.includes(nonce[1]));
+	// Invalid/oversized parent frames must not crash the engine or poison the next frame.
+	node.stdin.write("{invalid}\n");
+	node.stdin.write(`${"a".repeat(530000)}\n`);
+	node.stdin.write(
+		`${JSON.stringify({ v: 2, kind: "result", seq: 0, payload: {} })}\n`,
+	);
+	assert.equal((await api("/api/health")).status, 200);
 	if (process.env.OF_BROWSER)
 		await (await import("./browser.mjs")).verifyBrowser(engine, base, cookie);
 	await api("/api/backup", { targetDir: backup }, "PATCH");

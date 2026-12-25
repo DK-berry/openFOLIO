@@ -71,11 +71,11 @@ function build25Venues() {
       evidence: "OpenAlex",
     },
     {
-      abbr: "M&D: AI",
+      abbr: "JDS-X",
       title: "Open Research Series 12",
       kind: "journal" as const,
-      issn: "2666-920X",
-      sourceId: "S4210220389",
+      issn: "0003-486X",
+      sourceId: "S9000000012",
       verified: true,
       evidence: "OpenAlex",
     },
@@ -99,8 +99,8 @@ function build25Venues() {
     },
   ];
   const extraVerified = Array.from({ length: 18 }, (_, i) => ({
-    abbr: `EDJ-${i + 1}`,
-    title: `Journal of AI Learning Systems Vol ${i + 1}`,
+    abbr: `OBS-${i + 1}`,
+    title: `Journal of Earth Observation Vol ${i + 1}`,
     kind: i % 3 === 0 ? ("conference" as const) : ("journal" as const),
     issn: `10${String(10 + i).padStart(2, "0")}-42${String(10 + i).padStart(2, "0")}`,
     sourceId: `S900000${i + 1}`,
@@ -110,14 +110,14 @@ function build25Venues() {
   const unverified = [
     {
       abbr: "NicheEd-1",
-      title: "Emerging Classroom Analytics Review",
+      title: "Emerging Laboratory Analytics Review",
       kind: "journal" as const,
       verified: false,
       evidence: "待核验",
     },
     {
       abbr: "NicheEd-2",
-      title: "Symposium on Generative Pedagogy",
+      title: "Symposium on Generative Modeling",
       kind: "conference" as const,
       verified: false,
       evidence: "待核验",
@@ -408,10 +408,10 @@ test.describe("openFOLIO 0.7.0 Desktop HIG & P0 UX Verification", () => {
     await request.post("/api/papers", {
       data: {
         title:
-          "Adaptive Pedagogical Reasoning in Large Language Models for STEM Simulation",
+          "Adaptive Experimental Reasoning in Large Language Models for STEM Simulation",
         authors: ["Lin Wei", "Sarah Chen", "Alex Rivera"],
         abstract:
-          "We investigate adaptive scaffolding strategies for LLM-based simulation systems across undergraduate mathematics and computer science courses.",
+          "We investigate adaptive calibration strategies for LLM-based simulation systems across computational physics and environmental field studies.",
         publishedAt: "2026-03-15",
         venue: "JCMX",
         importance: 3,
@@ -433,19 +433,19 @@ test.describe("openFOLIO 0.7.0 Desktop HIG & P0 UX Verification", () => {
             day: dayParam,
             discipline: "认知科学 × 实验技术",
             title:
-              "Metacognitive Friction Improves Long-Term Transfer Beyond Immediate Accuracy",
+              "Multi-Scale Damping Improves Long-Term Transfer Beyond Immediate Accuracy",
             authors: ["M. Lindholm", "K. Patel"],
             venue: "Nature Human Behaviour",
             year: 2026,
             externalUrl: "https://example.org/paper/serendipity-1",
             doi: "10.1038/s41562-026-0001-x",
             abstract:
-              "Controlled metacognitive friction promotes durable cross-domain transfer across complex reasoning tasks.",
+              "Controlled multi-scale damping promotes durable cross-domain transfer across complex reasoning tasks.",
             whyReadZh:
-              "通过可控的元认知阻力机制，显著提升跨任务迁移能力，而非仅优化即时测试准确率。",
+              "通过可控的多尺度阻尼机制，显著提升跨任务迁移能力，而非仅优化即时测试准确率。",
             crossDomainInsightZh:
-              "对智能导学系统设计启发巨大：适度延迟提示比即时给出完整答案更能促成深度建构。",
-            sharpTakeZh: "打破「丝滑即有效」的 AI 辅导迷思。",
+              "对智能调度系统设计启发巨大：适度延迟反馈比即时切换调度策略更能保持系统稳定。",
+            sharpTakeZh: "打破「丝滑即有效」的 AI 调度迷思。",
             savedPaperId: null,
             createdAt: new Date().toISOString(),
           }),

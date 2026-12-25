@@ -80,9 +80,9 @@ pub fn small(client: &Client, url: &str, cap: u64) -> Result<String> {
     }
     Ok(s)
 }
-pub fn check(client: &Client) -> Result<Option<Release>> {
+pub fn check(client: &Client) -> Result<(Option<Release>, Value)> {
     let meta: Value = serde_json::from_str(&small(client, API, 2_000_000)?)?;
-    parse(&meta)
+    Ok((parse(&meta)?, meta))
 }
 pub fn parse(meta: &Value) -> Result<Option<Release>> {
     if meta["draft"] != false || meta["prerelease"] != false {

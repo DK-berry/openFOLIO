@@ -12,7 +12,7 @@ import {
 } from "react";
 import { z } from "zod";
 import {
-  assetName,
+  updateInfo as checkResponseSchema,
   digest,
   progress as progressSchema,
   updateEvent,
@@ -22,19 +22,9 @@ import { useDesktop } from "../settings/desktop";
 
 const IGNORED_VERSION_KEY = "openfolio:ignored-update-version";
 
-const checkResponseSchema = z.object({
-  available: z.boolean(),
-  current: z.string(),
-  latest: z.string(),
-  runId: digest.optional(),
-  notesZh: z.string().optional(),
-  notesEn: z.string().optional(),
-  asset: z.object({ name: assetName, size: z.int().positive() }).optional(),
-  channel: z.enum(["signed", "community"]).optional(),
-});
-
 const statusResponseSchema = z.object({
   phase: z.string(),
+  info: checkResponseSchema.optional(),
   runId: digest.optional(),
   event: z.unknown().optional(),
 });
@@ -96,6 +86,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [badgeDismissed, setBadgeDismissed] = useState(false);
 
+  const checkStarted = useRef(false);
   const downloadAbortRef = useRef<AbortController | null>(null);
 
   // Sync any in-flight update status on mount (desktop only)
@@ -105,10 +96,24 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     fetch("/api/desktop/update/status", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((raw: unknown) => {
-        if (cancelled || !raw) return;
+        if (cancelled || checkStarted.current || !raw) return;
         const parsed = statusResponseSchema.safeParse(raw);
         if (!parsed.success) return;
-        const p = parsed.data.phase;
+        const { phase: p, info: previous, event } = parsed.data;
+        if (previous) {
+          setInfo(previous);
+          setBadgeDismissed(readIgnoredVersion() === previous.latest);
+          if (p === "available" || p === "cancelled") setPhase("available");
+          if (p === "idle" && !previous.available) setPhase("up_to_date");
+        }
+        if (p === "verifying") setPhase("verifying");
+        if (p === "failed") {
+          const last = updateEvent.safeParse(event);
+          if (last.success && last.data.type === "error") {
+            setErrorMessage(last.data.reason);
+            setPhase("error");
+          }
+        }
         if (p === "verified" && parsed.data.event) {
           const v = verifiedSchema.safeParse(parsed.data.event);
           if (v.success) {
@@ -133,6 +138,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
 
   const checkUpdate = useCallback(
     async (openSheet = false): Promise<UpdateInfo | null> => {
+      checkStarted.current = true;
       setPhase("checking");
       setErrorMessage(null);
       setInstallMessage(null);

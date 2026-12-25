@@ -118,6 +118,10 @@ function confirmPreview(repo: Repository, name: string, args: unknown) {
     .object({
       paperId: z.string().optional(),
       venueId: z.string().optional(),
+      venue: z.string().optional(),
+      abbr: z.string().optional(),
+      fromYear: z.number().optional(),
+      toYear: z.number().optional(),
       year: z.number().optional(),
       yearFrom: z.number().optional(),
       yearTo: z.number().optional(),
@@ -130,12 +134,14 @@ function confirmPreview(repo: Repository, name: string, args: unknown) {
           .prepare("SELECT abbr FROM venues WHERE id=?")
           .pluck()
           .get(input.venueId)
-      : null;
+      : (input?.venue ?? input?.abbr);
   const years =
     input?.year ??
-    (input?.yearFrom && input?.yearTo
-      ? [input.yearFrom, input.yearTo].join("–")
-      : null);
+    (input?.fromYear && input?.toYear
+      ? [input.fromYear, input.toYear].join("–")
+      : input?.yearFrom && input?.yearTo
+        ? [input.yearFrom, input.yearTo].join("–")
+        : null);
   return [toolDisplayName(name), target && String(target).slice(0, 64), years]
     .filter(Boolean)
     .join(" · ")
@@ -171,6 +177,17 @@ async function authorize(
     const item = db
       .prepare("SELECT decision FROM action_grants WHERE id=?")
       .get(grant) as { decision: string | null };
+    if (item.decision === "deny") {
+      db.transaction(() => {
+        db.prepare(
+          "UPDATE action_grants SET consumed_at=? WHERE id=? AND consumed_at IS NULL",
+        ).run(now(), grant);
+        db.prepare(
+          "UPDATE steward_runs SET state='running' WHERE id=? AND state='waiting'",
+        ).run(id);
+      }).immediate();
+      throw Error("USER_DENIED");
+    }
     if (item.decision) break;
     await delay(120, undefined, { signal });
   }

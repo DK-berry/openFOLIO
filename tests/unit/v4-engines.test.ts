@@ -631,7 +631,7 @@ function installNewsFetch(options: {
       hoursAgo: 2,
     },
     {
-      title: "【广告】限时优惠报名 AI 课程",
+      title: "【广告】限时优惠报名 AI 培训",
       link: "https://www.qbitai.com/ad/1.html",
       description: "推广",
       hoursAgo: 2.5,
@@ -663,9 +663,9 @@ function installNewsFetch(options: {
       hoursAgo: 4.7,
     },
   ]);
-  const verge = `<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Verge</title>
-<entry><title>Anthropic releases Claude coding benchmark</title><link rel="alternate" href="https://www.theverge.com/ai/claude-bench"/><published>${iso(5)}</published><summary>Anthropic announced new tooling.</summary></entry>
-<entry><title>Universities adopt AI simulation tools across first-year courses</title><link rel="alternate" href="https://www.theverge.com/ai/universities-simulation"/><published>${iso(6)}</published><summary>Several universities are piloting AI simulation in field studys.</summary></entry>
+  const journalFeed = `<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Nature</title>
+<entry><title>Anthropic releases Claude coding benchmark</title><link rel="alternate" href="https://www.nature.com/claude-bench"/><published>${iso(5)}</published><summary>Anthropic announced new tooling.</summary></entry>
+<entry><title>Universities adopt AI simulation tools across regional research sites</title><link rel="alternate" href="https://www.nature.com/universities-simulation"/><published>${iso(6)}</published><summary>Several universities are piloting AI simulation in field studies.</summary></entry>
 </feed>`;
   const google = rss([
     {
@@ -755,7 +755,7 @@ function installNewsFetch(options: {
           ? new Response(rss([]), { status: 200 })
           : new Response("Service Unavailable", { status: 503 });
       }
-      if (url === NEWS_SOURCES[3].url) return new Response(verge, { status: 200 });
+      if (url === NEWS_SOURCES[3].url) return new Response(journalFeed, { status: 200 });
       if (url === NEWS_SOURCES[4].url) return new Response(google, { status: 200 });
       if (url === NEWS_SOURCES[5].url) return Response.json(hn);
       if (NEWS_SOURCES.slice(6).some((source) => source.url === url)) {
@@ -973,7 +973,7 @@ it("extracts, edits and exports the AI-era research matrix in Markdown and LaTeX
   const paper = repo.addPaper(
     paperInput.parse({
       uniqueKey: "doi:10.1000/matrix1",
-      title: "Information Retrieval & Assessment in Real Classrooms",
+      title: "Information Retrieval & Assessment in Real Laboratories",
       authors: ["Wei Chen", "Sample Author Two"],
       doi: "10.1000/matrix1",
       publishedAt: "2025-05-10",
@@ -1064,7 +1064,7 @@ it("extracts, edits and exports the AI-era research matrix in Markdown and LaTeX
   const listed = await listRes.json();
   expect(listed.rows).toHaveLength(1);
   expect(listed.paperMeta[paper.id]).toMatchObject({
-    title: "Information Retrieval & Assessment in Real Classrooms",
+    title: "Information Retrieval & Assessment in Real Laboratories",
     authors: ["Wei Chen", "Sample Author Two"],
     year: 2025,
     venue: "M&D",
@@ -1079,7 +1079,7 @@ it("extracts, edits and exports the AI-era research matrix in Markdown and LaTeX
   expect(markdownRes.headers.get("content-type")).toContain("text/markdown");
   const markdown = await markdownRes.text();
   expect(markdown).toContain("| 论文 | 核心研究问题 |");
-  expect(markdown).toContain("Information Retrieval & Assessment in Real Classrooms");
+  expect(markdown).toContain("Information Retrieval & Assessment in Real Laboratories");
   expect(markdown).toContain("可结合示例任务过程数据验证长期迁移");
 
   const latexRes = await exportMatrixRoute(
@@ -1198,7 +1198,7 @@ it("synthesizes evidence-grounded related work with verified citations and revie
         paperId: p2.id,
         page: 7,
         rects: [{ x: 0, y: 0, width: 1, height: 1 }],
-        text: "Teacher rubrics reduced diagnosis variance.",
+        text: "Expert criteria reduced diagnosis variance.",
         color: "#00ff00",
       },
     ])

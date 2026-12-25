@@ -1,3 +1,4 @@
+import { calibrate } from "../deadlines/ccf-7th";
 import { decodeHtmlEntities } from "@/shared/html-entities";
 import { z } from "zod";
 import type { AuthorProfile } from "@/shared";
@@ -331,10 +332,13 @@ function readSnapshot(repo: Repository) {
     const venueByName = new Map<string, Venue>();
     for (const row of tx.select().from(venues).all()) {
       if (row.kind !== "conference" && row.kind !== "journal") continue;
+      const rank = calibrate(row.abbr);
       const tier =
-        row.rankSystem === "ccf" && row.rankValue && !/^CCF\b/i.test(row.rankValue)
-          ? `CCF ${row.rankValue}`
-          : row.rankValue;
+        row.rankSystem === "ccf" && rank.ccfNote
+          ? "CCF " + rank.ccfRank
+          : row.rankSystem === "ccf" && row.rankValue && !/^CCF\b/i.test(row.rankValue)
+            ? `CCF ${row.rankValue}`
+            : row.rankValue;
       const venue = {
         venueId: row.id,
         abbr: row.abbr,

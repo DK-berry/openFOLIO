@@ -29,7 +29,7 @@ import styles from "./desktop-ai.module.css";
 export type { DesktopSnapshot, DesktopAccount } from "./desktop-ai-panel";
 
 export function useDesktop() {
-  return useSWR<DesktopSnapshot | { desktop: false }>(
+  return useSWR<DesktopSnapshot | { desktop: false; onboardingCompleted?: boolean; totalPapersCount?: number }>(
     "/api/desktop",
     async (url) => (await fetch(url)).json(),
     { revalidateOnFocus: false },

@@ -38,7 +38,7 @@ export function Recommend({
       if (result.invalidIssn) {
         rec.setStatus({
           tone: "error",
-          text: `请检查 ISSN 格式与校验位（${result.invalidIssn}），例如 2666-920X。`,
+          text: `请检查 ISSN 格式与校验位（${result.invalidIssn}），前 7 位数字，末位为数字或 X。`,
         });
         return;
       }

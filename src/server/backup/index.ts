@@ -807,7 +807,10 @@ async function readBackupPreferences() {
     })
     .safeParse(raw);
   const knownKeys = [
-    (globalThis.openfolio?.keys.backup ?? process.env.FOLIO_BACKUP_KEY),
+    ...(["openai", "gemini", "deepseek"] as const).map(
+      (id) => globalThis.openfolio?.keys[id]?.apiKey,
+    ),
+    globalThis.openfolio?.keys.backup ?? process.env.FOLIO_BACKUP_KEY,
     process.env.OPENALEX_API_KEY,
     process.env.SEMANTIC_SCHOLAR_API_KEY,
     process.env.AI_API_KEY,

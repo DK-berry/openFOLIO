@@ -76,7 +76,7 @@ it("checks all configured feeds, keeping fresh, relevant news from both regions 
     if (source.name === "HuggingFace Blog")
       return new Response(rss(["发布多模态模型架构"], "huggingface.co/blog"));
     if (
-      ["IT之家 AI", "InfoQ 中文", "OSCHINA 开源", "Ars Technica AI"].includes(
+      ["IT之家 AI", "InfoQ 中文", "Carbon Brief", "Ars Technica AI"].includes(
         source.name,
       )
     )
@@ -608,7 +608,7 @@ it("shows concrete DeepSeek labels and distinguishes failed and partial venue sc
 });
 
 it("prefers original event URLs, skips yesterday's CANN and permits real follow-ups",async()=>{
- repo.db.insert(newsItems).values({day:"2026-07-31",category:"算力与芯片",headlineZh:"华为 CANN 吸引两万名大学生",summaryZh:"大学生参加了华为的芯片开发培训计划。",sourceName:"量子位",sourceUrl:"https://example.org/old"}).run();
+ repo.db.insert(newsItems).values({day:"2026-07-31",category:"算力与芯片",headlineZh:"华为 CANN 吸引两万名开发者",summaryZh:"开发者参加了华为的芯片开发培训计划。",sourceName:"量子位",sourceUrl:"https://example.org/old"}).run();
  const first=["OpenAI 发布 Skydive 智能体","DeepSeek V4.1 最新发布","2 万开发者参与 CANN 高校计划"];
  const second=["OpenAI 推出 Skydive 智能体","DeepSeek 1214 模型上线","DeepSeek V4.2 正式发布"];
   vi.stubGlobal("fetch",async(url:string)=>{
@@ -641,7 +641,7 @@ it("deduplicates distinct candidate headlines after LLM rewriting",async()=>{
 });
 
 it("links versionless DeepSeek reporting only to an unambiguous release",()=>{
- const stories=["DeepSeek 重磅更新，华为加速器参与训练，许愿式编程再进化","DeepSeek V4.1-Flash-1214 发布，强化长程复杂任务 CUA 能力","DeepSeek V4.2 发布"].map((title,i)=>({title,id:String(i),sourceKey:"source",snippet:"公告列出了测试环境，并公开了可复现的示例代码。",sourceName:i?"OSCHINA 开源":"Google News 中文 AI",sourceUrl:"https://example.org/"+i,publishedAt:new Date().toISOString()}));
+ const stories=["DeepSeek 重磅更新，华为加速器参与训练，许愿式编程再进化","DeepSeek V4.1-Flash-1214 发布，强化长程复杂任务 CUA 能力","DeepSeek V4.2 发布"].map((title,i)=>({title,id:String(i),sourceKey:"source",snippet:"公告列出了测试环境，并公开了可复现的示例代码。",sourceName:i?"Carbon Brief":"Google News 中文 AI",sourceUrl:"https://example.org/"+i,publishedAt:new Date().toISOString()}));
  expect(finalizeNewsCandidates(stories.slice(0,2)).map(r=>r.id)).toEqual(["1"]);
  expect(finalizeNewsCandidates(stories.slice(1))).toHaveLength(2);
 });

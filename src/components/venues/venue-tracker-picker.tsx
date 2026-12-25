@@ -7,6 +7,7 @@ import {
   CircleAlert,
   LoaderCircle,
 } from "lucide-react";
+import { z } from "zod";
 import { type Venue, venue } from "@/shared";
 import { validIssn } from "@/shared/issn";
 import { request } from "../api";
@@ -209,13 +210,14 @@ export function useVenueRecommend() {
 export async function saveTrackedVenues(
   rows: RecommendRow[],
   existingVenues: Venue[],
+  { replaceStarterVenues = false }: { replaceStarterVenues?: boolean } = {},
 ): Promise<{ count: number; invalidIssn?: string }> {
   const enabled = rows.filter((r) => r.enabled);
   const bad = enabled.find((r) => r.manual && !validIssn(r.manual));
   if (bad) {
     return { count: 0, invalidIssn: bad.manual };
   }
-  let count = 0;
+  const venueIds: string[] = [];
   for (const r of enabled) {
     const issn = r.manual ?? r.issn;
     const sourceId = r.manual === undefined ? r.sourceId : undefined;
@@ -235,6 +237,7 @@ export async function saveTrackedVenues(
         ? preset
         : { ...preset, connectorType: "openalex", connectorConfig: config };
     if (existing) {
+      venueIds.push(existing.id);
       await request("/api/venues/" + existing.id, venue, "PATCH", {
         enabled: true,
         ...(r.manual !== undefined && {
@@ -243,17 +246,28 @@ export async function saveTrackedVenues(
         }),
       });
     } else {
-      await request("/api/venues", venue, "POST", {
+      const saved = await request("/api/venues", venue, "POST", {
         ...source,
         abbr: r.abbr,
         fullName: r.title,
         kind: r.kind,
         enabled: true,
       });
+      venueIds.push(saved.id);
     }
-    count++;
   }
-  return { count };
+  if (replaceStarterVenues && venueIds.length) {
+    await request(
+      "/api/venues",
+      z.object({ ok: z.literal(true), disabled: z.number() }),
+      "PUT",
+      {
+        venueIds,
+        replaceStarterVenues,
+      },
+    );
+  }
+  return { count: venueIds.length };
 }
 
 export function RecommendProgressCard({

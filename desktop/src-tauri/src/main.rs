@@ -84,6 +84,44 @@ fn credentials(test: bool) -> Value {
     }
     map
 }
+// Retain at most 8191 JSON bytes, discarding excess through the next delimiter.
+fn read_control(input: &mut impl BufRead) -> std::io::Result<Option<Value>> {
+    let mut line = Vec::new();
+    let mut overflow = false;
+    loop {
+        let chunk = input.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(None);
+        }
+        let end = chunk.iter().position(|b| *b == b'\n');
+        let n = end.unwrap_or(chunk.len());
+        overflow |= line.len() + n > 8194;
+        if !overflow {
+            line.extend_from_slice(&chunk[..n]);
+        }
+        input.consume(n + usize::from(end.is_some()));
+        if end.is_none() {
+            continue;
+        }
+        if let Some(raw) = line.strip_prefix(b"OF:").filter(|_| !overflow) {
+            if let Ok(msg) = serde_json::from_slice::<Value>(raw) {
+                return Ok(Some(msg));
+            }
+        }
+        line.clear();
+        overflow = false;
+    }
+}
+#[test]
+fn bounded_control_frames() {
+    let mut bytes = b"OF:{bad}\nOF:".to_vec();
+    bytes.extend(vec![b' '; 8192]);
+    bytes.extend_from_slice(b"{}\n");
+    bytes.extend_from_slice("OF:{\"msg\":\"测试\"}\nOF:{}".as_bytes());
+    let mut input = BufReader::with_capacity(2, bytes.as_slice());
+    assert_eq!(read_control(&mut input).unwrap().unwrap()["msg"], "测试");
+    assert!(read_control(&mut input).unwrap().is_none());
+}
 fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> Result<Engine> {
     let root = app.path().resource_dir()?.join("engine");
     let data = env::var_os("OPENFOLIO_DATA_DIR")
@@ -198,16 +236,11 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
         let updates = Arc::new(update::State::default());
         let mut startup = Some(token);
         let origin = format!("http://127.0.0.1:{port}");
-        for line in BufReader::new(output)
-            .lines()
-            .map_while(std::result::Result::ok)
-        {
-            let Some(raw) = line.strip_prefix("OF:") else {
-                continue;
-            };
-            let Ok(msg) = serde_json::from_str::<Value>(raw) else {
-                continue;
-            };
+        if updates.cleanup(&data).is_err() {
+            eprintln!("Update cache cleanup deferred");
+        }
+        let mut reader = BufReader::new(output);
+        while let Ok(Some(msg)) = read_control(&mut reader) {
             match msg["op"].as_str() {
                 Some("listening") => {
                     let Some(token) = startup.take() else { break };
@@ -240,7 +273,7 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
                 Some(
                     "choose_library" | "check_update" | "download_update" | "verify_update"
                     | "cancel_update" | "install_update",
-                ) if msg["v"] == 2 && msg["seq"].is_u64() && raw.len() < 8192 => {
+                ) if msg["v"] == 2 && msg["seq"].is_u64() => {
                     let (updates, data, input, handle) =
                         (updates.clone(), data.clone(), input.clone(), handle.clone());
                     thread::spawn(move || {
@@ -258,7 +291,9 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
                         };
                         match result {
                             Ok(v) => send("result", v),
-                            Err(_) => send("error", json!({"code":"NATIVE_OPERATION_FAILED"})),
+                            Err(e) => {
+                                send("error", json!({"code":update::error_code(&e.to_string())}))
+                            }
                         }
                     });
                 }

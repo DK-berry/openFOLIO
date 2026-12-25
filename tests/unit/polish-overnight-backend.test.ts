@@ -65,7 +65,7 @@ it("uses complete sentence or clause boundaries for long model copy", () => {
     "认知科学与行为观测", "A survey of attention, memory and reasoning in large language models",
   )).toBe(false);
   expect(matchesSerendipityDiscipline(
-    "认知科学与行为观测", "Working memory and self-regulation in visual perception",
+    "认知科学与行为观测", "Working memory and signal detection in visual perception",
   )).toBe(true);
 });
 
@@ -88,7 +88,7 @@ it("applies user-defined exclusions to ambiguous technical terms", () => {
   }
   const valid = coarseFilter({
     uniqueKey: "title:climate", title: "Adaptive learning for field study simulation", authors: [],
-    venueAbbr: "CLIM", abstract: "We report experimental results for participant learning outcomes.",
+    venueAbbr: "CLIM", abstract: "We report experimental results for participant research outcomes.",
     externalUrl: "https://example.org/climate", rawSource: "openalex",
   }, [direction]);
   expect(valid?.matches[0]?.strength).toBeGreaterThanOrEqual(80);

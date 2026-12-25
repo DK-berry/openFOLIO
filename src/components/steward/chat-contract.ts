@@ -49,7 +49,7 @@ export const paperContext = z.strictObject({
 });
 
 export const modelInfoSchema = z.object({
-  provider: aiModelProviderId,
+  provider: aiModelProviderId.or(z.literal("ollama")),
   model: z.string(),
   label: z.string(),
   mode: z.string().optional(),
@@ -117,6 +117,9 @@ export const chatHistory = z.strictObject({
 });
 
 export const chatTurn = z.strictObject({
+  viewLink: z
+    .object({ label: z.string(), path: z.literal("/settings#models") })
+    .optional(),
   userMessage: chatMessage,
   assistantMessage: chatMessage,
   toolCalls: z.array(chatMessage),

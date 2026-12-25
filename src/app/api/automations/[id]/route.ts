@@ -1,1 +1,1 @@
-export { update as PUT } from "@/server/research/automations";
+export { update as PUT, remove as DELETE } from "@/server/research/automations";

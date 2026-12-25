@@ -4,12 +4,22 @@ import { normalizePageText } from "./pdf-text.mjs";
 export { extractPagesBuiltin } from "./pdf-text.mjs";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, createWriteStream, readFileSync, rmSync } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import {
+  constants,
+  realpathSync,
+  lstatSync,
+  openSync,
+  closeSync,
+  fstatSync,
+  createWriteStream,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { lstat, mkdir, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
-import { join, resolve, sep } from "node:path";
+import { join, resolve, sep, isAbsolute, relative } from "node:path";
 import { promisify } from "node:util";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -119,17 +129,58 @@ export function isValidPdfBuffer(buffer: Buffer | Uint8Array): boolean {
   return /^\s*%PDF-\d\.\d/.test(head);
 }
 
+function ownedDirectory(dir: string) {
+  const data = realpathSync(getDataDir());
+  if (
+    !lstatSync(dir).isDirectory() ||
+    realpathSync(dir) !== join(data, relative(getDataDir(), dir))
+  )
+    throw new PdfError("附件目录异常");
+}
+function checkedAttachment(dir: string, path: string) {
+  const safe = assertPathInside(dir, path);
+  ownedDirectory(dir);
+  const info = lstatSync(safe);
+  if (
+    !info.isFile() ||
+    info.nlink !== 1 ||
+    realpathSync(safe) !== join(realpathSync(dir), relative(dir, safe))
+  )
+    throw new PdfError("附件路径异常");
+  return info;
+}
+const readFlags =
+  constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+export async function openPaperPdf(path: string) {
+  const expected = checkedAttachment(getPdfsDir(), path);
+  const file = await open(/* turbopackIgnore: true */ path, readFlags);
+  try {
+    const actual = await file.stat();
+    if (
+      !actual.isFile() ||
+      actual.nlink !== 1 ||
+      expected.dev !== actual.dev ||
+      expected.ino !== actual.ino
+    )
+      throw new PdfError("附件已更改");
+    return file;
+  } catch (e) {
+    await file.close();
+    throw e;
+  }
+}
 export function resolvePaperPdfPath(
   paper: Pick<Paper, "pdfPath">,
   checkExists = true,
 ): string | null {
   if (!paper.pdfPath) return null;
   try {
-    const candidate = paper.pdfPath.startsWith("/")
+    const candidate = isAbsolute(paper.pdfPath)
       ? paper.pdfPath
       : join(/*turbopackIgnore: true*/ process.cwd(), paper.pdfPath);
     const safe = assertPathInside(getPdfsDir(), candidate);
-    return !checkExists || existsSync(safe) ? safe : null;
+    if (checkExists) checkedAttachment(getPdfsDir(), safe);
+    return safe;
   } catch {
     return null;
   }
@@ -140,12 +191,26 @@ export function readParsedDocument(
 ): ParsedDocument | null {
   if (!paper.parsedMdPath) return null;
   try {
-    const candidate = paper.parsedMdPath.startsWith("/")
+    const candidate = isAbsolute(paper.parsedMdPath)
       ? paper.parsedMdPath
       : join(/*turbopackIgnore: true*/ process.cwd(), paper.parsedMdPath);
     const safe = assertPathInside(getParsedDir(), candidate);
-    if (!existsSync(safe)) return null;
-    const raw = JSON.parse(readFileSync(safe, "utf8")) as unknown;
+    const expected = checkedAttachment(getParsedDir(), safe);
+    const fd = openSync(safe, readFlags);
+    let raw: unknown;
+    try {
+      const actual = fstatSync(fd);
+      if (
+        !actual.isFile() ||
+        actual.nlink !== 1 ||
+        actual.dev !== expected.dev ||
+        actual.ino !== expected.ino
+      )
+        return null;
+      raw = JSON.parse(readFileSync(fd, "utf8"));
+    } finally {
+      closeSync(fd);
+    }
     const parsed = parsedDocumentSchema.safeParse(raw);
     return parsed.success ? parsed.data : null;
   } catch {
@@ -212,16 +277,23 @@ async function tryDeepParser(
   }
 }
 
-async function tryPdftotext(pdfPath: string): Promise<ParsedPage[] | null> {
+async function tryPdftotext(buffer: Buffer): Promise<ParsedPage[] | null> {
   try {
-    const { stdout } = await execFileAsync(
+    const extraction = execFileAsync(
       "pdftotext",
-      ["-l", "1000", "-enc", "UTF-8", "-layout", pdfPath, "-"],
+      ["-l", "1000", "-enc", "UTF-8", "-layout", "-", "-"],
       {
         maxBuffer: 25 * 1024 * 1024,
         timeout: 20_000,
       },
     );
+    // Pass exactly the bytes already read from the verified handle. Never reopen a mutable path.
+    extraction.child?.stdin
+      ?.on("error", () => {
+        // execFile reports early parser exit on the promise below.
+      })
+      .end(buffer);
+    const { stdout } = await extraction;
     const rawPages = stdout.split("\f");
     if (rawPages.length > 1 && rawPages[rawPages.length - 1]?.trim() === "") {
       rawPages.pop();
@@ -240,7 +312,6 @@ async function tryPdftotext(pdfPath: string): Promise<ParsedPage[] | null> {
 }
 
 export async function extractPdfPages(
-  pdfPath: string,
   pdfBuffer: Buffer,
   paperId: string,
   { localOnly = false } = {},
@@ -258,7 +329,7 @@ export async function extractPdfPages(
   }
 
   if (!pages) {
-    const cliPages = await tryPdftotext(pdfPath);
+    const cliPages = await tryPdftotext(pdfBuffer);
     if (cliPages) {
       parser = "pdftotext";
       pages = cliPages;
@@ -287,6 +358,7 @@ async function stagePdf(
 ): Promise<StagedPdf> {
   const dir = getPdfsDir();
   await mkdir(dir, { recursive: true });
+  ownedDirectory(dir);
   const path = join(dir, `${randomUUID()}.pdf.part`);
   const hash = createHash("sha256");
   try {
@@ -335,6 +407,7 @@ export function cleanupPaperPdf(
       if (!path) continue;
       try {
         const safe = assertPathInside(dir, path);
+        checkedAttachment(dir, safe);
         if (
           !repo.db
             .select({ id: papers.id })
@@ -410,15 +483,15 @@ async function publishPaperPdf(
         if (cached) return cached;
       }
 
-      const buffer = await readFile(stagedPdfPath);
-      if (!isValidPdfBuffer(buffer))
-        throw new PdfError("文件内容不是有效的 PDF 文档");
+      const file = await openPaperPdf(stagedPdfPath);
+      const buffer = await file.readFile().finally(() => file.close());
+      if (!isValidPdfBuffer(buffer)) throw new PdfError("文件内容不是有效的 PDF 文档");
       if (!previous && !create) throw new PdfError("未找到论文记录");
       const identity = verifyDownload && previous
         ? await verifyBrowserPdf(buffer, { title: previous.title, doi: previous.doi ?? expectedDoi ?? null })
         : undefined;
       const pageCount = identity ? undefined : (await inspectPdf(buffer, "validate")).pageCount;
-      const parsed = await extractPdfPages(stagedPdfPath, buffer, paperId, {
+      const parsed = await extractPdfPages(buffer, paperId, {
         localOnly: Boolean(verifyDownload),
       });
       if (parsed.sha256 !== sha256)
@@ -432,6 +505,7 @@ async function publishPaperPdf(
         }));
       }
       await mkdir(getParsedDir(), { recursive: true });
+      ownedDirectory(getParsedDir());
       await writeFile(stagedParsedPath, JSON.stringify(parsed), { flag: "wx", flush: true });
       await rename(stagedPdfPath, pdfPath);
       await rename(stagedParsedPath, parsedMdPath);
@@ -767,7 +841,7 @@ async function downloadPdfAttempt(
     try {
       // Inspect just the header here, so invalid candidates can fall through
       // to the next OA source without loading the entire response again.
-      const file = await open(/* turbopackIgnore: true */ staged.path, "r");
+      const file = await openPaperPdf(staged.path);
       const head = Buffer.alloc(1024);
       const bytesRead = await file
         .read(head, 0, head.length, 0)
@@ -827,7 +901,14 @@ export function recoverPdfDownloads(repo: Repository, now = Date.now()) {
 export async function cleanupPdfStaging(now = Date.now()) {
   const dirs = [getPdfsDir(), getParsedDir()];
   for (const dir of dirs) {
-    const entries = await readdir(/* turbopackIgnore: true */ dir, { withFileTypes: true }).catch(() => []);
+    try {
+      ownedDirectory(dir);
+    } catch {
+      continue;
+    }
+    const entries = await readdir(/* turbopackIgnore: true */ dir, {
+      withFileTypes: true,
+    }).catch(() => []);
     for (const entry of entries) {
       if (!entry.isFile() || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(?:pdf|json)\.part$/.test(entry.name))
         continue;

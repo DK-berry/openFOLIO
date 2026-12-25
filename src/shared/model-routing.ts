@@ -16,13 +16,19 @@ export const modelEndpointRef = z.strictObject({
   effort: z.enum(["low", "medium", "high"]).optional(),
 });
 
-export const modelRoutingConfig = z.strictObject({
+export const modelRoutingConfig = z.object({
   version: z.literal(2),
   unified: z.boolean().default(false),
   fast: modelEndpointRef,
   deep: modelEndpointRef,
 });
 
+// Form state parses with modelRoutingConfig, which strips response-only fields.
+export const modelRoutingStatus = modelRoutingConfig.strict().extend({
+  ready: z.boolean(),
+  missingKeys: z.array(z.enum(["fast", "deep"])),
+  reason: z.string().optional(),
+});
 export type ModelEndpointRef = z.infer<typeof modelEndpointRef>;
 export type ModelRoutingConfig = z.infer<typeof modelRoutingConfig>;
 export const fastRoles = [

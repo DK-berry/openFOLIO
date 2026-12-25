@@ -470,7 +470,7 @@ test.describe("Folio Round 3 Apple HIG Boundaries, Theme Tokens & Swipe Progress
           },
         ],
         abstract:
-          "We benchmark temporal information retrieval models on delayed retention assessments across three university courses.",
+          "We benchmark temporal information retrieval models on delayed retention assessments across three field experiments.",
         doi: null,
         arxivId: null,
         externalUrl: "https://example.org/r3-tr-2",
@@ -482,7 +482,7 @@ test.describe("Folio Round 3 Apple HIG Boundaries, Theme Tokens & Swipe Progress
         matchedScholarIds: [],
         aiScore: 88,
         entryScore: 88,
-        aiTldr: "在三门大学课程的延迟保持测试中评测时序信息检索模型表现。",
+        aiTldr: "在三组野外观测的延迟保持测试中评测时序信息检索模型表现。",
         aiTransferNote: "有助于校准信息检索模型在长间隔遗忘下的预测误差。",
         triageStatus: "new",
         classic: false,

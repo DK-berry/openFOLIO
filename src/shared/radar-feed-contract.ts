@@ -8,6 +8,7 @@ export const RADAR_BACKFILL_COUNT =
   "/api/radar/counts?stream=backfill&status=new";
 
 export const radarCounts = z.object({
+  totalAll: z.number().optional(),
   total: z.number(),
   directions: z.array(z.object({ id: z.string(), count: z.number() })),
   statuses: z

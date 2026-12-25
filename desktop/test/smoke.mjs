@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { cleanupWebView } from "./cleanup.mjs";
 import { observeWindows } from "./windows-tree.mjs";
 
 const data = mkdtempSync(join(tmpdir(), "of-webview-"));
@@ -43,6 +44,7 @@ const routes = [
 	"/insights",
 	"/settings",
 ];
+let failed = false;
 try {
 	for (const mode of ["first", "restart", "kill"]) {
 		for (const file of [ready, pages, checks]) rmSync(file, { force: true });
@@ -134,6 +136,9 @@ try {
 			if (!dead(child.pid)) child.kill("SIGKILL");
 		}
 	}
+} catch (error) {
+	failed = true;
+	throw error;
 } finally {
-	rmSync(data, { recursive: true, force: true });
+	cleanupWebView(data, failed);
 }

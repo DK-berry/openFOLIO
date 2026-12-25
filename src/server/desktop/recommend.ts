@@ -2,6 +2,7 @@ import { validIssn } from "@/shared/issn";
 import { z } from "zod";
 import { chatJson, resolveAiConfig } from "../ai/provider";
 import { journalIssnsFor } from "../connectors/crossref";
+import topics from "../seed/topic-map.json";
 import catalog from "../../../desktop/catalog.json";
 
 import presets from "../seed/venue-catalog.json";
@@ -32,8 +33,28 @@ function known(title: string) {
   if (registry)
     return { abbr: title, title, kind: "journal" as const, issn: registry.id };
 }
+function matches(text: string, tag: string) {
+  const word = tag.normalize("NFKC").toLowerCase();
+  if (!/^[a-z0-9 -]+$/.test(word)) return text.includes(word);
+  return new RegExp(
+    "(?<![a-z0-9])" + word.replaceAll(" ", "[ -]") + "(?![a-z0-9])",
+  ).test(text);
+}
+export function sourceQueries(topic: string) {
+  const text = topic.normalize("NFKC").toLowerCase();
+  const groups = topics.filter((g) =>
+    [...g.keywords, ...g.queries].some((tag) => matches(text, tag)),
+  );
+  const terms = [
+    ...new Set([
+      ...groups.map((g) => g.queries[0]),
+      ...groups.flatMap((g) => g.queries),
+    ]),
+  ];
+  return terms.length ? terms.slice(0, 4) : [topic];
+}
 const schema = z.object({ venues: z.array(candidate).max(30) });
-export function candidates(topic: string, generated: Candidate[]) {
+function rankMatches(topic: string, generated: Candidate[]) {
   const choices = new Map<string, Candidate>();
   function add(row: Candidate) {
     const exact = known(row.title);
@@ -46,24 +67,31 @@ export function candidates(topic: string, generated: Candidate[]) {
       });
   }
   generated.forEach(add);
-  const lower = topic.toLowerCase();
+  const lower = topic.normalize("NFKC").toLowerCase();
   const ranked = catalog
     .map((c) => ({
       c,
-      score: c.tags.reduce(
-        (n, t) => n + (lower.includes(t.toLowerCase()) ? t.length : 0),
-        0,
-      ),
+      score: c.tags.reduce((n, t) => n + (matches(lower, t) ? t.length : 0), 0),
     }))
     .sort((a, b) => b.score - a.score);
   for (const { c, score } of ranked) {
     if (!score || choices.size >= 20) break;
     add({ title: c.title, kind: "journal", abbr: c.title });
   }
-  if (!choices.size)
-    for (const row of catalog.slice(0, 12))
-      add({ title: row.title, abbr: row.title, kind: "journal" });
   return [...choices.values()].slice(0, 25);
+}
+
+export function candidates(topic: string, generated: Candidate[]) {
+  const matches = rankMatches(topic, generated);
+  return matches.length ? matches : generalDiscovery();
+}
+
+function generalDiscovery(): Candidate[] {
+  return catalog.slice(0, 12).map(({ title }) => ({
+    title,
+    kind: "journal",
+    abbr: known(title)?.abbr ?? title,
+  }));
 }
 const openalex = z.object({
   results: z.array(
@@ -71,6 +99,7 @@ const openalex = z.object({
       display_name: z.string(),
       id: z.string(),
       issn_l: z.string().nullable().optional(),
+      issn: z.array(z.string()).nullish(),
     }),
   ),
 });
@@ -111,10 +140,17 @@ async function verify(row: Candidate, signal: AbortSignal) {
       "https://api.openalex.org/sources?per_page=5&search=" + query,
       deadline,
     );
-    const source = openalex.parse(data).results.find((r) => same(r.display_name));
+    const source = openalex
+      .parse(data)
+      .results.find(
+        (r) =>
+          same(r.display_name) &&
+          (!local || r.issn_l === local || r.issn?.includes(local)),
+      );
     const sourceId = source?.id.match(/\/(S\d+)$/)?.[1];
     if (!source || !sourceId) throw Error("no match");
-    const issn = source.issn_l && validIssn(source.issn_l) ? source.issn_l : local;
+    const issn =
+      local ?? (source.issn_l && validIssn(source.issn_l) ? source.issn_l : undefined);
     return { verified: true, evidence: "OpenAlex", issn, sourceId };
   };
   const cr = async () => {
@@ -127,7 +163,9 @@ async function verify(row: Candidate, signal: AbortSignal) {
       .array(crossref)
       .parse(local ? [data.message] : data.message.items)
       .find((r) => same(r.title));
-    const issn = journal?.ISSN.find(validIssn);
+    const issn = local
+      ? journal?.ISSN.find((id) => id === local)
+      : journal?.ISSN.find(validIssn);
     if (!issn) throw Error("no match");
     return { verified: true, evidence: "Crossref", issn, sourceId };
   };
@@ -168,38 +206,59 @@ export async function recommend(
     } catch {
       signal.throwIfAborted();
     }
-  let items = candidates(topic, generated);
-  // When a model is unavailable, expand a small local match set by title.
+  let items = rankMatches(topic, generated);
+  // Never mix generic fallback rows into real search results. Reuse validated
+  // OpenAlex identities to avoid a second search resolving to a namesake.
+  const identities = new Map<string, { sourceId: string; issn: string }>();
   if (items.length < 15) {
-    try {
-      const result = await read(
-        "https://api.openalex.org/sources?per_page=25&search=" +
-          encodeURIComponent(topic),
-        AbortSignal.any([signal, AbortSignal.timeout(2500)]),
-      );
-      const additional = z
-        .object({
-          results: z.array(
-            z.object({
-              display_name: z.string().min(2).max(240),
-              type: z.string(),
-            }),
-          ),
-        })
-        .parse(result).results;
-      items = candidates(topic, [
-        ...generated,
-        ...additional
-          .filter((r) => ["journal", "conference"].includes(r.type))
-          .map((r) => ({
-            title: r.display_name,
-            abbr: r.display_name,
-            kind: r.type as Candidate["kind"],
-          })),
-      ]);
-    } catch {
-      signal.throwIfAborted();
-    }
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(2500)]);
+    const queries = sourceQueries(topic);
+    const batches = await Promise.all(
+      queries.map(async (query) => {
+        try {
+          const result = await read(
+            "https://api.openalex.org/sources?filter=type:journal&sort=cited_by_count:desc&per_page=25&search=" +
+              encodeURIComponent(query),
+            deadline,
+          );
+          const rows = z
+            .object({
+              results: z.array(
+                z.object({
+                  display_name: z.string().trim().min(2).max(240),
+                  type: z.string(),
+                  id: z.string().optional(),
+                  issn_l: z.string().nullish(),
+                  cited_by_count: z.number().optional(),
+                }),
+              ),
+            })
+            .parse(result).results;
+          return rows.filter(
+            (r) =>
+              r.type === "journal" &&
+              r.cited_by_count !== 0 &&
+              (query === topic || matches(r.display_name.toLowerCase(), query)),
+          );
+        } catch {
+          signal.throwIfAborted();
+          return [];
+        }
+      }),
+    );
+    const merged = new Map(items.map((row) => [key(row.title), row]));
+    for (let i = 0; i < 25 && merged.size < 25; i++)
+      for (const batch of batches) {
+        const hit = batch[i];
+        if (!hit || merged.size === 25) continue;
+        const title = hit.display_name;
+        if (merged.has(key(title))) continue;
+        const sourceId = hit.id?.match(/^https:\/\/openalex\.org\/(S\d+)$/)?.[1];
+        if (sourceId && hit.issn_l && validIssn(hit.issn_l) && !known(title))
+          identities.set(key(title), { sourceId, issn: hit.issn_l });
+        merged.set(key(title), { title, abbr: title, kind: "journal" });
+      }
+    items = merged.size ? [...merged.values()] : generalDiscovery();
   }
   const rows: Array<Awaited<ReturnType<typeof verify>>> = [];
   let next = 0,
@@ -212,7 +271,12 @@ export async function recommend(
     Array.from({ length: 8 }, async () => {
       while (next < items.length) {
         const index = next++;
-        const item = await verify(items[index], signal);
+        signal.throwIfAborted();
+        const row = items[index];
+        const hit = identities.get(key(row.title));
+        const item = hit
+          ? { ...row, ...hit, verified: true, evidence: "OpenAlex", preset: undefined }
+          : await verify(row, signal);
         rows[index] = item;
         checked++;
         if (item.verified) verified++;

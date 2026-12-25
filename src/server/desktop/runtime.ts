@@ -91,11 +91,12 @@ export function desktopModel(choice = selected()) {
   const model = choice.model || (ollama ? "llama3.2" : choice.mode);
   return {
     selection: choice,
-    provider:
-      choice.mode === "agy" || choice.mode === "gemini"
+    provider: ollama
+      ? ("ollama" as const)
+      : choice.mode === "agy" || choice.mode === "gemini"
         ? ("gemini" as const)
         : ("openai" as const),
-    providerLabel: choice.mode,
+    providerLabel: ollama ? "本地 Ollama" : choice.mode,
     model,
     modelLabel: model,
     baseUrl: ollama

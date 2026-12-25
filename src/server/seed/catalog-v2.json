@@ -21,7 +21,10 @@
         "公共卫生",
         "临床",
         "流行病学",
-        "医疗",
+        "医疗保健",
+        "医疗健康",
+        "医疗服务",
+        "医疗技术",
         "medicine"
       ],
       "field": "medicine",
@@ -64,7 +67,7 @@
         "经济增长",
         "贸易",
         "economics",
-        "经济",
+        "经济政策",
         "经济发展",
         "产业经济"
       ],
@@ -90,8 +93,9 @@
       "title": "Artificial Intelligence",
       "tags": [
         "人工智能",
-        "推理",
-        "规划",
+        "逻辑推理",
+        "机器推理",
+        "推理模型",
         "知识图谱",
         "ai",
         "reasoning"
@@ -118,7 +122,6 @@
       "id": "0036-8075",
       "title": "Science",
       "tags": [
-        "科学",
         "交叉科学",
         "自然科学",
         "science"
@@ -132,8 +135,9 @@
       "title": "Journal of Materials Science",
       "tags": [
         "材料科学",
-        "材料",
+        "新材料",
         "材料工程",
+        "功能材料",
         "纳米材料",
         "materials"
       ],
@@ -175,9 +179,7 @@
         "机器学习",
         "深度学习",
         "强化学习",
-        "learning",
         "分类算法",
-        "machine",
         "ml",
         "训练算法"
       ],
@@ -219,7 +221,9 @@
         "智能电网",
         "电力",
         "能源",
-        "energy"
+        "energy policy",
+        "energy transition",
+        "clean energy"
       ],
       "field": "engineering",
       "abbr": "Appl Energy",
@@ -298,8 +302,7 @@
       "tags": [
         "自动控制",
         "控制理论",
-        "自动化",
-        "control"
+        "自动化"
       ],
       "field": "engineering",
       "abbr": "Automatica",
@@ -310,8 +313,7 @@
       "title": "American Political Science Review",
       "tags": [
         "政治学",
-        "政治",
-        "政策",
+        "比较政治",
         "political"
       ],
       "field": "society",
@@ -358,10 +360,12 @@
       "tags": [
         "自然语言",
         "语言学",
-        "文本",
-        "对话",
+        "文本挖掘",
+        "文本分析",
+        "文本生成",
+        "对话系统",
+        "对话生成",
         "nlp",
-        "language",
         "大模型",
         "计算语言",
         "自然语言处理",
@@ -397,9 +401,14 @@
       "id": "1532-0464",
       "title": "Journal of Biomedical Informatics",
       "tags": [
-        "医疗",
+        "医疗保健",
+        "医疗健康",
+        "医疗服务",
+        "医疗技术",
         "医学",
-        "健康",
+        "公共健康",
+        "健康科学",
+        "人群健康",
         "医疗人工智能",
         "医学影像",
         "medical",
@@ -465,27 +474,26 @@
       "id": "0021-9118",
       "title": "The Journal of Asian Studies",
       "tags": [
-        "历史",
+        "全球史",
+        "历史学",
+        "历史研究",
         "亚洲",
         "人文",
         "中国史",
-        "文化",
+        "文化研究",
+        "文化史",
         "history",
         "亚洲史",
         "东亚",
-        "汉学",
-        "历史学"
+        "汉学"
       ]
     },
     {
       "id": "0048-7333",
       "title": "Research Policy",
       "tags": [
-        "创新",
         "管理学",
         "科技政策",
-        "产业",
-        "管理",
         "innovation"
       ]
     },
@@ -494,8 +502,6 @@
       "title": "Journal of Environmental Economics and Management",
       "tags": [
         "环境经济",
-        "环境",
-        "资源",
         "碳排放",
         "可持续"
       ]
@@ -507,9 +513,10 @@
         "能源",
         "气候",
         "电力",
-        "政策",
         "能源经济",
-        "energy",
+        "energy policy",
+        "energy transition",
+        "clean energy",
         "能源转型",
         "双碳"
       ]
@@ -519,8 +526,8 @@
       "title": "Geoforum",
       "tags": [
         "地理",
-        "城市",
-        "空间",
+        "城市规划",
+        "城市地理",
         "人文地理",
         "geography"
       ]
@@ -531,8 +538,12 @@
       "tags": [
         "化学",
         "物理",
-        "材料",
-        "分子",
+        "新材料",
+        "材料科学",
+        "材料工程",
+        "功能材料",
+        "分子化学",
+        "分子物理",
         "chemistry"
       ]
     },
@@ -584,7 +595,8 @@
       "tags": [
         "有机化学",
         "催化",
-        "合成",
+        "有机合成",
+        "化学合成",
         "organic"
       ]
     },
@@ -604,7 +616,10 @@
       "title": "Journal of Crystal Growth",
       "tags": [
         "晶体",
-        "材料",
+        "新材料",
+        "材料科学",
+        "材料工程",
+        "功能材料",
         "半导体",
         "crystals"
       ]
@@ -634,7 +649,6 @@
       "title": "Acta Mathematica",
       "tags": [
         "数学",
-        "分析",
         "几何",
         "代数",
         "mathematics"
@@ -668,7 +682,8 @@
         "管理科学",
         "运筹优化",
         "供应链",
-        "决策",
+        "管理决策",
+        "决策科学",
         "management"
       ]
     },
@@ -698,8 +713,7 @@
       "tags": [
         "国际关系",
         "国际政治",
-        "外交",
-        "international"
+        "外交"
       ]
     },
     {
@@ -790,7 +804,7 @@
       "tags": [
         "信号处理",
         "通信",
-        "信号",
+        "通信信号",
         "signal"
       ]
     },
@@ -798,7 +812,9 @@
       "id": "0378-4754",
       "title": "Mathematics and Computers in Simulation",
       "tags": [
-        "建模",
+        "数学建模",
+        "计算建模",
+        "数值建模",
         "仿真",
         "数学模型",
         "simulation"
@@ -855,7 +871,8 @@
       "title": "The American Historical Review",
       "tags": [
         "历史学",
-        "历史",
+        "全球史",
+        "历史研究",
         "世界史",
         "史学",
         "history"
@@ -865,7 +882,9 @@
       "id": "0277-9536",
       "title": "Social Science & Medicine",
       "tags": [
-        "健康",
+        "公共健康",
+        "健康科学",
+        "人群健康",
         "社会医学",
         "医疗政策",
         "卫生",
@@ -969,6 +988,237 @@
         "传质",
         "热力学",
         "heat"
+      ]
+    },
+    {
+      "title": "BMC Genomics",
+      "id": "1471-2164",
+      "tags": [
+        "bmc genomics"
+      ]
+    },
+    {
+      "title": "Genomics",
+      "id": "0888-7543",
+      "tags": [
+        "genomics"
+      ]
+    },
+    {
+      "title": "Molecular Genetics and Genomics",
+      "id": "1617-4623",
+      "tags": [
+        "molecular genetics and genomics"
+      ]
+    },
+    {
+      "title": "Annual Review of Genomics and Human Genetics",
+      "id": "1527-8204",
+      "tags": [
+        "annual review of genomics and human genetics"
+      ]
+    },
+    {
+      "title": "Journal of Clinical Oncology",
+      "id": "0732-183X",
+      "tags": [
+        "journal of clinical oncology"
+      ]
+    },
+    {
+      "title": "International Journal of Cancer",
+      "id": "0020-7136",
+      "tags": [
+        "international journal of cancer"
+      ]
+    },
+    {
+      "title": "Annals of Oncology",
+      "id": "0923-7534",
+      "tags": [
+        "annals of oncology"
+      ]
+    },
+    {
+      "title": "The Lancet Oncology",
+      "id": "1470-2045",
+      "tags": [
+        "the lancet oncology"
+      ]
+    },
+    {
+      "title": "The Journal of Immunology",
+      "id": "0022-1767",
+      "tags": [
+        "the journal of immunology"
+      ]
+    },
+    {
+      "title": "Nature Immunology",
+      "id": "1529-2908",
+      "tags": [
+        "nature immunology"
+      ]
+    },
+    {
+      "title": "Journal of Development Economics",
+      "id": "0304-3878",
+      "tags": [
+        "journal of development economics"
+      ]
+    },
+    {
+      "title": "Review of Development Economics",
+      "id": "1363-6669",
+      "tags": [
+        "review of development economics"
+      ]
+    },
+    {
+      "title": "Environment and Development Economics",
+      "id": "1355-770X",
+      "tags": [
+        "environment and development economics"
+      ]
+    },
+    {
+      "title": "The Review of Economics and Statistics",
+      "id": "0034-6535",
+      "tags": [
+        "the review of economics and statistics"
+      ]
+    },
+    {
+      "title": "Journal of Public Economics",
+      "id": "0047-2727",
+      "tags": [
+        "journal of public economics"
+      ]
+    },
+    {
+      "title": "American Journal of Agricultural Economics",
+      "id": "0002-9092",
+      "tags": [
+        "american journal of agricultural economics"
+      ]
+    },
+    {
+      "title": "Journal of International Economics",
+      "id": "0022-1996",
+      "tags": [
+        "journal of international economics"
+      ]
+    },
+    {
+      "title": "Journal of Monetary Economics",
+      "id": "0304-3932",
+      "tags": [
+        "journal of monetary economics"
+      ]
+    },
+    {
+      "title": "Small Business Economics",
+      "id": "0921-898X",
+      "tags": [
+        "small business economics"
+      ]
+    },
+    {
+      "title": "Applied Economics",
+      "id": "0003-6846",
+      "tags": [
+        "applied economics"
+      ]
+    },
+    {
+      "title": "Economics Letters",
+      "id": "0165-1765",
+      "tags": [
+        "economics letters"
+      ]
+    },
+    {
+      "title": "Journal of Health Economics",
+      "id": "0167-6296",
+      "tags": [
+        "journal of health economics"
+      ]
+    },
+    {
+      "title": "Climate Policy",
+      "id": "1469-3062",
+      "tags": [
+        "climate policy"
+      ]
+    },
+    {
+      "title": "Energy Economics",
+      "id": "0140-9883",
+      "tags": [
+        "energy economics"
+      ]
+    },
+    {
+      "title": "Resource and Energy Economics",
+      "id": "0928-7655",
+      "tags": [
+        "resource and energy economics"
+      ]
+    },
+    {
+      "title": "Economics of Energy and Environmental Policy",
+      "id": "2160-5882",
+      "tags": [
+        "economics of energy and environmental policy"
+      ]
+    },
+    {
+      "title": "Ecological Economics",
+      "id": "0921-8009",
+      "tags": [
+        "ecological economics"
+      ]
+    },
+    {
+      "title": "Renewable Energy",
+      "id": "0960-1481",
+      "tags": [
+        "renewable energy"
+      ]
+    },
+    {
+      "title": "Journal of Renewable and Sustainable Energy",
+      "id": "1941-7012",
+      "tags": [
+        "journal of renewable and sustainable energy"
+      ]
+    },
+    {
+      "title": "Renewable and Sustainable Energy Transition",
+      "id": "2667-095X",
+      "tags": [
+        "renewable and sustainable energy transition"
+      ]
+    },
+    {
+      "title": "Current Sustainable/Renewable Energy Reports",
+      "id": "2196-3010",
+      "tags": [
+        "current sustainable/renewable energy reports"
+      ]
+    },
+    {
+      "title": "Technology and Economics of Smart Grids and Sustainable Energy",
+      "id": "2199-4706",
+      "tags": [
+        "technology and economics of smart grids and sustainable energy"
+      ]
+    },
+    {
+      "title": "Materials for Renewable and Sustainable Energy",
+      "id": "2194-1459",
+      "tags": [
+        "materials for renewable and sustainable energy"
       ]
     }
   ],

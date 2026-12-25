@@ -197,7 +197,7 @@ it("keeps paginated LANGX 2015 IR papers beyond the old page cap and filters the
   const filtered = await backfillFeed(`year=2015&directionId=${ktId}`);
   expect(filtered.map((item) => item.title)).toEqual(
     expect.arrayContaining([
-      "Tracking participant progress in a game-like learning environment with a Monte Carlo Bayesian information retrieval model",
+      "Tracking participant progress in a game-like research environment with a Monte Carlo Bayesian information retrieval model",
       "How does Bayesian information retrieval model emergence of knowledge about a mechanical system?",
     ]),
   );

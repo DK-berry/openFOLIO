@@ -13,6 +13,7 @@ import type { AiModelsResponse } from "@/shared";
 import {
   modelChannelId,
   modelRoutingConfig,
+  modelRoutingStatus,
   type ModelEndpointRef,
   type ModelRoutingConfig,
 } from "@/shared/model-routing";
@@ -315,14 +316,18 @@ export function ModelRoutingCard({
         : payload;
       const saved = await request(
         "/api/models/routing",
-        modelRoutingConfig,
+        modelRoutingStatus,
         "PUT",
         normalized,
       );
-      await routingRes.mutate(saved, false);
+      await routingRes.mutate(modelRoutingConfig.parse(saved), false);
+      await modelsRes.mutate();
       setDraft(null);
-      setSavedNotice(true);
-      toast("模型智能分工已保存并生效");
+      setSavedNotice(saved.ready);
+      toast(
+        saved.ready ? "模型智能分工已保存并生效" : (saved.reason ?? "部分通道尚未就绪"),
+        !saved.ready,
+      );
       window.setTimeout(() => setSavedNotice(false), 3000);
     } catch (error) {
       toast(

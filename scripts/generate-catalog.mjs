@@ -29,10 +29,19 @@ const venues = items.map(({ title, abbr, id, field }) => ({
   connectorConfig: { issn: id, field },
   homeUrl: "https://portal.issn.org/resource/ISSN/" + id,
 }));
-output("desktop/catalog.json", [
+const topics = JSON.parse(readFileSync(file("src/server/seed/topic-map.json"), "utf8"));
+const catalog = [
   ...items.map(({ title, id, tags }) => ({ id, title, tags })),
   ...discovery,
-]);
+];
+for (const { keywords, queries, venues } of topics) {
+  for (const id of venues) {
+    const row = catalog.find((v) => v.id === id);
+    if (!row) throw Error("Unknown journal " + id);
+    row.tags = [...new Set([...row.tags, ...keywords, ...queries])];
+  }
+}
+output("desktop/catalog.json", catalog);
 output("src/server/seed/venue-catalog.json", [...venues, ...optional]);
 output("data/presets/venues.seed.json", {
   venues: venues.flatMap((v, i) =>

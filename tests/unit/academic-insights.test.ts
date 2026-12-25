@@ -26,7 +26,7 @@ function venue(id: string, type: "conference" | "journal" = "conference") {
     .insert(venues)
     .values({
       id,
-      abbr: id==="archive"?"ARCH":id==="jla"?"JDS":id.toUpperCase(),
+      abbr: id==="archive"?"ARCH":id==="jds"?"JDS":id.toUpperCase(),
       fullName:
         id === "archive"
           ? "Open Archive"
@@ -97,7 +97,7 @@ it("counts a work once across streams and excludes dismissed records", () => {
 
 it("uses entry years and direction assignments, including older radar and standalone saved works", () => {
   venue("archive");
-  venue("jla", "journal");
+  venue("jds", "journal");
   repo.db
     .insert(directions)
     .values({
@@ -110,7 +110,7 @@ it("uses entry years and direction assignments, including older radar and standa
     })
     .run();
   item("old", { publishedAt: "2023-05-17", matchedDirectionIds: ["learning"] });
-  item("current", { publishedAt: "2024", venueId: "jla" });
+  item("current", { publishedAt: "2024", venueId: "jds" });
   entry("current", { publicationDate: "2026", directionIds: ["learning"] });
   entry("current", {
     stream: "backfill",
@@ -129,7 +129,7 @@ it("uses entry years and direction assignments, including older radar and standa
         uniqueKey: `title:${id}`,
         externalUrl: "https://example.org",
         publishedAt: "2024-07-06",
-        metadata: { venueId: "jla" },
+        metadata: { venueId: "jds" },
         directionIds: ["saved"],
       })
       .run();
@@ -197,7 +197,7 @@ function author(
 
 it("reconciles case, accents and OpenAlex aliases and returns exact author-by-venue counts", () => {
   venue("archive");
-  venue("jla", "journal");
+  venue("jds", "journal");
   repo.db
     .insert(scholars)
     .values([
@@ -227,7 +227,7 @@ it("reconciles case, accents and OpenAlex aliases and returns exact author-by-ve
       author("José Rivera", "A101"),
     ],
   });
-  item("2026-jla", { publishedAt: "2026", venueId: "jla", authors: ["何塞"] });
+  item("2026-jds", { publishedAt: "2026", venueId: "jds", authors: ["何塞"] });
 
   const result = getInsights(repo);
   expect(result.scholars[0]).toMatchObject({
@@ -251,7 +251,7 @@ it("reconciles case, accents and OpenAlex aliases and returns exact author-by-ve
         count: 2,
       },
       {
-        venueId: "jla",
+        venueId: "jds",
         venueAbbr: "JDS",
         venueName: "Open Research Series 13",
         venueType: "journal",

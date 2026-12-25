@@ -49,18 +49,21 @@ export const NEWS_SOURCES = [
     url: "https://www.technologyreview.com/topic/artificial-intelligence/feed",
   },
   {
-    key: "the-verge",
-    name: "The Verge AI",
+    key: "nature",
+    name: "Nature",
     kind: "xml",
-    newsKind: "industry",
-    url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+    newsKind: "official",
+    url: "https://www.nature.com/nature.rss",
   },
   {
     key: "google-news",
-    name: "Google News AI",
+    name: "Google News Research",
     kind: "xml",
     newsKind: "industry",
-    url: "https://news.google.com/rss/search?q=AI+OR+LLM+OR+OpenAI+OR+DeepSeek+OR+NVIDIA+OR+Anthropic&hl=en-US&gl=US&ceid=US:en",
+    url: googleNewsRss(
+      "genomics OR astronomy OR quantum OR climate OR economics when:3d",
+      "en-US",
+    ),
   },
   {
     key: "hacker-news",
@@ -84,18 +87,14 @@ export const NEWS_SOURCES = [
     url: "https://www.infoq.cn/feed",
   },
   {
-    key: "oschina",
-    name: "OSCHINA 开源",
-    kind: "xml",
-    newsKind: "industry",
-    url: "https://www.oschina.net/news/rss",
-  },
-  {
     key: "google-news-zh",
-    name: "Google News 中文 AI",
+    name: "Google News 中文科研",
     kind: "xml",
     newsKind: "industry",
-    url: "https://news.google.com/rss/search?q=AI+%E5%A4%A7%E6%A8%A1%E5%9E%8B+OR+%E8%8B%B1%E4%BC%9F%E8%BE%BE+OR+DeepSeek+OR+OpenAI+OR+Anthropic&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+    url: googleNewsRss(
+      "新研究 气候 OR 材料 OR 生命科学 OR 经济学 OR 物理学 OR 医学",
+      "zh-CN",
+    ),
   },
   {
     key: "ars",
@@ -124,6 +123,27 @@ export const NEWS_SOURCES = [
     kind: "xml",
     newsKind: "official",
     url: "https://blog.google/innovation-and-ai/technology/ai/rss/",
+  },
+  {
+    key: "carbon-brief",
+    name: "Carbon Brief",
+    kind: "xml",
+    newsKind: "official",
+    url: "https://www.carbonbrief.org/feed/",
+  },
+  {
+    key: "ecb-research",
+    name: "ECB Working Papers",
+    kind: "xml",
+    newsKind: "official",
+    url: "https://www.ecb.europa.eu/rss/wppub.html",
+  },
+  {
+    key: "science-daily",
+    name: "ScienceDaily",
+    kind: "xml",
+    newsKind: "official",
+    url: "https://www.sciencedaily.com/rss/top/science.xml",
   },
   {
     key: "science-news",
@@ -158,13 +178,10 @@ export const NEWS_SOURCES = [
   },
   {
     key: "cn-social",
-    name: "中文社媒 AI 热议",
+    name: "中文科研热议",
     kind: "xml",
     newsKind: "community",
-    url: googleNewsRss(
-      "微信公众号 OR 知乎 OR 小红书 OR 新智元 OR 机器之心 OR 量子位 OR 极客公园 AI 大模型 实测 OR 争议 OR 热议 OR 吐槽 OR 开源",
-      "zh-CN",
-    ),
+    url: googleNewsRss("科研 论文 OR 成果 OR 实验 OR 预印本 OR 研究进展", "zh-CN"),
     timeoutMs: 9000,
   },
   {
@@ -173,7 +190,7 @@ export const NEWS_SOURCES = [
     kind: "xml",
     newsKind: "community",
     url: googleNewsRss(
-      'Twitter OR "X post" OR viral OR drama OR benchmark OR leaked AI LLM OpenAI Anthropic DeepSeek Google',
+      '("research paper" OR preprint OR "clinical trial" OR "open dataset") (replication OR benchmark OR evidence)',
       "en-US",
     ),
     timeoutMs: 9000,
@@ -211,21 +228,18 @@ const domestic = new Set<string>(
       "qbitai",
       "ithome",
       "infoq",
-      "oschina",
       "google-news-zh",
       "cn-social",
     ].includes(s.key),
   ).map((s) => s.name),
 );
 const COMMUNITY_SOCIAL_AI =
-  /\b(?:AI|AIGC|AGI|LLMs?|GPT|ChatGPT|OpenAI|Anthropic|Claude|Gemini|DeepSeek|Qwen|Llama|Mistral|NVIDIA|GPU|agent|agents|model|models|benchmark|open[- ]source|viral|drama|leak(?:ed)?|Twitter|X post)\b|人工智能|大模型|智能体|机器学习|深度学习|开源|算力|英伟达|芯片|模型|热议|争议|吐槽|实测|公众号|知乎|小红书|新智元|机器之心|量子位|极客公园/i;
+  /\b(?:AI|AIGC|AGI|LLMs?|GPT|ChatGPT|OpenAI|Anthropic|Claude|Gemini|DeepSeek|Qwen|Llama|Mistral|NVIDIA|GPU|agent|agents|model|models|benchmark|open[- ]source|research|preprint|evidence|replication|Twitter|X post)\b|人工智能|大模型|智能体|机器学习|深度学习|开源|算力|英伟达|芯片|模型|科研|实测|公众号|知乎|小红书|新智元|机器之心|量子位|极客公园/i;
 const filters: Partial<Record<NewsSource["key"], RegExp>> = {
   ithome:
     /\b(?:AI|OpenAI|DeepSeek|NVIDIA)\b|人工智能|大模型|芯片|英伟达|科研|智能体|机器人/i,
   infoq:
     /\b(?:AI|LLMs?|Agents?|OpenAI|DeepSeek)\b|人工智能|大模型|智能体|算力|架构/i,
-  oschina:
-    /\b(?:AI|LLMs?|OpenAI|DeepSeek)\b|人工智能|大模型|开源模型|推理框架/i,
   ars: /\b(?:AI|artificial intelligence|LLMs?|OpenAI|Anthropic|NVIDIA|GPUs?|chips?|semiconductors?|compute|computing|research(?:ers?)?)\b/i,
   "cn-social": COMMUNITY_SOCIAL_AI,
   "x-buzz": COMMUNITY_SOCIAL_AI,
@@ -253,6 +267,21 @@ export function diversePicks<T extends { sourceName: string; newsKind?: string }
     if (isCommunityOrConference(item)) communityCount++;
   }
   pinned.forEach(add);
+  const research = new Set([
+    "Nature",
+    "Science News",
+    "ECB Working Papers",
+    "Carbon Brief",
+    "ScienceDaily",
+  ]);
+  const seen = new Set<string>();
+  for (const item of ranked) {
+    if (seen.size >= Math.ceil(limit / 3)) break;
+    if (research.has(item.sourceName) && !seen.has(item.sourceName)) {
+      add(item);
+      seen.add(item.sourceName);
+    }
+  }
   for (const kind of ["conference", "official"]) {
     const first = ranked.find((item) => item.newsKind === kind);
     if (first) add(first);
@@ -535,6 +564,12 @@ export function isExcludedNewsCandidate(candidate: {
   }
   const title = candidate.title.trim();
   if (!title || title.length > 512) return true;
+  if (
+    /\b(?:changelog|patch notes|release notes|celebrity gossip|dating rumours?|office drama)\b|(?:更新日志|版本日志|修复日志|绯闻|八卦|吃瓜|恋情|网传分手)|\bv?\d+\.\d+\.\d+\s*(?:发布|上线|released)/i.test(
+      title,
+    )
+  )
+    return true;
   return PAPER_DUMP_TITLE.test(title) || FLUFF_PATTERN.test(title);
 }
 

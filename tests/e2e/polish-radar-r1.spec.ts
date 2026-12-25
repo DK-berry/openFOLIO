@@ -110,7 +110,7 @@ test("backfill keeps its first page, card window and narrow layout bounded", asy
   await expect(active.getByText(fixtureDigest)).toBeInViewport();
   await expect(active.getByText(fixtureTransfer)).toBeInViewport();
   await expect(
-    active.getByText(/Study of "spaced practice" in operators’/),
+    active.getByText(/Study of "remote sensing" in operators’/),
   ).toBeVisible();
 
   await active.getByRole("button", { name: "展开完整摘要" }).click();
@@ -185,7 +185,7 @@ test("triage shows direction counts and puts real findings before the collapsed 
 }) => {
   await page.goto("/triage");
   const directions = page.getByRole("navigation", { name: "快速切换研究方向" });
-  const direction = directions.getByRole("button", { name: "间隔练习 22" });
+  const direction = directions.getByRole("button", { name: "遥感观测 22" });
   await expect(direction).toBeVisible();
   expect((await directions.boundingBox())!.height).toBeLessThan(48);
   await direction.click();
@@ -194,7 +194,7 @@ test("triage shows direction counts and puts real findings before the collapsed 
     "item-00002",
   );
   await directions
-    .getByRole("button", { name: "清除方向筛选 间隔练习" })
+    .getByRole("button", { name: "清除方向筛选 遥感观测" })
     .click();
   await page.getByRole("button", { name: "列表", exact: true }).click();
   await page.getByRole("button", { name: /Radar trial 00001/ }).click();

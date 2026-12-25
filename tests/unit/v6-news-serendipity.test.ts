@@ -756,7 +756,7 @@ it("fetches live OpenAlex candidates, filters information retrieval, and falls b
       message: {
         items: [
           {
-            title: ["Graph Analysis for Classrooms"],
+            title: ["Graph Analysis for Laboratories"],
             DOI: "10.1234/cd",
             URL: "https://example.org/cd",
           },
@@ -819,7 +819,7 @@ it("fetches live OpenAlex candidates, filters information retrieval, and falls b
           },
           {
             display_name:
-              "Working Memory and Metacognitive Monitoring in Visual Perception",
+              "Working Memory and Attention Monitoring in Visual Perception",
             publication_year: 2025,
             publication_date: "2025-08-01",
             doi: "https://doi.org/10.1234/cognitive",
@@ -848,7 +848,7 @@ it("fetches live OpenAlex candidates, filters information retrieval, and falls b
   });
   const live = await pickSerendipityCandidate(repo, TODAY);
   expect(live?.title).toBe(
-    "Working Memory and Metacognitive Monitoring in Visual Perception",
+    "Working Memory and Attention Monitoring in Visual Perception",
   );
   expect(live?.externalUrl).toBe("https://example.org/cognitive");
   const openAlexUrl = new URL(openAlexUrls[0]!);
@@ -898,7 +898,7 @@ it("filters pure computer-vision segmentation and hardware papers out of cogniti
   }
   const genuine = {
     display_name:
-      "Cognitive Load and Metacognitive Monitoring in Visual Perception",
+      "Cognitive Load and Attention Monitoring in Visual Perception",
     publication_year: 2022,
     doi: "https://doi.org/10.1234/memory",
     cited_by_count: 240,
@@ -915,7 +915,7 @@ it("filters pure computer-vision segmentation and hardware papers out of cogniti
   );
   expect(parsed).toHaveLength(1);
   expect(parsed[0]!.title).toBe(
-    "Cognitive Load and Metacognitive Monitoring in Visual Perception",
+    "Cognitive Load and Attention Monitoring in Visual Perception",
   );
   expect(
     matchesSerendipityDiscipline(

@@ -442,14 +442,33 @@ export function PulseView() {
   const newsUrl = activeDay ? newsKey(activeDay) : null;
   const serendipityUrl = activeDay ? serendipityKey(activeDay) : null;
 
-  const { data, error, isLoading, mutate } = useSWR(newsUrl, fetchNewsSafe, {
-    shouldRetryOnError: false,
-    onSuccess: () => {
-      const now = Date.now();
-      lastFetchedAtRef.current = now;
-      setFreshnessClock(now);
+  const { data, error, isLoading, mutate } = useSWR(
+    newsUrl,
+    (url: string) => fetchNewsSafe(url + "&cachedOnly=1"),
+    {
+      shouldRetryOnError: false,
+      onSuccess: () => {
+        const now = Date.now();
+        lastFetchedAtRef.current = now;
+        setFreshnessClock(now);
+      },
     },
-  });
+  );
+  const refreshedDay = useRef("");
+  useEffect(() => {
+    if (
+      !newsUrl ||
+      !isViewingToday ||
+      !data?.payload ||
+      data.payload.day !== activeDay ||
+      refreshedDay.current === activeDay
+    )
+      return;
+    refreshedDay.current = activeDay;
+    void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl), { revalidate: false }).catch(
+      () => {},
+    );
+  }, [newsUrl, isViewingToday, data, activeDay, revalidateGlobal]);
   const serendipityRes = useSWR(serendipityUrl, fetchSerendipitySafe, {
     shouldRetryOnError: false,
   });

@@ -6,7 +6,7 @@ import { listDeadlines } from "../deadlines";
 import type { Repository } from "../db";
 
 const columns =
-  "SELECT id,kind,title,paper_id AS paperId,due_date AS dueDate,note,status,completed_at AS completedAt,created_at AS createdAt,updated_at AS updatedAt FROM research_tasks";
+  "SELECT id,kind,title,radar_item_id AS radarItemId,source_url AS sourceUrl,paper_id AS paperId,due_date AS dueDate,note,status,completed_at AS completedAt,created_at AS createdAt,updated_at AS updatedAt FROM research_tasks";
 function task(repo: Repository, id: string) {
   const row = repo.client.prepare(columns + " WHERE id=?").get(id);
   if (row) return researchTask.parse(row);
@@ -15,16 +15,25 @@ export function createTask(repo: Repository, data: z.input<typeof taskInput>) {
   const input = taskInput.parse(data);
   if (input.paperId && !repo.getPaper(input.paperId))
     throw new InvalidInput("关联文献不存在");
+  if (input.radarItemId) {
+    const item = repo.client
+      .prepare("SELECT external_url AS url FROM radar_items WHERE id=?")
+      .get(input.radarItemId) as { url: string } | undefined;
+    if (!item) throw new InvalidInput("关联条目不存在");
+    input.sourceUrl ??= taskInput.shape.sourceUrl.safeParse(item.url).data ?? null;
+  }
   const id = randomUUID(),
     now = new Date().toISOString();
   repo.client
     .prepare(
-      "INSERT INTO research_tasks(id,kind,title,paper_id,due_date,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+      "INSERT INTO research_tasks(id,kind,title,radar_item_id,source_url,paper_id,due_date,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
     )
     .run(
       id,
       input.kind,
       input.title,
+      input.radarItemId ?? null,
+      input.sourceUrl ?? null,
       input.paperId ?? null,
       input.dueDate ?? null,
       input.note ?? null,
@@ -135,4 +144,16 @@ export const reminder = (r: Request, c: Context) =>
         action === "dismiss" ? at : null,
       );
     return { ok: true };
+  });
+
+export const clearCompleted = (request: Request) =>
+  endpoint((repo) => {
+    const q = new URL(request.url).searchParams;
+    if (q.size !== 1 || q.get("completed") !== "1")
+      throw new InvalidInput("请指定清理已完成待办");
+    return {
+      deleted: repo.client
+        .prepare("DELETE FROM research_tasks WHERE status='done'")
+        .run().changes,
+    };
   });

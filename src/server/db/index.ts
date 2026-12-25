@@ -1,3 +1,4 @@
+import { reconcileRanks, calibrate } from "../deadlines/ccf-7th";
 import { createRadarFeed } from "./radar-feed";
 import { reconcilePresetScholars } from "../social/presets";
 import Database from "better-sqlite3";
@@ -191,10 +192,17 @@ function migrateDeadlines(client: Database.Database) {
   }).immediate();
 }
 
-export function openRepository(filename: string, options:{bare?:boolean}={}) {
-  if (filename !== ":memory:")
-    mkdirSync(dirname(filename), { recursive: true });
-  const client = new Database(filename);
+function withRank<
+  T extends { rankSystem: string; abbr: string; rankValue?: string | null },
+>(row: T) {
+  const rank = calibrate(row.abbr);
+  return row.rankSystem === "ccf" && rank.ccfNote
+    ? { ...row, rankValue: rank.ccfRank }
+    : row;
+}
+export function openRepository(filename: string, options: { bare?: boolean } = {}) {
+  if (filename !== ":memory:") mkdirSync(dirname(filename), { recursive: true });
+  const client = new Database(filename, { timeout: 80 });
   const db = drizzle(client, { casing: "snake_case" });
   try {
     client.pragma("foreign_keys = ON");
@@ -219,6 +227,7 @@ export function openRepository(filename: string, options:{bare?:boolean}={}) {
     migratePaperImportance(client);
     migratePaperCollections(client);
     migrateDeadlines(client);
+    reconcileRanks(client);
     if(!options.bare)reconcilePresetScholars(db);
     if(!options.bare)db.insert(researchProfile)
       .values({ id: "local" })
@@ -274,9 +283,18 @@ export function openRepository(filename: string, options:{bare?:boolean}={}) {
     getVenue: (id: string) =>
       db.select().from(venues).where(eq(venues.id, id)).get(),
     addVenue: (data: VenueInput) =>
-      db.insert(venues).values(data).returning().get(),
-    updateVenue: (id: string, data: VenuePatch) =>
-      db.update(venues).set(data).where(eq(venues.id, id)).returning().get(),
+      db.insert(venues).values(withRank(data)).returning().get(),
+    updateVenue: (id: string, data: VenuePatch) => {
+      const old = db.select().from(venues).where(eq(venues.id, id)).get();
+      if (!old) return;
+      const rank = withRank({ ...old, ...data }).rankValue;
+      return db
+        .update(venues)
+        .set({ ...data, rankValue: rank })
+        .where(eq(venues.id, id))
+        .returning()
+        .get();
+    },
     removeVenue: (id: string) =>
       db.delete(venues).where(eq(venues.id, id)).returning().get(),
     listDirections: () =>

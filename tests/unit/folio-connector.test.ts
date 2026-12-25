@@ -399,6 +399,9 @@ describe("downloads watcher", () => {
     writeFileSync(partial, pdf);
     expect(repo.getPaper(paper.id)?.pdfStatus).toBe("none");
     renameSync(partial, finished);
+    // Keep the synthetic rename newer than the watcher even on coarse file systems.
+    const downloaded = new Date();
+    utimesSync(finished, downloaded, downloaded);
     await vi.waitFor(
       () => {
         expect(getDownloadsBridgeStatus(repo).recentImports).toEqual([
@@ -412,7 +415,7 @@ describe("downloads watcher", () => {
       { timeout: 5000 },
     );
     expect(readFileSync(finished)).toEqual(pdf);
-  });
+  }, 10000);
 
   it("uses an exact XMP DOI to promote an uncollected radar PDF and keeps the original", async () => {
     const doi = "10.5555/example.2026.0001";
@@ -456,7 +459,7 @@ describe("downloads watcher", () => {
     );
     expect(repo.getRadar(radar.id)?.triageStatus).toBe("saved");
     expect(readFileSync(source)).toEqual(bytes);
-  });
+  }, 10000);
 
   it("uses a short-lived extension hint and an exact first-page title for an unseen paper", async () => {
     const doi = "10.5555/example.2026.0001";

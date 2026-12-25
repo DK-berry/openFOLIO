@@ -18,13 +18,18 @@ export const patchMemory = (r: Request, c: Context) =>
     const id = await getId(c),
       patch = await body(
         r,
-        memoryInput.partial().extend({ enabled: z.boolean().optional() }),
+        memoryInput
+          .partial()
+          .extend({
+            expectedRevision: z.int().positive().optional(),
+            enabled: z.boolean().optional(),
+          }),
       );
     const old = memories(repo).find((m) => m.id === id);
     if (!old) return;
-    repo.client
+    const changed = repo.client
       .prepare(
-        "UPDATE research_memories SET category=?,content=?,enabled=?,revision=revision+1,updated_at=? WHERE id=?",
+        "UPDATE research_memories SET category=?,content=?,enabled=?,revision=revision+1,updated_at=? WHERE id=? AND deleted_at IS NULL AND revision=?",
       )
       .run(
         patch.category ?? old.category,
@@ -32,7 +37,10 @@ export const patchMemory = (r: Request, c: Context) =>
         Number(patch.enabled ?? old.enabled),
         new Date().toISOString(),
         id,
+        patch.expectedRevision ?? old.revision,
       );
+    if (!changed.changes)
+      throw new InvalidInput("记忆已更新，请保留草稿并刷新后重试", undefined, 409);
     return memories(repo).find((m) => m.id === id);
   });
 export const forgetMemory = (_: Request, c: Context) =>

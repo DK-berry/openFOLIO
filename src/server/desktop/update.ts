@@ -16,11 +16,13 @@ import {
   verified,
   progress,
   updateEvent,
+  updateInfo,
 } from "@/shared/desktop-update";
 import { body, endpoint, InvalidInput } from "../v7-http";
 import { getDataDir } from "../pipeline/pdf";
 
 type State = {
+  info?: z.infer<typeof updateInfo>;
   phase: string;
   runId?: string;
   event?: unknown;
@@ -98,7 +100,12 @@ export function updateRequest(op: string, request: Request) {
   return endpoint(async (repo) => {
     const call = control();
     if (op === "status")
-      return { phase: state.phase, runId: state.runId, event: state.event };
+      return {
+        info: state.info,
+        phase: state.phase,
+        runId: state.runId,
+        event: state.event,
+      };
     if (op === "cancel") {
       if (state.phase === "installing")
         throw new InvalidInput("安装已开始", undefined, 409);
@@ -112,25 +119,21 @@ export function updateRequest(op: string, request: Request) {
     if (op === "check") {
       const release = acquire("check");
       try {
-        const info = z
-          .object({
-            available: z.boolean(),
-            current: z.string(),
-            latest: z.string(),
-            runId: digest.optional(),
-            notesZh: z.string().optional(),
-            notesEn: z.string().optional(),
-            asset: z.object({ name: assetName, size: z.int().positive() }).optional(),
-            channel: z.enum(["signed", "community"]).optional(),
-          })
-          .parse(await call("check_update"));
+        const info = updateInfo.parse(await call("check_update"));
         Object.assign(state, {
+          info,
           phase: info.available ? "available" : "idle",
           runId: info.runId,
           token: undefined,
           event: undefined,
         });
         return info;
+      } catch {
+        throw new InvalidInput(
+          "暂时无法连接更新服务，请检查网络或代理设置后重试",
+          undefined,
+          502,
+        );
       } finally {
         release();
       }
@@ -216,11 +219,21 @@ export function updateRequest(op: string, request: Request) {
               state.token = token;
               state.phase = "verified";
               send("verified", token);
-            } catch {
-              if (String(state.phase) !== "cancelled") state.phase = "failed";
+            } catch (error) {
+              const cancelled = String(state.phase) === "cancelled";
+              const integrity =
+                state.phase === "verifying" ||
+                (error instanceof Error && error.message === "UPDATE_INTEGRITY");
+              if (!cancelled) state.phase = "failed";
               await call("cancel_update").catch(() => {});
               if (!request.signal.aborted)
-                send("error", { reason: "下载或校验未完成，已拒绝安装" });
+                send("error", {
+                  reason: cancelled
+                    ? "已取消下载"
+                    : integrity
+                      ? "安装包完整性（SHA-256）校验未通过，为保障安全已自动清理临时文件，请重试或前往官方发布页手动核验"
+                      : "下载连接中断，已清理未完成文件，请检查网络后点击重试",
+                });
             } finally {
               release();
               state.busy = false;

@@ -78,9 +78,14 @@ function mockNative() {
     cancelled = false;
   const native = vi.fn(
     async (op: string, _args?: unknown, progress?: (e: unknown) => void) => {
+      if (op === "check_update" && error === "check") throw Error("offline");
       if (op === "check_update")
         return {
           available: true,
+          notesZh: "说明",
+          notesEn: "Notes",
+          releaseUrl: "https://github.com/DK-berry/openFOLIO/releases/latest",
+          publishedAt: "2026-12-25T00:00:00Z",
           current: "0.7.0",
           latest: version,
           asset: { name: fileName, size: 7 },
@@ -88,6 +93,8 @@ function mockNative() {
         };
       if (op === "download_update") {
         cancelled = false;
+        if (error === "disconnect") throw Error("offline");
+        if (error === "integrity") throw Error("UPDATE_INTEGRITY");
         writeFileSync(file, payload);
         progress?.({
           downloadedBytes: 7,
@@ -158,10 +165,7 @@ it("refuses signed verification failures and allows retry after explicit cancell
 });
 it("assembles one manifest for both systems and fails closed on malformed signatures", () => {
   writeFileSync(join(root, fileName), payload);
-  for (const suffix of [
-    "windows-x86_64-setup.exe",
-    "darwin-aarch64.app.tar.gz",
-  ])
+  for (const suffix of ["windows-x86_64-setup.exe", "darwin-aarch64.app.tar.gz"])
     writeFileSync(join(root, "openFOLIO-" + version + "-" + suffix), payload);
   const args = ["desktop/scripts/assemble-release.mjs", root, version];
   execFileSync(process.execPath, args);
@@ -173,4 +177,31 @@ it("assembles one manifest for both systems and fails closed on malformed signat
 });
 it("rejects privileged updates outside the desktop engine", async () => {
   expect((await invoke("check")).status).toBe(403);
+});
+
+it("keeps release metadata across status reads and explains check failures", async () => {
+  const mock = mockNative();
+  const checked = await (await invoke("check")).json();
+  expect(checked).toMatchObject({
+    notesZh: "说明",
+    notesEn: "Notes",
+    releaseUrl: expect.any(String),
+    publishedAt: expect.any(String),
+  });
+  expect((await (await invoke("status")).json()).info).toEqual(checked);
+  mock.fail("check");
+  const failure = await invoke("check");
+  expect(failure.status).toBe(502);
+  expect(await failure.text()).toContain("暂时无法连接更新服务");
+});
+it.each([
+  ["disconnect", "下载连接中断"],
+  ["signature", "SHA-256"],
+  ["integrity", "SHA-256"],
+])("identifies %s", async (kind, reason) => {
+  const mock = mockNative();
+  await invoke("check");
+  mock.fail(kind);
+  expect(await (await invoke("download", { runId })).text()).toContain(reason);
+  expect(mock.cancelled()).toBe(true);
 });

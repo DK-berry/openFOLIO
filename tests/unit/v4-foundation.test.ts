@@ -102,7 +102,7 @@ afterEach(() => {
 });
 
 it("migrates both a fresh DB and a populated 0001 DB cleanly while preserving all V3 data and adding V4 tables/columns", () => {
-  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(9);
+  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(10);
 
   // Prepare a 0001-only DB copy with populated radar_items, papers, highlights, scholars
   const source = join(process.cwd(), "src/server/db/migrations");
@@ -144,7 +144,7 @@ it("migrates both a fresh DB and a populated 0001 DB cleanly while preserving al
   try {
     expect(
       upgraded.db.all(sql`select * from __drizzle_migrations`),
-    ).toHaveLength(9);
+    ).toHaveLength(10);
     expect(upgraded.db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
 
     const migratedRadar = radarItem.parse(upgraded.getRadar("r1"));
@@ -404,7 +404,7 @@ it("enqueues single-venue backfill via POST /api/venues/[id]/backfill and report
         },
         {
           id: "https://openalex.org/W-2022-kt",
-          display_name: "Contrastive Information Retrieval on Classroom Logs",
+          display_name: "Contrastive Information Retrieval on Laboratory Logs",
           doi: "https://doi.org/10.1145/2022.002",
           publication_date: "2022-08-14",
           publication_year: 2022,
@@ -554,7 +554,7 @@ it("auto-harvests missing first and corresponding authors into scholars when sav
   const item = repo.addRadar(
     radarInput.parse({
       uniqueKey: "doi:10.1000/harvest-test",
-      title: "Dual-State Cognitive Tracing in Classroom Learning",
+      title: "Dual-State Signal Tracking in Network Dynamics",
       authors: ["Existing Author", "Middle Coauthor", "New First Author", "Corresponding Prof"],
       externalUrl: "https://example.org/harvest-test",
       abstract: "A randomized experiment studying multilingual document retrieval.",

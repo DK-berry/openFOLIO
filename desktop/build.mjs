@@ -240,6 +240,7 @@ if (
 await import("./notices.mjs");
 copy("desktop/boot.cjs", "boot.cjs");
 inspectEngine(engine, root);
+run(["scripts/check-neutral.mjs", "--dir", engine]);
 execFileSync(
 	join(engine, runtime),
 	[

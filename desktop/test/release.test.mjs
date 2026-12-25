@@ -7,6 +7,7 @@ import {
 	runtimePath,
 	stagedPath,
 } from "../engine-files.mjs";
+import { cleanupWebView } from "./cleanup.mjs";
 import { descendants, measureTree } from "./windows-tree.mjs";
 
 test("standalone filter rejects checkout and build products with either separator", () => {
@@ -157,4 +158,22 @@ test("desktop version agrees across package locks, shell, API and About", () => 
 		)?.[1],
 		version,
 	);
+});
+
+test("Windows profile cleanup retries locked files and preserves a prior failure", () => {
+	const locked = (_path, options) => {
+		assert.deepEqual(options, {
+			recursive: true,
+			force: true,
+			maxRetries: 10,
+			retryDelay: 150,
+		});
+		throw Object.assign(Error("locked"), { code: "EPERM" });
+	};
+	let warnings = 0;
+	const clean = (failed) =>
+		cleanupWebView("synthetic", failed, "win32", locked, () => warnings++);
+	assert.throws(() => clean(false), { code: "EPERM" });
+	assert.doesNotThrow(() => clean(true));
+	assert.equal(warnings, 1);
 });

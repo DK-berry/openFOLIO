@@ -97,7 +97,7 @@ it("uses range, direction, venue, status, score and search filters before slicin
     ),
   ).toBe(true);
   const { from, where } = radarFeedSource(
-    { stream: "backfill", venueId: venue.id, status: "new", q: "practice" },
+    { stream: "backfill", venueId: venue.id, status: "new", q: "sensing" },
     shanghaiDay(),
   );
   const plan = repository().db.all<{ detail: string }>(
@@ -158,7 +158,7 @@ it("pages only low relevance within the current archive filters", async () => {
   const { direction, venue } = fixture;
   repository().db.run(sql`UPDATE radar_entries SET score = 64
     WHERE stream = 'backfill' AND radar_item_id BETWEEN 'item-00100' AND 'item-00200'`);
-  const scope = `stream=backfill&year=2024&status=new&directionId=${direction.id}&venueId=${venue.id}&q=practice`;
+  const scope = `stream=backfill&year=2024&status=new&directionId=${direction.id}&venueId=${venue.id}&q=sensing`;
   const all = await page(scope);
   const curated = await page(`${scope}&curated=1`);
   const expected = all.rows.filter((row) => row.entryScore! < 65);

@@ -8,7 +8,7 @@ import {
 import type { Repository } from "../db";
 
 const columns =
-  "id,category,content,source,source_detail AS sourceDetail,enabled,created_at AS createdAt,updated_at AS updatedAt";
+  "id,revision,category,content,source,source_detail AS sourceDetail,enabled,created_at AS createdAt,updated_at AS updatedAt";
 export function memories(repo: Repository) {
   const rows = repo.client
     .prepare(

@@ -82,7 +82,7 @@ test("openFOLIO 助手 recommends real papers, applies changes, and remembers th
     );
     const journal = await addVenue("Assistant-E2E Journal", "journal", true);
     const recommended = await addPaper(
-      "Classroom Evidence E2E",
+      "Laboratory Evidence E2E",
       96,
       conference,
     );

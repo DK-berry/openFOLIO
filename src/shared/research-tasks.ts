@@ -3,6 +3,12 @@ import { patrolTime } from "./v4";
 export const taskInput = z.strictObject({
   kind: z.enum(["reading", "custom"]),
   title: z.string().trim().min(1).max(300),
+  radarItemId: z.string().trim().min(1).max(128).nullish(),
+  sourceUrl: z
+    .httpUrl()
+    .max(4096)
+    .refine((value) => !new URL(value).username && !new URL(value).password)
+    .nullish(),
   paperId: z.string().trim().min(1).max(128).nullish(),
   dueDate: z.iso.date().nullish(),
   note: z.string().trim().max(4000).nullish(),

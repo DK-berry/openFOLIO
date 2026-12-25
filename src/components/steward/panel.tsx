@@ -470,11 +470,12 @@ export function isNearScrollBottom(
 const httpUrl = z.httpUrl();
 
 export function formatModelDisplayName(
-  provider: AiModelProviderId,
+  provider: AiModelProviderId | "ollama",
   model: string,
   fallbackLabel?: string,
 ): string {
-  const providerLabel = providerDisplayNames[provider];
+  const providerLabel =
+    provider === "ollama" ? "本地 Ollama" : providerDisplayNames[provider];
   return modelDisplayName(
     model,
     fallbackLabel?.trim() || `${providerLabel} · ${model}`,
@@ -1467,7 +1468,7 @@ export function Steward({
                   ...(endpointRoute.effort ? { effort: endpointRoute.effort } : {}),
                 }
               : {}),
-            ...(routeIsApi && modelsRes.data
+            ...(!endpointRoute && routeIsApi && modelsRes.data
               ? {
                   provider: activeModel.provider,
                   model: activeModel.model,

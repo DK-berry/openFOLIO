@@ -5,12 +5,12 @@ import { shanghaiDay, type Repository } from "@/server/db";
 export const radarFixtureSize = 12_918;
 export const fixtureTransfer = "在课后无辅助试验中复现三组实验的迁移差异。";
 export const fixtureDigest =
-  "间隔练习组的四周复测比集中练习组高出十二个百分点。";
+  "多光谱组的四周复测比单光谱组高出十二个百分点。";
 export const fakeDigest = "图分析新进展：cat";
 export const fakeTransfer =
   "比较不同方法在同一数据集上的性能差异。";
 export const fixtureAbstract =
-  `<jats:p>Study of &amp;quot;spaced practice&amp;quot; in operators&#x2019; field studys. ` +
+  `<jats:p>Study of &amp;quot;remote sensing&amp;quot; in operators&#x2019; field studies. ` +
   `${"Participants completed the retention task after four weeks. ".repeat(22)}</jats:p>` +
   `<jats:p>The preregistered follow-up measured independent recall &amp; transfer. ` +
   `${"The follow-up compared independent recall across experimental groups. ".repeat(15)}</jats:p><jats:p>Final paragraph checkpoint.</jats:p>`;
@@ -27,10 +27,10 @@ export function seedRadarPolish(repo: Repository) {
     );
     const direction = repo.addDirection(
       directionInput.parse({
-        name: "间隔练习",
-        slug: "spaced-practice",
+        name: "遥感观测",
+        slug: "remote-sensing",
         color: "#60708c",
-        keywords: ["spaced practice"],
+        keywords: ["remote sensing"],
       }),
     );
     const day = shanghaiDay();

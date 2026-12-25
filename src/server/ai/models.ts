@@ -638,7 +638,12 @@ export function updateModelsConfig(input: ModelsUpdateInput) {
 
 export async function saveModels(input: ModelsUpdateInput) {
   const native = globalThis.openfolio;
-  if (!native || !input.providerUpdate) return updateModelsConfig(input);
+  if (!native || !input.providerUpdate) {
+    const saved = updateModelsConfig(input);
+    if (!native && input.providerUpdate?.apiKey?.trim() && !input.providerUpdate.clearKey)
+      return { ...saved, plaintextDevWarning: true };
+    return saved;
+  }
   const config = prepareModelsConfig(input);
   const id = input.providerUpdate.id;
   const item = config.providers[id];
@@ -871,5 +876,26 @@ export async function testProviderConnection(
   }
 }
 
-export function webRouting(){return readRawConfig().routing}
-export function writeWebRouting(routing:ModelRoutingConfig){writeSecuredConfig({...readRawConfig(),routing});}
+export function webRouting() {
+  return readRawConfig().routing;
+}
+
+// Legacy clients use chat and reader for deep work. Fast always follows its own route.
+export function syncRouting(config: ModelRoutingConfig) {
+  const { channel, model } = config.deep;
+  const provider = channel.replace(/_api$/, "");
+  const web = !globalThis.openfolio;
+  if (isAiProviderId(provider) && channel.endsWith("_api")) {
+    const resolved = model || resolveModelRuntime({ provider, role: "reader" }).model;
+    const next = prepareModelsConfig({
+      activeChatProvider: provider,
+      activeReaderProvider: provider,
+      activeChatModel: resolved,
+      activeReaderModel: resolved,
+    });
+    if (web) next.routing = config;
+    writeSecuredConfig(next);
+  } else if (web) {
+    writeSecuredConfig({ ...readRawConfig(), routing: config });
+  }
+}

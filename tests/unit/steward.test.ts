@@ -497,7 +497,7 @@ describe("Steward tools", () => {
     ).toMatchObject({ ok: true });
     const archived = repo.addPaper(
       paperInput.parse({
-        title: "Classroom Practice",
+        title: "Laboratory Practice",
         uniqueKey: "doi:10.1234/archived",
         abstract: "Examples for operator assessment",
         authors: ["Li"],
@@ -591,7 +591,8 @@ describe("Steward tools", () => {
       {
         abbr: "NeurIPS",
         fullName: "Conference on Neural Information Processing Systems",
-        rankValue: "CCF-A",
+        rankSystem: "ccf",
+        rankValue: "A",
         connectorConfig: { groupId: "NeurIPS.cc" },
         managedBy: "agent",
       },

@@ -245,8 +245,8 @@ it("maps every supported channel without allowing command arguments and preserve
       deep: { channel: "claude", model: "b", effort: "high" },
       unified: false,
     };
-    expect(await parse(PUT(req(routing)))).toEqual(routing);
-    expect(await parse(GET())).toEqual(routing);
+    expect(await parse(PUT(req(routing)))).toMatchObject(routing);
+    expect(await parse(GET())).toMatchObject(routing);
     for (const role of [
       "scorer",
       "recommend",
@@ -286,7 +286,7 @@ it("persists web role selection without exposing credentials", async () => {
     deep: { channel: "deepseek_api", model: "" },
   };
   await parse(PUT(req(route)));
-  expect(await parse(GET())).toEqual(route);
+  expect(await parse(GET())).toMatchObject(route);
   expect(resolveAiConfig({ role: "news" }).provider).toBe("gemini");
   expect(resolveAiConfig({ role: "weekly_digest" }).provider).toBe("deepseek");
 });
@@ -370,7 +370,9 @@ it("deduplicates digest slots and observation receipts across repeated wakes", a
   );
   await rules.executeRule(repo, rule, "one");
   await rules.executeRule(repo, rule, "two");
-  expect((await parse(tasks.list())).tasks).toHaveLength(1);
+  expect((await parse(tasks.list())).tasks).toMatchObject([
+    { radarItemId: i.id, sourceUrl: i.externalUrl },
+  ]);
   const weekly = rules.rules(repo).find((r) => r.id === "weekly_digest")!;
   await rules.executeRule(repo, weekly, "slot");
   await rules.executeRule(repo, weekly, "slot");
@@ -418,6 +420,15 @@ it("persists a v7 answer, strips tool inputs and replays from Last-Event-ID", as
   expect((await runs.events(req(), ctx(run))).status).toBe(404);
   expect((await chat(req(input))).status).toBe(409);
 });
+it("names the requested source on the single-venue grant before any execution", async () => {
+  const stream = await chat(req({ message: "补档 NeurIPS", version: 7 }));
+  const c = ctx(stream.headers.get("x-folio-run-id")!);
+  await vi.waitFor(async () =>
+    expect((await parse(runs.status(req(), c))).grant?.previewZh).toContain("NeurIPS"),
+  );
+  await parse(runs.cancel(req(), c));
+  expect((await events(stream)).at(-1)?.type).toBe("error");
+});
 it.each(["approve", "deny", "cancel"])(
   "requires a one-use grant before a write (%s)",
   async (decision) => {
@@ -436,6 +447,7 @@ it.each(["approve", "deny", "cancel"])(
       await parse(runs.confirm(req(data), c), 409);
     }
     const result = await events(stream);
+    if (decision === "deny") expect(JSON.stringify(result)).toContain("已由用户拒绝");
     expect(result.at(-1)?.type).toBe(decision === "cancel" ? "error" : "done");
     expect(repo.listDirections()).toHaveLength(decision === "approve" ? 1 : 0);
   },
@@ -535,7 +547,7 @@ it("resumes only an explicitly confirmed import and retains copied job holds", a
   const runId = crypto.randomUUID();
   vi.stubGlobal("openfolio", { keys: {}, native: vi.fn() });
   vi.stubEnv("OPENFOLIO_LIBRARY_ROOT", root);
-  repo.client.exec("INSERT INTO workspace_state VALUES(1,'import',2,'personal',1)");
+  repo.client.exec("INSERT INTO workspace_state VALUES(1,'import',2,'personal',1,1)");
   repo.client
     .prepare("INSERT INTO import_runs(id,status,snapshot_at) VALUES(?,'verified',?)")
     .run(runId, new Date().toISOString());

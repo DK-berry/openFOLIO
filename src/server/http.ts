@@ -70,10 +70,7 @@ export async function body<T>(
   schema: z.ZodType<T>,
   limit = 2_000_000,
 ) {
-  if (
-    request.headers.get("content-type")?.split(";")[0].trim() !==
-    "application/json"
-  )
+  if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
     throw new InvalidInput("请使用 JSON 请求体", undefined, 415);
   return parse(schema, await readJson(request, limit));
 }
@@ -91,6 +88,14 @@ export function failure(
   });
 }
 
+export function isBusy(error: unknown): boolean {
+  for (let n = 0; n < 5 && error instanceof Error; n++) {
+    if ("code" in error && /^SQLITE_(BUSY|LOCKED)(_|$)/.test(String(error.code)))
+      return true;
+    error = error.cause;
+  }
+  return false;
+}
 export async function respond<T>(
   schema: z.ZodType<T>,
   work: (repo: Repository) => T | undefined | Promise<T | undefined>,
@@ -111,12 +116,8 @@ export async function respond<T>(
         error.issues,
       );
     const cause = error instanceof Error && error.cause ? error.cause : error;
-    if (
-      cause instanceof Error &&
-      "code" in cause &&
-      cause.code === "SQLITE_BUSY"
-    ) {
-      const response = failure(503, "INTERNAL_ERROR", "数据库繁忙，请稍后重试");
+    if (isBusy(error)) {
+      const response = failure(503, "DATABASE_BUSY", "数据库繁忙，请稍后重试");
       response.headers.set("Retry-After", "1");
       return response;
     }
@@ -127,7 +128,10 @@ export async function respond<T>(
     ) {
       return failure(409, "CONFLICT", "记录已存在或关联的记录不存在");
     }
-    console.error("Folio API failure", cause instanceof Error ? cause.name : "UnknownError");
+    console.error(
+      "Folio API failure",
+      cause instanceof Error ? cause.name : "UnknownError",
+    );
     return failure(500, "INTERNAL_ERROR", "本地数据暂时不可用");
   }
 }

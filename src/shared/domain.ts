@@ -22,6 +22,8 @@ export const connectorType = z.enum([
 ]);
 export const profile = z.strictObject({
   id: z.literal("local"),
+  onboardingCompleted: z.boolean().optional(),
+  totalPapersCount: count.optional(),
   markdown: z.string(),
   details: z.strictObject({
     researchLines: list,

@@ -1,8 +1,10 @@
+import { reconcileRanks } from "../deadlines/ccf-7th";
 import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import {
   mkdtempSync,
+  readdirSync,
   copyFileSync,
   closeSync,
   constants,
@@ -95,6 +97,67 @@ function durable(path: string, value: string) {
 // Never let SQLite create or update a WAL index in the selected source.
 // Capture a stable DB + WAL pair, then let SQLite recover the private copy.
 // A checkpoint, new transaction or journal change during capture rejects it.
+function privateSnapshot(root: string) {
+  const uid = process.getuid?.();
+  const parent = join(realpathSync(tmpdir()), "openfolio-import-" + (uid ?? "user"));
+  requireSafe(
+    !parent.startsWith(root + sep) && parent !== root && !root.startsWith(parent + sep),
+  );
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  directory(parent);
+  const st = lstatSync(parent);
+  requireSafe(uid === undefined || (st.uid === uid && (st.mode & 0o077) === 0));
+  // Never reap on age alone. PID reuse or an inaccessible process keeps the snapshot.
+  for (const name of readdirSync(parent)) {
+    if (!/^folio-snapshot-[A-Za-z0-9]{6}$/.test(name)) continue;
+    const old = join(parent, name);
+    try {
+      directory(old);
+      const owner = join(old, "owner.json");
+      const meta = regular(owner);
+      if (meta.size > 256 || (uid !== undefined && meta.uid !== uid)) continue;
+      const { pid, createdAt, folder } = JSON.parse(readFileSync(owner, "utf8"));
+      if (
+        !Number.isSafeInteger(pid) ||
+        pid < 1 ||
+        !Number.isSafeInteger(createdAt) ||
+        createdAt <= 0 ||
+        createdAt > Date.now() ||
+        folder !== name
+      )
+        continue;
+      try {
+        process.kill(pid, 0);
+        continue;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ESRCH") continue;
+      }
+      if (
+        !readdirSync(old).every(
+          (f) =>
+            /^(?:owner\.json|(?:app|snapshot)\.db(?:-(?:wal|shm|journal))?)$/.test(f) &&
+            regular(join(old, f)),
+        )
+      )
+        continue;
+      const retired = join(parent, "retired-" + randomUUID());
+      renameSync(old, retired);
+      rmSync(retired, { recursive: true, force: true });
+    } catch {
+      /* Invalid, inaccessible or already reclaimed by a concurrent import. */
+    }
+  }
+  const temp = mkdtempSync(join(parent, "folio-snapshot-"));
+  durable(
+    join(temp, "owner.json"),
+    JSON.stringify({
+      pid: process.pid,
+      createdAt: Date.now(),
+      folder: temp.slice(parent.length + 1),
+    }),
+  );
+  return temp;
+}
 function readDb(root: string) {
   const file = join(directory(root), "app.db");
   const fingerprint = () => {
@@ -113,9 +176,7 @@ function readDb(root: string) {
     );
   };
   const before = fingerprint();
-  const parent = realpathSync(tmpdir());
-  requireSafe(!parent.startsWith(root + sep) && parent !== root);
-  const temp = mkdtempSync(join(parent, "folio-snapshot-"));
+  const temp = privateSnapshot(root);
   const path = join(temp, "app.db");
   let db: Database.Database | undefined;
   try {
@@ -135,6 +196,7 @@ function readDb(root: string) {
     const client = db;
     return {
       db: client,
+      snapshot: join(temp, "snapshot.db"),
       unchanged: () => before === fingerprint(),
       close() {
         client.close();
@@ -173,7 +235,7 @@ function identify(db: Database.Database) {
     .prepare("SELECT created_at,hash FROM __drizzle_migrations ORDER BY created_at")
     .all() as { created_at: number; hash: string }[];
   requireSafe(
-    [6, 9].includes(ledger.length) &&
+    [6, 9, 10].includes(ledger.length) &&
       versions.every((v, i) => ledger[i].created_at === v) &&
       ledger.every((x) => /^[a-f0-9]{64}$/i.test(x.hash)),
   );
@@ -283,7 +345,6 @@ function paths(root: string, id: string) {
   return {
     area,
     candidate: join(area, "candidate"),
-    snapshot: join(area, "snapshot.db"),
     final: join(root, "restored-" + id),
     marker: join(root, "active-library"),
   };
@@ -368,7 +429,18 @@ function transfer(
           (client.pragma('table_info("' + t + '")') as { name: string; type: string }[])
             .map((c) => [c.name, c.type])
             .sort();
-        assertSame(columns(from), columns(db));
+        const added =
+          ledger.length !== 9
+            ? []
+            : t === "workspace_state"
+              ? ["onboarding_completed"]
+              : t === "research_tasks"
+                ? ["radar_item_id", "source_url"]
+                : [];
+        assertSame(
+          columns(from),
+          columns(db).filter(([name]) => !added.includes(name)),
+        );
         db.exec('DELETE FROM "' + t + '"');
         const insert = db.prepare(
           'INSERT INTO "' +
@@ -407,6 +479,8 @@ function transfer(
             }
           }
           if (t === "highlights") row.image_path = mapPath(row.image_path, "clips");
+          for (const name of added)
+            row[name] = name === "onboarding_completed" ? 1 : null;
           const values = names.map((k) => row[k]);
           insert.run(...values);
           expected.update(JSON.stringify(values) + "\n");
@@ -432,8 +506,9 @@ function transfer(
       }
       for (const trigger of triggers) db.exec(trigger.sql);
       assertSame(count(from), count(db));
+      reconcileRanks(db);
       db.prepare(
-        "INSERT OR REPLACE INTO workspace_state VALUES(1,'import',2,'personal',1)",
+        "INSERT OR REPLACE INTO workspace_state VALUES(1,'import',2,'personal',1,1)",
       ).run();
       db.prepare(
         "INSERT INTO import_runs(id,status,snapshot_at,source_schema_id,counts_json) VALUES(?,'verified',?,?,?)",
@@ -490,7 +565,7 @@ export async function stage(source: string, root: string, signal?: AbortSignal) 
   );
   const id = randomUUID(),
     previous = pointer(root);
-  const { area, candidate, snapshot } = paths(root, id);
+  const { area, candidate } = paths(root, id);
   mkdirSync(join(root, ".imports"), { recursive: true, mode: 0o700 });
   directory(join(root, ".imports"));
   mkdirSync(area, { mode: 0o700 });
@@ -499,7 +574,7 @@ export async function stage(source: string, root: string, signal?: AbortSignal) 
   try {
     signal?.throwIfAborted();
     view = readDb(source);
-    const db = view.db;
+    const { db, snapshot } = view;
     db.exec("BEGIN");
     identify(db);
     const version = db.pragma("data_version", { simple: true });
@@ -562,9 +637,13 @@ export async function verify(root: string, id: string) {
 async function switchLibrary(root: string, id: string, rollback: boolean) {
   const { marker, area, candidate, final } = paths(root, id);
   const m = manifest(root, id);
-  const lock = join(root, ".library-switch");
-  const fd = openSync(lock, "wx", 0o600);
+  // An ownerless pre-upgrade marker cannot be safely stolen.
+  requireSafe(!lstatSync(join(root, ".library-switch"), { throwIfNoEntry: false }));
+  const path = join(root, ".library-switch.sqlite");
+  if (lstatSync(path, { throwIfNoEntry: false })) regular(path);
+  const lock = new Database(path, { timeout: 0 });
   try {
+    lock.exec("BEGIN EXCLUSIVE");
     const prev = pointer(root);
     const next = "restored-" + id;
     if (rollback) {
@@ -584,6 +663,7 @@ async function switchLibrary(root: string, id: string, rollback: boolean) {
         sync(root);
       }
     }
+    requireSafe(pointer(root) === prev);
     const value = rollback ? m.previous : next;
     if (value) {
       const tmp = join(root, ".pointer-" + randomUUID());
@@ -593,8 +673,8 @@ async function switchLibrary(root: string, id: string, rollback: boolean) {
     sync(root);
     return { ok: true, runId: id, restartRequired: true };
   } finally {
-    closeSync(fd);
-    rmSync(lock, { force: true });
+    // SQLite releases the OS lock on close, including after abrupt process death.
+    lock.close();
   }
 }
 export const activate = (root: string, id: string) => switchLibrary(root, id, false);

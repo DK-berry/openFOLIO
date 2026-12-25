@@ -319,7 +319,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
           oaPdfUrl: "https://example.org/v4-langx-1.pdf",
           aiScore: 94,
           aiTldr:
-            "将多轮师生对话语义融入信息检索，突破传统仅看对错标签的局限",
+            "将多轮团队对话语义融入信息检索，突破传统仅看对错标签的局限",
           aiTransferNote:
             "可参考其对话层级建模方式，分开评估单轮查询与多轮查询的检索效果。",
           matchedDirectionIds: [direction.id],
@@ -335,7 +335,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
           uniqueKey: "doi:10.1145/v4-e2e-2",
           doi: "10.1145/v4-e2e-2",
           title:
-            "Interpretable Graph Analysis under Sparse Classroom Interaction Logs",
+            "Interpretable Graph Analysis under Sparse Laboratory Interaction Logs",
           authors: ["Wei Chen", "Mei Lin"],
           authorProfiles: [
             {

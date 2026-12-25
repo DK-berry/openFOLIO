@@ -430,6 +430,7 @@ const QA_SYSTEM_PROMPT = `你是研究者的论文精读溯源问答助手。
 5. 只返回 JSON 对象：{"answer":"...","citations":[{"page":1,"quote":"..."}]}。`;
 
 export async function answerPaperQuestion(input: {
+  signal?: AbortSignal;
   paper: Paper;
   parsed: ParsedDocument | null;
   profile?: ResearchProfile;
@@ -473,6 +474,7 @@ export async function answerPaperQuestion(input: {
       const { data, tokens } = await chatJson({
       role:"reader",
         system: QA_SYSTEM_PROMPT,
+        signal: input.signal,
         model: config.strongModel,
         schema: llmQaSchema,
         timeoutMs: 90_000,
@@ -504,6 +506,7 @@ export async function answerPaperQuestion(input: {
         tokens,
       });
     } catch {
+      input.signal?.throwIfAborted();
       // Fall back to deterministic grounded answer below.
     }
   }

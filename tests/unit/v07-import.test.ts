@@ -1,8 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { execFileSync, spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { papers, scholars } from "@/server/db/schema";
 import { writePaperNote } from "@/server/db/note-write";
-import { it, expect } from "vitest";
+import Database from "better-sqlite3";
+import { venueInput } from "@/shared";
+import { it, expect, vi } from "vitest";
 import {
   mkdtempSync,
   realpathSync,
@@ -68,6 +71,7 @@ it("imports a six-migration database, maps legacy groups, rebuilds FTS, and neve
     const t = openRepository(join(dest, "app.db"));
     t.close();
     const extras = [
+      "paper_qa_turns",
       "workspace_state",
       "venue_catalog_links",
       "import_runs",
@@ -169,3 +173,100 @@ it("imports a six-migration database, maps legacy groups, rebuilds FTS, and neve
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+it("does not steal a live switch, recovers a crashed v7 import and calibrates before opening", async () => {
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "switch-crash-")));
+  const src = join(tmp, "source"),
+    dest = join(tmp, "target");
+  for (const name of ["TEMP", "TMP", "TMPDIR"]) vi.stubEnv(name, tmp);
+  try {
+    const from = openRepository(join(src, "app.db"));
+    from.addVenue(
+      venueInput.parse({
+        abbr: "IJCAI",
+        fullName: "IJCAI",
+        kind: "conference",
+        connectorType: "dblp",
+        rankSystem: "ccf",
+      }),
+    );
+    from.client.exec(`
+      UPDATE venues SET rank_value='A';
+      DROP TABLE paper_qa_turns;
+      ALTER TABLE research_tasks DROP COLUMN source_url;
+      ALTER TABLE research_tasks DROP COLUMN radar_item_id;
+      ALTER TABLE workspace_state DROP COLUMN onboarding_completed;
+      DELETE FROM __drizzle_migrations WHERE created_at=1797490009000;
+    `);
+    from.close();
+    openRepository(join(dest, "app.db")).close();
+    expect(inspect(src).version).toBe(9);
+    const { runId } = await stage(src, dest);
+    const privateParent = join(
+      tmp,
+      "openfolio-import-" + (process.getuid?.() ?? "user"),
+    );
+    // Pause an independent importer during verification with the OS lock held.
+    const child = spawn(
+      process.execPath,
+      [
+        "--disable-warning=ExperimentalWarning",
+        "--import",
+        "./scripts/register-source.mjs",
+        "--input-type=module",
+        "-e",
+        `
+      import fs from "node:fs";
+      import {syncBuiltinESMExports} from "node:module";
+      const copy=fs.copyFileSync;
+      fs.copyFileSync=(...args)=>{
+        copy(...args);
+        if(String(args[1]).includes("folio-snapshot-")){
+          process.send("locked");
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10000);
+        }
+      };
+      syncBuiltinESMExports();
+      const {activate}=await import("./src/server/import-legacy/index.ts");
+      await activate(process.argv[1],process.argv[2]);`,
+        dest,
+        runId,
+      ],
+      { stdio: ["ignore", "ignore", "inherit", "ipc"] },
+    );
+    const exited = once(child, "exit");
+    try {
+      expect((await Promise.race([once(child, "message"), exited]))[0]).toBe("locked");
+      await expect(activate(dest, runId)).rejects.toMatchObject({
+        code: "SQLITE_BUSY",
+      });
+      expect(existsSync(join(dest, "active-library"))).toBe(false);
+      expect(inspect(src).version).toBe(9);
+      expect(readdirSync(privateParent)).toHaveLength(1);
+    } finally {
+      child.kill("SIGKILL");
+      await exited;
+    }
+    expect(readdirSync(privateParent)).toHaveLength(1);
+    await activate(dest, runId);
+    expect(readdirSync(privateParent)).toHaveLength(0);
+    const copy = new Database(join(dest, "restored-" + runId, "app.db"), {
+      readonly: true,
+    });
+    try {
+      expect(
+        copy.prepare("SELECT rank_value FROM venues WHERE abbr='IJCAI'").pluck().get(),
+      ).toBe("B");
+      expect(
+        copy.prepare("SELECT onboarding_completed FROM workspace_state").pluck().get(),
+      ).toBe(1);
+    } finally {
+      copy.close();
+    }
+    await rollback(dest, runId);
+    expect(existsSync(join(dest, "active-library"))).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}, 20000);

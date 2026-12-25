@@ -113,7 +113,7 @@ it("executes dependent LLM calls sequentially and delivers the literal citation"
   const item = repo.addRadar(
     radarInput.parse({
       uniqueKey: "title:feedback",
-      title: "Feedback in field studys",
+      title: "Feedback in field studies",
       authors: ["Lin Q"],
       publishedAt: "2025-01-01",
       externalUrl: "https://example.org/feedback",
@@ -136,7 +136,7 @@ it("executes dependent LLM calls sequentially and delivers the literal citation"
     { radarItemId: item.id, readStatus: "read", directionIds: [direction.id] },
   ]);
   expect(turn.assistantMessage.content).toContain("@article{");
-  expect(turn.assistantMessage.content).toContain("Feedback in field studys");
+  expect(turn.assistantMessage.content).toContain("Feedback in field studies");
   expect(turn.mutatedResources).toEqual(["radar", "papers"]);
   expect(
     turn.toolTrace.every(
@@ -147,7 +147,7 @@ it("executes dependent LLM calls sequentially and delivers the literal citation"
     JSON.parse(String(request.mock.calls[1][1]?.body)).messages.at(-1),
   ).toMatchObject({ role: "tool", content: expect.stringContaining(item.id) });
   const undo = await createSteward(repo).turn(
-    "撤销收藏《Feedback in field studys》",
+    "撤销收藏《Feedback in field studies》",
   );
   expect(undo.mutated).toBe(false);
   expect(repo.listPapers()).toHaveLength(1);

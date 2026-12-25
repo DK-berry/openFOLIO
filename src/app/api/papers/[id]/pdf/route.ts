@@ -1,8 +1,7 @@
-import { open } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { failure, getId, type Context } from "@/server/http";
 import { repository } from "@/server/db";
-import { resolvePaperPdfPath } from "@/server/pipeline/pdf";
+import { openPaperPdf, resolvePaperPdfPath } from "@/server/pipeline/pdf";
 
 function byteRange(header: string, size: number) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header);
@@ -41,7 +40,7 @@ export async function GET(request: Request, context: Context) {
 
   let file;
   try {
-    file = await open(/* turbopackIgnore: true */ path, "r");
+    file = await openPaperPdf(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       // A replacement may have been committed and cleaned up during open().
@@ -53,9 +52,7 @@ export async function GET(request: Request, context: Context) {
         replacement !== path &&
         (!version || version === attachmentVersion(latest))
       ) {
-        file = await open(/* turbopackIgnore: true */ replacement, "r").catch(
-          () => undefined,
-        );
+        file = await openPaperPdf(replacement).catch(() => undefined);
         paper = latest;
       }
     }

@@ -23,3 +23,21 @@ export const updateEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stage"), stage: z.literal("verifying") }),
   z.object({ type: z.literal("error"), reason: z.string() }),
 ]);
+
+export const updateInfo = z.object({
+  available: z.boolean(),
+  current: z.string(),
+  latest: z.string(),
+  releaseUrl: z
+    .string()
+    .regex(
+      /^https:\/\/github\.com\/DK-berry\/openFOLIO\/releases\/(?:latest|tag\/v\d+\.\d+\.\d+)$/,
+    )
+    .optional(),
+  publishedAt: z.iso.datetime({ offset: true }).nullish(),
+  runId: digest.optional(),
+  notesZh: z.string().optional(),
+  notesEn: z.string().optional(),
+  asset: z.object({ name: assetName, size: z.int().positive() }).optional(),
+  channel: z.enum(["signed", "community"]).optional(),
+});

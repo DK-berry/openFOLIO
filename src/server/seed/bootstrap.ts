@@ -19,8 +19,8 @@ export function bootstrapWorkspace(repo: Repository) {
     ) LIMIT 1`)
         .get();
       db.prepare(
-        "INSERT INTO workspace_state(id,origin,seed_version,discovery_mode) VALUES(1,?,2,?)",
-      ).run(empty ? "new" : "existing", empty ? "balanced" : "personal");
+        "INSERT INTO workspace_state(id,origin,seed_version,discovery_mode,onboarding_completed) VALUES(1,?,2,?,?)",
+      ).run(empty ? "new" : "existing", empty ? "balanced" : "personal", empty ? 0 : 1);
       if (!empty) return false;
       seedPresetData(repo);
       db.exec(
@@ -29,4 +29,20 @@ export function bootstrapWorkspace(repo: Repository) {
       return true;
     })
     .immediate();
+}
+
+export function workspaceStatus(repo: Repository) {
+  const db = repo.client;
+  const totalPapersCount = db
+    .prepare("SELECT count(*) FROM papers")
+    .pluck()
+    .get() as number;
+  const flag = db
+    .prepare("SELECT onboarding_completed FROM workspace_state WHERE id=1")
+    .pluck()
+    .get();
+  return {
+    onboardingCompleted: flag == null ? totalPapersCount > 0 : Boolean(flag),
+    totalPapersCount,
+  };
 }

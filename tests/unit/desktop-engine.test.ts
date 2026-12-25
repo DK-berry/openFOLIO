@@ -26,15 +26,15 @@ describe("desktop tracking", () => {
  expect(candidates("临床医学",[]).some(r=>r.abbr==="Lancet")).toBe(true);
  });
   it("rejects bad check digits and passes explicitly added ISSNs to Crossref", () => {
-    expect(validIssn("2666-920X")).toBe(true);
-    expect(validIssn("2666-9209")).toBe(false);
+    expect(validIssn("0003-486X")).toBe(true);
+    expect(validIssn("0003-4869")).toBe(false);
     expect(
       venueIssns({
         abbr: "Test",
         fullName: "Test",
-        connectorConfig: { issn: "2666-920X" },
+        connectorConfig: { issn: "0003-486X" },
       }),
-    ).toEqual(["2666-920X"]);
+    ).toEqual(["0003-486X"]);
   });
   it("runs concurrent requests and preserves curated connector identifiers when offline", async () => {
     vi.stubEnv("FOLIO_DISABLE_LLM", "1");

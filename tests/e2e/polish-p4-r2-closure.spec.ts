@@ -70,7 +70,7 @@ test.beforeAll(() => {
             connectorConfig: {},
           },
           {
-            id: "p4-jla",
+            id: "p4-jds",
             abbr: "JDS",
             fullName: "Open Research Series 13",
             kind: "journal",
@@ -98,7 +98,7 @@ test.beforeAll(() => {
         { id: "p4-langx", tier: "LANGX 领域顶会" },
         { id: "p4-clim", tier: "CLIM 领域顶会" },
         { id: "p4-archive", tier: "ARCH 领域顶会" },
-        { id: "p4-jla", tier: "JDS 领域顶刊" },
+        { id: "p4-jds", tier: "JDS 领域顶刊" },
       ];
       const coauthorAuthors: string[][] = [];
       for (const [a, b, count] of coauthorPairs) {
@@ -118,7 +118,7 @@ test.beforeAll(() => {
           id: `p4-bf-${String(idx).padStart(4, "0")}`,
           title:
             idx === 0
-              ? "Deep Information Retrieval Foundations for Classroom Modeling"
+              ? "Deep Information Retrieval Foundations for Laboratory Modeling"
               : `Adaptive Data Analytics Benchmark Study ${idx}`,
           authors,
           externalUrl: `https://example.org/p4-bf-${idx}`,
@@ -161,13 +161,13 @@ test.beforeAll(() => {
       // Seed 1 latest triage item with duplicate prefix venueTier ("JDS 领域顶刊")
       tx.insert(radarItems)
         .values({
-          id: "p4-triage-jla",
-          title: "Longitudinal Self-Regulated Data Analytics in Higher Climate",
+          id: "p4-triage-jds",
+          title: "Longitudinal High-Dimensional Data Analytics in Higher Climate",
           authors: ["Dana Márquez", "Robin Gray"],
-          externalUrl: "https://example.org/p4-triage-jla",
-          venueId: "p4-jla",
+          externalUrl: "https://example.org/p4-triage-jds",
+          venueId: "p4-jds",
           venueTier: "JDS 领域顶刊",
-          uniqueKey: "title:p4-triage-jla",
+          uniqueKey: "title:p4-triage-jds",
           publishedAt: "2026-03-10",
           abstract:
             "We analyze multimodal trace data across 1,200 search sessions to evaluate query suggestions.",
@@ -181,7 +181,7 @@ test.beforeAll(() => {
 
       tx.insert(radarEntries)
         .values({
-          radarItemId: "p4-triage-jla",
+          radarItemId: "p4-triage-jds",
           stream: "latest",
           day: "2026-12-20",
           publicationDate: "2026-03-10",

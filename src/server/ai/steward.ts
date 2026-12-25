@@ -354,13 +354,29 @@ type Database = Repository["db"];
 const pending = new WeakMap<Database, Map<string, Promise<unknown>>>();
 const insertionOrder = sql`rowid`;
 
-type ModelConfig = { selection?: Selection; effort?: Selection["effort"]; apiKey: string; baseUrl: string; model: string };
+type ModelConfig = {
+  provider?: string;
+  selection?: Selection;
+  effort?: Selection["effort"];
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+};
 
 export function configuredStewardModel(
   config = resolveAiConfig({ role: "chat" }),
 ): ModelConfig | null {
   const { apiKey, baseUrl, model } = config;
-  return apiKey ? { apiKey, baseUrl, model,...(config.selection?{selection:config.selection}:{}),...(config.effort?{effort:config.effort}:{}) } : null;
+  return apiKey
+    ? {
+        provider: config.provider,
+        apiKey,
+        baseUrl,
+        model,
+        ...(config.selection ? { selection: config.selection } : {}),
+        ...(config.effort ? { effort: config.effort } : {}),
+      }
+    : null;
 }
 
 const functionCall = z.object({
@@ -614,7 +630,11 @@ function queueSync(repo: Repository, input: unknown) {
                 (a) => a.toLowerCase() === row.abbr.toLowerCase(),
               );
             if (scope === "priority") return row.connectorConfig.priority === true;
-            return row.kind === "conference" && /CCF-A|顶会/i.test(row.rankValue ?? "");
+            return (
+              row.kind === "conference" &&
+              ((row.rankSystem === "ccf" && row.rankValue === "A") ||
+                /CCF[- ]A|顶会/i.test(row.rankValue ?? ""))
+            );
           })
           .map((row) => row.id);
   const ticket = enqueueRadarSync(repo, { stream: "latest", venueIds, limit });
@@ -856,7 +876,7 @@ async function accountTurn(choice:Selection,messages: Message[], remaining: numb
 }
 
 async function runModel(
-  { apiKey, baseUrl, model,selection,effort }: ModelConfig,
+  { apiKey, baseUrl, model, selection, effort, provider }: ModelConfig,
   request: typeof fetch,
   messages: Message[],
   runTool: RunTool,
@@ -876,24 +896,31 @@ async function runModel(
     const response = baseUrl.startsWith("https://cli.invalid/")
       ? await accountTurn(selection??selected(),messages, remaining, model, signal, preview?.text)
       : await abortable(signal, () =>
-      outboundFetch(endpoint, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model,
-          ...(effort&&new URL(endpoint).hostname==="api.openai.com"?{reasoning_effort:effort}:{}),
-          messages,
-          thinking,
-          ...(preview && { stream: true }),
-          tools: stewardToolDefinitions,
-          tool_choice: remaining ? "auto" : "none",
-        }),
-        signal,
-      }, { localModel: true }, request === fetch ? undefined : request),
-    );
+          outboundFetch(
+            endpoint,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                model,
+                ...(effort && provider === "openai" && !selection
+                  ? { reasoning_effort: effort }
+                  : {}),
+                messages,
+                thinking,
+                ...(preview && { stream: true }),
+                tools: stewardToolDefinitions,
+                tool_choice: remaining ? "auto" : "none",
+              }),
+              signal,
+            },
+            { localModel: true },
+            request === fetch ? undefined : request,
+          ),
+        );
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
       throw new AiUpstreamError(response.status);
@@ -1482,10 +1509,10 @@ export function createSteward(
           model: options.model,
           role: "chat",
         });
-        const compatible = config.apiKey === "openfolio-local-adapter" || modelCompatibleWithProvider(
-          config.model,
-          config.provider,
-        );
+        const compatible =
+          config.provider === "ollama" ||
+          config.apiKey === "openfolio-local-adapter" ||
+          modelCompatibleWithProvider(config.model, config.provider);
         const model = compatible
           ? injectedModel === undefined
             ? configuredStewardModel(config)
@@ -1670,11 +1697,15 @@ export function createSteward(
                   { behavior: "immediate" },
                 ));
               }
-            } catch {
+            } catch (error) {
               output = toolFailure(
-                name === "run_radar_sync"
-                  ? "刷新中断了，请稍后再试"
-                  : "这次操作没能完成，请稍后再试",
+                error instanceof Error && error.message === "USER_DENIED"
+                  ? "已由用户拒绝，未执行此操作"
+                  : error instanceof Error && error.message === "操作未获授权"
+                    ? "操作未获授权或已过期"
+                    : name === "run_radar_sync"
+                      ? "刷新中断了，请稍后再试"
+                      : "这次操作没能完成，请稍后再试",
               );
               stored = trace(db, output);
             }
@@ -1835,7 +1866,7 @@ export function createSteward(
               ? await aiRequestSignal.run(signal, runPlan)
               : focusedPaper
                 ? paperContextReply(message, focusedPaper)
-                : "你可以请我推荐新论文、只保留顶会来源，或者帮你刷新论文。";
+                : "尚未连接大模型。你可以先搜索文库、管理刊会或刷新论文，也可以在模型设置中连接大模型。";
           }
           signal.throwIfAborted();
         } catch (error) {
@@ -1898,6 +1929,10 @@ export function createSteward(
             { modelInfo },
           );
           const result: PersistedChatTurn = {
+            ...(!model &&
+              !config.apiKey && {
+                viewLink: { label: "连接大模型", path: "/settings#models" as const },
+              }),
             uiActions: redactJson(orderedActions) as UiAction[],
             mutatedResources,
             userMessage,

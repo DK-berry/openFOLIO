@@ -26,14 +26,14 @@ it.each([
   "Agentic Large Language Models, a Survey",
   "A systematic review of causal inference",
   "Taxonomy of visual perception",
-  "A tutorial on metacognition",
+  "A tutorial on spectroscopy",
   "Opinion: the future of inference",
   "A benchmark for delayed rewards",
   "State-of-the-art review of cognitive load",
   "A scoping review of active inference",
   "Perspective on human concept learning",
   "Withdrawn paper on image segmentation",
-  "A dataset for metacognition",
+  "A dataset for spectroscopy",
   "A dataset for clinical trials",
   "Retracted protein structure analysis",
   "An editorial on quantum optics",
@@ -80,7 +80,7 @@ it.each([
 it("requires evidence of human cognition even with misleading index topics", () => {
   expect(
     assessOriginality({
-      title: "Metacognition in LLMs",
+      title: "Introspection in LLMs",
       topics: ["Human learning"],
       abstract:
         "We propose a model for working memory in language models. ".repeat(5),

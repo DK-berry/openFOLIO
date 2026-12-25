@@ -228,6 +228,7 @@ function observe(repo: Repository, rule: Rule, now: number) {
         createTask(repo, {
           kind: "reading",
           paperId: item.paperId,
+          radarItemId: item.id,
           title: item.title.slice(0, 300),
           note: "来自观察规则 · " + item.id,
         });
@@ -399,3 +400,24 @@ export function startAutomations(repo: Repository) {
   process.on("openfolio-resumed", tick);
   tick();
 }
+
+export const remove = (_: Request, c: Context) =>
+  endpoint(async (repo) => {
+    const id = await getId(c);
+    if (["patrol", "release_watch", "weekly_digest", "news_schedule"].includes(id))
+      throw new InvalidInput("内置规则只能停用");
+    return repo.client
+      .transaction(() => {
+        if (
+          !repo.client
+            .prepare(
+              "DELETE FROM research_automations WHERE id=? AND kind IN ('direction_score','scholar_publication')",
+            )
+            .run(id).changes
+        )
+          return;
+        repo.client.prepare("DELETE FROM automation_receipts WHERE rule_id=?").run(id);
+        return { ok: true };
+      })
+      .immediate();
+  });

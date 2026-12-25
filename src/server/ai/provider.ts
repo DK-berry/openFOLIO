@@ -19,7 +19,7 @@ export type { AiProviderId, AiRole };
 export interface ResolvedAiConfig {
   selection?: Selection;
   effort?: ModelEndpointRef["effort"];
-  provider: AiProviderId;
+  provider: AiProviderId | "ollama";
   providerLabel: string;
   modelLabel: string;
   model: string;
@@ -209,7 +209,7 @@ async function postCompletion<T>(input: {
 }): Promise<{
   data: T;
   tokens: number;
-  provider: AiProviderId;
+  provider: AiProviderId | "ollama";
   model: string;
 }> {
   const config = resolveAiConfig({
@@ -360,7 +360,7 @@ export async function chatText(options: {
 }): Promise<{
   text: string;
   tokens: number;
-  provider: AiProviderId;
+  provider: AiProviderId | "ollama";
   model: string;
 }> {
   const result = await postCompletion({

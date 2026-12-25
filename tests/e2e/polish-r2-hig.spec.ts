@@ -69,7 +69,7 @@ test.describe("Folio Round 2 Apple HIG Edge Details (PR-2C)", () => {
               "生成模型与质量评估",
               "学习推荐与自适应检索",
             ],
-            theories: ["证据中心设计（ECD）", "自我调节学习（SRL）"],
+            theories: ["证据中心设计（ECD）", "时序信号检测（TSD）"],
             technologies: ["大语言模型智能体", "因果推断"],
             preferences: ["优先公开基准与实验数据上的验证"],
             exclusions: [
@@ -409,7 +409,7 @@ test.describe("Folio Round 2 Apple HIG Edge Details (PR-2C)", () => {
         venueFullName: "AI for Climate Simulation",
         venueAbbr: "CLIM",
         venueTier: "AI+Ed",
-        title: "Examining Temporality in Self-Regulated Writing Relative to Operators' Own Pace",
+        title: "Examining Temporality in High-Dimensional Writing Relative to Operators' Own Pace",
         authors: ["Dana Márquez"],
         authorProfiles: [
           {
@@ -432,8 +432,8 @@ test.describe("Folio Round 2 Apple HIG Edge Details (PR-2C)", () => {
         aiScore: 86,
         entryScore: 86,
         aiTldr:
-          "提出以用户操作节奏为基准的时间归一化指标，显著提升自我调节写作轨迹的可解释性。",
-        aiTransferNote: "可借鉴其时间窗建模思路改进学习行为序列特征。",
+          "提出以用户操作节奏为基准的时间归一化指标，显著提升协同编辑操作轨迹的可解释性。",
+        aiTransferNote: "可借鉴其时间窗建模思路改进观测行为序列特征。",
         matchedDirectionIds: ["dir-6"],
         matchedScholarIds: [],
         citationCount: 4,
@@ -684,7 +684,7 @@ test.describe("Folio Round 2 Apple HIG Edge Details (PR-2C)", () => {
         displayName: "Robin Fields",
         displayNameZh: null,
         affiliation: "Carnegie Mellon University",
-        bio: "Cognitive Tutors",
+        bio: "Adaptive Systems",
         homepageUrl: "https://research.example.org/fields.html",
         googleScholarUrl: null,
         orcid: null,

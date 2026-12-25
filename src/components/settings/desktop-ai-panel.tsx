@@ -37,6 +37,8 @@ export type DesktopAccount = {
 
 export type DesktopSnapshot = {
   desktop: true;
+  onboardingCompleted?: boolean;
+  totalPapersCount?: number;
   app?: { version: string; build: string };
   selection: Selection;
   accounts: DesktopAccount[];

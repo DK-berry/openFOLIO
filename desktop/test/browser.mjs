@@ -21,6 +21,41 @@ export async function verifyBrowser(engine, base, cookie) {
 		await ctx.addInitScript(() => localStorage.setItem("folio-theme", "dark"));
 		const errors = [];
 		const page = await ctx.newPage();
+		const diagnostics = [];
+		const note = (kind, value) => {
+			const text = String(value)
+				.replace(/(https?:[^?\s]+)\?[^\s]+/g, "$1")
+				.replace(/[a-f0-9]{64}/gi, "[redacted]");
+			diagnostics.push([kind, text.slice(0, 320)]);
+			if (diagnostics.length > 40) diagnostics.shift();
+		};
+		page.on("requestfailed", (request) =>
+			note("requestfailed", [
+				new URL(request.url()).pathname,
+				request.failure()?.errorText,
+			]),
+		);
+		page.on("worker", (worker) =>
+			note("worker", new URL(worker.url()).pathname),
+		);
+		page.on("pageerror", (error) => note("pageerror", error.message));
+		page.on("console", (message) => {
+			if (["warning", "error"].includes(message.type()))
+				note(message.type(), message.text());
+		});
+		page.on("response", (response) => {
+			const path = new URL(response.url()).pathname;
+			if (
+				path.includes("pdf.worker") ||
+				path.endsWith("/pdf") ||
+				response.status() >= 400
+			)
+				note("HTTP", [
+					path,
+					response.status(),
+					response.headers()["content-type"],
+				]);
+		});
 		page.on("pageerror", (e) => errors.push(e.message));
 		page.on("console", (msg) => {
 			if (/Content Security Policy|violates the following/i.test(msg.text()))
@@ -93,10 +128,36 @@ export async function verifyBrowser(engine, base, cookie) {
 			(await ctx.request.get(`${clips}/missing/image`)).status(),
 			404,
 		);
-		await page.goto(`${base}/reader/${paper.id}`);
-		await page.locator('[data-pdf-page="1"] canvas').first().waitFor();
-		await page.locator('[data-pdf-page="1"] span').first().waitFor();
-		assert.deepEqual(errors, []);
+		const pdfPath = `/api/papers/${paper.id}/pdf`;
+		const probe = await ctx.request.get(base + pdfPath, {
+			headers: { Range: "bytes=0-7" },
+		});
+		assert.equal(probe.status(), 206, "Standalone PDF range request failed");
+		assert.equal((await probe.body()).subarray(0, 5).toString(), "%PDF-");
+		try {
+			const [pdf] = await Promise.all([
+				page.waitForResponse((r) => new URL(r.url()).pathname === pdfPath, {
+					timeout: 20000,
+				}),
+				page.goto(`${base}/reader/${paper.id}`, {
+					waitUntil: "domcontentloaded",
+				}),
+			]);
+			assert(pdf.ok(), "Reader failed to fetch PDF");
+			const first = page.locator('[data-pdf-page="1"]');
+			await first
+				.locator("canvas")
+				.first()
+				.waitFor({ state: "visible", timeout: 45000 });
+			await first
+				.locator("span")
+				.first()
+				.waitFor({ state: "visible", timeout: 15000 });
+			assert.deepEqual(errors, []);
+		} catch (error) {
+			console.error("Standalone PDF diagnostics", JSON.stringify(diagnostics));
+			throw error;
+		}
 		console.log(
 			"Standalone Chromium: dark mode, 7 routes, icon, clips, missing image, 404, PDF import and worker passed",
 		);

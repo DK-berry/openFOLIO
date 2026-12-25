@@ -80,7 +80,7 @@ import { buildFixturePdf } from "../fixtures/reader-pdf";
 let root: string;
 let repo: Repository;
 const origin = "http://folio.test";
-const title = "Evidence for robust adaptive course design";
+const title = "Evidence for robust adaptive system design";
 const pdf = buildFixturePdf([title, "Research methods and evaluation"]);
 
 vi.mock("@/server/db", async (original) => ({

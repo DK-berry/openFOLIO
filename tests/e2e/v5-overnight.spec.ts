@@ -80,7 +80,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
         name: "人机协作任务编排",
         slug: `v5-dir-b-${Date.now()}`,
         color: "#15803d",
-        keywords: ["field study orchestration", "teacher-in-the-loop"],
+        keywords: ["field study orchestration", "analyst-in-the-loop"],
         exclude: [],
         rubricPrompt: "核心关注：人机协作与专家在环任务编排。",
       },
@@ -155,7 +155,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
         id: "v5-lib-paper-2",
         uniqueKey: "title:v5-e2e-lib-2",
         title:
-          "Multimodal Classroom Orchestration with Teacher-in-the-Loop Agents",
+          "Multimodal Laboratory Orchestration with Analyst-in-the-Loop Agents",
         authors: ["S. Patel"],
         abstract: "Study of field study orchestration agents.",
         publishedAt: "2025-11-02",

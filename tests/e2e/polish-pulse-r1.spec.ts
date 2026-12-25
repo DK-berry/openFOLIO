@@ -94,7 +94,7 @@ test.beforeAll(() => {
       );
       add(today, "Mistral 新动态：AI 动态", 7, null);
       add(today, "OpenAI 公布测试版", 8, "终于推出实时 A");
-      add(yesterday, "Gemini 开放教师试用计划", 1);
+      add(yesterday, "Gemini 开放研究员试用计划", 1);
       add(yesterday, "AI 圈 新动态：AI 动态", 2, null);
       add(older, "Qwen 发布多模态评测框架", 1);
       add(tomorrow, "Anthropic 公布新一轮模型评测", 1);
@@ -318,7 +318,7 @@ test("keeps archives read-only while today's refresh is in flight", async ({
   await page.goto("/pulse");
   await expect(warning(page)).toBeVisible();
   await dayButton(page, yesterday).click();
-  await expect(cards(page)).toHaveText(/Gemini 开放教师试用计划/);
+  await expect(cards(page)).toHaveText(/Gemini 开放研究员试用计划/);
   await expect(dayButton(page, yesterday)).toHaveText("昨天1");
   await expect(warning(page)).toHaveCount(0);
   await page.getByRole("button", { name: "更新快报", exact: true }).click();
@@ -338,7 +338,7 @@ test("keeps archives read-only while today's refresh is in flight", async ({
   });
   try {
     await dayButton(page, yesterday).click();
-    await expect(cards(page)).toHaveText(/Gemini 开放教师试用计划/);
+    await expect(cards(page)).toHaveText(/Gemini 开放研究员试用计划/);
     await expect(warning(page)).toHaveCount(0);
     await dayButton(page, today).click();
     await expect(cards(page)).toHaveText(/ICML 公布修订后的会议安排/);

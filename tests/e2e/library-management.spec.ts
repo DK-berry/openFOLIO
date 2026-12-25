@@ -171,7 +171,7 @@ for (const { width, height, theme } of [
         {
           key: `p3-${slugTag}`,
           title:
-            "Human-First Learning: Scaffolding Reasoning Before AI Assistance Improves Diagnostic Accuracy",
+            "Human-First Workflow: Evaluating Reasoning Before AI Assistance Improves Diagnostic Accuracy",
           publishedAt: "2025-11-15",
           venueAbbr: "CHI",
           importance: 2 as const,

@@ -214,7 +214,7 @@ it("fetches OAI-PMH with bounded resumption tokens and falls back to issue archi
     }
     return new Response(
       `<div class="article-summary media"><h3 class="media-heading">
-       <a href="https://series14.example.org/index.php/OAJ/article/view/960">Course Workload Models</a>
+       <a href="https://series14.example.org/index.php/OAJ/article/view/960">Server Workload Models</a>
        </h3><div class="authors">Conrad Borchers, Zachary A. Pardos</div></div>`,
     );
   });
@@ -227,7 +227,7 @@ it("fetches OAI-PMH with bounded resumption tokens and falls back to issue archi
   expect(archiveCalls.some((url) => url.includes("/issue/archive"))).toBe(true);
   expect(fallback.candidates).toMatchObject([
     {
-      title: "Course Workload Models",
+      title: "Server Workload Models",
       authors: ["Conrad Borchers", "Zachary A. Pardos"],
       year: 2026,
       rawSource: "oaj",

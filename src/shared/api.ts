@@ -27,6 +27,7 @@ export const apiError = z.strictObject({
       "NOT_FOUND",
       "CONFLICT",
       "INTERNAL_ERROR",
+      "DATABASE_BUSY",
       "UNSUPPORTED_MEDIA_TYPE",
     ]),
     message: z.string(),

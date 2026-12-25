@@ -49,6 +49,115 @@ fn dir(data: &Path) -> Result<PathBuf> {
     }
     Ok(path)
 }
+pub fn error_code(reason: &str) -> &'static str {
+    match reason {
+        "manifest" | "length" | "checksum" | "asset digest" | "size" | "mismatch" | "oversized"
+        | "tampered" => "UPDATE_INTEGRITY",
+        _ => "NATIVE_OPERATION_FAILED",
+    }
+}
+fn package_part(name: &str) -> bool {
+    let Some(name) = name.strip_suffix(".part") else {
+        return false;
+    };
+    let version = name
+        .strip_prefix("openFOLIO_")
+        .and_then(|s| s.strip_suffix("_arm64.dmg"))
+        .or_else(|| {
+            name.strip_prefix("openFOLIO-").and_then(|s| {
+                s.strip_suffix("-windows-x86_64-setup.exe")
+                    .or_else(|| s.strip_suffix("-darwin-aarch64.app.tar.gz"))
+            })
+        });
+    version
+        .and_then(|s| semver::Version::parse(s).ok())
+        .is_some_and(|v| v.pre.is_empty() && v.build.is_empty())
+}
+fn update_lock(root: &Path) -> Result<File> {
+    let path = root.join(".update-lock");
+    if let Ok(meta) = path.symlink_metadata() {
+        if !meta.is_file() {
+            return Err("unsafe lock".into());
+        }
+    }
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    lock.try_lock()?;
+    Ok(lock)
+}
+impl State {
+    pub fn cleanup(&self, data: &Path) -> Result<()> {
+        let guard = self.release.try_lock().map_err(|_| "busy")?;
+        if guard.is_some() {
+            return Ok(());
+        }
+        let root = dir(data)?;
+        let _lock = update_lock(&root)?;
+        for entry in fs::read_dir(&root)? {
+            let entry = entry?;
+            if !package_part(&entry.file_name().to_string_lossy()) || !entry.file_type()?.is_file()
+            {
+                continue;
+            }
+            let meta = entry.metadata()?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.nlink() != 1 || meta.uid() != root.metadata()?.uid() {
+                    continue;
+                }
+            }
+            if meta.modified()?.elapsed().unwrap_or_default() >= Duration::from_secs(24 * 3600) {
+                let file = File::open(entry.path())?;
+                if file.try_lock().is_ok() {
+                    fs::remove_file(entry.path())?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+#[test]
+fn cleanup_owns_only_expired_inactive_parts() {
+    let root = std::env::temp_dir().join(random());
+    fs::create_dir(&root).unwrap();
+    let folder = dir(&root).unwrap();
+    let files = [
+        "openFOLIO_0.6.0_arm64.dmg.part",
+        "openFOLIO_0.6.0_arm64.dmg",
+        "other.part",
+        "openFOLIO-1.0.0-windows-x86_64-setup.exe.part",
+    ];
+    for (i, name) in files.iter().enumerate() {
+        let f = File::create(folder.join(name)).unwrap();
+        if i != 3 {
+            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(100000))
+                .unwrap();
+        }
+    }
+    let state = State::default();
+    let held = update_lock(&folder).unwrap();
+    assert!(state.cleanup(&root).is_err());
+    held.unlock().unwrap();
+    drop(held);
+    let file = File::open(folder.join(files[0])).unwrap();
+    file.try_lock().unwrap();
+    state.cleanup(&root).unwrap();
+    assert!(folder.join(files[0]).exists());
+    file.unlock().unwrap();
+    drop(file);
+    state.cleanup(&root).unwrap();
+    for (i, name) in files.iter().enumerate() {
+        assert_eq!(folder.join(name).exists(), i != 0);
+    }
+    assert_eq!(error_code("checksum"), "UPDATE_INTEGRITY");
+    assert_eq!(error_code("connection"), "NATIVE_OPERATION_FAILED");
+    fs::remove_dir_all(root).unwrap();
+}
 fn checksum(text: &str, name: &str) -> Result<String> {
     let mut all = std::collections::HashMap::new();
     for line in text.lines() {
@@ -152,6 +261,7 @@ impl State {
                 if let Some(r) = guard.as_mut() {
                     r.token = None;
                     let root = dir(data)?;
+                    let _lock = update_lock(&root)?;
                     let _ = fs::remove_file(root.join(format!("{}.part", r.name)));
                     let _ = fs::remove_file(root.join(&r.name));
                 }
@@ -161,10 +271,28 @@ impl State {
         let mut guard = self.release.try_lock().map_err(|_| "busy")?;
         if op == "check_update" {
             let client = github::client(data)?;
-            *guard = github::check(&client)?;
+            let (release, meta) = github::check(&client)?;
+            *guard = release;
+            let url = format!(
+                "https://github.com/DK-berry/openFOLIO/releases/tag/{}",
+                meta["tag_name"].as_str().ok_or("tag")?
+            );
+            let published = &meta["published_at"];
             let current = env!("CARGO_PKG_VERSION");
             let Some(r) = guard.as_mut() else {
-                return Ok(json!({"available":false,"current":current,"latest":current}));
+                let latest = meta["tag_name"]
+                    .as_str()
+                    .ok_or("tag")?
+                    .trim_start_matches('v');
+                let notes: String = meta["body"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(16000)
+                    .collect();
+                return Ok(
+                    json!({"available":false,"current":current,"latest":latest,"publishedAt":published,"releaseUrl":url,"notesZh":notes,"notesEn":notes}),
+                );
             };
             #[cfg(feature = "signed-updates")]
             {
@@ -187,7 +315,7 @@ impl State {
                 r.signed = Some(update);
             }
             return Ok(
-                json!({"current":current,"available":true,"latest":r.version,"notesZh":r.notes,"notesEn":r.notes,"runId":r.id,"channel":if cfg!(feature="signed-updates"){"signed"}else{"community"},"asset":{"name":r.name,"size":r.size}}),
+                json!({"current":current,"available":true,"latest":r.version,"publishedAt":published,"releaseUrl":url,"notesZh":r.notes,"notesEn":r.notes,"runId":r.id,"channel":if cfg!(feature="signed-updates"){"signed"}else{"community"},"asset":{"name":r.name,"size":r.size}}),
             );
         }
         let r = guard.as_mut().ok_or("check first")?;
@@ -195,6 +323,7 @@ impl State {
             return Err("stale".into());
         }
         let root = dir(data)?;
+        let _lock = update_lock(&root)?;
         let final_path = root.join(&r.name);
         let part = root.join(format!("{}.part", r.name));
         if op == "download_update" {

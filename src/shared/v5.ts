@@ -73,6 +73,7 @@ const activeModel = z.strictObject({
   label,
 });
 export const aiModelsResponse = z.strictObject({
+  plaintextDevWarning: z.boolean().optional(),
   activeChat: activeModel,
   activeReader: activeModel,
   providers: z.array(aiModelConfigItem),

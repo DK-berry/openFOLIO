@@ -1,16 +1,72 @@
 // Runs before standalone server.js. Keep the control channel off TCP.
 const http = require("node:http");
 const crypto = require("node:crypto");
-const { createInterface } = require("node:readline");
+const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const path = require("node:path");
-const control = createInterface({ input: process.stdin });
+const control = new EventEmitter();
+// Limit raw bytes before decoding. Drop an oversized frame through its newline.
+const frameBuffer = Buffer.alloc(512 * 1024);
+let length = 0;
+let oversized = false;
+let initialized = false;
+function invalidFrame() {
+	if (!initialized) process.exit(1);
+	for (const reply of requests.values()) reply({ kind: "error" });
+	for (const reply of pending.values()) reply(false);
+	pending.clear();
+}
+process.stdin.on("data", (chunk) => {
+	let start = 0;
+	while (start < chunk.length) {
+		const end = chunk.indexOf(10, start);
+		const stop = end < 0 ? chunk.length : end;
+		const size = stop - start;
+		if (length + size > (initialized ? frameBuffer.length : 128 * 1024))
+			oversized = true;
+		if (!oversized) {
+			chunk.copy(frameBuffer, length, start, stop);
+			length += size;
+		}
+		if (end < 0) break;
+		let frame;
+		if (!oversized) {
+			try {
+				frame = JSON.parse(
+					new TextDecoder("utf-8", { fatal: true }).decode(
+						frameBuffer.subarray(0, length),
+					),
+				);
+			} catch {
+				frame = null;
+			}
+		}
+		frameBuffer.fill(0, 0, length);
+		length = 0;
+		oversized = false;
+		start = end + 1;
+		if (frame && typeof frame === "object" && !Array.isArray(frame))
+			control.emit("frame", frame);
+		else invalidFrame();
+	}
+});
+process.stdin.on("end", () => control.emit("close"));
+process.stdin.on("error", () => control.emit("close"));
 // Reserve the parent pipe before loading any dependencies. Ordinary logs are
 // discarded. Rust consumes only framed control messages on this pipe.
 const writeControl = process.stdout.write.bind(process.stdout);
 process.stdout.write = () => true;
 process.stderr.write = () => true;
-const send = (msg) => writeControl(`OF:${JSON.stringify(msg)}\n`);
+const send = (msg) => {
+	const json = JSON.stringify(msg);
+	if (Buffer.byteLength(json) >= 8192) {
+		requests.get(msg.seq)?.({ kind: "error" });
+		pending.get(msg.seq)?.(false);
+		pending.delete(msg.seq);
+		return;
+	}
+	writeControl(`OF:${json}\n`);
+};
 const pending = new Map();
 const requests = new Map();
 function native(op, args = {}, onProgress = (_data) => {}) {
@@ -28,7 +84,14 @@ function native(op, args = {}, onProgress = (_data) => {}) {
 			clearTimeout(timer);
 			requests.delete(id);
 			if (kind === "result") resolve(payload);
-			else reject(Error("native operation failed"));
+			else
+				reject(
+					Error(
+						payload?.code === "UPDATE_INTEGRITY"
+							? "UPDATE_INTEGRITY"
+							: "native operation failed",
+					),
+				);
 		});
 		send({ ...args, v: 2, seq: id, op });
 	});
@@ -50,8 +113,9 @@ function persist(id, value) {
 	});
 }
 control.on("close", () => process.exit(0));
-control.once("line", (line) => {
-	let { OPENFOLIO_SESSION_TOKEN: token, keys } = JSON.parse(line);
+control.once("frame", (frame) => {
+	let { OPENFOLIO_SESSION_TOKEN: token, keys } = frame;
+	initialized = true;
 	if (
 		!/^[a-f0-9]{64}$/.test(token) ||
 		process.env.HOSTNAME !== "127.0.0.1" ||
@@ -59,8 +123,7 @@ control.once("line", (line) => {
 		+process.env.PORT === 3210
 	)
 		process.exit(1);
-	control.on("line", (line) => {
-		const frame = JSON.parse(line);
+	control.on("frame", (frame) => {
 		if (frame.v === 2) {
 			if (frame.kind === "resumed")
 				/** @type {import("node:events").EventEmitter} */ (process).emit(
@@ -70,7 +133,7 @@ control.once("line", (line) => {
 			return;
 		}
 		const { seq, ok } = frame;
-		pending.get(seq)?.(ok);
+		pending.get(seq)?.(ok === true);
 		pending.delete(seq);
 	});
 	const host = `127.0.0.1:${process.env.PORT}`;
