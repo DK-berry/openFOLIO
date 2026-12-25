@@ -411,7 +411,7 @@ export function ScholarsView() {
             onClick={() => setAddModalOpen(true)}
           >
             <UserPlus />
-            + 新增学者
+            新增学者
           </button>
         </div>
       </ToolbarPortal>
@@ -543,23 +543,40 @@ export function ScholarsView() {
 
             {viewMode === "graph" ? (
               filteredNodes.length === 0 ? (
-                <Empty
-                  icon={<Users size={36} className="accent" />}
-                  title="当前筛选下暂无学者节点"
-                  description="试试切换到「全部」或清空搜索条件查看完整学者合著图谱。"
-                >
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => {
-                      setTab("all");
-                      setQuery("");
-                      setDebouncedQuery("");
-                    }}
+                nodes.length === 0 ? (
+                  <Empty
+                    icon={<Users size={36} className="accent" />}
+                    title="还没有收录任何学者"
+                    description="点击「新增学者」搜索并关注领域学者；收藏论文时也会自动收录一作与通讯作者。"
                   >
-                    显示全部学者
-                  </button>
-                </Empty>
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => setAddModalOpen(true)}
+                    >
+                      <UserPlus size={14} aria-hidden="true" />
+                      新增学者
+                    </button>
+                  </Empty>
+                ) : (
+                  <Empty
+                    icon={<Users size={36} className="accent" />}
+                    title="当前筛选下暂无学者节点"
+                    description="试试切换到「全部」或清空搜索条件查看完整学者合著图谱。"
+                  >
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        setTab("all");
+                        setQuery("");
+                        setDebouncedQuery("");
+                      }}
+                    >
+                      显示全部学者
+                    </button>
+                  </Empty>
+                )
               ) : (
                 <ScholarGraph
                   nodes={filteredNodes}
@@ -612,10 +629,19 @@ export function ScholarsView() {
                     description={
                       activeSearchTerm
                         ? "试试输入英文全名、机构名或研究方向关键词。"
-                        : "在「全部」或上方搜索框中关注感兴趣的学者，收藏论文时也会自动沉淀一作与通讯作者。"
+                        : "在上方搜索框或点击「新增学者」关注感兴趣的学者，收藏论文时也会自动收录一作与通讯作者。"
                     }
                   >
-                    {!activeSearchTerm && tab !== "all" && (
+                    {!activeSearchTerm && nodes.length === 0 ? (
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => setAddModalOpen(true)}
+                      >
+                        <UserPlus size={14} aria-hidden="true" />
+                        新增学者
+                      </button>
+                    ) : !activeSearchTerm && tab !== "all" ? (
                       <button
                         type="button"
                         className="secondary"
@@ -623,7 +649,7 @@ export function ScholarsView() {
                       >
                         浏览全部学者
                       </button>
-                    )}
+                    ) : null}
                   </Empty>
                 ) : (
                   <div className={styles.grid} data-scholars-grid="true">

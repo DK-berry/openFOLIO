@@ -8,9 +8,16 @@ import {
   LoaderCircle,
   RefreshCw,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
+import { z } from "zod";
 import { type Paper } from "@/shared";
+import { modelRoutingStatus } from "@/shared/model-routing";
+import {
+  effectiveRoleEndpoint,
+  formatEndpointLabel,
+} from "../settings/model-routing-utils";
 import { stewardModelsResponse } from "../steward/chat-contract";
 import { useToast } from "../ui/feedback";
 import {
@@ -27,6 +34,33 @@ import {
 } from "./types";
 import { request, useResource } from "../api";
 import styles from "./reader.module.css";
+
+const qaHistorySchema = z.object({
+  turns: z.array(
+    z.object({
+      id: z.string(),
+      question: z.string(),
+      selectedText: z.string().nullable().optional(),
+      selectedPage: z.number().int().positive().nullable().optional(),
+      createdAt: z.string().optional(),
+      result: qaResponseSchema,
+    }),
+  ),
+});
+
+const qaClearSchema = z.object({ deleted: z.number().int().nonnegative() });
+
+function sanitizeReaderError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : "";
+  if (
+    !raw ||
+    raw.startsWith("[") ||
+    /invalid_type|ZodError|Expected\s+/i.test(raw)
+  ) {
+    return "AI 响应格式异常，请稍后重试";
+  }
+  return raw;
+}
 
 export type InspectorTab = "brief" | "transfer" | "qa";
 
@@ -61,8 +95,25 @@ export function AiInspector({
   const router = useRouter();
   const [stewardOpen, setStewardOpen] = useState(false);
   const modelsRes = useResource("/api/models", stewardModelsResponse);
+  const routingRes = useResource("/api/models/routing", modelRoutingStatus);
   const activeReaderModel = resolveActiveModel("reader", modelsRes.data);
-  const [turns, setTurns] = useState<QaTurn[]>([]);
+  const activeDeepEndpoint = effectiveRoleEndpoint(routingRes.data, "deep");
+  const activeModelLabel = activeDeepEndpoint
+    ? formatEndpointLabel(activeDeepEndpoint)
+    : activeReaderModel.label;
+  const [turnsState, setTurnsState] = useState<{
+    paperId: string;
+    items: QaTurn[];
+  }>({ paperId: paper.id, items: [] });
+  const turns = turnsState.paperId === paper.id ? turnsState.items : [];
+  function setTurns(updater: QaTurn[] | ((prev: QaTurn[]) => QaTurn[])) {
+    setTurnsState((curr) => {
+      const base = curr.paperId === paper.id ? curr.items : [];
+      const next = typeof updater === "function" ? updater(base) : updater;
+      return { paperId: paper.id, items: next };
+    });
+  }
+  const [clearingQa, setClearingQa] = useState(false);
   const [draft, setDraft] = useState<{
     passage: Passage | null;
     value: string;
@@ -73,10 +124,57 @@ export function AiInspector({
   const qaFeedRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    request(
+      `/api/papers/${encodeURIComponent(paper.id)}/qa`,
+      qaHistorySchema,
+      "GET",
+    )
+      .then((res) => {
+        if (cancelled) return;
+        setTurnsState({
+          paperId: paper.id,
+          items: res.turns.map((row) => ({
+            id: row.id,
+            question: row.question,
+            selectedText: row.selectedText ?? undefined,
+            selectedPage: row.selectedPage ?? undefined,
+            answer: row.result.answer,
+            citations: row.result.citations,
+            mode: row.result.mode,
+            status: "done",
+          })),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [paper.id]);
+
+  useEffect(() => {
     return () => {
       qaAbortRef.current?.abort();
     };
   }, []);
+
+  async function clearQaHistory() {
+    if (clearingQa || asking) return;
+    setClearingQa(true);
+    try {
+      await request(
+        `/api/papers/${encodeURIComponent(paper.id)}/qa`,
+        qaClearSchema,
+        "DELETE",
+      );
+      setTurns([]);
+      toast("已清空本篇论文的问答记录");
+    } catch {
+      toast("清空问答失败，请重试", true);
+    } finally {
+      setClearingQa(false);
+    }
+  }
 
   const question =
     draft?.passage === selectedPassage
@@ -167,8 +265,7 @@ export function AiInspector({
           ),
         );
       } else {
-        const message =
-          error instanceof Error ? error.message : "追问失败，请重试";
+        const message = sanitizeReaderError(error);
         setTurns((prev) =>
           prev.map((turn) =>
             turn.id === turnId
@@ -199,22 +296,41 @@ export function AiInspector({
   if (stewardOpen) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <StewardPanel initial="" close={() => setStewardOpen(false)} go={(path) => router.push(path)} />
+        <StewardPanel
+          initial=""
+          focusedPaper={{
+            id: paper.id,
+            title: paper.title,
+            venue:
+              typeof paper.metadata.venue === "string"
+                ? paper.metadata.venue
+                : undefined,
+            year: paper.publishedAt?.slice(0, 4) || undefined,
+            abstract: paper.abstract || undefined,
+          }}
+          close={() => setStewardOpen(false)}
+          go={(path) => router.push(path)}
+        />
       </div>
     );
   }
 
   return (
     <>
-      <div className={`${styles.aiModelBar} flex-wrap`} data-reader-model-bar="true">
-        <span className={styles.aiModelLabel}>当前精读模型</span>
-        <ModelPillSwitcher
-          role="reader"
-          align="right"
-          dataBtnAttr="reader"
-          dataMenuAttr="reader"
-        />
-        <button type="button" className="secondary ml-auto whitespace-nowrap" onClick={() => setStewardOpen(true)}>
+      <div className={styles.aiModelBar} data-reader-model-bar="true">
+        <div className={styles.aiModelPillWrap}>
+          <ModelPillSwitcher
+            role="reader"
+            align="left"
+            dataBtnAttr="reader"
+            dataMenuAttr="reader"
+          />
+        </div>
+        <button
+          type="button"
+          className="secondary whitespace-nowrap shrink-0"
+          onClick={() => setStewardOpen(true)}
+        >
           <Sparkles size={13} aria-hidden="true" />
           openFOLIO 助手
         </button>
@@ -249,7 +365,7 @@ export function AiInspector({
                   <strong>AI 摘要</strong>
                   <small>
                     {brief.mode === "llm"
-                      ? `${activeReaderModel.label} · 点击页码跳到原文`
+                      ? `${activeModelLabel} · 点击页码跳到原文`
                       : "离线生成（未连接 AI） · 点击页码跳到原文"}
                   </small>
                 </div>
@@ -277,7 +393,7 @@ export function AiInspector({
               <Sparkles size={32} className="accent" />
               <h2>还没有 AI 摘要</h2>
               <p className="muted">
-                将使用 {activeReaderModel.label} 结合你的科研画像生成精读摘要：这篇做了什么、核心贡献是什么、证据是否可靠。
+                将使用 {activeModelLabel} 结合你的科研画像生成精读摘要：这篇做了什么、核心贡献是什么、证据是否可靠。
               </p>
               <button
                 type="button"
@@ -375,7 +491,22 @@ export function AiInspector({
                 </div>
               </div>
             ) : (
-              <div className={styles.qaFeed}>
+              <div className={styles.qaFeed} data-qa-feed="true">
+                <div className={styles.qaFeedHeader}>
+                  <span className="muted text-[11.5px]">
+                    已保存 {turns.length} 条问答记录
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.qaClearBtn}
+                    disabled={clearingQa || asking}
+                    data-qa-clear-btn="true"
+                    onClick={() => void clearQaHistory()}
+                  >
+                    <Trash2 size={12} aria-hidden="true" />
+                    清空问答
+                  </button>
+                </div>
                 {turns.map((turn) => (
                   <div
                     key={turn.id}

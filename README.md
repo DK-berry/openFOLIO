@@ -23,16 +23,16 @@
 
 <p>
   <a href="#why-openfolio">Why openFOLIO</a> ·
-  <a href="#core-features">Features</a> ·
+  <a href="#visual-tour">Visual Tour</a> ·
+  <a href="#core-capabilities">Capabilities</a> ·
   <a href="#60-second-quick-start">Quick Start</a> ·
   <a href="#architecture--privacy-boundary">Architecture &amp; Privacy</a> ·
-  <a href="#build-from-source">Build from Source</a> ·
-  <a href="https://github.com/DK-berry/openFOLIO/releases">Releases</a>
+  <a href="#build-from-source">Build from Source</a>
 </p>
 
 <br />
 
-<img src="docs/screenshots/hero-triage.png" alt="openFOLIO immersive paper triage workspace with Signal Prism sidebar" width="100%" />
+<img src="docs/screenshots/hero-steward-workbench.png" alt="openFOLIO workbench with Steward 2.0 step checklist, expandable tool pills, and docked 5-column research artifact comparison canvas" width="100%" />
 
 </div>
 
@@ -40,123 +40,112 @@
 
 ## Why openFOLIO?
 
-Researchers spend hours every week bouncing between journal tables of contents, preprint feeds, static reference managers, browser PDF tabs, and cloud AI wrappers. Your reading queue fragments, deadlines slip, and your annotations end up scattered across proprietary silos.
+Researchers lose hours every week juggling journal feeds, conference proceedings, static reference managers, browser PDF tabs, and opaque cloud AI chats. Your reading queue fragments, deadlines slip, and notes end up locked inside proprietary silos.
 
-**openFOLIO** brings the entire literature lifecycle into one local-first desktop workbench—no account required, no cloud lock-in, and zero telemetry. Powered by **Tauri 2**, an embedded **Node 24 LTS** engine, and **SQLite**, it launches out of the box with no local dev setup.
+**openFOLIO** unifies the complete literature lifecycle inside one calm, Apple HIG-inspired desktop workbench—**no account, no cloud lock-in, and zero telemetry**. Built on **Tauri 2**, an embedded **Node 24 LTS** engine, and local **SQLite**, it launches out of the box on macOS and Windows with zero developer setup.
 
 | Capability | openFOLIO | Traditional Reference Managers | Cloud AI PDF Readers |
 | :--- | :--- | :--- | :--- |
-| **Storage & Ownership** | Local SQLite + OS Keychain + encrypted `.folio` snapshots; no sign-up | Local library, often tied to proprietary sync quotas | Cloud-hosted; requires account and uploads PDFs by default |
-| **AI Flexibility** | **Dual-mode**: reuse official CLI logins (Antigravity, Codex, Gemini, Claude) *or* API keys / local **Ollama**; full library works with no AI | Plugin-dependent, manual API setup | Fixed cloud models behind per-seat subscriptions |
-| **Venue Radar & Backfill** | 60-second topic match → verified venue suggestions (OpenAlex / Crossref) + dynamic 2000–present backfill | Manual RSS / browser saving only | Upload-only; no systematic venue tracking |
-| **Research Workbench** | 7 integrated views: Triage, Backfill, 8-column Library, PDF Reader + AI Q&A, Pulse, Deadlines (`.ics`), Insights | Reference storage & citation formatting | Single-document chat |
-| **Interaction Design** | Calm Apple HIG interface; zero mandatory keyboard shortcuts | Dense legacy toolbars | Chat-first web layout |
+| **Storage &amp; Ownership** | Local SQLite + OS Keychain + encrypted `.folio` snapshots; lossless migration from prior libraries | Local DB often tied to proprietary sync storage quotas | Cloud-hosted; requires login and uploads PDFs by default |
+| **Autonomous Research Assistant** | **Steward 2.0**: live step checklist, human-readable tool pills, docked Research Artifacts canvas (`.md` / `.csv` / save-to-notes), and explicit approval gates | None or ad-hoc plugins | Black-box single-document chat |
+| **Transparent Research Memory** | Inspectable preference list with sources, dates, per-item toggle/edit/forget + Undo, confirmation suggestions, and read-only prompt preview | None | Hidden personalization or none |
+| **Fast / Deep 8-Channel Routing** | Mix **4 official CLI logins** (Antigravity, Codex, Gemini, Claude), **3 Keychain APIs** (DeepSeek, Gemini, OpenAI), and **local Ollama**; full app works offline with no AI | Manual single-provider plugins | Locked to vendor cloud models |
+| **2000–Present Radar &amp; Backfill** | 6-field balanced starter catalog, 60-second OpenAlex/Crossref venue verification, dynamic `2000–present` backfill with 27-year coverage popover | Manual RSS or browser clipping only | Manual upload only |
+| **Interaction Craft** | Light &amp; Dark Apple HIG themes, responsive down to `820×580`, zero mandatory keyboard shortcuts | Dense legacy chrome | Browser-tab sprawl |
 
 ---
 
-## Core Features
+## Visual Tour
 
-### What’s new in v0.7.0
+### 1. Autonomous Steward 2.0 + Research Artifacts Canvas *(Hero above)*
 
-- **Start with a balanced feed.** A new library follows two journals in each of six fields spanning computing and AI, medicine and life sciences, physics and general science, engineering and materials, economics and social sciences, and mathematics, statistics and the environment.
-- **Backfill from 2000 through the current year.** Select one year or a range, review annual coverage and resume missing work.
-- **Follow Steward 2.0 as it works.** Inspect the plan, expand tool activity chips and approve changes. Open a comparison or brief in the artifact canvas, then export it or save it to a paper’s notes.
-- **Review research memory.** Inspect the preferences used in prompts, accept or dismiss suggestions, and edit, disable or delete saved memories.
-- **Route Fast and Deep separately.** Choose among eight channels across the four CLI accounts, three API providers and local Ollama listed below.
-- **Update from the app.** One click downloads the installer. The desktop shell and engine each check SHA-256 before installation can proceed. On community builds, finish the installation in Finder or the Windows installer.
+Ask openFOLIO Assistant to compare multiple papers, audit methodology limitations, or summarize recent arrivals. Every multi-step run surfaces a collapsible **Live Step Checklist**, plain-language **Tool Activity Pills**, and a docked **Research Artifacts Canvas** where comparison tables and literature briefs can be copied, exported to `.md` / `.csv`, saved directly into a paper’s notes, or queried further.
 
-### 1. 60-Second Onboarding: Dual-Mode AI & Verified Venue Radar
+---
 
-Describe your research interests in English, Chinese, or both. openFOLIO pairs your chosen model (or built-in local catalog) with live OpenAlex and Crossref lookups to verify journal and conference suggestions—including ISSNs and source IDs. Venues without an automated ISSN match remain toggleable for manual tracking.
+### 2. Immersive Triage &amp; Dynamic `2000–Present` Historical Backfill
+
+Triage new arrivals in a warm paper-card stream (with Dark Mode *Obsidian Studio*) complete with one-sentence takeaways, cross-domain transfer ideas, reading-list actions, and negative feedback—or sweep back to **2000** per tracked venue with a 3×9 annual coverage matrix popover and logarithmic citation evolution timeline.
 
 <p align="center">
-  <img src="docs/screenshots/dual-mode-ai.png" alt="Dual-mode AI setup with official CLI accounts and API/Ollama" width="49%" />
-  <img src="docs/screenshots/onboarding-ai-venues.png" alt="Concurrent verification of 24 cross-disciplinary venues during onboarding" width="49%" />
+  <img src="docs/screenshots/triage-immersive-dark.png" alt="Dark mode immersive paper triage card with Liquid Glass vertical action rail and clean venue metadata" width="49%" />
+  <img src="docs/screenshots/backfill-2000-coverage.png" alt="Dynamic 2000-2026 historical backfill with 3x9 annual coverage popover over the evolution timeline" width="49%" />
 </p>
 
-| AI Mode | Supported Providers | Credential & Privacy Model |
+---
+
+### 3. Split-Pane PDF Reader, Zero-Drift Resume &amp; Page-Grounded AI Q&amp;A
+
+Read local PDFs in crisp 2× Retina rendering with an eye-friendly soft-paper tone in Dark Mode, text highlights, region figure clips, GFM Markdown tables in notes, pixel-exact reload position resume, and persisted paper Q&amp;A with clickable `[p.1 ↗]` / `[p.2 ↗]` source jump pills.
+
+<p align="center">
+  <img src="docs/screenshots/reader-ai-dark.png" alt="Dark mode PDF reader with soft-paper vector figure, text highlights, and page-grounded AI Q&A table" width="100%" />
+</p>
+
+---
+
+### 4. Fast / Deep Model Routing, Transparent Memory &amp; In-App Verified Updates
+
+Split lightweight tasks (**Fast** model—such as local **Ollama**) from deep synthesis (**Deep** model—such as an official CLI login or API key) while inspecting and editing every preference in **Research Memory**. Track CCF-calibrated conference deadlines and release watches with `.ics` export, and download updates directly inside the app with independent **SHA-256 verification** by both the native shell and engine.
+
+<p align="center">
+  <img src="docs/screenshots/ai-routing-memory.png" alt="Fast/Deep dual-role AI routing mixing local Ollama and official accounts alongside Transparent Research Memory drawer" width="49%" />
+  <img src="docs/screenshots/venues-update-sheet.png" alt="Conference deadlines timeline with native in-app Update Sheet showing verified SHA-256 badge" width="49%" />
+</p>
+
+---
+
+## Core Capabilities
+
+<details open>
+<summary><strong>7 integrated local workspaces + Research Tasks &amp; Active Watch Rules</strong></summary>
+
+1. **Triage (`/triage`)**: Dual Swipe-card and List modes with relevance scoring, Chinese takeaways, transfer notes, 6.5s Undo on save/dismiss, and one-click Add to Reading List.
+2. **Historical Backfill (`/backfill`)**: Dynamic `2000–current year` range selector, 3×9 annual coverage popover, missing-year resume, and interactive Evolution Timeline.
+3. **My Library (`/library`)**: 8-column sortable table (sticky actions on narrow windows), collections, 1–3 star ratings, reading progress, BibTeX/Markdown export, and online DOI/PMID/arXiv search.
+4. **PDF Reader (`/reader/[id]`)**: Native PDF.js 2× viewer, soft-paper Dark Mode, highlights &amp; region crops, auto-saved revision-safe notes with GFM table support, zero-drift page resume, and persisted page-grounded AI Q&amp;A.
+5. **Academic Pulse (`/pulse`)**: Non-blocking fast paint with daily cross-disciplinary **"Serendipity Paper"** ("今日破茧一文") and curated academic &amp; frontier briefings.
+6. **Venues &amp; Deadlines (`/venues`)**: Cross-disciplinary venue coverage audits, 60-second concurrent OpenAlex/Crossref verification, CCF-calibrated deadline timelines, release watches, and `.ics` calendar export.
+7. **Academic Insights (`/insights`)**: Latest-first 27-year venue × year heatmaps, prolific scholar rankings, and interactive co-authorship graphs.
+8. **Tasks &amp; Active Watch Popover**: Lightweight toolbar popover combining your Reading List, 14-day submission reminders, custom research tasks ("Ask Assistant"), and scheduled patrol / release / weekly digest rules.
+
+</details>
+
+| AI Channel Mode | Supported Providers | Credential &amp; Privacy Model |
 | :--- | :--- | :--- |
-| **Account CLI Mode (Zero API Key)** | Google Antigravity (`agy`), OpenAI Codex (`codex`), Gemini CLI (`gemini`), Claude Code (`claude`) | Reuses your local official CLI session in an isolated temporary directory; credentials are never written to openFOLIO config files |
-| **API Key & Local Models** | DeepSeek, Google Gemini, OpenAI-compatible endpoints, and fully local **Ollama** | API keys are stored exclusively in **macOS Keychain** or **Windows Credential Manager**—never persisted in plaintext |
-| **Offline / No-AI Mode** | Built-in local catalog & rules | Manage your entire library, read PDFs, highlight, take notes, and export BibTeX/Markdown with no model configured |
-
-<details>
-<summary><strong>More onboarding &amp; network details</strong></summary>
-
-- **Automatic system proxy inheritance**: Detects static macOS (`scutil`) and Windows proxy settings while keeping loopback traffic (`127.0.0.1`, `localhost`, `::1`) strictly direct.
-- **Transparent tracking rule**: openFOLIO tracks only publicly indexed titles and abstracts. It never bypasses publisher paywalls or auto-downloads paid PDFs.
-- **Real-time verification feedback**: Live connectivity timers for CLI accounts and streaming 3-step progress during concurrent venue checks.
-
-</details>
-
----
-
-### 2. Built-In PDF Reader, Page-Grounded AI Q&A & Auto-Saved Notes
-
-Read local PDFs side by side with structured Markdown notes and a paper-aware AI assistant. Ask methodological or ablation questions and jump directly back to the exact cited page and passage (`p.1`, `p.2`).
-
-<p align="center">
-  <img src="docs/screenshots/reader-ai.png" alt="Split-pane PDF reader with highlights, vector figures, and page-grounded AI Q&A" width="100%" />
-</p>
-
-<details>
-<summary><strong>Reader &amp; annotation capabilities</strong></summary>
-
-- **Native PDF.js rendering**: Smooth 2× Retina canvas rendering, soft-paper / original tone toggle, page-width zoom, outline drawer, and in-document text search.
-- **Text highlights &amp; region clipping**: Highlight passages or crop figures and equations straight into your notes or send them to the AI assistant for explanation.
-- **Auto-saved structured notes**: Built-in split editor/preview with revision-safe persistence, quick reading templates, and one-click export to **Obsidian `.md`**, **Markdown**, and **BibTeX (`.bib`)**.
-- **openFOLIO Connector extension**: Send legally accessed publisher PDFs from your institutional Chrome or Edge browser directly to the local desktop app over `127.0.0.1` using a short-lived session pairing code (see [extensions/folio-connector/README.md](extensions/folio-connector/README.md)).
-
-</details>
-
----
-
-### 3. Conference Deadlines, Release Radar & Full Research Workbench
-
-Beyond daily paper triage, openFOLIO tracks CCF-calibrated conference timelines (abstract deadline, full paper deadline, rebuttal, notification, acceptance rate) with one-click `.ics` calendar export, alongside venue coverage audits, an 8-column library, academic pulse, and co-authorship graphs.
-
-<p align="center">
-  <img src="docs/screenshots/venues-insights.png" alt="Conference deadlines, acceptance rates, release watch toggles, and .ics calendar export" width="100%" />
-</p>
-
-<details>
-<summary><strong>Explore all 7 integrated workspaces</strong></summary>
-
-1. **Triage (`/triage`)**: Dual Swipe-card and List modes with relevance ranking, one-sentence takeaways, cross-domain transfer notes, and negative feedback.
-2. **Historical Backfill (`/backfill`)**: Systematic 2000–present backfill per tracked venue with dynamic year-range picker and annual coverage ledgers.
-3. **My Library (`/library`)**: 8-column sortable table, custom collections, 1–3 star importance ratings, reading progress, and multi-source online search.
-4. **PDF Reader (`/reader/[id]`)**: Split-pane PDF viewer, region crops, auto-saved Markdown notes, and page-grounded AI Q&A.
-5. **Academic Pulse (`/pulse`)**: Daily cross-disciplinary **"Serendipity Paper"** ("今日破茧一文") plus curated community and conference news.
-6. **Venues &amp; Deadlines (`/venues`)**: Venue coverage health, CCF-calibrated deadline countdowns, acceptance-rate tracking, release watches, and `.ics` export.
-7. **Academic Insights (`/insights`)**: Venue-by-year heatmaps, prolific author breakdowns, and interactive co-authorship graphs.
-
-</details>
+| **Official CLI Accounts (Zero Key)** | Google Antigravity (`agy`), OpenAI Codex (`codex`), Gemini CLI (`gemini`), Claude Code (`claude`) | Reuses your local official CLI session in an isolated directory; credentials are never written to openFOLIO config files |
+| **API Keys &amp; Local Offline** | DeepSeek, Google Gemini, OpenAI-compatible APIs, and local **Ollama** (live tag discovery + custom model input) | API keys are stored exclusively in **macOS Keychain** or **Windows Credential Manager**—never persisted in plaintext |
+| **Offline / No-AI Mode** | Built-in 6-field catalog &amp; local rules | Full library, PDF reading, highlights, notes, deadlines, and exports work with zero AI configured |
 
 ---
 
 ## 60-Second Quick Start
 
-### 1. Download Desktop Installer
+### 1. Download Desktop Installer &amp; Verify SHA-256
 
-Download the official release for your platform from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) and verify its `SHA-256` checksum:
+Get the official installer from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) and verify its digest against `SHA256SUMS.txt`:
 
-- **macOS 13+ (Apple Silicon)**: Open `openFOLIO_0.7.0_arm64.dmg`, drag **openFOLIO** to `Applications`, and launch.
-- **Windows 10 / 11 (x64)**: Run the NSIS installer `openFOLIO-0.7.0-windows-x86_64-setup.exe` (uses the system **WebView2 Runtime**; if absent, the bootstrapper may fetch WebView2 online).
+- **macOS 13+ (Apple Silicon)**: Open `openFOLIO_<version>_arm64.dmg`, drag **openFOLIO** into `Applications`, and launch.
+- **Windows 10 / 11 (x64)**: Run `openFOLIO-<version>-windows-x86_64-setup.exe` (uses the system **WebView2 Runtime**; if absent, the bootstrapper may fetch WebView2 online).
 
 > [!NOTE]
-> **First-launch OS prompts on unsigned / preview builds**: Until full notarization and Authenticode signing are active on a release tag, macOS Gatekeeper or Windows SmartScreen may warn about an unidentified developer. Verify the release tag and `SHA-256` checksum from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) first—on macOS, allow openFOLIO via **System Settings → Privacy & Security → Open Anyway**; on Windows, select **More info → Run anyway** only if you trust the verified release artifact. Never disable system-wide security protections.
+> **First-launch OS prompts on community / unsigned builds**: Until full notarization and Authenticode signing are enabled on a release tag, macOS Gatekeeper or Windows SmartScreen may warn about an unidentified developer. Always verify the release tag and `SHA-256` checksum from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) first—on macOS, allow openFOLIO via **System Settings → Privacy &amp; Security → Open Anyway**; on Windows, select **More info → Run anyway** only for a verified release. Never disable system-wide security protections.
 
-### 2. Configure in 3 Steps
+### 2. Initialize in 3 Guided Steps
 
-1. **Enter your research topic** (e.g., *Multimodal Computer Vision, Climate Modeling, Biomedical Imaging*).
-2. **Choose your AI mode**—pick a detected local CLI account (`agy` / `codex` / `gemini` / `claude`), configure an API key / local Ollama, or skip AI to run completely offline.
-3. **Confirm tracked venues**—choose from the verified venue suggestions and jump straight into your daily triage queue.
+1. **Describe your research focus** in English, Chinese, or both.
+2. **Pick your AI setup**—reuse an authorized local CLI account, save a Keychain-hosted API key / local Ollama model, or skip AI entirely.
+3. **Confirm verified venues**—optionally replace the balanced 6-field starter catalog in one click and enter your daily triage stream.
+
+### 3. In-App One-Click Updates
+
+When a new release is available, a quiet capsule appears at the bottom of the sidebar—no disruptive popups. Opening the **Update Sheet** shows bilingual formatted release notes, real-time download speed &amp; progress, and an independent **SHA-256 verification** check performed by both the Tauri shell and local engine before launching the installer. Your local library, notes, and OS Keychain credentials remain intact.
 
 ---
 
-## Architecture & Privacy Boundary
+## Architecture &amp; Privacy Boundary
 
-openFOLIO runs as a native **Tauri 2** desktop shell that supervises an ephemeral **Node 24 LTS + Next.js** engine bound strictly to a random `127.0.0.1` loopback port with a per-launch 256-bit session token (`HttpOnly` same-origin exchange).
+openFOLIO runs as a native **Tauri 2** desktop shell supervising an ephemeral **Node 24 LTS + Next.js** engine bound strictly to a random `127.0.0.1` loopback port with a per-launch 256-bit session token (`HttpOnly` same-origin exchange).
 
 ```mermaid
 flowchart LR
@@ -164,30 +153,30 @@ flowchart LR
   Keychain["OS Keychain / Credential Manager"]
   Engine["Local Engine (Node 24 + Next.js on 127.0.0.1)"]
   DB["SQLite (app.db) + Local PDFs + Encrypted .folio"]
-  AI["Dual-Mode AI (Official CLI / API / Local Ollama)"]
+  AI["Fast / Deep 8-Channel AI (Official CLI / API / Ollama)"]
   Meta["Public Metadata APIs (OpenAlex / Crossref / OpenReview)"]
 
   Shell -->|"stdin/stdout pipe + 256-bit session token"| Engine
-  Shell <-->|"API keys & backup key"| Keychain
+  Shell <-->|"API keys &amp; backup key"| Keychain
   Engine <-->|"Local-only read/write"| DB
   Engine -.->|"On-demand prompts"| AI
-  Engine -.->|"On-demand metadata & venue checks"| Meta
+  Engine -.->|"On-demand metadata &amp; venue checks"| Meta
 ```
 
-### Honest Privacy & Network Boundary
+### Honest Privacy &amp; Zero-Telemetry Boundary
 
-We do not claim "magical zero-network AI." Here is the exact boundary between what stays on your machine and what leaves it when you trigger online features:
+We never collect analytics, device IDs, or usage telemetry, and we never claim "zero-network cloud AI." Every network boundary is explicit and opt-in:
 
-| Data / Action | Where It Lives / Goes | Default Behavior |
+| Data / Feature | Where It Lives / Goes | Default Behavior |
 | :--- | :--- | :--- |
-| **Library DB, PDFs, Highlights, Notes** | Strictly on local disk (`~/Library/Application Support/openFOLIO` on macOS, `%APPDATA%\openFOLIO` on Windows) | Local-only; never uploaded to openFOLIO servers (there are none) |
-| **API Keys &amp; Backup Keys** | OS Keychain (macOS) / Credential Manager (Windows) | Never written to disk in plaintext |
-| **Encrypted `.folio` Backups** | User-selected local folder or cloud-sync folder (iCloud Drive / OneDrive / Google Drive) | Opt-in; verified via checksum + `SQLite integrity_check` before atomic restore |
-| **Venue Radar, Search &amp; Deadlines** | Queries public OpenAlex, Crossref, OpenReview, or official conference feeds | On-demand / user-configured sync; sends venue IDs, ISSNs, or search queries |
-| **Cloud AI Models / Official CLIs** | Sends the selected prompt, abstract, or PDF excerpt to the provider you chose | Opt-in; use local **Ollama** or No-AI mode to keep prompts 100% local |
-| **Update Checks &amp; Downloads Watcher** | Checks read public GitHub release metadata. Starting an update fetches the package and `SHA256SUMS.txt`. The watcher reads local PDFs. | Both **manual / off by default** on new desktop libraries |
+| **SQLite DB, PDFs, Highlights, Notes, Memory** | Strictly local disk (`~/Library/Application Support/openFOLIO` on macOS, `%APPDATA%\openFOLIO` on Windows) | Local-only; openFOLIO operates zero cloud servers |
+| **API Keys &amp; Backup Master Keys** | macOS Keychain / Windows Credential Manager | Never written to disk in plaintext |
+| **Encrypted `.folio` Backups &amp; Lossless Migration** | User-selected local folder or cloud-sync folder (iCloud Drive / OneDrive / Google Drive) | Opt-in; SHA-256 + `SQLite integrity_check` verified before atomic switch with one-click rollback |
+| **Venue Radar, Search &amp; Deadlines** | Public OpenAlex, Crossref, OpenReview, or official conference feeds | On-demand / user-configured sync; sends only venue IDs, ISSNs, or queries—never bypasses paywalls |
+| **Cloud AI / Official CLIs / Local Ollama** | Sends the selected prompt, abstract, or PDF excerpt to the provider you chose | Opt-in; choose local **Ollama** or No-AI mode to keep prompts 100% local |
+| **Update Checks &amp; Downloads Watcher** | Reads public GitHub Release metadata &amp; `SHA256SUMS.txt` when triggered; watcher inspects only local PDFs | Both **manual / off by default** on new desktop libraries |
 
-For full IPC contracts, process supervision, and atomic backup rollback procedures, see [FULL-DESKTOP-ARCHITECTURE.md](desktop/docs/FULL-DESKTOP-ARCHITECTURE.md) and [IPC-CONTRACT.md](desktop/docs/IPC-CONTRACT.md).
+For full IPC contracts, process supervision, and atomic backup rollback details, see [FULL-DESKTOP-ARCHITECTURE.md](desktop/docs/FULL-DESKTOP-ARCHITECTURE.md) and [IPC-CONTRACT.md](desktop/docs/IPC-CONTRACT.md). Browser extension setup lives in [extensions/folio-connector/README.md](extensions/folio-connector/README.md).
 
 ---
 
@@ -196,11 +185,12 @@ For full IPC contracts, process supervision, and atomic backup rollback procedur
 Prerequisites: **Node.js 24 LTS (Krypton)**, **npm**, and (for desktop packaging) **Rust stable** plus platform WebView/Tauri 2 build tools.
 
 ```bash
-# 1. Install dependencies and start the local dev server (127.0.0.1:13210 only)
+# 1. Install dependencies and start local dev server (127.0.0.1:13210 only)
 npm ci
 npm run dev
 
-# 2. Run typecheck, zero-warning lint, and unit tests
+# 2. Verify neutrality guard, typecheck, zero-warning lint, and unit tests
+npm run check:neutral
 npm run typecheck
 npm run lint
 npm test
@@ -232,16 +222,16 @@ cargo test --release --locked
 cargo clippy --release --all-targets --locked -- -D warnings
 ```
 
-See [RELEASE-SIGNING.md](desktop/docs/RELEASE-SIGNING.md) for signing and verification details.
+See [RELEASE-SIGNING.md](desktop/docs/RELEASE-SIGNING.md) for signing and checksum verification details.
 
 </details>
 
 ---
 
-## Contributing, Security & License
+## Contributing, Security &amp; License
 
 - **Repository**: [DK-berry/openFOLIO](https://github.com/DK-berry/openFOLIO)
 - **Issues &amp; Feature Requests**: [GitHub Issues](https://github.com/DK-berry/openFOLIO/issues)
-- **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md) for PR guidelines, local synthetic-data rules, and icon pipeline steps.
+- **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md) for PR guidelines, synthetic-data standards, and icon asset pipelines.
 - **Security &amp; Vulnerability Disclosure**: See [SECURITY.md](SECURITY.md) for private reporting channels and data-handling policies.
 - **License**: Original openFOLIO source code and the **Signal Prism** brand assets are released under the [MIT License](LICENSE). Third-party components and upstream attributions are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

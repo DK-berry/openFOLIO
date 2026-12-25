@@ -89,6 +89,33 @@ import styles from "./library.module.css";
 const statusTabs = [["all", "全部"], ...readStatuses] as const;
 const VIEW_STORAGE_KEY = "folio-library-view";
 const VIEW_CHANGE_EVENT = "folio:library-view-change";
+const LIBRARY_STATE_KEY = "openfolio:library-state";
+
+type StoredLibraryState = {
+  collectionFilter?: string;
+  statusFilter?: string;
+  directionFilter?: string;
+  importanceFilter?: PaperImportance | "all";
+  yearFilter?: string;
+  pdfFilter?: PdfFilterValue;
+  sortField?: PaperSortField;
+  sortDir?: SortDirection;
+  query?: string;
+};
+
+function readStoredLibraryState(): StoredLibraryState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(LIBRARY_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object"
+      ? (parsed as StoredLibraryState)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 type LibraryViewMode = "compact" | "cards";
 
@@ -318,6 +345,84 @@ export function LibraryView() {
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
+  const restoredLibStateRef = useRef(false);
+
+  useEffect(() => {
+    const saved = readStoredLibraryState();
+    const frame = requestAnimationFrame(() => {
+      if (saved) {
+        if (typeof saved.collectionFilter === "string")
+          setCollectionFilter(saved.collectionFilter);
+        if (typeof saved.statusFilter === "string")
+          setStatusFilter(saved.statusFilter);
+        if (typeof saved.directionFilter === "string")
+          setDirectionFilter(saved.directionFilter);
+        if (
+          saved.importanceFilter === "all" ||
+          saved.importanceFilter === 1 ||
+          saved.importanceFilter === 2 ||
+          saved.importanceFilter === 3
+        )
+          setImportanceFilter(saved.importanceFilter);
+        if (typeof saved.yearFilter === "string")
+          setYearFilter(saved.yearFilter);
+        if (
+          saved.pdfFilter === "all" ||
+          saved.pdfFilter === "ready" ||
+          saved.pdfFilter === "none"
+        )
+          setPdfFilter(saved.pdfFilter);
+        if (
+          saved.sortField === "saved" ||
+          saved.sortField === "year" ||
+          saved.sortField === "importance" ||
+          saved.sortField === "title" ||
+          saved.sortField === "direction"
+        )
+          setSortField(saved.sortField);
+        if (saved.sortDir === "asc" || saved.sortDir === "desc")
+          setSortDir(saved.sortDir);
+        if (typeof saved.query === "string") {
+          setQuery(saved.query);
+          setSearch(saved.query.trim());
+        }
+      }
+      restoredLibStateRef.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    if (!restoredLibStateRef.current || typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        LIBRARY_STATE_KEY,
+        JSON.stringify({
+          collectionFilter,
+          statusFilter,
+          directionFilter,
+          importanceFilter,
+          yearFilter,
+          pdfFilter,
+          sortField,
+          sortDir,
+          query,
+        } satisfies StoredLibraryState),
+      );
+    } catch {
+      // Ignore storage quota restrictions
+    }
+  }, [
+    collectionFilter,
+    statusFilter,
+    directionFilter,
+    importanceFilter,
+    yearFilter,
+    pdfFilter,
+    sortField,
+    sortDir,
+    query,
+  ]);
   const [showImport, setShowImport] = useState(false);
   const [relatedPaper, setRelatedPaper] = useState<Paper | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -1430,13 +1535,13 @@ export function LibraryView() {
                                 aria-hidden="true"
                               />
                               <span className={styles.pdfLabelFull}>
-                                {pdfReady ? "已有 PDF" : "缺 PDF"}
+                                {pdfReady ? "已有 PDF" : "未下载"}
                               </span>
                               <span
                                 className={styles.pdfLabelCompact}
                                 aria-hidden="true"
                               >
-                                {pdfReady ? "PDF" : "缺"}
+                                {pdfReady ? "PDF" : "未下载"}
                               </span>
                             </span>
                           </div>
@@ -1463,15 +1568,30 @@ export function LibraryView() {
                                     paperId: entry.id,
                                   }),
                                 })
-                                  .then((res) => {
-                                    if (!res.ok) throw new Error();
+                                  .then(async (res) => {
+                                    if (!res.ok) {
+                                      const payload = (await res
+                                        .json()
+                                        .catch(() => null)) as {
+                                        error?: string;
+                                      } | null;
+                                      throw new Error(
+                                        payload?.error ||
+                                          "加入精读清单失败，请重试",
+                                      );
+                                    }
                                     window.dispatchEvent(
                                       new Event("folio:tasks-updated"),
                                     );
                                     toast("已加入精读清单");
                                   })
-                                  .catch(() =>
-                                    toast("加入精读清单失败，请重试", true),
+                                  .catch((err) =>
+                                    toast(
+                                      err instanceof Error && err.message
+                                        ? err.message
+                                        : "加入精读清单失败，请重试",
+                                      true,
+                                    ),
                                   );
                               }}
                               onCopy={() =>
@@ -1865,15 +1985,30 @@ export function LibraryView() {
                                   paperId: entry.id,
                                 }),
                               })
-                                .then((res) => {
-                                  if (!res.ok) throw new Error();
+                                .then(async (res) => {
+                                  if (!res.ok) {
+                                    const payload = (await res
+                                      .json()
+                                      .catch(() => null)) as {
+                                      error?: string;
+                                    } | null;
+                                    throw new Error(
+                                      payload?.error ||
+                                        "加入精读清单失败，请重试",
+                                    );
+                                  }
                                   window.dispatchEvent(
                                     new Event("folio:tasks-updated"),
                                   );
                                   toast("已加入精读清单");
                                 })
-                                .catch(() =>
-                                  toast("加入精读清单失败，请重试", true),
+                                .catch((err) =>
+                                  toast(
+                                    err instanceof Error && err.message
+                                      ? err.message
+                                      : "加入精读清单失败，请重试",
+                                    true,
+                                  ),
                                 );
                             }}
                             onCopy={() =>

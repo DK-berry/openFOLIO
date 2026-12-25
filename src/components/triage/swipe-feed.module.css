@@ -112,6 +112,7 @@
   justify-content: center;
   padding: 20px 74px 12px 24px;
   box-sizing: border-box;
+  overflow: hidden;
 }
 
 .spacer {
@@ -192,12 +193,22 @@
 .eyebrowRow {
   flex-shrink: 0;
   justify-content: space-between;
+  gap: 12px;
   padding-bottom: 9px;
   border-bottom: 1px solid var(--feed-divider);
   overflow: hidden;
 }
 
+.eyebrowLeft {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .eyebrowRight {
+  flex: 0 0 auto;
+  max-width: 46%;
+  gap: 6px;
   justify-content: flex-end;
   overflow: hidden;
 }
@@ -210,6 +221,12 @@
   white-space: nowrap;
   font-size: 12px;
   color: var(--muted);
+}
+
+.venueBadge {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .venueAbbr {
@@ -230,15 +247,21 @@
   background: var(--tint);
   color: var(--accent);
   font-weight: 550;
-  max-width: 190px;
+  max-width: 132px;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex-shrink: 1;
+  flex-shrink: 0;
 }
 
 .highMatch {
   color: var(--accent);
   font-weight: 650;
+}
+
+@container (max-width: 1080px) {
+  .directionPill:nth-of-type(n + 2) {
+    display: none;
+  }
 }
 
 @container (max-width: 900px) {
@@ -252,7 +275,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -683,6 +706,30 @@
   justify-content: center;
   gap: 10px;
   margin-top: 8px;
+}
+
+/* Compact rail on short desktop windows (e.g. 580px height) */
+@media (max-height: 680px) {
+  .slide {
+    padding-top: 12px;
+    padding-bottom: 8px;
+  }
+  .actionRail {
+    gap: 8px;
+  }
+  .railCircle {
+    width: 42px;
+    height: 42px;
+  }
+  .railLabel {
+    font-size: 10.5px;
+  }
+  .counterPill {
+    top: 8px;
+    right: 12px;
+    padding: 3px 9px;
+    font-size: 11px;
+  }
 }
 
 /* Responsive Tablet & Mobile */

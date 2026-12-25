@@ -137,12 +137,12 @@
 }
 
 .densityBar {
-  fill: light-dark(rgba(15, 23, 42, 0.032), rgba(255, 255, 255, 0.04));
+  fill: transparent;
   pointer-events: none;
 }
 
 .densityBarInteractive {
-  fill: light-dark(rgba(15, 23, 42, 0.036), rgba(255, 255, 255, 0.048));
+  fill: transparent;
   cursor: pointer;
   transition: fill 0.14s ease;
 }

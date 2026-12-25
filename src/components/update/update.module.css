@@ -177,7 +177,6 @@
   font-size: 13px;
   line-height: 1.6;
   color: var(--ink);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 200px;
   overflow-y: auto;

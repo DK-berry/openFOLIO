@@ -29,17 +29,19 @@ export function formatHttpErrorMessage(status: number, json?: unknown): string {
   if (json !== undefined) {
     const parsed = apiError.safeParse(json);
     if (parsed.success) return parsed.data.error.message;
-    if (
-      json &&
-      typeof json === "object" &&
-      "error" in json &&
-      json.error &&
-      typeof json.error === "object" &&
-      "message" in json.error &&
-      typeof json.error.message === "string" &&
-      json.error.message.trim()
-    ) {
-      return json.error.message.trim();
+    if (json && typeof json === "object" && "error" in json) {
+      if (typeof json.error === "string" && json.error.trim()) {
+        return json.error.trim();
+      }
+      if (
+        json.error &&
+        typeof json.error === "object" &&
+        "message" in json.error &&
+        typeof json.error.message === "string" &&
+        json.error.message.trim()
+      ) {
+        return json.error.message.trim();
+      }
     }
   }
   if (status >= 500) {

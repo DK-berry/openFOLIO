@@ -61,7 +61,7 @@ export const CHANNEL_META: Record<
   openai_api: {
     label: "OpenAI 兼容 API",
     group: "api",
-    supportsEffort: false,
+    supportsEffort: true,
     apiProviderId: "openai",
   },
   ollama: {
@@ -102,10 +102,16 @@ export function formatEndpointLabel(ref: ModelEndpointRef): string {
   return `${meta.label} · ${modelText}`;
 }
 
+export type OllamaTagsState = {
+  reachable: boolean;
+  models: readonly string[];
+};
+
 export function describeEndpointReadiness(
   ref: ModelEndpointRef,
   desktop?: DesktopSnapshot | { desktop: false },
   models?: z.infer<typeof stewardModelsResponse>,
+  ollamaStatus?: OllamaTagsState,
 ): { ready: boolean; text: string } {
   const meta = CHANNEL_META[ref.channel];
   if (meta.group === "account") {
@@ -118,7 +124,22 @@ export function describeEndpointReadiness(
     return { ready: true, text: "已就绪 · 官方账号免密钥通道" };
   }
   if (ref.channel === "ollama") {
-    return { ready: true, text: "本机免费离线 · 127.0.0.1:11434" };
+    if (!ollamaStatus) {
+      return { ready: false, text: "正在检测本机 Ollama…" };
+    }
+    if (!ollamaStatus.reachable) {
+      return {
+        ready: false,
+        text: "本机 Ollama 未启动（127.0.0.1:11434）",
+      };
+    }
+    return {
+      ready: true,
+      text:
+        ollamaStatus.models.length > 0
+          ? `已连接本机 Ollama（${ollamaStatus.models.length} 个模型）`
+          : "已连接本机 Ollama（请先拉取本地模型）",
+    };
   }
   const provider = models?.providers.find((p) => p.id === meta.apiProviderId);
   if (!provider) return { ready: false, text: "正在读取凭据状态…" };

@@ -305,36 +305,16 @@
   padding: 2px 7px;
   border-radius: 6px;
   background: var(--fill);
-  color: var(--ink);
+  color: var(--muted);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-.catBadge[data-cat="direction"] {
-  background: var(--tint);
-  color: var(--accent);
-}
-
-.catBadge[data-cat="method"] {
-  background: var(--emerald-tint);
-  color: var(--emerald);
-}
-
 .catBadge[data-cat="dislike"] {
   background: var(--amber-tint);
   color: var(--amber);
-}
-
-.catBadge[data-cat="venue"] {
-  background: var(--indigo-tint);
-  color: var(--indigo);
-}
-
-.catBadge[data-cat="reading_style"] {
-  background: var(--sky-tint);
-  color: var(--sky);
 }
 
 .memoryContent {

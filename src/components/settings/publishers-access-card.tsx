@@ -2,11 +2,19 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { ArrowUpRight, Check, Copy, FileDown, RotateCcw } from "lucide-react";
+import {
+  ArrowUpRight,
+  Check,
+  Copy,
+  FileDown,
+  KeyRound,
+  RotateCcw,
+} from "lucide-react";
 import useSWR from "swr";
 import { z } from "zod";
 import { request } from "@/components/api";
 import { useToast } from "@/components/ui/feedback";
+import { useDesktop } from "./desktop";
 import styles from "./settings-cards.module.css";
 
 const downloadsPath = "/api/publishers/downloads";
@@ -38,6 +46,33 @@ type DownloadsAction =
 
 export function PublishersAccessCard() {
   const toast = useToast();
+  const desktop = useDesktop().data;
+  const isDesktop = Boolean(desktop?.desktop);
+  const [pairCode, setPairCode] = useState("");
+  const [pairBusy, setPairBusy] = useState(false);
+
+  async function fetchPairCode() {
+    if (pairBusy) return;
+    setPairBusy(true);
+    try {
+      const res = await fetch("/api/desktop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "pair" }),
+      });
+      const reply = (await res.json()) as { ok?: boolean; code?: string };
+      if (reply.ok && reply.code) {
+        setPairCode(reply.code);
+        toast("已生成本次 Connector 配对码");
+      } else {
+        toast("生成配对码失败，请重试", true);
+      }
+    } catch {
+      toast("生成配对码失败，请重试", true);
+    } finally {
+      setPairBusy(false);
+    }
+  }
   const {
     data: connector,
     error: connectorError,
@@ -104,7 +139,7 @@ export function PublishersAccessCard() {
       <div className={styles.sectionLead}>
         <h2 id="pdf-access-title">
           <FileDown aria-hidden="true" />
-          PDF 获取与 Edge 插件
+          PDF 获取与浏览器插件
         </h2>
       </div>
 
@@ -156,7 +191,25 @@ export function PublishersAccessCard() {
               </span>
             </button>
           )}
+          {isDesktop && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={pairBusy}
+              data-connector-pair-btn="true"
+              onClick={() => void fetchPairCode()}
+            >
+              <KeyRound size={14} aria-hidden="true" />
+              {pairBusy ? "获取中…" : "获取配对码"}
+            </button>
+          )}
         </div>
+        {pairCode && (
+          <div className={styles.testFeedback} data-ok="true" role="status">
+            <span>本次配对码：</span>
+            <code>{pairCode}</code>
+          </div>
+        )}
         <p className="muted">
           在日常已登录机构账号的浏览器里打开 ScienceDirect、Springer、IEEE 或
           ACM 的论文，点右上角 openFOLIO Connector 图标即可一键入库精读。

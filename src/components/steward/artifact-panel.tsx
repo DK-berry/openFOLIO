@@ -202,7 +202,7 @@ export function ArtifactPanel({
             </button>
             <button
               type="button"
-              className="icon"
+              className={`icon ${styles.artifactExpandBtn}`}
               aria-label={expanded ? "还原侧边阅读" : "居中放大阅读"}
               title={expanded ? "还原侧边阅读" : "居中放大阅读"}
               onClick={() => setExpanded((prev) => !prev)}
@@ -228,31 +228,37 @@ export function ArtifactPanel({
           <button
             type="button"
             className={styles.artifactToolBtn}
+            title="复制 Markdown"
+            aria-label="复制 Markdown"
             data-artifact-copy="true"
             onClick={() => void handleCopy()}
           >
             {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-            <span>{copied ? "已复制" : "复制 Markdown"}</span>
+            <span>{copied ? "已复制" : "复制"}</span>
           </button>
 
           <a
             href={`/api/steward/artifacts/${encodeURIComponent(artifact.id)}/export?format=md`}
             download={`${artifact.title.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60)}.md`}
             className={styles.artifactToolBtn}
+            title="导出 Markdown (.md)"
+            aria-label="导出 .md"
             data-artifact-export-md="true"
           >
             <Download aria-hidden="true" />
-            <span>导出 .md</span>
+            <span>.md</span>
           </a>
 
           <a
             href={`/api/steward/artifacts/${encodeURIComponent(artifact.id)}/export?format=csv`}
             download={`${artifact.title.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60)}.csv`}
             className={styles.artifactToolBtn}
+            title="导出表格 (.csv)"
+            aria-label="导出 .csv"
             data-artifact-export-csv="true"
           >
             <Table2 aria-hidden="true" />
-            <span>导出 .csv</span>
+            <span>.csv</span>
           </a>
 
           <div ref={popoverRef} className={styles.saveNotePopoverWrap}>
@@ -260,11 +266,13 @@ export function ArtifactPanel({
               type="button"
               className={styles.artifactToolBtn}
               aria-expanded={savePopoverOpen}
+              title="存入论文精读笔记"
+              aria-label="存入论文笔记"
               data-artifact-save-note-btn="true"
               onClick={() => setSavePopoverOpen((prev) => !prev)}
             >
               <BookmarkPlus aria-hidden="true" />
-              <span>存入论文笔记</span>
+              <span>存笔记</span>
             </button>
 
             {savePopoverOpen && (
@@ -333,6 +341,8 @@ export function ArtifactPanel({
             <button
               type="button"
               className={`${styles.artifactToolBtn} ${styles.artifactToolBtnPrimary} ml-auto`}
+              title="围绕此产物追问"
+              aria-label="围绕此产物追问"
               data-artifact-ask-btn="true"
               onClick={() => {
                 onAskArtifact(artifact);
@@ -340,7 +350,7 @@ export function ArtifactPanel({
               }}
             >
               <MessageSquare aria-hidden="true" />
-              <span>围绕此产物追问</span>
+              <span>追问</span>
             </button>
           )}
         </div>

@@ -33,6 +33,8 @@ export const tasksPayloadSchema = z.object({
 export type DeadlineReminder = z.infer<typeof deadlineReminderSchema>;
 
 const okSchema = z.object({ ok: z.boolean() });
+const deletedSchema = z.object({ deleted: z.number().int().nonnegative() });
+const safeHttpUrl = z.httpUrl();
 
 function daysUntil(dateIso: string): number {
   const ts = Date.parse(dateIso);
@@ -62,6 +64,22 @@ export function TaskList({
 
   const readingTasks = tasks.filter((t) => t.kind === "reading");
   const customTasks = tasks.filter((t) => t.kind === "custom");
+  const completedCount = tasks.filter((t) => t.status === "done").length;
+
+  async function clearCompletedTasks() {
+    if (busyId || completedCount === 0) return;
+    setBusyId("clear-completed");
+    try {
+      const res = await request("/api/tasks?completed=1", deletedSchema, "DELETE");
+      await onMutate();
+      window.dispatchEvent(new Event("folio:tasks-updated"));
+      toast(`已清理 ${res.deleted} 条已完成待办`);
+    } catch {
+      toast("清理已完成待办失败，请重试", true);
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function handleAddTask() {
     const trimmed = title.trim();
@@ -171,7 +189,7 @@ export function TaskList({
             aria-label="添加科研待办"
             className={styles.addInput}
             maxLength={300}
-            placeholder="添加待办，例如：复现基线实验消融表…"
+            placeholder="添加待办，例如：精读引言并整理方法对比笔记…"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
           />
@@ -185,7 +203,7 @@ export function TaskList({
             添加
           </button>
         </div>
-        <div className={styles.addBottomRow}>
+          <div className={styles.addBottomRow}>
           <label className="flex items-center gap-1.5 text-[11px] muted">
             <span>截止日期（可选）</span>
             <input
@@ -196,6 +214,17 @@ export function TaskList({
               onChange={(event) => setDueDate(event.target.value)}
             />
           </label>
+          {completedCount > 0 && (
+            <button
+              type="button"
+              className="chip-toggle"
+              disabled={busyId === "clear-completed"}
+              data-tasks-clear-completed="true"
+              onClick={() => void clearCompletedTasks()}
+            >
+              清理已完成 ({completedCount})
+            </button>
+          )}
         </div>
       </form>
 
@@ -244,6 +273,23 @@ export function TaskList({
                       type="button"
                       className={`${styles.taskTitle} ${styles.taskTitleLink}`}
                       onClick={() => onNavigate(`/reader/${item.paperId}`)}
+                    >
+                      {item.title}
+                    </button>
+                  ) : item.sourceUrl && safeHttpUrl.safeParse(item.sourceUrl).success ? (
+                    <a
+                      href={safeHttpUrl.parse(item.sourceUrl)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`${styles.taskTitle} ${styles.taskTitleLink}`}
+                    >
+                      {item.title}
+                    </a>
+                  ) : item.radarItemId ? (
+                    <button
+                      type="button"
+                      className={`${styles.taskTitle} ${styles.taskTitleLink}`}
+                      onClick={() => onNavigate("/triage")}
                     >
                       {item.title}
                     </button>

@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSWRConfig } from "swr";
 import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CircleAlert,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -15,7 +17,8 @@ import {
 } from "../brand/openfolio-mark";
 import { type Venue, venueList } from "@/shared";
 import type { Selection } from "@/server/desktop/runtime";
-import { useResource } from "../api";
+import { request, useResource } from "../api";
+import { stewardModelsResponse } from "../steward/chat-contract";
 import { useDesktop } from "../settings/desktop";
 import {
   DesktopAiPanel,
@@ -50,66 +53,163 @@ export function OnboardingModal({
   initialTopic?: string;
 }) {
   const toast = useToast();
+  const { mutate: mutateGlobal } = useSWRConfig();
   const desktopRes = useDesktop();
   const venuesRes = useResource("/api/venues", venueList);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [topic, setTopic] = useState(initialTopic);
   const [savingStep2, setSavingStep2] = useState(false);
+  const [step2Error, setStep2Error] = useState<string | null>(null);
   const [savingStep3, setSavingStep3] = useState(false);
+  const [replaceStarterVenues, setReplaceStarterVenues] = useState(true);
   const draftRef = useRef<DesktopAiSelectionDraft | null>(null);
   const rec = useVenueRecommend();
+
+  const isColdStart = desktopRes.data?.onboardingCompleted === false;
+
+  const markOnboardingDone = useCallback(async () => {
+    try {
+      await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onboardingCompleted: true }),
+      });
+      await Promise.all([
+        mutateGlobal("/api/profile"),
+        desktopRes.mutate(),
+      ]);
+    } catch {
+      // Non-fatal: modal still closes cleanly.
+    }
+  }, [desktopRes, mutateGlobal]);
+
+  const dismissOnboarding = useCallback(() => {
+    rec.cancel();
+    if (isColdStart) {
+      void markOnboardingDone();
+    }
+    onClose();
+  }, [isColdStart, markOnboardingDone, onClose, rec]);
 
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.stopImmediatePropagation();
+        dismissOnboarding();
+      }
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, dismissOnboarding]);
 
   if (!open || !desktopRes.data?.desktop) return null;
   const desktop = desktopRes.data;
 
   async function saveDraftAndRunMatch(useCatalogOnly: boolean) {
+    setStep2Error(null);
     if (!useCatalogOnly && draftRef.current) {
       const draft = draftRef.current;
-      let nextSelection: Selection | null = null;
-      if (draft.tab === "account") {
-        const installed = desktop.accounts.find(
-          (a) => a.id === draft.accountMode,
-        )?.installed;
-        if (installed) {
-          nextSelection = {
-            mode: draft.accountMode,
-            model: draft.accountModel.trim(),
-            effort: draft.accountEffort,
+      setSavingStep2(true);
+      try {
+        if (draft.tab === "account") {
+          const installed = desktop.accounts.find(
+            (a) => a.id === draft.accountMode,
+          )?.installed;
+          if (installed) {
+            const nextSelection: Selection = {
+              mode: draft.accountMode,
+              model: draft.accountModel.trim(),
+              effort: draft.accountEffort,
+            };
+            const res = await fetch("/api/desktop", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "save", selection: nextSelection }),
+            });
+            if (!res.ok) throw new Error("保存官方账号模式失败，请检查授权后重试。");
+            await Promise.all([
+              desktopRes.mutate(),
+              mutateGlobal("/api/models/routing"),
+              mutateGlobal("/api/models"),
+            ]);
+          }
+        } else if (draft.apiPreset === "ollama") {
+          const nextSelection: Selection = {
+            mode: "ollama",
+            model: draft.ollamaModel.trim() || "llama3.2",
+            effort: "low",
           };
-        }
-      } else if (draft.apiPreset === "ollama") {
-        nextSelection = {
-          mode: "ollama",
-          model: draft.ollamaModel.trim() || "llama3.2",
-          effort: "low",
-        };
-      } else {
-        nextSelection = { mode: "api", model: "", effort: "low" };
-      }
-
-      if (nextSelection) {
-        setSavingStep2(true);
-        try {
-          await fetch("/api/desktop", {
+          const res = await fetch("/api/desktop", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "save", selection: nextSelection }),
           });
-          await desktopRes.mutate();
-        } catch {
-          // Proceed with current runtime configuration even if save fails.
-        } finally {
-          setSavingStep2(false);
+          if (!res.ok) throw new Error("保存本地 Ollama 配置失败，请重试。");
+          await Promise.all([
+            desktopRes.mutate(),
+            mutateGlobal("/api/models/routing"),
+            mutateGlobal("/api/models"),
+          ]);
+        } else {
+          // API mode: commit credentials + active chat/reader models BEFORE switching desktop selection
+          if (draft.apiKey.trim() || draft.apiDirty) {
+            const updated = await request(
+              "/api/models",
+              stewardModelsResponse,
+              "PUT",
+              {
+                providerUpdate: {
+                  id: draft.apiPreset,
+                  ...(draft.apiKey.trim()
+                    ? { apiKey: draft.apiKey.trim() }
+                    : {}),
+                  ...(draft.apiBaseUrl.trim()
+                    ? { baseUrl: draft.apiBaseUrl.trim() }
+                    : {}),
+                  ...(draft.apiModel.trim()
+                    ? { model: draft.apiModel.trim() }
+                    : {}),
+                },
+                activeChatProvider: draft.apiPreset,
+                activeChatModel: draft.apiModel.trim() || undefined,
+                activeReaderProvider: draft.apiPreset,
+                activeReaderModel: draft.apiModel.trim() || undefined,
+              },
+            );
+            if (updated.plaintextDevWarning) {
+              toast("开发模式提示：当前非桌面钥匙串环境，密钥保存在本地开发目录");
+            }
+          }
+          if (draft.apiKey.trim() || draft.apiHasKey || draft.apiDirty) {
+            const nextSelection: Selection = {
+              mode: "api",
+              model: "",
+              effort: "low",
+            };
+            const res = await fetch("/api/desktop", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "save", selection: nextSelection }),
+            });
+            if (!res.ok) throw new Error("启用 API 模型模式失败，请重试。");
+          }
+          await Promise.all([
+            mutateGlobal("/api/models"),
+            mutateGlobal("/api/models/routing"),
+            desktopRes.mutate(),
+          ]);
         }
+      } catch (error) {
+        setStep2Error(
+          error instanceof Error
+            ? error.message
+            : "保存模型配置失败，请检查密钥与接口地址后重试。",
+        );
+        setSavingStep2(false);
+        return;
+      } finally {
+        setSavingStep2(false);
       }
     }
 
@@ -121,7 +221,11 @@ export function OnboardingModal({
     setSavingStep3(true);
     try {
       const existing: Venue[] = venuesRes.data ?? [];
-      const result = await saveTrackedVenues(rec.rows, existing);
+      const shouldReplace =
+        isColdStart && replaceStarterVenues && selectedCount > 0;
+      const result = await saveTrackedVenues(rec.rows, existing, {
+        replaceStarterVenues: shouldReplace,
+      });
       if (result.invalidIssn) {
         rec.setStatus({
           tone: "error",
@@ -129,6 +233,7 @@ export function OnboardingModal({
         });
         return;
       }
+      await markOnboardingDone();
       await venuesRes.mutate();
       toast(`已开启追踪 ${result.count} 个刊会`);
       onCompleted?.(result.count);
@@ -170,10 +275,7 @@ export function OnboardingModal({
               type="button"
               className="secondary"
               style={{ height: 30, padding: "0 10px", fontSize: 12 }}
-              onClick={() => {
-                rec.cancel();
-                onClose();
-              }}
+              onClick={dismissOnboarding}
             >
               <X size={13} aria-hidden="true" />
               稍后配置
@@ -255,9 +357,20 @@ export function OnboardingModal({
             <div className={styles.stepIntro}>
               <h2 className={styles.stepTitle}>第 2 步：连接大模型（可选）</h2>
               <p className={styles.stepSubtitle}>
-                可直接使用本机已授权的 Google Antigravity 或 OpenAI 账号，也支持系统钥匙串托管的 API 密钥与本地 Ollama。
+                支持 Google Antigravity、OpenAI Codex、Gemini CLI、Claude CLI 官方账号，以及系统钥匙串托管的 API 密钥与本地 Ollama；完成后可在设置中自由混搭快速 / 深度模型。
               </p>
             </div>
+
+            {step2Error && (
+              <div
+                className={styles.stepErrorBanner}
+                role="alert"
+                data-onboarding-step2-error="true"
+              >
+                <CircleAlert size={15} aria-hidden="true" />
+                <span>{step2Error}</span>
+              </div>
+            )}
 
             <DesktopAiPanel
               desktop={desktop}
@@ -284,19 +397,40 @@ export function OnboardingModal({
                 progress={rec.progress}
                 elapsedMs={rec.liveElapsedMs}
                 busy={rec.busy}
+                failed={rec.status?.tone === "error"}
               />
             )}
 
             {rec.status && <RecommendStatusNotice status={rec.status} />}
 
             {rec.rows.length > 0 && (
-              <VenueCandidateList
-                rows={rec.rows}
-                onPatch={rec.patchRow}
-                onBulkSelect={rec.bulkSelect}
-                variant="modal"
-                verificationMs={rec.progress?.verificationMs}
-              />
+              <>
+                <VenueCandidateList
+                  rows={rec.rows}
+                  onPatch={rec.patchRow}
+                  onBulkSelect={rec.bulkSelect}
+                  variant="modal"
+                  verificationMs={rec.progress?.verificationMs}
+                />
+                {isColdStart && (
+                  <label
+                    className={styles.replaceStarterOption}
+                    data-replace-starter-wrap="true"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={replaceStarterVenues}
+                      data-replace-starter-venues="true"
+                      onChange={(e) =>
+                        setReplaceStarterVenues(e.target.checked)
+                      }
+                    />
+                    <span>
+                      仅追踪以上所选刊会（自动停用冷启动默认示例刊会）
+                    </span>
+                  </label>
+                )}
+              </>
             )}
           </div>
         )}
@@ -308,7 +442,7 @@ export function OnboardingModal({
               <button
                 type="button"
                 className="secondary"
-                onClick={onClose}
+                onClick={dismissOnboarding}
               >
                 跳过引导
               </button>

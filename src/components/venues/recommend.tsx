@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Compass, Sparkles, X } from "lucide-react";
+import { ChevronDown, Compass, Sparkles, X } from "lucide-react";
 import { type Venue } from "@/shared";
 import { useDesktop } from "../settings/desktop";
 import {
@@ -27,9 +27,12 @@ export function Recommend({
   const { data } = useDesktop();
   const [topic, setTopic] = useState("");
   const [saving, setSaving] = useState(false);
+  const [expanded, setExpanded] = useState(() => venues.length === 0);
   const rec = useVenueRecommend();
 
   if (!data?.desktop) return null;
+
+  const isOpen = expanded || venues.length === 0 || rec.busy || rec.rows.length > 0;
 
   async function apply() {
     setSaving(true);
@@ -77,19 +80,41 @@ export function Recommend({
             <Link href="/settings#models">配置大模型与系统代理</Link>
           </p>
         </div>
-        {onOpenOnboarding && (
-          <button
-            type="button"
-            className="secondary"
-            onClick={onOpenOnboarding}
-          >
-            <Compass size={14} aria-hidden="true" />
-            3 步引导向导
-          </button>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {venues.length > 0 && !rec.busy && rec.rows.length === 0 && (
+            <button
+              type="button"
+              className="secondary"
+              aria-expanded={isOpen}
+              onClick={() => setExpanded((prev) => !prev)}
+            >
+              <ChevronDown
+                size={14}
+                style={{
+                  transform: isOpen ? "rotate(180deg)" : undefined,
+                  transition: "transform 0.16s ease",
+                }}
+                aria-hidden="true"
+              />
+              {isOpen ? "收起" : "展开推荐"}
+            </button>
+          )}
+          {onOpenOnboarding && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={onOpenOnboarding}
+            >
+              <Compass size={14} aria-hidden="true" />
+              3 步快速引导
+            </button>
+          )}
+        </div>
       </div>
 
-      <form
+      {isOpen && (
+        <>
+          <form
         className={styles.formRow}
         onSubmit={(e) => {
           e.preventDefault();
@@ -143,6 +168,7 @@ export function Recommend({
           progress={rec.progress}
           elapsedMs={rec.liveElapsedMs}
           busy={rec.busy}
+          failed={rec.status?.tone === "error"}
         />
       )}
 
@@ -170,6 +196,8 @@ export function Recommend({
               {saving ? "保存中…" : `追踪选中的 ${selected} 个刊会`}
             </button>
           </div>
+        </>
+      )}
         </>
       )}
     </section>

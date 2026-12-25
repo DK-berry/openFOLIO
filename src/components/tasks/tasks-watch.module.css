@@ -55,7 +55,7 @@
   position: fixed;
   top: 56px;
   right: 16px;
-  width: min(380px, 92vw);
+  width: min(380px, calc(100vw - 24px));
   max-height: min(500px, calc(100dvh - 76px));
   border-radius: 16px;
   border: 1px solid var(--line);
@@ -331,19 +331,28 @@
 
 .ruleMeta {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.ruleMeta > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ruleFootActions {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .ruleScheduleBox {

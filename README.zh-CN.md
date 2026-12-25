@@ -23,16 +23,16 @@
 
 <p>
   <a href="#为什么选择-openfolio">为什么选择 openFOLIO</a> ·
-  <a href="#核心功能">核心功能</a> ·
+  <a href="#旗舰界面一览">界面一览</a> ·
+  <a href="#核心能力矩阵">核心能力</a> ·
   <a href="#60-秒快速上手">快速上手</a> ·
-  <a href="#架构与隐私边界">架构与隐私</a> ·
-  <a href="#本地开发与源码构建">源码构建</a> ·
-  <a href="https://github.com/DK-berry/openFOLIO/releases">发行版下载</a>
+  <a href="#架构与零遥测隐私承诺">架构与隐私</a> ·
+  <a href="#本地开发与源码构建">源码构建</a>
 </p>
 
 <br />
 
-<img src="docs/screenshots/hero-triage.png" alt="openFOLIO 沉浸式待审阅工作区与折光棱镜侧栏" width="100%" />
+<img src="docs/screenshots/hero-steward-workbench.png" alt="openFOLIO 自主科研工作台：实时步骤清单、可折叠工具胶囊与停靠式 5 列研究产物对比画布" width="100%" />
 
 </div>
 
@@ -40,123 +40,112 @@
 
 ## 为什么选择 openFOLIO？
 
-每周追踪新论文往往意味着在期刊目录、arXiv 订阅流、传统文献库、浏览器 PDF 标签页和云端 AI 网页之间反复切换——文献队列越积越散、顶会截稿容易错过、精读笔记和原始 PDF 也被锁在不同云端账号里。
+每周追踪前沿文献往往意味着在期刊目录、预印本信息流、传统文献库、浏览器 PDF 标签页和云端黑盒 AI 网页之间反复切换——阅读队列越积越散、顶会截稿容易错过、批注与 PDF 也被困在各家云端账号里。
 
-**openFOLIO** 把完整的学术文献工作流收拢到一座本地优先（Local-First）的开源桌面工作台：无需注册账号、无云端绑定、零后台遥测。底层由 **Tauri 2** 驱动，随包内置 **Node 24 LTS**、Next.js 独立引擎与本地 **SQLite**，双击即用，无需本机配置任何开发环境。
+**openFOLIO** 将完整的学术文献生命周期收拢进一座遵循 Apple HIG 克制美学的本地优先（Local-First）开源桌面工作台：**免注册账号、无云端绑定、零后台遥测**。底层由 **Tauri 2** 驱动，内置 **Node 24 LTS**、Next.js 独立引擎与本地 **SQLite**，在 macOS 与 Windows 上开箱即用，无需本机配置开发环境。
 
 | 对比维度 | openFOLIO | 传统文献管理软件 | 云端 AI 阅读器 |
 | :--- | :--- | :--- | :--- |
-| **数据归属与存储** | 本地 SQLite + 系统钥匙串 + 加密 `.folio` 快照；免登录、无云端存储配额 | 本地存储为主，跨端常受限于专有云空间配额 | 默认上传云端，强依赖账号登录 |
-| **大模型接入方式** | **双模式**：支持复用本机官方 CLI 登录态（Antigravity / Codex / Gemini / Claude）*与* API 密钥 / 本地 **Ollama**；零模型也可离线完整使用 | 依赖第三方插件手动填密钥 | 绑定平台内置模型与按月订阅制 |
-| **智能刊会雷达与补档** | 60 秒按研究方向自动匹配并并发核验推荐的刊会（OpenAlex / Crossref），支持 2000–当前年份动态区间历史补档 | 需手工维护 RSS 或逐篇网页抓取 | 仅支持单篇手动上传，无系统化刊会追踪 |
-| **全链路科研工作区** | 7 大原生工作区：待审阅、历史补档、8 列我的文献、内置 PDF 精读与 AI、学术热点、截稿日历（`.ics`）、学术洞察 | 侧重文献归档与引文排版 | 侧重单篇对话问答 |
-| **交互体验** | 克制的 Apple HIG 桌面排版，无强制快捷键负担 | 传统高密度菜单栏 | 聊天框驱动的网页界面 |
+| **数据归属与迁移** | 本地 SQLite + 系统钥匙串 + 加密 `.folio` 快照；支持旧版文库只读无损迁移与一键回滚 | 本地库为主，跨端常受专有云配额限制 | 默认上传云端，强依赖账号登录 |
+| **自主科研管家** | **Steward 2.0**：实时步骤清单、人话可折叠工具胶囊、独立研究产物画布（导出 `.md`/`.csv`/存入论文笔记）与改动审批确认 | 缺失或依赖零散插件 | 单文档黑盒聊天框 |
+| **透明科研记忆** | 逐条透明展示偏好来源与日期，支持单条开关/编辑/遗忘撤销、待确认建议条与提示词只读预览 | 无 | 黑盒个性化或无 |
+| **快速 / 深度 8 通道混搭** | 自由混搭 **4 种官方 CLI 登录**（Antigravity / Codex / Gemini / Claude）、**3 类钥匙串 API** 与**本地 Ollama**；零 AI 亦可离线完整使用 | 手动单渠道插件 | 锁定平台内置云模型 |
+| **2000–当前年份补档** | 六学科均衡初始发现、60 秒 OpenAlex/Crossref 并发核验、动态 `2000–当前年份` 补档与 27 年覆盖率浮层 | 仅手工 RSS / 网页剪藏 | 仅手动单篇上传 |
+| **桌面交互体验** | 暖白纸感 Light / 深邃石墨 Dark 双主题，`820×580` 窄窗全功能零溢出，无强制快捷键负担 | 传统高密度工具栏 | 浏览器标签页泛滥 |
 
 ---
 
-## 核心功能
+## 旗舰界面一览
 
-### v0.7.0 新功能
+### 1. Steward 2.0 自主科研管家 + 独立研究产物画布 *（见顶部主图）*
 
-- **六学科均衡发现**。新文库默认每类追踪两种期刊，覆盖计算机与 AI、医学与生命科学、物理与综合科学、工程与材料、经济与社会科学、数学统计与环境。
-- **2000–当前年份动态补档**。选择单年或区间，按年查看覆盖情况，补齐缺失年份并从断点继续。
-- **Steward 2.0**。查看执行步骤，展开工具胶囊核对结果，确认需要授权的操作。对比表和综述可在产物画布中查看、导出或存入论文笔记。
-- **透明科研记忆**。预览模型将使用的偏好，接受或忽略候选记忆，随时编辑、停用或删除已保存的记录。
-- **双角色、八通道模型路由**。为 Fast 与 Deep 分别选择下表中的四种官方 CLI 账号、三种 API 服务或本机 Ollama。
-- **应用内一键更新**。点击下载后，桌面壳和引擎会独立校验 SHA-256。社区版通过校验后打开磁盘映像或 Windows 安装器，由用户完成安装。
+让 openFOLIO 助手帮你检索本地文库、对照多篇论文约束机制与消融局限，或梳理近期高价值新文。多步科研任务自动呈现可折叠的**实时执行步骤清单**、清晰中文说明的**工具调用胶囊**，并在停靠式**研究产物画布**中生成可复制、可导出 `.md` / `.csv`、可一键存入指定论文精读笔记、且支持继续追问的结构化报告。
 
-### 1. 60 秒快速引导：双模式大模型 + 实时并发核验刊会追踪
+---
 
-输入中英文研究方向，openFOLIO 会结合大模型（或内置本地目录）与 OpenAlex / Crossref 公开索引，并发核验推荐的核心顶会与期刊（自动校验 ISSN 与来源 ID）；暂未自动查到 ISSN 的刊会同样开放开关，支持手动开启追踪或补填。
+### 2. 沉浸式暗黑刷流 &amp; `2000–当前年份` 动态历史补档
+
+在暖白纸感或深邃石墨（Dark Mode）下高效刷阅每日新论文——每张卡片凝练「一句话看懂」「对你的启发」与 Liquid Glass 竖排操作轨；需要系统回溯经典文献时，一键切换 `2000–2026` 自由年份区间，展开 **3×9 年度覆盖率磨砂浮层**，叠映在对数引用演进图谱之上，缺口年份一目了然。
 
 <p align="center">
-  <img src="docs/screenshots/dual-mode-ai.png" alt="双模式大模型接入：官方 CLI 账号与 API 密钥、本地 Ollama" width="49%" />
-  <img src="docs/screenshots/onboarding-ai-venues.png" alt="60 秒引导并发核验 24 个跨学科顶会与期刊" width="49%" />
+  <img src="docs/screenshots/triage-immersive-dark.png" alt="深邃石墨暗黑模式沉浸刷流界面，含整洁眉栏、中文看点与 Liquid Glass 竖排操作轨" width="49%" />
+  <img src="docs/screenshots/backfill-2000-coverage.png" alt="2000-2026 动态历史补档：3x9 逐年覆盖率磨砂浮层与演进图谱" width="49%" />
 </p>
 
-| 接入模式 | 支持方式 | 凭据存储与隐私边界 |
+---
+
+### 3. 左右分栏内置 PDF 精读、零漂移续读与原文定位 AI 问答
+
+采用原生 PDF.js 2× Retina 渲染并支持暗黑模式护眼柔光纸面，提供划词高亮、图表区域剪藏、结构化笔记 GFM 表格渲染、连续刷新零漂移逐页续读，以及自动持久化保存、带 `[p.1 ↗]` / `[p.2 ↗]` 可点击跳页胶囊的论文精读问答。
+
+<p align="center">
+  <img src="docs/screenshots/reader-ai-dark.png" alt="暗黑柔光 PDF 精读工作台：左侧目录、双色高亮与矢量图、右侧页码溯源 AI 问答表格" width="100%" />
+</p>
+
+---
+
+### 4. 快速 / 深度双角色分工、透明科研记忆 &amp; 应用内 SHA-256 校验更新
+
+将日常轻量任务（**快速模型**，如本机免费 **Ollama**）与深度精读/多篇综述（**深度推理模型**，如官方 CLI 账号或 API 密钥）自由混搭，并在右侧随时审阅与编辑透明科研记忆。同时内置 CCF 校准顶会截稿与放榜雷达（支持 `.ics` 导出）以及克制的侧栏安静更新胶囊——一键下载并在桌面壳与本地引擎双端独立完成 **SHA-256 校验**。
+
+<p align="center">
+  <img src="docs/screenshots/ai-routing-memory.png" alt="快速与深度双角色模型智能分工（混搭本机 Ollama 与官方账号）及右侧透明科研记忆抽屉" width="49%" />
+  <img src="docs/screenshots/venues-update-sheet.png" alt="顶会截稿与放榜时间线背景叠加原生应用内更新弹窗与绿色 SHA-256 校验通过徽标" width="49%" />
+</p>
+
+---
+
+## 核心能力矩阵
+
+<details open>
+<summary><strong>展开查看 7 大本地科研工作区 + 精读待办与主动观察</strong></summary>
+
+1. **待审阅（`/triage`）**：刷流单卡 / 双栏列表双视图、跨学科相关性打分、一句话看懂、迁移启发、6.5 秒撤销收藏/跳过与一键加入精读清单。
+2. **历史补档（`/backfill`）**：`2000–当前年份` 动态起止区间、3×9 逐年覆盖率浮层、仅补齐缺口年份断点续跑与对数引用演进图谱。
+3. **我的文献（`/library`）**：8 列可排序表格（窄窗右侧操作列粘性固定不裁切）、自定义分组、1–3 星重要度、阅读进度、BibTeX / Markdown 导出与多源在线检索（题目 / DOI / PMID / arXiv ID）。
+4. **PDF 精读（`/reader/[id]`）**：2× Retina 阅读器、护眼柔光纸面、划词高亮与图表框选、版本安全自动保存笔记（完整 GFM 表格）、零漂移续读与持久化页码溯源问答。
+5. **学术热点（`/pulse`）**：首屏缓存秒开 + 非阻塞局部刷新，置顶每日跨学科 **「今日破茧一文」** 与前沿学术快报。
+6. **会议与期刊（`/venues`）**：刊会覆盖审计、60 秒 OpenAlex/Crossref 并发核验、CCF 校准截稿与放榜时间轴、自动放榜监控与 `.ics` 日历导出。
+7. **学术洞察（`/insights`）**：默认聚焦最新年份的 27 年刊会 × 年份热力图、高产学者排行与交互式学者合作关系图谱。
+8. **顶栏「清单」与主动观察浮层**：将精读清单、14 天截稿提醒、自定义待办（「让助手处理」直达对话）与巡检/放榜/周报/高分方向观察规则收口在同一磨砂浮层中。
+
+</details>
+
+| 接入通道 | 支持服务 | 凭据存储与隐私边界 |
 | :--- | :--- | :--- |
-| **模式一：官方 CLI 账号免密钥** | Google Antigravity（`agy`）、OpenAI Codex（`codex`）、Gemini CLI（`gemini`）、Claude Code（`claude`） | 直接在隔离临时目录复用本机官方 CLI 的登录态，凭据绝不写入 openFOLIO 配置文件 |
-| **模式二：API 密钥与本地模型** | DeepSeek、Google Gemini、OpenAI 兼容接口，以及完全离线的 **Ollama** 本地模型 | API 密钥统一托管于 **macOS Keychain** / **Windows Credential Manager**，明文不落盘 |
-| **零模型离线模式** | 内置本地目录与规则引擎 | 不配置任何大模型也能完整管理文献库、阅读 PDF、划线批注与导出 BibTeX / Markdown |
-
-<details>
-<summary><strong>展开查看代理继承与透明追踪细则</strong></summary>
-
-- **自动继承系统代理**：自动读取 macOS（`scutil`）与 Windows 静态代理配置，同时强制保持本机回环流量（`127.0.0.1`、`localhost`、`::1`）直连。
-- **透明追踪承诺**：openFOLIO 仅追踪公开发表的论文标题与摘要目录，**绝不**自动绕过权限或自动付费下载 PDF。
-- **实时状态反馈**：官方账号连通测试带实时计时器，并发刊会核验全程流式展示 3 步进度与验证来源。
-
-</details>
-
----
-
-### 2. 左右分栏内置 PDF 精读、原文定位 AI 提问与自动保存笔记
-
-在同一窗口左读 PDF、右写结构化笔记或随时向 AI 精读助手提问。回答自动附带可点击的原文页码引用卡片（`p.1`、`p.2`），一键跳回对应页与原文摘录。
-
-<p align="center">
-  <img src="docs/screenshots/reader-ai.png" alt="左右分栏内置 PDF 精读阅读器与带原文页码定位的 AI 问答" width="100%" />
-</p>
-
-<details>
-<summary><strong>展开查看精读阅读器与剪藏能力</strong></summary>
-
-- **原生 PDF.js 渲染**：2× Retina 清晰画布渲染、护眼柔光/原纸色调切换、自适应宽度缩放、左栏目录大纲与全文检索。
-- **文本划词与图表框选剪藏**：划词高亮或直接框选图表与公式，一键插入精读笔记或发给 AI 助手结合当前页原文解读。
-- **结构化笔记自动保存**：支持编辑/分栏预览与版本冲突保护，内置精读模板，支持一键导出 **Obsidian `.md`**、**Markdown** 与 **BibTeX（`.bib`）**。
-- **openFOLIO Connector 浏览器扩展**：在已登录机构账号的 Chrome / Edge 页面一键将合法获取的论文 PDF 发送至本机桌面端（通过短期会话配对码经 `127.0.0.1` 传输，详见 [extensions/folio-connector/README.md](extensions/folio-connector/README.md)）。
-
-</details>
-
----
-
-### 3. 顶会截稿与放榜日历、学术洞察与 7 大全功能工作区
-
-除每日新文筛选外，openFOLIO 还提供 CCF 校准的顶会时间轴（摘要截稿、正文截稿、Rebuttal、放榜通知、历年录用率）与一键 `.ics` 日历导出，覆盖刊会审计、8 列文献管理、学术热点与学者共著图谱。
-
-<p align="center">
-  <img src="docs/screenshots/venues-insights.png" alt="顶会截稿与放榜日历、录用率、放榜监控与 .ics 日历导出" width="100%" />
-</p>
-
-<details>
-<summary><strong>展开查看全部 7 大科研工作区</strong></summary>
-
-1. **待审阅（`/triage`）**：支持「刷流单卡」与「双栏列表」双视图，自动按研究方向打分并呈现一句话看懂、跨领域迁移启发与负反馈过滤。
-2. **历史补档（`/backfill`）**：按已追踪刊会进行 2000–当前年份动态区间系统回填，逐年覆盖矩阵与缺口补齐清晰可查。
-3. **我的文献（`/library`）**：8 列可排序文献表、自定义分组、1–3 星重要度评级、阅读进度记录与多源联网检索入库。
-4. **PDF 精读（`/reader/[id]`）**：左右分栏阅读器、区域截图剪藏、自动保存 Markdown 笔记与页码定位 AI 问答。
-5. **学术热点（`/pulse`）**：每日跨学科 **「今日破茧一文」** 推荐与学术圈/顶会动态追踪。
-6. **会议与期刊（`/venues`）**：刊会覆盖审计、CCF 校准的截稿倒计时、放榜监控与 `.ics` 日历导出。
-7. **学术洞察（`/insights`）**：刊会 × 年份矩阵热力图、高产学者分布与交互式学者合作关系图谱。
-
-</details>
+| **官方 CLI 账号（免密钥）** | Google Antigravity（`agy`）、OpenAI Codex（`codex`）、Gemini CLI（`gemini`）、Claude Code（`claude`） | 在隔离目录复用本机官方 CLI 登录态，凭据绝不写入 openFOLIO 配置文件 |
+| **API 密钥与本机离线** | DeepSeek、Google Gemini、OpenAI 兼容接口，以及支持自动探测标签与自由输入模型名的本地 **Ollama** | API 密钥仅托管于 **macOS Keychain** / **Windows Credential Manager**，明文不落盘 |
+| **零模型离线模式** | 内置六学科目录与本地规则引擎 | 不配置任何大模型也可完整使用文献库、PDF 精读、划线笔记、截稿日历与导出功能 |
 
 ---
 
 ## 60 秒快速上手
 
-### 1. 下载桌面端安装包
+### 1. 下载桌面端安装包并核验 SHA-256
 
-请仅从 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 获取对应平台的发行版，并核对 `SHA256SUMS.txt` 中的 SHA-256 校验值。v0.7.0 安装包分别为 `openFOLIO_0.7.0_arm64.dmg` 和 `openFOLIO-0.7.0-windows-x86_64-setup.exe`。
+请仅从 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 获取对应平台正式安装包，并核对 `SHA256SUMS.txt` 中的摘要值：
 
-- **macOS 13+（Apple Silicon 芯片）**：打开 `.dmg`，将 **openFOLIO** 拖入「应用程序」后双击启动。
-- **Windows 10 / 11（64 位 x64）**：运行 NSIS `.exe` 安装器（依赖系统 **WebView2 Runtime**，缺失时引导程序可能联网补装）。
+- **macOS 13+（Apple Silicon 芯片）**：打开 `openFOLIO_<版本号>_arm64.dmg`，将 **openFOLIO** 拖入「应用程序」后启动。
+- **Windows 10 / 11（64 位 x64）**：运行 `openFOLIO-<版本号>-windows-x86_64-setup.exe`（使用系统 **WebView2 Runtime**，缺失时引导程序可能联网补装）。
 
 > [!NOTE]
-> **未公证 / 预览版本首次打开提示说明**：在正式公证与 Authenticode 代码签名完成前的预览构建中，macOS Gatekeeper 或 Windows SmartScreen 可能弹出「未知开发者」拦截提示。请先在 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 核对发布标签与 `SHA-256` 摘要；确认来源可信后，macOS 可前往 **系统设置 → 隐私与安全性 → 仍要打开** 放行，Windows 可在提示窗口选择 **更多信息 → 仍要运行**。请勿关闭系统级全局安全保护。
+> **社区未公证构建首次启动提示说明**：在正式公证与 Authenticode 代码签名启用前的社区发行版中，macOS Gatekeeper 或 Windows SmartScreen 可能弹出「未知开发者」提示。请先在 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 核对发布标签与 `SHA-256` 校验和；确认文件完整可信后，macOS 前往 **系统设置 → 隐私与安全性 → 仍要打开** 放行，Windows 选择 **更多信息 → 仍要运行**。请勿关闭系统级安全保护。
 
-### 2. 三步完成初始化
+### 2. 三步完成冷启动初始化
 
-1. **填写研究方向**：支持中英文混合（如「多模态计算机视觉、气候建模、生物医学影像」）。
-2. **选择大模型方式**：一键选用本机已授权的官方 CLI 账号（`agy` / `codex` / `gemini` / `claude`），或切换至系统钥匙串托管的 API 密钥 / 本地 Ollama；也可以跳过大模型直接离线使用。
-3. **确认追踪刊会**：勾选核验通过的顶会与期刊，即可进入每日待审阅流。
+1. **填写研究方向**：支持中英文混合输入（例如：气候系统建模、生物医学影像、计算机视觉、能源经济学）。
+2. **选择 AI 模式**：一键复用已登录官方 CLI 账号，或输入 API 密钥 / 本地 Ollama（自动安全写入系统钥匙串），也可跳过 AI 离线使用。
+3. **勾选追踪刊会**：从并发核验结果中勾选目标刊会，可一键自动停用冷启动默认示例刊会，立即进入专属待审阅流。
+
+### 3. 应用内一键点击更新
+
+检测到新正式版时，仅在侧栏底部以安静微胶囊轻柔提示（绝不打断阅读弹窗）。点击打开 **Update Sheet** 即可查看中英双语排版更新亮点、实时下载进度（MB / % / 速度 / 预计剩余时间），以及由 Tauri 桌面壳与本地引擎分别完成的 **SHA-256 完整性校验**；校验通过后一键拉起安装，本地文献库、笔记与钥匙串凭据完整保留。
 
 ---
 
-## 架构与隐私边界
+## 架构与零遥测隐私承诺
 
-openFOLIO 采用 **Tauri 2** 原生桌面壳监护内置 **Node 24 LTS + Next.js** 独立引擎的架构：引擎仅绑定随机 `127.0.0.1` 本机回环端口，并通过每次启动动态生成的 256 位会话令牌完成 `HttpOnly` 同源认证交换。
+openFOLIO 由原生 **Tauri 2** 桌面壳监护内置 **Node 24 LTS + Next.js** 引擎：引擎仅绑定随机 `127.0.0.1` 本机回环端口，并通过每次启动生成的 256 位随机令牌完成 `HttpOnly` 同源会话交换。
 
 ```mermaid
 flowchart LR
@@ -164,7 +153,7 @@ flowchart LR
   Keychain["系统钥匙串 / 凭据管理器"]
   Engine["内置本地引擎 (Node 24 + Next.js on 127.0.0.1)"]
   DB["本地 SQLite (app.db) + PDF 附件 + 加密 .folio 快照"]
-  AI["双模式大模型 (官方 CLI / API / 本地 Ollama)"]
+  AI["快/深双角色 8 通道 AI (官方 CLI / API / 本地 Ollama)"]
   Meta["公开学术元数据接口 (OpenAlex / Crossref / OpenReview)"]
 
   Shell -->|"stdin/stdout 私有管道 + 256 位会话令牌"| Engine
@@ -176,31 +165,32 @@ flowchart LR
 
 ### 诚实的隐私与联网边界
 
-我们绝不宣称「绝对断网还能跑云端 AI」。下表清晰列明哪些数据永不离开本机，哪些动作会按需联网：
+openFOLIO **零埋点、零遥测、零设备指纹上报**，也不宣称「断网还能调用云端 AI」。每一条数据边界清晰可控：
 
 | 数据或功能 | 存储位置 / 联网去向 | 默认行为 |
 | :--- | :--- | :--- |
-| **文献库 SQLite、PDF、批注与笔记** | 严格保存在本机目录（macOS：`~/Library/Application Support/openFOLIO`；Windows：`%APPDATA%\openFOLIO`） | 纯本地存储；openFOLIO 不设官方云端服务器 |
-| **API 密钥与备份密钥** | macOS Keychain / Windows Credential Manager | 绝不以明文写入本地配置文件 |
-| **桌面加密 `.folio` 备份** | 用户指定的本地目录或云盘同步目录（iCloud Drive / OneDrive / Google Drive） | 按需触发；恢复前在本机校验完整摘要与 `SQLite integrity_check`，通过后原子切换并保留原库以便回滚 |
-| **刊会雷达、多源检索与截稿日历** | 请求公开的 OpenAlex、Crossref、OpenReview 或会议官方日历源 | 按需或按用户配置的同步触发，仅发送刊会 ID、ISSN 或检索词 |
-| **云端大模型 / 官方 CLI 推理** | 将你发起的问题、摘要或所选 PDF 片段发送至你自行选定的模型服务商 | 按需触发；选用本地 **Ollama** 或关闭大模型即可实现推理全程不离本机 |
-| **检查更新与下载目录监听** | 检查更新时读取公开的 GitHub Releases 元数据，启动更新后下载安装包和 `SHA256SUMS.txt`。下载监听仅读取本机 PDF | 新建桌面文库默认 **关闭监听、仅手动检查更新** |
+| **SQLite 文献库、PDF、高亮、笔记与科研记忆** | 严格保存在本机目录（macOS：`~/Library/Application Support/openFOLIO`；Windows：`%APPDATA%\openFOLIO`） | 纯本地存储；openFOLIO 不设任何官方云端服务器 |
+| **API 密钥与加密备份主密钥** | macOS Keychain / Windows Credential Manager | 绝不以明文落盘至任何配置文件 |
+| **加密 `.folio` 备份与旧版无损迁移** | 用户自选本地目录或云盘同步目录（iCloud Drive / OneDrive / Google Drive） | 按需触发；双端 SHA-256 与 `SQLite integrity_check` 通过后原子切换，保留原库随时可回滚 |
+| **刊会雷达、多源检索与截稿日历** | 请求公开 OpenAlex、Crossref、OpenReview 或会议官方日历源 | 按需或定时触发，仅发送刊会 ID、ISSN 或检索词，绝不绕过付费墙 |
+| **云端大模型 / 官方 CLI / 本地 Ollama** | 将当前提问、摘要或所选 PDF 片段发送至你自行选择的通道 | 按需触发；选用本地 **Ollama** 或无 AI 模式可实现推理全程 100% 留在本机 |
+| **检查更新与下载目录监听** | 手动检查时匿名读取公开 GitHub Releases 元数据与 `SHA256SUMS.txt`；下载监听仅读取本机 PDF | 新建桌面文库默认 **关闭监听、仅手动检查更新** |
 
-完整的 IPC 契约、进程组生命周期监护与恢复回滚操作，请参阅 [FULL-DESKTOP-ARCHITECTURE.md](desktop/docs/FULL-DESKTOP-ARCHITECTURE.md) 与 [IPC-CONTRACT.md](desktop/docs/IPC-CONTRACT.md)。
+完整 IPC 契约、进程监护与原子恢复细则详见 [FULL-DESKTOP-ARCHITECTURE.md](desktop/docs/FULL-DESKTOP-ARCHITECTURE.md) 与 [IPC-CONTRACT.md](desktop/docs/IPC-CONTRACT.md)；浏览器扩展使用说明见 [extensions/folio-connector/README.md](extensions/folio-connector/README.md)。
 
 ---
 
 ## 本地开发与源码构建
 
-环境要求：**Node.js 24 LTS（Krypton）** 与 **npm**；打包桌面壳另需 **Rust stable** 工具链及对应平台 WebView / Tauri 2 构建依赖。
+环境要求：**Node.js 24 LTS（Krypton）** 与 **npm**；桌面端打包另需 **Rust stable** 工具链及对应平台 WebView / Tauri 2 构建依赖。
 
 ```bash
 # 1. 安装依赖并启动本地开发服务（仅监听 127.0.0.1:13210）
 npm ci
 npm run dev
 
-# 2. 类型检查、零警告 Lint 与单元测试
+# 2. 运行中立性守卫、类型检查、零警告 Lint 与单元测试
+npm run check:neutral
 npm run typecheck
 npm run lint
 npm test

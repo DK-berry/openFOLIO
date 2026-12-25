@@ -169,6 +169,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
 
   const unreadLatestCount = latestRadarRes.data?.total ?? 0;
   const pendingBackfillCount = backfillRadarRes.data?.total ?? 0;
+  const backfillTotalAll = backfillRadarRes.data?.totalAll ?? 0;
   const backfillLoaded = backfillRadarRes.data !== undefined;
   const { mutate: refreshLatestCount } = latestRadarRes;
   const { mutate: refreshBackfillCount } = backfillRadarRes;
@@ -334,14 +335,14 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                             ? "99+"
                             : pendingBackfillCount}
                         </span>
-                      ) : (
+                      ) : backfillTotalAll > 0 ? (
                         <span
                           className="nav-badge nav-badge-done"
                           aria-label="补档已清零"
                         >
                           已清零 ✓
                         </span>
-                      ))}
+                      ) : null)}
                   </Link>
                 ))}
               </div>
@@ -421,44 +422,46 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
             )}
             <h1>{path === "/scholars" || path === "/insights" ? "学术洞察" : currentPage?.name}</h1>
             <div ref={setToolbarSlot} className="toolbar-slot" />
-            <TasksWatchPopover
-              onNavigate={(target) => router.push(target)}
-              onAskSteward={(prompt) => {
-                closeScholar();
-                setStewardInitial(prompt);
-                setAssistantOpen(true);
-                window.setTimeout(() => {
-                  window.dispatchEvent(
-                    new CustomEvent("folio:steward-prefill", {
-                      detail: { prompt },
-                    }),
-                  );
-                }, 40);
-              }}
-              onOpenArtifact={(artifactId) => {
-                closeScholar();
-                setAssistantOpen(true);
-                window.setTimeout(() => {
-                  window.dispatchEvent(
-                    new CustomEvent("folio:steward-prefill", {
-                      detail: { artifactId },
-                    }),
-                  );
-                }, 60);
-              }}
-            />
-            <button
-              type="button"
-              aria-expanded={assistantOpen}
-              onClick={() => {
-                if (!assistantOpen) closeScholar();
-                setAssistantOpen((open) => !open);
-              }}
-              className={"agent-toggle " + (assistantOpen ? "active" : "")}
-            >
-              <Sparkles />
-              助手
-            </button>
+            <div className="toolbar-global-actions">
+              <TasksWatchPopover
+                onNavigate={(target) => router.push(target)}
+                onAskSteward={(prompt) => {
+                  closeScholar();
+                  setStewardInitial(prompt);
+                  setAssistantOpen(true);
+                  window.setTimeout(() => {
+                    window.dispatchEvent(
+                      new CustomEvent("folio:steward-prefill", {
+                        detail: { prompt },
+                      }),
+                    );
+                  }, 40);
+                }}
+                onOpenArtifact={(artifactId) => {
+                  closeScholar();
+                  setAssistantOpen(true);
+                  window.setTimeout(() => {
+                    window.dispatchEvent(
+                      new CustomEvent("folio:steward-prefill", {
+                        detail: { artifactId },
+                      }),
+                    );
+                  }, 60);
+                }}
+              />
+              <button
+                type="button"
+                aria-expanded={assistantOpen}
+                onClick={() => {
+                  if (!assistantOpen) closeScholar();
+                  setAssistantOpen((open) => !open);
+                }}
+                className={"agent-toggle " + (assistantOpen ? "active" : "")}
+              >
+                <Sparkles />
+                助手
+              </button>
+            </div>
           </header>
           <SyncBanner />
           {children}

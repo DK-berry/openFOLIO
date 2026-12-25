@@ -45,7 +45,7 @@ export function sanitizeHumanSummary(
 
 function formatMs(ms?: number): string {
   if (ms === undefined || ms < 0) return "";
-  if (ms < 1000) return `${Math.max(100, Math.round(ms / 100) * 100)}ms`;
+  if (ms < 950) return `${Math.max(100, Math.round(ms / 100) * 100)}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
 }
 

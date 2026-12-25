@@ -35,6 +35,7 @@ import {
 } from "@/shared";
 import {
   modelRoutingConfig,
+  modelRoutingStatus,
   type ModelEndpointRef,
   type ModelRoutingConfig,
 } from "@/shared/model-routing";
@@ -97,6 +98,11 @@ const artifactsEndpoint = "/api/steward/artifacts";
 
 const artifactListSchema = z.object({
   items: z.array(researchArtifactSchema),
+});
+
+const ollamaTagsSchema = z.object({
+  reachable: z.boolean(),
+  models: z.array(z.string()),
 });
 
 const runStatusSchema = z.object({
@@ -571,11 +577,15 @@ export function ModelPillSwitcher({
   const router = useRouter();
   const toast = useToast();
   const modelsRes = useResource("/api/models", stewardModelsResponse);
-  const routingRes = useResource("/api/models/routing", modelRoutingConfig);
+  const routingRes = useResource("/api/models/routing", modelRoutingStatus);
   const desktop = useDesktop().data;
   const isDesktop = Boolean(desktop?.desktop);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const ollamaRes = useResource(
+    menuOpen ? "/api/models/ollama/tags" : null,
+    ollamaTagsSchema,
+  );
   const [switching, setSwitching] = useState(false);
   const [catalogProvider, setCatalogProvider] = useState<AiModelProviderId>();
   const [customModel, setCustomModel] = useState("");
@@ -590,6 +600,12 @@ export function ModelPillSwitcher({
   const activeEndpoint = useMemo(
     () => effectiveRoleEndpoint(routingRes.data, "deep"),
     [routingRes.data],
+  );
+  const routingMissingDeep = Boolean(
+    activeEndpoint &&
+      routingRes.data &&
+      !routingRes.data.ready &&
+      routingRes.data.missingKeys.includes("deep"),
   );
 
   const providers = modelsRes.data?.providers ?? [];
@@ -629,20 +645,22 @@ export function ModelPillSwitcher({
     if (switching || discovering) return;
     setSwitching(true);
     try {
-      const current: ModelRoutingConfig = routingRes.data ?? {
-        version: 2,
-        unified: false,
-        fast: endpointRef,
-        deep: endpointRef,
-      };
-      const next: ModelRoutingConfig = {
+      const current: ModelRoutingConfig = routingRes.data
+        ? modelRoutingConfig.parse(routingRes.data)
+        : {
+            version: 2,
+            unified: false,
+            fast: endpointRef,
+            deep: endpointRef,
+          };
+      const next: ModelRoutingConfig = modelRoutingConfig.parse({
         ...current,
         deep: endpointRef,
         ...(current.unified ? { fast: endpointRef } : {}),
-      };
+      });
       const updated = await request(
         "/api/models/routing",
-        modelRoutingConfig,
+        modelRoutingStatus,
         "PUT",
         next,
       );
@@ -685,14 +703,15 @@ export function ModelPillSwitcher({
       // Sync v2 routing deep tier to match API selection
       const channel = `${provider}_api` as ChannelId;
       if (routingRes.data) {
-        const nextRouting: ModelRoutingConfig = {
-          ...routingRes.data,
+        const baseRouting = modelRoutingConfig.parse(routingRes.data);
+        const nextRouting: ModelRoutingConfig = modelRoutingConfig.parse({
+          ...baseRouting,
           deep: { channel, model },
-          ...(routingRes.data.unified ? { fast: { channel, model } } : {}),
-        };
+          ...(baseRouting.unified ? { fast: { channel, model } } : {}),
+        });
         const savedRouting = await request(
           "/api/models/routing",
-          modelRoutingConfig,
+          modelRoutingStatus,
           "PUT",
           nextRouting,
         ).catch(() => null);
@@ -750,14 +769,18 @@ export function ModelPillSwitcher({
 
   const pillDisplayLabel = useMemo(() => {
     if (override) return activeModel.label;
-    if (
-      activeEndpoint &&
-      CHANNEL_META[activeEndpoint.channel].group !== "api"
-    ) {
-      return formatEndpointLabel(activeEndpoint);
-    }
+    if (routingMissingDeep) return "未配置 AI · 去设置";
+    if (activeEndpoint) return formatEndpointLabel(activeEndpoint);
+    if (modelsRes.data && !activeModel.configured) return "未配置 AI · 去设置";
     return activeModel.label;
-  }, [activeEndpoint, activeModel.label, override]);
+  }, [
+    activeEndpoint,
+    activeModel.configured,
+    activeModel.label,
+    modelsRes.data,
+    override,
+    routingMissingDeep,
+  ]);
 
   const resolvedTitlePrefix =
     titlePrefix ?? (role === "reader" ? "当前精读模型" : "当前深度推理模型");
@@ -897,34 +920,58 @@ export function ModelPillSwitcher({
             <div className={styles.modelGroup}>
               <div className={styles.modelGroupHead}>
                 <span className={styles.modelGroupName}>本机离线模型</span>
+                {ollamaRes.data && (
+                  <span
+                    className={
+                      ollamaRes.data.reachable
+                        ? styles.modelStatusReady
+                        : "muted text-[11px]"
+                    }
+                  >
+                    {ollamaRes.data.reachable ? "已连接" : "未启动"}
+                  </span>
+                )}
               </div>
               <div className={styles.modelOptions}>
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={activeEndpoint?.channel === "ollama"}
-                  disabled={switching}
-                  className={styles.modelOptionBtn}
-                  data-model-option="ollama:llama3.2"
-                  onClick={() =>
-                    void saveDeepEndpoint({
-                      channel: "ollama",
-                      model:
-                        activeEndpoint?.channel === "ollama" &&
-                        activeEndpoint.model
-                          ? activeEndpoint.model
-                          : defaultModelForChannel("ollama"),
-                    })
-                  }
-                >
-                  <span className="truncate">
-                    本地 Ollama ·{" "}
-                    {activeEndpoint?.channel === "ollama" && activeEndpoint.model
-                      ? activeEndpoint.model
-                      : "llama3.2"}
-                  </span>
-                  {activeEndpoint?.channel === "ollama" && <Check size={13} />}
-                </button>
+                {Array.from(
+                  new Set([
+                    ...(activeEndpoint?.channel === "ollama" &&
+                    activeEndpoint.model
+                      ? [activeEndpoint.model]
+                      : []),
+                    ...(ollamaRes.data?.models ?? []),
+                    defaultModelForChannel("ollama"),
+                  ]),
+                )
+                  .slice(0, 5)
+                  .map((ollamaModel) => {
+                    const isCurrent =
+                      activeEndpoint?.channel === "ollama" &&
+                      (activeEndpoint.model || defaultModelForChannel("ollama")) ===
+                        ollamaModel;
+                    return (
+                      <button
+                        key={ollamaModel}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isCurrent}
+                        disabled={switching}
+                        className={styles.modelOptionBtn}
+                        data-model-option={`ollama:${ollamaModel}`}
+                        onClick={() =>
+                          void saveDeepEndpoint({
+                            channel: "ollama",
+                            model: ollamaModel,
+                          })
+                        }
+                      >
+                        <span className="truncate">
+                          本地 Ollama · {ollamaModel}
+                        </span>
+                        {isCurrent && <Check size={13} />}
+                      </button>
+                    );
+                  })}
               </div>
             </div>
 
@@ -956,13 +1003,12 @@ export function ModelPillSwitcher({
 
                   <div className={styles.modelOptions}>
                     {provider.availableModels.map((modelName) => {
-                      const isApiActive =
-                        !activeEndpoint ||
-                        CHANNEL_META[activeEndpoint.channel].group === "api";
-                      const isCurrent =
-                        isApiActive &&
-                        activeModel.provider === provider.id &&
-                        activeModel.model === modelName;
+                      const expectedChannel = `${provider.id}_api` as ChannelId;
+                      const isCurrent = activeEndpoint
+                        ? activeEndpoint.channel === expectedChannel &&
+                          activeEndpoint.model === modelName
+                        : activeModel.provider === provider.id &&
+                          activeModel.model === modelName;
                       const display = formatModelDisplayName(
                         provider.id,
                         modelName,
@@ -1096,6 +1142,8 @@ type TurnMeta = {
   artifactIds?: string[];
   toolTrace?: ToolTraceItem[];
   uiActions?: ExecutedUiActionBadge[];
+  viewLink?: { label: string; path: string };
+  elapsedMs?: number;
 };
 
 type StewardSubview = "chat" | "artifacts" | "memory";
@@ -1128,6 +1176,7 @@ export function Steward({
     [],
   );
   const [liveElapsedMs, setLiveElapsedMs] = useState<number>(0);
+  const liveElapsedRef = useRef<number>(0);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [pendingGrant, setPendingGrant] = useState<PendingGrant | null>(null);
   const [grantBusy, setGrantBusy] = useState(false);
@@ -1143,6 +1192,7 @@ export function Steward({
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [guideOpen, setGuideOpen] = useState<boolean>();
+  const [setupHintDismissed, setSetupHintDismissed] = useState(false);
   const [turnMetaMap, setTurnMetaMap] = useState<Record<string, TurnMeta>>({});
 
   const busy = useRef(false);
@@ -1160,7 +1210,7 @@ export function Steward({
   } = useResource(v7HistoryEndpoint, chatHistoryV7);
   const artifactsRes = useResource(artifactsEndpoint, artifactListSchema);
   const modelsRes = useResource("/api/models", stewardModelsResponse);
-  const routingRes = useResource("/api/models/routing", modelRoutingConfig);
+  const routingRes = useResource("/api/models/routing", modelRoutingStatus);
 
   const artifacts = useMemo(
     () => artifactsRes.data?.items ?? [],
@@ -1178,12 +1228,18 @@ export function Steward({
     const map: Record<string, TurnMeta> = {};
     for (const entry of history?.turns ?? []) {
       const msgId = entry.turn.assistantMessage.id;
+      const toolElapsed = (entry.turn.toolActivities ?? []).reduce(
+        (sum, act) => sum + (act.elapsedMs ?? 0),
+        0,
+      );
       map[msgId] = {
         modelInfo: entry.turn.modelInfo,
         steps: entry.turn.steps,
         toolActivities: toLiveToolActivities(entry.turn.toolActivities),
         artifactIds: entry.turn.artifactIds,
         toolTrace: entry.turn.toolTrace,
+        viewLink: entry.turn.viewLink,
+        elapsedMs: toolElapsed > 0 ? toolElapsed : undefined,
       };
     }
     return map;
@@ -1203,6 +1259,12 @@ export function Steward({
   const activeDeepEndpoint = useMemo(
     () => effectiveRoleEndpoint(routingRes.data, "deep"),
     [routingRes.data],
+  );
+  const showUnconfiguredBanner = Boolean(
+    !setupHintDismissed &&
+      (routingRes.data
+        ? !routingRes.data.ready
+        : history?.llmConfigured === false),
   );
 
   // Allow external widgets (e.g. Tasks popover "让助手处理") to prefill composer
@@ -1236,10 +1298,16 @@ export function Steward({
   useEffect(() => {
     if (!pending) return;
     const started = Date.now();
+    liveElapsedRef.current = 0;
     const timer = window.setInterval(() => {
-      setLiveElapsedMs(Date.now() - started);
+      const delta = Date.now() - started;
+      liveElapsedRef.current = delta;
+      setLiveElapsedMs(delta);
     }, 250);
-    return () => window.clearInterval(timer);
+    return () => {
+      liveElapsedRef.current = Date.now() - started;
+      window.clearInterval(timer);
+    };
   }, [pending]);
 
   // Poll run status when a step enters confirmation waiting state
@@ -1447,8 +1515,6 @@ export function Steward({
     live.current = controller;
     const previous = retry.current;
     const endpointRoute = activeDeepEndpoint;
-    const routeIsApi =
-      !endpointRoute || CHANNEL_META[endpointRoute.channel].group === "api";
     const input: StewardRequest =
       previous?.message === message &&
       previous.paperContext?.id === paperForTurn?.id &&
@@ -1467,13 +1533,12 @@ export function Steward({
                   ...(endpointRoute.model ? { model: endpointRoute.model } : {}),
                   ...(endpointRoute.effort ? { effort: endpointRoute.effort } : {}),
                 }
-              : {}),
-            ...(!endpointRoute && routeIsApi && modelsRes.data
-              ? {
-                  provider: activeModel.provider,
-                  model: activeModel.model,
-                }
-              : {}),
+              : modelsRes.data
+                ? {
+                    provider: activeModel.provider,
+                    model: activeModel.model,
+                  }
+                : {}),
           };
 
     try {
@@ -1542,6 +1607,12 @@ export function Steward({
         ? executeUiActions(turn.uiActions, mutatedScopes)
         : { badges: [], refreshed: false };
 
+      const toolElapsed = (turn.toolActivities ?? []).reduce(
+        (sum, act) => sum + (act.elapsedMs ?? 0),
+        0,
+      );
+      const finalElapsed = Math.max(liveElapsedRef.current, toolElapsed);
+
       setTurnMetaMap((prev) => ({
         ...prev,
         [turn.assistantMessage.id]: {
@@ -1551,6 +1622,8 @@ export function Steward({
           artifactIds: turn.artifactIds,
           toolTrace: turn.toolTrace,
           uiActions: executedBadges.length > 0 ? executedBadges : undefined,
+          viewLink: turn.viewLink,
+          elapsedMs: finalElapsed > 0 ? finalElapsed : undefined,
         },
       }));
 
@@ -1701,6 +1774,8 @@ export function Steward({
           <span>新对话</span>
         </button>
 
+        <span className={styles.headerDivider} aria-hidden="true" />
+
         <button
           type="button"
           className="icon"
@@ -1726,6 +1801,33 @@ export function Steward({
         />
       ) : (
         <>
+          {showUnconfiguredBanner && (
+            <div
+              className={styles.unconfiguredBanner}
+              data-ai-unconfigured-banner="true"
+              role="status"
+            >
+              <span className={styles.unconfiguredText}>
+                尚未配置可用 AI 模型，回答将使用本地回退。
+              </span>
+              <button
+                type="button"
+                className={styles.unconfiguredAction}
+                onClick={() => go("/settings#models")}
+              >
+                去配置模型
+              </button>
+              <button
+                type="button"
+                className={styles.paperClear}
+                aria-label="收起未配置提示"
+                onClick={() => setSetupHintDismissed(true)}
+              >
+                <X aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {paperForTurn && (
             <section
               className={styles.paperBanner}
@@ -1867,12 +1969,18 @@ export function Steward({
                 .map((aid) => artifactMap.get(aid))
                 .filter((a): a is ResearchArtifact => Boolean(a));
               const lastToolName = turnMeta?.toolTrace?.at(-1)?.tool;
-              const view = lastToolName ? viewLinks[lastToolName] : undefined;
+              const view =
+                turnMeta?.viewLink ??
+                (lastToolName ? viewLinks[lastToolName] : undefined);
 
               return (
                 <div key={message.id} className={styles.assistant}>
                   {isMultiStepPlan(stepList) && (
-                    <StepChecklist steps={stepList} archived={true} />
+                    <StepChecklist
+                      steps={stepList}
+                      elapsedMs={turnMeta?.elapsedMs}
+                      archived={true}
+                    />
                   )}
 
                   {activities.length > 0 && (

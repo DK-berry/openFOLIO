@@ -454,20 +454,43 @@ export function PulseView() {
       },
     },
   );
+  const [bgRefreshing, setBgRefreshing] = useState(false);
   const refreshedDay = useRef("");
   useEffect(() => {
     if (
       !newsUrl ||
       !isViewingToday ||
-      !data?.payload ||
-      data.payload.day !== activeDay ||
+      !data ||
+      data.unavailable ||
       refreshedDay.current === activeDay
     )
       return;
+    const needsFresh =
+      !data.payload ||
+      data.payload.day !== activeDay ||
+      data.payload.items.length === 0;
     refreshedDay.current = activeDay;
-    void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl), { revalidate: false }).catch(
-      () => {},
-    );
+    if (needsFresh) {
+      let active = true;
+      const startFrame = requestAnimationFrame(() => {
+        if (active) setBgRefreshing(true);
+      });
+      void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl), {
+        revalidate: false,
+      })
+        .catch(() => {})
+        .finally(() => {
+          cancelAnimationFrame(startFrame);
+          if (active) setBgRefreshing(false);
+        });
+      return () => {
+        active = false;
+        cancelAnimationFrame(startFrame);
+      };
+    }
+    void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl), {
+      revalidate: false,
+    }).catch(() => {});
   }, [newsUrl, isViewingToday, data, activeDay, revalidateGlobal]);
   const serendipityRes = useSWR(serendipityUrl, fetchSerendipitySafe, {
     shouldRetryOnError: false,
@@ -1257,9 +1280,9 @@ export function PulseView() {
         </div>
       </ToolbarPortal>
 
-      {!todayStr || isLoading ? (
+      {!todayStr ? (
         <Loading />
-      ) : error ? (
+      ) : error && !serendipity ? (
         <Empty
           icon={<Flame size={36} className="accent" />}
           title="暂时无法加载学术热点快报"
@@ -1273,11 +1296,11 @@ export function PulseView() {
             重试
           </button>
         </Empty>
-      ) : data?.unavailable ? (
+      ) : data?.unavailable && !serendipity ? (
         <Empty
           icon={<Newspaper size={38} className="accent" />}
-          title="AI 圈每日快报正在准备中"
-          description="每日精选 ≤ 10 条一句话行业与学术圈大事件（非论文堆砌），快报服务就绪后自动呈现。"
+          title="今日学术与前沿快报正在准备中"
+          description="每日精选 ≤ 10 条一句话学术与前沿动态，快报服务就绪后自动呈现。"
         />
       ) : (
         <div className={styles.scroll}>
@@ -1423,12 +1446,12 @@ export function PulseView() {
 
             <section
               className={styles.newsSection}
-              aria-label={isViewingToday ? "今日 AI 与学术热点" : "AI 与学术热点归档"}
+              aria-label={isViewingToday ? "今日学术与前沿热点" : "学术与前沿热点归档"}
               data-news-section="true"
             >
               <header className={styles.masthead} data-news-masthead="true">
               <h2 className={styles.title}>
-                {isViewingToday ? "今日 AI 与学术热点" : "AI 与学术热点归档"}
+                {isViewingToday ? "今日学术与前沿热点" : "学术与前沿热点归档"}
               </h2>
               <div className={styles.mastheadTop}>
                 {isViewingToday && isSingleInitialNewBatch && (
@@ -1581,7 +1604,11 @@ export function PulseView() {
               </details>
             )}
 
-            {!payload || items.length === 0 ? (
+            {isLoading || bgRefreshing ? (
+              <div className={styles.emptyArchiveCard}>
+                <Loading />
+              </div>
+            ) : !payload || items.length === 0 ? (
               <div className={styles.emptyArchiveCard}>
                 <Empty
                   icon={<Newspaper size={36} className="accent" />}
@@ -1592,7 +1619,7 @@ export function PulseView() {
                   }
                   description={
                     isViewingToday
-                      ? "点击「更新快报」立即拉取今日精选学术与 AI 圈大事件。"
+                      ? "点击「更新快报」立即拉取今日精选学术与前沿动态。"
                       : "该日期尚未存档快报，可切换回「今天」或选择其他归档日期。"
                   }
                 >

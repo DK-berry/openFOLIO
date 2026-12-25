@@ -26,7 +26,7 @@ export const PDF_FILTER_OPTIONS: ReadonlyArray<
 > = [
   ["all", "全部 PDF"],
   ["ready", "已有 PDF"],
-  ["none", "缺 PDF"],
+  ["none", "未下载"],
 ];
 
 const titleCollator = new Intl.Collator(undefined, {

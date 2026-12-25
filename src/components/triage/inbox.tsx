@@ -19,6 +19,7 @@ import {
   Compass,
   Download,
   Plus,
+  RefreshCw,
   Search,
   X,
   SlidersHorizontal,
@@ -32,6 +33,7 @@ import {
   PAPER_IMPORTANCE,
   PAPER_COUNT_URL,
   paperList,
+  profile,
   radarItem,
   venueList,
   type PaperImportance,
@@ -186,17 +188,24 @@ export function Inbox({
 
   const venues = useResource("/api/venues", venueList);
   const directions = useResource("/api/directions", directionList);
+  const profileRes = useResource("/api/profile", profile);
   const desktopRes = useDesktop();
   const isDesktop = Boolean(desktopRes.data?.desktop);
   const autoOnboardingRef = useRef(false);
+  const routeStorageKey = `openfolio:inbox-state:${streamMode}`;
+  const stateHydratedRef = useRef(false);
+
+  const onboardingCompleted =
+    desktopRes.data?.onboardingCompleted ?? profileRes.data?.onboardingCompleted;
+  const totalPapersCount =
+    desktopRes.data?.totalPapersCount ?? profileRes.data?.totalPapersCount;
 
   useEffect(() => {
     if (
       streamMode !== "latest" ||
       autoOnboardingRef.current ||
       !isDesktop ||
-      !venues.data ||
-      venues.data.length > 0
+      onboardingCompleted !== false
     ) {
       return;
     }
@@ -211,7 +220,7 @@ export function Inbox({
     if (!dismissed) {
       window.dispatchEvent(new Event("openfolio:open-onboarding"));
     }
-  }, [streamMode, isDesktop, venues.data]);
+  }, [streamMode, isDesktop, onboardingCompleted]);
 
   const storedViewMode = useSyncExternalStore(
     subscribeViewMode,
@@ -312,6 +321,60 @@ export function Inbox({
     const timeout = setTimeout(() => setDebouncedQuery(query), 200);
     return () => clearTimeout(timeout);
   }, [query]);
+
+  // Restore & persist route-level filter/search state across tab switches
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let frame = 0;
+    try {
+      const raw = window.sessionStorage.getItem(routeStorageKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as {
+          status?: string;
+          direction?: string;
+          scoreMode?: ScoreMode;
+          latestScope?: LatestScope;
+          query?: string;
+        };
+        frame = requestAnimationFrame(() => {
+          if (saved.status && ["new", "saved", "dismissed"].includes(saved.status)) {
+            setStatus(saved.status);
+          }
+          if (typeof saved.direction === "string" && externalDirection === undefined) {
+            setDirection(saved.direction);
+          }
+          if (saved.scoreMode && ["curated", "top", "all"].includes(saved.scoreMode)) {
+            setScoreMode(saved.scoreMode);
+          }
+          if (saved.latestScope && ["latest", "all"].includes(saved.latestScope)) {
+            setLatestScope(saved.latestScope);
+          }
+          if (typeof saved.query === "string") {
+            setQuery(saved.query);
+            setDebouncedQuery(saved.query);
+          }
+          stateHydratedRef.current = true;
+        });
+      } else {
+        stateHydratedRef.current = true;
+      }
+    } catch {
+      stateHydratedRef.current = true;
+    }
+    return () => cancelAnimationFrame(frame);
+  }, [routeStorageKey, externalDirection]);
+
+  useEffect(() => {
+    if (!stateHydratedRef.current || typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        routeStorageKey,
+        JSON.stringify({ status, direction, scoreMode, latestScope, query }),
+      );
+    } catch {
+      // Ignore sessionStorage errors
+    }
+  }, [routeStorageKey, status, direction, scoreMode, latestScope, query]);
 
   function patchRadar(id: string, patch: Partial<TaggedRadarFeedItem>) {
     setPatches((previous) => {
@@ -1024,31 +1087,41 @@ export function Inbox({
         >
           <div className={styles.toolbarLeft}>
             <div className="tabs" role="group" aria-label="论文状态">
-              {tabs.map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-label={label}
-                  aria-pressed={status === key}
-                  onClick={() => {
-                    setStatus(key);
-                    setSelectedId(null);
-                    setMobileDetailOpen(false);
-                    setLowSelection(undefined);
-                    resetSwipeSession();
-                  }}
-                >
-                  {label}
-                  {statusCounts.data?.statuses && (
-                    <span
-                      className={styles.statusCount}
-                      title={`${label}论文数量`}
-                    >
-                      {statusCounts.data.statuses[key] ?? 0}
-                    </span>
-                  )}
-                </button>
-              ))}
+              {tabs.map(([key, label]) => {
+                const rawCount = statusCounts.data?.statuses?.[key];
+                const displayCount =
+                  key === "new" &&
+                  status === "new" &&
+                  scoreMode === "curated" &&
+                  pages[0]?.meta.total !== undefined
+                    ? pages[0].meta.total
+                    : rawCount;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-label={label}
+                    aria-pressed={status === key}
+                    onClick={() => {
+                      setStatus(key);
+                      setSelectedId(null);
+                      setMobileDetailOpen(false);
+                      setLowSelection(undefined);
+                      resetSwipeSession();
+                    }}
+                  >
+                    {label}
+                    {statusCounts.data?.statuses && (
+                      <span
+                        className={styles.statusCount}
+                        title={`${label}论文数量`}
+                      >
+                        {displayCount ?? 0}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             {!hideViewModeToggle && (
@@ -1303,60 +1376,79 @@ export function Inbox({
         <Loading />
       ) : isFeedEmpty ? (
         initialEmpty ? (
-          <Empty
-            icon={<RadarArt />}
-            title={emptyTitle ?? "待审阅队列已清空"}
-            description={
-              emptyDescription ??
-              (emptyVenues
-                ? "先设定研究方向并追踪你关注的会议与期刊，openFOLIO 仅追踪公开论文标题与摘要目录，绝不自动付费下载 PDF。"
-                : "后台定时巡检 · 每日 08:00 / 20:00 自动拉取追踪刊会目录，新论文到达后会出现在这里。")
-            }
-          >
-            {emptyAction ??
-              (emptyVenues ? (
-                <div className="flex flex-wrap justify-center gap-2">
-                  {isDesktop && (
-                    <button
-                      type="button"
-                      className="primary"
-                      data-open-onboarding-btn="true"
-                      onClick={() =>
-                        window.dispatchEvent(
-                          new Event("openfolio:open-onboarding"),
-                        )
-                      }
-                    >
-                      <Compass />
-                      开启 3 步科研引导
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={isDesktop ? "secondary" : "primary"}
-                    disabled={syncing}
-                    onClick={() => void sync(true)}
-                  >
-                    <Download />
-                    载入推荐来源
-                  </button>
-                  <Link className="secondary" href="/venues">
-                    <Plus />
-                    按研究方向追踪刊会
-                  </Link>
-                </div>
-              ) : (
-                <div className={styles.patrolHintRow}>
-                  <span className={styles.patrolBadge}>
-                    <Clock size={13} />
-                    后台定时巡检 · 每日 08:00 / 20:00
-                  </span>
-                  <Link className="secondary" href="/venues">
-                    管理刊会与巡检计划
-                  </Link>
-                </div>
-              ))}
-          </Empty>
+          (() => {
+            const isZeroPaperColdStart =
+              streamMode === "latest" &&
+              (emptyVenues ||
+                (totalPapersCount === 0 &&
+                  (statusCounts.data?.statuses?.new ?? 0) === 0 &&
+                  (statusCounts.data?.statuses?.saved ?? 0) === 0 &&
+                  (statusCounts.data?.statuses?.dismissed ?? 0) === 0));
+            return (
+              <Empty
+                icon={<RadarArt />}
+                title={
+                  emptyTitle ??
+                  (isZeroPaperColdStart
+                    ? "欢迎来到 openFOLIO，开启你的第一轮论文雷达"
+                    : "待审阅队列已清空")
+                }
+                description={
+                  emptyDescription ??
+                  (isZeroPaperColdStart
+                    ? "先定制研究方向与追踪刊会，或立即拉取首批论文目录。openFOLIO 仅追踪公开发表的论文标题与摘要，绝不自动付费下载 PDF。"
+                    : "当前追踪刊会的新论文会在下次后台巡检到达后自动呈现在这里。")
+                }
+              >
+                {emptyAction ??
+                  (isZeroPaperColdStart ? (
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {isDesktop && (
+                        <button
+                          type="button"
+                          className="primary"
+                          data-open-onboarding-btn="true"
+                          onClick={() =>
+                            window.dispatchEvent(
+                              new Event("openfolio:open-onboarding"),
+                            )
+                          }
+                        >
+                          <Compass />
+                          开启 3 步科研引导
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={isDesktop ? "secondary" : "primary"}
+                        disabled={syncing}
+                        data-triage-first-sync-btn="true"
+                        onClick={() => void startLatestSync()}
+                      >
+                        <RefreshCw
+                          className={syncing ? "animate-spin" : undefined}
+                        />
+                        {syncing ? "正在拉取最新论文…" : "立即拉取最新论文"}
+                      </button>
+                      <Link className="secondary" href="/venues">
+                        <Plus />
+                        管理追踪刊会
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className={styles.patrolHintRow}>
+                      <span className={styles.patrolBadge}>
+                        <Clock size={13} />
+                        后台定时巡检 · 每日 08:00 / 20:00
+                      </span>
+                      <Link className="secondary" href="/venues">
+                        管理追踪刊会与巡检
+                      </Link>
+                    </div>
+                  ))}
+              </Empty>
+            );
+          })()
         ) : (
           <Empty
             icon={<Search size={32} />}

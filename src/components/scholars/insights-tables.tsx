@@ -32,12 +32,17 @@ export function isHeatCellInteractive(count: number): boolean {
 
 function MatrixScrollFrame({ children }: { children: ReactNode }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const initialAlignedRef = useRef(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const sync = () => {
+      if (!initialAlignedRef.current && el.scrollWidth > el.clientWidth) {
+        initialAlignedRef.current = true;
+        el.scrollLeft = el.scrollWidth;
+      }
       const remaining = el.scrollWidth - el.clientWidth - el.scrollLeft;
       setCanScrollRight(remaining > 4);
     };

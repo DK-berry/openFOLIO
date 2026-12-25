@@ -266,14 +266,43 @@ export function BackupCard() {
           )}
           <div className={styles.backupHistory}>
             {data.desktop && (
-              <div>
+              <div className={styles.restoreBox}>
                 <h3>从加密快照恢复</h3>
-                <p className="muted">使用原系统凭据库中的密钥。恢复到新文库，重启后生效。换机前请先安全迁移系统凭据并验证备份。</p>
-                <select aria-label="恢复快照" value={snapshot} onChange={e=>setSnapshot(e.target.value)} disabled={Boolean(pending)||running}>
-                  <option value="">选择已保存目录中的快照</option>
-                  {data.snapshots.filter(item=>item.name.endsWith(".folio")).map(item=><option key={item.name} value={item.name}>{item.name}</option>)}
-                </select>
-                <button type="button" className="secondary" onClick={restoreCopy} disabled={Boolean(pending)||running||dirty||!snapshot||!data.encrypted}>校验并恢复副本</button>
+                <p className="muted">
+                  使用原系统凭据库中的密钥恢复到新文库，重启后生效。换机前请先安全迁移系统凭据并验证备份。
+                </p>
+                <div className={styles.restoreRow}>
+                  <select
+                    aria-label="恢复快照"
+                    className={styles.select}
+                    value={snapshot}
+                    onChange={(e) => setSnapshot(e.target.value)}
+                    disabled={Boolean(pending) || running}
+                  >
+                    <option value="">选择已保存目录中的快照</option>
+                    {data.snapshots
+                      .filter((item) => item.name.endsWith(".folio"))
+                      .map((item) => (
+                        <option key={item.name} value={item.name}>
+                          {item.name}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={restoreCopy}
+                    disabled={
+                      Boolean(pending) ||
+                      running ||
+                      dirty ||
+                      !snapshot ||
+                      !data.encrypted
+                    }
+                  >
+                    校验并恢复副本
+                  </button>
+                </div>
               </div>
             )}
             <h3>最近备份记录</h3>

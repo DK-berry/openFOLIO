@@ -3,7 +3,37 @@
 import type { ReactNode } from "react";
 import styles from "./reader.module.css";
 
-const INLINE_TOKEN = /(\[p\.(\d+)(?: ↗)?\])|(\*\*([^*]+)\*\*)|(`([^`]+)`)/g;
+const INLINE_TOKEN =
+  /(\[(?:p\.|P)(\d+)(?: ↗)?\])|(\*\*([^*]+)\*\*)|(`([^`]+)`)/g;
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  const cells: string[] = [];
+  let current = "";
+  for (let i = 0; i < trimmed.length; i += 1) {
+    if (trimmed[i] === "\\" && trimmed[i + 1] === "|") {
+      current += "|";
+      i += 1;
+    } else if (trimmed[i] === "|") {
+      cells.push(current.trim());
+      current = "";
+    } else {
+      current += trimmed[i];
+    }
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function isTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return false;
+  const cells = splitTableRow(trimmed);
+  return (
+    cells.length >= 2 &&
+    cells.every((cell) => /^:?-{2,}:?$/.test(cell.replace(/\s+/g, "")))
+  );
+}
 
 function renderInline(
   text: string,
@@ -164,13 +194,70 @@ export function MarkdownView({
       continue;
     }
 
+    if (
+      trimmed.includes("|") &&
+      i + 1 < lines.length &&
+      isTableSeparator(lines[i + 1]!)
+    ) {
+      const start = i;
+      const headers = splitTableRow(trimmed);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length) {
+        const rowLine = lines[i]!.trim();
+        if (!rowLine || !rowLine.includes("|")) break;
+        rows.push(splitTableRow(rowLine));
+        i += 1;
+      }
+      blocks.push(
+        <div
+          key={`tbl-${start}`}
+          className={styles.mdTableWrap}
+          data-reader-markdown-table="true"
+        >
+          <table className={styles.mdTable}>
+            <thead>
+              <tr>
+                {headers.map((header, hIdx) => (
+                  <th key={`th-${start}-${hIdx}`}>
+                    {renderInline(header, onJumpToPage, `th-${start}-${hIdx}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, rIdx) => (
+                <tr key={`tr-${start}-${rIdx}`}>
+                  {headers.map((_, cIdx) => (
+                    <td key={`td-${start}-${rIdx}-${cIdx}`}>
+                      {renderInline(
+                        row[cIdx] ?? "",
+                        onJumpToPage,
+                        `td-${start}-${rIdx}-${cIdx}`,
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+
     const paraLines: string[] = [trimmed];
     const start = i;
     i++;
     while (
       i < lines.length &&
       lines[i]!.trim() &&
-      !/^(#{1,3}\s|> |[-*]\s|\d+\.\s)/.test(lines[i]!.trim())
+      !/^(#{1,3}\s|> |[-*]\s|\d+\.\s)/.test(lines[i]!.trim()) &&
+      !(
+        lines[i]!.includes("|") &&
+        i + 1 < lines.length &&
+        isTableSeparator(lines[i + 1]!)
+      )
     ) {
       paraLines.push(lines[i]!.trim());
       i++;

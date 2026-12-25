@@ -10,7 +10,9 @@ import {
   useState,
 } from "react";
 import {
+  BookmarkPlus,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -40,6 +42,7 @@ import {
   dispatchOpenScholar,
   useScholarDrawer,
 } from "../scholars/scholar-context";
+import { useToast } from "../ui/feedback";
 import { cleanAcademicTitle, EditorialAbstract } from "./editorial-abstract";
 import {
   formatIngestedFreshness,
@@ -232,6 +235,48 @@ export function SwipeFeed({
   const uploadTargetRef = useRef<RadarFeedItem | null>(null);
 
   const { findFollowedScholar } = useScholarDrawer();
+  const toast = useToast();
+  const [readingTaskIds, setReadingTaskIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [addingTaskId, setAddingTaskId] = useState<string | null>(null);
+
+  async function handleAddReadingTask(item: TaggedRadarFeedItem) {
+    if (addingTaskId === item.id || readingTaskIds.has(item.id)) return;
+    setAddingTaskId(item.id);
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "reading",
+          title: cleanAcademicTitle(item.title).slice(0, 300),
+          radarItemId: item.id,
+          ...(item.externalUrl ? { sourceUrl: item.externalUrl } : {}),
+          ...(item.savedPaper?.id ? { paperId: item.savedPaper.id } : {}),
+        }),
+      });
+      if (res.ok) {
+        setReadingTaskIds((prev) => new Set(prev).add(item.id));
+        window.dispatchEvent(new Event("folio:tasks-updated"));
+        toast("已加入精读清单");
+      } else {
+        const raw = (await res.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        if (res.status === 409) {
+          setReadingTaskIds((prev) => new Set(prev).add(item.id));
+          toast(raw?.error?.message || "该论文已在精读清单中");
+        } else {
+          toast(raw?.error?.message || "加入精读清单失败，请重试", true);
+        }
+      }
+    } catch {
+      toast("加入精读清单失败，请重试", true);
+    } finally {
+      setAddingTaskId(null);
+    }
+  }
 
   const [anchor, setAnchor] = useState<SwipeAnchor & { scope: string }>(() => ({
     id: initialActiveId,
@@ -315,6 +360,52 @@ export function SwipeFeed({
     observer.observe(track);
     return () => observer.disconnect();
   }, [clampedActiveIndex, scrollToSlide]);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    let lastAdvanceAt = -1000;
+
+    function onWheel(event: WheelEvent) {
+      if (!track || totalSlides <= 1) return;
+      if (Math.abs(event.deltaY) < 18 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+        return;
+      }
+      // If wheel originated inside an inner scrollable body that still has room in the scroll direction, let it scroll naturally
+      let node = event.target instanceof HTMLElement ? event.target : null;
+      while (node && node !== track) {
+        if (node.scrollHeight > node.clientHeight + 2) {
+          const style = window.getComputedStyle(node);
+          if (style.overflowY === "auto" || style.overflowY === "scroll") {
+            const canScrollDown =
+              event.deltaY > 0 &&
+              node.scrollTop + node.clientHeight < node.scrollHeight - 2;
+            const canScrollUp = event.deltaY < 0 && node.scrollTop > 2;
+            if (canScrollDown || canScrollUp) return;
+            break;
+          }
+        }
+        node = node.parentElement;
+      }
+
+      event.preventDefault();
+      const now = performance.now();
+      if (now - lastAdvanceAt < 340) return;
+      const step = slideHeight(track);
+      if (!step) return;
+      const current = Math.round(track.scrollTop / step);
+      const next = Math.max(
+        0,
+        Math.min(totalSlides - 1, current + (event.deltaY > 0 ? 1 : -1)),
+      );
+      if (next === current) return;
+      lastAdvanceAt = now;
+      scrollToSlide(next, "smooth");
+    }
+
+    track.addEventListener("wheel", onWheel, { passive: false });
+    return () => track.removeEventListener("wheel", onWheel);
+  }, [scrollToSlide, totalSlides]);
 
   useEffect(() => {
     if (!focusItemId) return;
@@ -915,6 +1006,34 @@ export function SwipeFeed({
                     <span className={styles.railLabel}>问这篇</span>
                   </button>
 
+                  {/* 3b. Add to Reading List */}
+                  <button
+                    type="button"
+                    className={styles.railAction}
+                    data-variant={
+                      readingTaskIds.has(item.id) ? "saved" : undefined
+                    }
+                    aria-label={
+                      readingTaskIds.has(item.id)
+                        ? "已在精读清单"
+                        : "加入精读清单"
+                    }
+                    disabled={addingTaskId === item.id}
+                    data-swipe-add-reading-list="true"
+                    onClick={() => void handleAddReadingTask(item)}
+                  >
+                    <span className={styles.railCircle}>
+                      {readingTaskIds.has(item.id) ? (
+                        <Check />
+                      ) : (
+                        <BookmarkPlus />
+                      )}
+                    </span>
+                    <span className={styles.railLabel}>
+                      {readingTaskIds.has(item.id) ? "已在清单" : "待精读"}
+                    </span>
+                  </button>
+
                   {/* 4. Not Interested OR Restore */}
                   {dismissed ? (
                     <button
@@ -1012,7 +1131,7 @@ export function SwipeFeed({
               {!showCompletionSync && (
                 <p className={styles.patrolCaption}>
                   <Clock size={13} />
-                  后台定时巡检 · 每日 08:00 / 20:00 自动更新白名单刊会
+                  后台定时巡检 · 每日 08:00 / 20:00 自动更新已追踪刊会
                 </p>
               )}
               <div className={styles.completionActions}>

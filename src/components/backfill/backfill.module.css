@@ -1,4 +1,5 @@
 .bar {
+  position: relative;
   flex-shrink: 0;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -187,13 +188,23 @@
 }
 
 .coverageStrip {
-  margin-top: 9px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--raised);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 18px;
+  right: 18px;
+  max-width: 780px;
+  max-height: min(360px, calc(100dvh - 130px));
+  overflow-y: auto;
+  z-index: 32;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--drawer) 96%, var(--surface));
+  backdrop-filter: blur(26px) saturate(175%);
+  -webkit-backdrop-filter: blur(26px) saturate(175%);
+  box-shadow: var(--shadow-elevated);
   display: grid;
-  gap: 9px;
+  gap: 10px;
 }
 
 .coverageHeader {
@@ -242,7 +253,7 @@
 
 .legendSwatch[data-status="complete"],
 .coverageTileBar[data-status="complete"] {
-  background: var(--ok, #16a34a);
+  background: var(--emerald);
 }
 
 .legendSwatch[data-status="partial"],
@@ -252,15 +263,15 @@
 
 .legendSwatch[data-status="failed"],
 .coverageTileBar[data-status="failed"] {
-  background: var(--warn, #d97706);
+  background: var(--amber);
 }
 
 .legendSwatch[data-status="unavailable"],
 .coverageTileBar[data-status="unavailable"] {
   background: repeating-linear-gradient(
     -45deg,
-    var(--line),
-    var(--line) 2px,
+    var(--line-strong),
+    var(--line-strong) 2px,
     transparent 2px,
     transparent 4px
   );
@@ -286,8 +297,18 @@
 
 .coverageGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 5px;
+}
+
+@container (max-width: 720px) {
+  .coverageStrip {
+    left: 10px;
+    right: 10px;
+  }
+  .coverageGrid {
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  }
 }
 
 .coverageTile {

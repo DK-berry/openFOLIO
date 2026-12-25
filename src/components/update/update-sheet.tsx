@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { OpenFolioMark } from "../brand/openfolio-mark";
+import { MarkdownTableView } from "../steward/markdown-table";
 import { useDesktopUpdate } from "./update-context";
 import styles from "./update.module.css";
 
@@ -66,13 +67,29 @@ export function UpdateSheetModal() {
 
   if (!sheetOpen) return null;
 
-  const hasBothNotes = Boolean(info?.notesZh?.trim() && info?.notesEn?.trim());
-  const notesText =
-    lang === "zh"
-      ? info?.notesZh?.trim() || info?.notesEn?.trim() || ""
-      : info?.notesEn?.trim() || info?.notesZh?.trim() || "";
+  const zhTrim = info?.notesZh?.trim() ?? "";
+  const enTrim = info?.notesEn?.trim() ?? "";
+  const hasBothNotes = Boolean(zhTrim && enTrim && zhTrim !== enTrim);
+  const notesText = lang === "zh" ? zhTrim || enTrim : enTrim || zhTrim;
 
   const isBusyDownload = phase === "downloading" || phase === "verifying";
+  const isUpToDate =
+    phase === "up_to_date" ||
+    Boolean(info && !info.available && info.current === info.latest);
+  const sheetTitle =
+    phase === "up_to_date"
+      ? "当前已是最新版本"
+      : phase === "checking"
+        ? "正在检查软件更新…"
+        : phase === "installed"
+          ? "安装程序已就绪"
+          : phase === "error"
+            ? info
+              ? "更新未能完成"
+              : "检查更新失败"
+            : "发现 openFOLIO 新版本";
+  const downloadTargetName = info?.asset?.name?.trim() ?? "";
+  const assetDisplayName = downloadTargetName || verified?.fileName || "";
 
   return (
     <div
@@ -93,22 +110,21 @@ export function UpdateSheetModal() {
           <div className={styles.headerIdentity}>
             <OpenFolioMark size={34} />
             <div className={styles.headerText}>
-              <h2 className={styles.headerTitle}>
-                {phase === "up_to_date"
-                  ? "当前已是最新版本"
-                  : phase === "checking"
-                    ? "正在检查软件更新…"
-                    : "发现 openFOLIO 新版本"}
-              </h2>
+              <h2 className={styles.headerTitle}>{sheetTitle}</h2>
               {info && (
                 <div className={styles.versionRow}>
                   <span className={styles.versionPill}>
-                    v{info.current} → v{info.latest}
+                    {isUpToDate
+                      ? `当前版本 v${info.current}`
+                      : `v${info.current} → v${info.latest}`}
                   </span>
-                  {info.asset && (
+                  {!isUpToDate && info.asset && (
                     <span>
                       {info.asset.name} · {formatBytes(info.asset.size)}
                     </span>
+                  )}
+                  {!isUpToDate && !info.asset && assetDisplayName && (
+                    <span>{assetDisplayName}</span>
                   )}
                 </div>
               )}
@@ -173,7 +189,7 @@ export function UpdateSheetModal() {
                 )}
               </div>
               <div className={styles.notesBox} data-update-notes="true">
-                {notesText}
+                <MarkdownTableView content={notesText} compact={true} />
               </div>
             </section>
           )}
@@ -189,7 +205,9 @@ export function UpdateSheetModal() {
                 <span>
                   {phase === "verifying"
                     ? "下载完成，正在独立核验 SHA-256 摘要…"
-                    : `正在下载 ${info?.asset?.name ?? "安装包"}`}
+                    : downloadTargetName
+                      ? `正在下载 ${downloadTargetName}`
+                      : "正在下载安装包"}
                 </span>
                 <span className={styles.progressPct}>
                   {phase === "verifying" ? "100%" : `${progress?.percent ?? 0}%`}
@@ -249,7 +267,7 @@ export function UpdateSheetModal() {
                   {installMessage ||
                     (info?.channel === "signed"
                       ? "安装包已通过签名与 SHA-256 双重校验，点击下方按钮将自动完成更新并重启；本地文献库与钥匙串数据完整保留。"
-                      : "同源 SHA-256 校验已确认安装包下载完整。社区版将自动挂载 DMG 或拉起安装程序，请按系统引导完成覆盖；你的本地文献库与钥匙串凭据将完整保留。")}
+                      : "安装包已通过 SHA-256 完整性校验。点击下方按钮将为你打开安装包，按系统引导完成覆盖即可；你的本地文献库与钥匙串凭据将完整保留。")}
                 </p>
               </div>
             )}

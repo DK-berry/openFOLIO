@@ -19,11 +19,36 @@ export function TasksWatchPopover({
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"tasks" | "watch">("tasks");
   const [nowMs, setNowMs] = useState<number>(0);
+  const [popoverPos, setPopoverPos] = useState<{
+    top: number;
+    right: number;
+  } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => setNowMs(Date.now()));
     return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function updatePosition() {
+      const rect = wrapRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const top = Math.max(48, Math.round(rect.bottom + 8));
+      const right = Math.max(
+        12,
+        Math.round(window.innerWidth - rect.right),
+      );
+      setPopoverPos({ top, right });
+    }
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
   }, [open]);
 
   const tasksRes = useResource("/api/tasks", tasksPayloadSchema);
@@ -106,6 +131,15 @@ export function TasksWatchPopover({
       {open && (
         <div
           className={styles.popover}
+          style={
+            popoverPos
+              ? {
+                  top: `${popoverPos.top}px`,
+                  right: `${popoverPos.right}px`,
+                  maxHeight: `min(500px, calc(100dvh - ${popoverPos.top + 16}px))`,
+                }
+              : undefined
+          }
           role="dialog"
           aria-label="科研清单与主动观察"
           data-tasks-watch-popover="true"

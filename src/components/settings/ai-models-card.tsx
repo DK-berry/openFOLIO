@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   ChevronDown,
+  Compass,
   Cpu,
   Eye,
   EyeOff,
@@ -11,6 +12,7 @@ import {
   Save,
   Trash2,
 } from "lucide-react";
+import { useSWRConfig } from "swr";
 import { z } from "zod";
 import { type AiModelConfigItem, type AiModelProviderId } from "@/shared";
 import { request, useResource } from "../api";
@@ -62,6 +64,7 @@ function statusLabel(provider: AiModelConfigItem): {
 
 export function AiModelsCard() {
   const toast = useToast();
+  const { mutate: mutateGlobal } = useSWRConfig();
   const desktopRes = useDesktop();
   const isDesktop = Boolean(desktopRes.data?.desktop);
   const { data, error, mutate } = useResource(
@@ -131,6 +134,7 @@ export function AiModelsCard() {
         },
       );
       await mutate(updated, false);
+      void mutateGlobal("/api/models/routing");
       updateDraft(provider, { apiKey: "" });
       toast(`${provider.label} 凭据已保存`);
     } catch (err) {
@@ -154,6 +158,7 @@ export function AiModelsCard() {
         { providerUpdate: { id: provider.id, clearKey: true } },
       );
       await mutate(updated, false);
+      void mutateGlobal("/api/models/routing");
       updateDraft(provider, { apiKey: "" });
       toast(`已清除 ${provider.label} 本地保存的 Key`);
     } catch {
@@ -244,30 +249,43 @@ export function AiModelsCard() {
       data-settings-models="true"
     >
       <div className={styles.sectionLead}>
-        <h2>
-          <Cpu aria-hidden="true" />
-          AI 模型与智能分工
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2>
+            <Cpu aria-hidden="true" />
+            AI 模型与智能分工
+          </h2>
+          {isDesktop && (
+            <button
+              type="button"
+              className="secondary"
+              data-open-onboarding-btn="true"
+              onClick={openOnboarding}
+            >
+              <Compass size={14} aria-hidden="true" />
+              3 步快速引导
+            </button>
+          )}
+        </div>
         <p className="muted">
           按科研任务轻重分配「快速模型」与「深度推理模型」，桌面端支持官方账号、系统钥匙串 API 密钥与本地 Ollama 自由混搭。
         </p>
       </div>
 
       {/* Tier 1: Dual-Role Fast / Deep Intelligent Model Routing */}
-      <ModelRoutingCard onOpenOnboarding={openOnboarding} />
+      <ModelRoutingCard />
 
       {/* Tier 2: Connected Channels & Credentials (no duplicate API cards in desktop mode!) */}
       {isDesktop ? (
-        <DesktopSettings onOpenOnboarding={openOnboarding} />
+        <DesktopSettings />
       ) : error ? (
         <LoadError retry={() => void mutate()} />
       ) : !data ? (
         <Loading />
       ) : (
-        <div className={routingStyles.routingCard}>
+        <div id="channel-credentials" className={routingStyles.routingCard}>
           <div className={routingStyles.routingTitleGroup}>
             <strong className={routingStyles.routingTitle}>
-              已连接的 API 渠道与凭据
+              通道授权与凭据管理
             </strong>
             <span className={routingStyles.routingSub}>
               点击任一渠道展开配置 API Key、自定义接口地址与模型列表。

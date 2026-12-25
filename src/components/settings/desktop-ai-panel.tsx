@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSWRConfig } from "swr";
 import {
   CheckCircle2,
   CircleAlert,
@@ -176,6 +177,11 @@ export type DesktopAiSelectionDraft = {
   accountEffort: Selection["effort"];
   apiPreset: ApiPresetId;
   ollamaModel: string;
+  apiKey: string;
+  apiBaseUrl: string;
+  apiModel: string;
+  apiHasKey: boolean;
+  apiDirty: boolean;
 };
 
 export function DesktopAiPanel({
@@ -191,6 +197,7 @@ export function DesktopAiPanel({
   onDraftChange?: (draft: DesktopAiSelectionDraft) => void;
   onApplied?: (selection: Selection) => void;
 }) {
+  const { mutate: mutateGlobal } = useSWRConfig();
   const modelsRes = useResource("/api/models", stewardModelsResponse);
   const initialIsAccount = (
     ["agy", "codex", "gemini", "claude"] as readonly string[]
@@ -254,6 +261,22 @@ export function DesktopAiPanel({
 
   // Sync draft state upwards for Onboarding Step 2
   useEffect(() => {
+    const providerObj =
+      apiPreset !== "ollama"
+        ? modelsRes.data?.providers.find((p) => p.id === apiPreset)
+        : undefined;
+    const savedDraft = apiPreset !== "ollama" ? apiDrafts[apiPreset] : undefined;
+    const resolvedBaseUrl = savedDraft?.baseUrl ?? providerObj?.baseUrl ?? "";
+    const resolvedModel = savedDraft?.model ?? providerObj?.defaultModel ?? "";
+    const resolvedKey = savedDraft?.apiKey ?? "";
+    const apiDirty =
+      apiPreset !== "ollama" &&
+      Boolean(
+        resolvedKey.trim() ||
+          (savedDraft &&
+            (resolvedBaseUrl.trim() !== (providerObj?.baseUrl ?? "").trim() ||
+              resolvedModel.trim() !== (providerObj?.defaultModel ?? "").trim())),
+      );
     onDraftChange?.({
       tab,
       accountMode,
@@ -261,6 +284,11 @@ export function DesktopAiPanel({
       accountEffort,
       apiPreset,
       ollamaModel,
+      apiKey: resolvedKey,
+      apiBaseUrl: resolvedBaseUrl,
+      apiModel: resolvedModel,
+      apiHasKey: Boolean(providerObj?.hasKey),
+      apiDirty,
     });
   }, [
     tab,
@@ -269,6 +297,8 @@ export function DesktopAiPanel({
     accountEffort,
     apiPreset,
     ollamaModel,
+    apiDrafts,
+    modelsRes.data,
     onDraftChange,
   ]);
 
@@ -541,10 +571,14 @@ export function DesktopAiPanel({
         });
         return;
       }
-      await mutateDesktop();
+      await Promise.all([
+        mutateDesktop(),
+        mutateGlobal("/api/models/routing"),
+        modelsRes.mutate(),
+      ]);
       setFeedback({
         tone: "ok",
-        text: "已应用到全部 AI 功能（精读、评分、中文看点、热点与 Steward 助手）。",
+        text: "已应用到全部 AI 功能（精读、评分、中文看点、热点与 openFOLIO 助手）。",
       });
       onApplied?.(nextSelection);
     } catch {
@@ -577,7 +611,10 @@ export function DesktopAiPanel({
           });
           return;
         }
-        await mutateDesktop();
+        await Promise.all([
+          mutateDesktop(),
+          mutateGlobal("/api/models/routing"),
+        ]);
         setFeedback({
           tone: "ok",
           text: `已切换到本地 Ollama（${nextSelection.model}）。`,
@@ -613,10 +650,15 @@ export function DesktopAiPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "save", selection: nextSelection }),
       });
-      await mutateDesktop();
+      await Promise.all([
+        mutateDesktop(),
+        mutateGlobal("/api/models/routing"),
+      ]);
       setFeedback({
         tone: "ok",
-        text: "API 配置已加密写入系统钥匙串，并设为当前默认模型。",
+        text: updated.plaintextDevWarning
+          ? "API 配置已保存并启用（当前非桌面开发模式，密钥存于本地开发配置目录）。"
+          : "API 配置已加密写入系统钥匙串，并同步更新当前默认模型。",
       });
       onApplied?.(nextSelection);
     } catch (err) {
@@ -727,6 +769,19 @@ export function DesktopAiPanel({
 
       {tab === "account" ? (
         <>
+          {desktop.accounts.every((a) => !a.installed) && (
+            <div
+              className={styles.keychainStrip}
+              role="note"
+              data-no-cli-hint="true"
+            >
+              <CircleAlert aria-hidden="true" />
+              <span>
+                未检测到本机 CLI 工具，普通用户推荐切换到「API 密钥 / 本地」填入密钥，或暂不配置直接离线使用。
+              </span>
+            </div>
+          )}
+
           {/* Ordered Account Cards: Antigravity & OpenAI Codex first */}
           <div
             className={styles.accountGrid}
@@ -1126,18 +1181,51 @@ export function DesktopAiPanel({
                     </select>
                   </label>
 
-                  <label className={`${styles.field} ${styles.fieldFull}`}>
-                    <span>Base URL（支持官方及兼容中转地址）</span>
-                    <input
-                      type="url"
-                      aria-label={`${activeApiProvider.label} 接口地址`}
-                      className={styles.input}
-                      value={activeApiDraft.baseUrl}
-                      onChange={(e) =>
-                        patchApiDraft(apiPreset, { baseUrl: e.target.value })
-                      }
-                    />
-                  </label>
+                  {variant === "onboarding" ? (
+                    <details
+                      className={styles.fieldFull}
+                      data-onboarding-advanced-url="true"
+                    >
+                      <summary
+                        className="muted"
+                        style={{
+                          cursor: "pointer",
+                          fontSize: 12,
+                          fontWeight: 550,
+                          userSelect: "none",
+                        }}
+                      >
+                        高级设置（自定义接口地址）
+                      </summary>
+                      <label className={styles.field} style={{ marginTop: 8 }}>
+                        <span>Base URL（支持官方及兼容中转地址）</span>
+                        <input
+                          type="url"
+                          aria-label={`${activeApiProvider.label} 接口地址`}
+                          className={styles.input}
+                          value={activeApiDraft.baseUrl}
+                          onChange={(e) =>
+                            patchApiDraft(apiPreset, {
+                              baseUrl: e.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                    </details>
+                  ) : (
+                    <label className={`${styles.field} ${styles.fieldFull}`}>
+                      <span>Base URL（支持官方及兼容中转地址）</span>
+                      <input
+                        type="url"
+                        aria-label={`${activeApiProvider.label} 接口地址`}
+                        className={styles.input}
+                        value={activeApiDraft.baseUrl}
+                        onChange={(e) =>
+                          patchApiDraft(apiPreset, { baseUrl: e.target.value })
+                        }
+                      />
+                    </label>
+                  )}
                 </div>
 
                 <div className={styles.actionsRow}>

@@ -26,6 +26,7 @@ import {
   dispatchOpenScholar,
   useScholarDrawer,
 } from "../scholars/scholar-context";
+import { useToast } from "../ui/feedback";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { cleanAcademicTitle, EditorialAbstract } from "./editorial-abstract";
 import {
@@ -329,6 +330,7 @@ export function Inspector({
   const [addingReadingList, setAddingReadingList] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { findFollowedScholar } = useScholarDrawer();
+  const toast = useToast();
 
   async function addToReadingList() {
     if (addingReadingList || addedToReadingList) return;
@@ -340,13 +342,28 @@ export function Inspector({
         body: JSON.stringify({
           kind: "reading",
           title: cleanAcademicTitle(item.title).slice(0, 300),
+          radarItemId: item.id,
+          ...(item.externalUrl ? { sourceUrl: item.externalUrl } : {}),
           ...(item.savedPaper?.id ? { paperId: item.savedPaper.id } : {}),
         }),
       });
       if (res.ok) {
         setAddedToReadingList(true);
         window.dispatchEvent(new Event("folio:tasks-updated"));
+        toast("已加入精读清单");
+      } else {
+        const raw = (await res.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        if (res.status === 409) {
+          setAddedToReadingList(true);
+          toast(raw?.error?.message || "该论文已在精读清单中");
+        } else {
+          toast(raw?.error?.message || "加入精读清单失败，请重试", true);
+        }
       }
+    } catch {
+      toast("加入精读清单失败，请重试", true);
     } finally {
       setAddingReadingList(false);
     }

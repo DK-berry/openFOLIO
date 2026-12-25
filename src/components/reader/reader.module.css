@@ -888,10 +888,18 @@
 
 .aiModelBar {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 8px 14px 0;
+  min-width: 0;
+}
+
+.aiModelPillWrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 184px;
 }
 
 .aiModelLabel {
@@ -995,6 +1003,66 @@
   background: var(--fill);
 }
 
+.mdTableWrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.mdTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.48;
+  font-variant-numeric: tabular-nums;
+}
+
+.mdTable th,
+.mdTable td {
+  padding: 6px 9px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  min-width: 72px;
+}
+
+.mdTable th {
+  background: var(--panel);
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.mdTable tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.qaFeedHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: -4px;
+}
+
+.qaClearBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.qaClearBtn:hover:not(:disabled) {
+  background: var(--fill);
+  color: var(--danger);
+}
+
 .citePill {
   display: inline-flex;
   align-items: center;
@@ -1071,6 +1139,8 @@
   font-size: 11.5px;
   font-weight: 500;
   min-height: 26px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .qaCancelBtn:hover,

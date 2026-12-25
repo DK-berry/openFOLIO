@@ -5,7 +5,6 @@ import useSWR from "swr";
 import {
   CheckCircle2,
   CircleAlert,
-  Compass,
   Cpu,
   Download,
   Globe,
@@ -36,11 +35,7 @@ export function useDesktop() {
   );
 }
 
-export function DesktopSettings({
-  onOpenOnboarding,
-}: {
-  onOpenOnboarding?: () => void;
-} = {}) {
+export function DesktopSettings() {
   const { data, mutate } = useDesktop();
   const updater = useDesktopUpdate();
   const [proxyInput, setProxyInput] = useState<string>();
@@ -120,28 +115,18 @@ export function DesktopSettings({
 
   return (
     <div className={styles.panel} data-desktop-settings="true">
-      {/* Dual-Mode AI Card */}
-      <div className={styles.card}>
+      {/* Channel Credentials & Accounts Card */}
+      <div id="channel-credentials" className={styles.card}>
         <div className={styles.cardHeader}>
           <div className={styles.cardTitleGroup}>
             <strong className={styles.cardTitle}>
               <Cpu aria-hidden="true" />
-              桌面大模型接入（双模式）
+              通道授权与凭据管理
             </strong>
             <span className={styles.cardSubtitle}>
-              支持官方账号免密钥快速接入（Google Antigravity / OpenAI Codex 等），或使用系统钥匙串托管的 API Key 与本地 Ollama。
+              在此登录官方账号（Google Antigravity / OpenAI Codex / Gemini / Claude）或保存系统钥匙串托管的 API Key，上方「模型智能分工」将实时读取就绪状态。
             </span>
           </div>
-          {onOpenOnboarding && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={onOpenOnboarding}
-            >
-              <Compass size={14} aria-hidden="true" />
-              3 步快速引导
-            </button>
-          )}
         </div>
 
         <DesktopAiPanel

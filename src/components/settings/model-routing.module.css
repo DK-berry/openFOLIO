@@ -236,6 +236,18 @@
   background: var(--status-warning);
 }
 
+.readinessAction {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.readinessAction:hover {
+  text-decoration: underline;
+}
+
 .footerRow {
   display: flex;
   flex-wrap: wrap;

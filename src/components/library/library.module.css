@@ -106,7 +106,7 @@
   align-items: center;
   gap: 5px;
   height: 32px;
-  max-width: 128px;
+  max-width: 160px;
   padding: 0 9px;
   border-radius: 8px;
   border: 1px solid var(--line);
@@ -1680,6 +1680,21 @@
 }
 
 @container (max-width: 760px) {
+  .controlBar {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 7px 12px;
+  }
+  .controlFilters {
+    flex-wrap: wrap;
+    order: 3;
+    flex-basis: 100%;
+    gap: 5px;
+  }
+  .controlMeta {
+    order: 2;
+    margin-left: auto;
+  }
   .toolbarControls {
     flex-wrap: wrap;
     width: 100%;
@@ -1702,6 +1717,24 @@
   }
   .tableFrame {
     min-width: 700px;
+  }
+  .tableHeader .colActions,
+  .tableRow .colActions {
+    position: sticky;
+    right: 0;
+    padding-left: 8px;
+    background: var(--surface);
+    box-shadow: -8px 0 12px -10px rgba(15, 23, 42, 0.22);
+    z-index: 2;
+  }
+  .tableHeader .colActions {
+    background: var(--panel);
+  }
+  .tableRow:hover .colActions {
+    background: color-mix(in srgb, var(--fill) 100%, var(--surface));
+  }
+  .tableRow[data-selected="true"] .colActions {
+    background: color-mix(in srgb, var(--tint) 100%, var(--surface));
   }
 }
 

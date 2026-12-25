@@ -30,7 +30,7 @@ export function UpdateBadge() {
       : phase === "verifying"
         ? "正在核验 SHA-256…"
         : isVerified
-          ? "更新已校验 · 点击安装"
+          ? "更新已就绪 · 安装"
           : `新版本 v${info?.latest ?? ""}`;
 
   return (
@@ -52,7 +52,7 @@ export function UpdateBadge() {
           <span className={styles.capsuleDot} aria-hidden="true" />
         )}
         <span className={styles.capsuleText}>{label}</span>
-        <ChevronRight size={13} aria-hidden="true" />
+        {phase !== "available" && <ChevronRight size={13} aria-hidden="true" />}
       </button>
 
       {phase === "available" && (

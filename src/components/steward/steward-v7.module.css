@@ -579,7 +579,15 @@
   position: relative;
 }
 
+.artifactExpandBtn {
+  display: none;
+}
+
 @media (min-width: 1280px) {
+  .artifactExpandBtn {
+    display: inline-flex;
+  }
+
   .artifactBackdropDocked {
     background: transparent;
     backdrop-filter: none;
@@ -663,12 +671,18 @@
 .artifactToolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
-  padding: 8px 16px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.artifactToolbar::-webkit-scrollbar {
+  display: none;
 }
 
 .artifactToolBtn {
@@ -676,7 +690,7 @@
   align-items: center;
   gap: 5px;
   height: 29px;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -684,6 +698,7 @@
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .artifactToolBtn:hover:not(:disabled) {
@@ -964,24 +979,42 @@
   overflow-x: auto;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background:
+    linear-gradient(to right, var(--surface) 30%, transparent) local,
+    linear-gradient(to left, var(--surface) 30%, transparent) local 100% 0,
+    radial-gradient(farthest-side at 0 50%, rgba(15, 23, 42, 0.14), transparent)
+      scroll,
+    radial-gradient(
+        farthest-side at 100% 50%,
+        rgba(15, 23, 42, 0.14),
+        transparent
+      )
+      scroll 100% 0;
+  background-color: var(--surface);
+  background-repeat: no-repeat;
+  background-size:
+    20px 100%,
+    20px 100%,
+    10px 100%,
+    10px 100%;
 }
 
 .mdTable {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.48;
+  font-variant-numeric: tabular-nums;
 }
 
 .mdTable th,
 .mdTable td {
-  padding: 8px 10px;
+  padding: 7px 9px;
   border-bottom: 1px solid var(--line);
   border-right: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
-  min-width: 110px;
+  min-width: 88px;
 }
 
 .mdTable th:last-child,

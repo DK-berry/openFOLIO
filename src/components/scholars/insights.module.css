@@ -320,14 +320,14 @@
 
 .venueMatrix {
   --matrix-label: minmax(86px, 1.4fr);
-  --matrix-cell: minmax(44px, 1fr);
-  width: min(100%, calc(116px + 88px * var(--column-count)));
+  --matrix-cell: minmax(36px, 1fr);
+  width: min(100%, calc(116px + 44px * var(--column-count)));
 }
 
 .scholarMatrix {
   --matrix-label: 166px;
-  --matrix-cell: minmax(53px, 1fr);
-  width: min(100%, calc(166px + 100px * var(--column-count)));
+  --matrix-cell: minmax(40px, 1fr);
+  width: min(100%, calc(166px + 48px * var(--column-count)));
 }
 
 .matrixRow {

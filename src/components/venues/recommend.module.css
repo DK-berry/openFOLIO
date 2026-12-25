@@ -190,6 +190,12 @@
   color: var(--ink);
 }
 
+.stepItem[data-state="error"] {
+  border-color: color-mix(in srgb, var(--amber) 42%, var(--line));
+  background: color-mix(in srgb, var(--amber-tint) 45%, var(--surface));
+  color: var(--ink);
+}
+
 .stepIcon {
   width: 18px;
   height: 18px;
@@ -205,6 +211,10 @@
 
 .stepItem[data-state="done"] .stepIcon {
   color: var(--emerald);
+}
+
+.stepItem[data-state="error"] .stepIcon {
+  color: var(--amber);
 }
 
 .stepPendingDot {
@@ -380,6 +390,13 @@
 
 .venueListModal {
   flex: 1 1 auto;
+  background:
+    linear-gradient(var(--surface) 30%, transparent) center top,
+    linear-gradient(transparent, var(--surface) 70%) center bottom,
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--ink) 12%, transparent), transparent) center bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 24px, 100% 24px, 100% 12px;
+  background-attachment: local, local, scroll;
 }
 
 .venueRow {

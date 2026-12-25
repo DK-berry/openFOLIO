@@ -308,8 +308,8 @@ export function ImportModal({
             <div className={modal.query}>
               <input
                 name="q"
-                aria-label="论文题目、DOI 或 arXiv ID"
-                placeholder="论文题目、DOI 或 arXiv ID"
+                aria-label="论文题目、DOI、PMID 或 arXiv ID"
+                placeholder="论文题目、DOI、PMID 或 arXiv ID"
                 maxLength={512}
                 required
               />

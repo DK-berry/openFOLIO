@@ -129,13 +129,51 @@
 }
 
 .stepPill[data-state="active"] .stepNum {
-  background: var(--accent);
+  background: var(--button);
   color: #ffffff;
 }
 
 .stepPill[data-state="done"] .stepNum {
   background: var(--emerald);
   color: #ffffff;
+}
+
+:global(:root[data-theme="dark"]) .stepPill[data-state="done"] .stepNum {
+  background: #15803d;
+}
+
+.stepErrorBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--rose-tint) 75%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--rose) 32%, var(--line));
+  color: var(--rose);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.replaceStarterOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.replaceStarterOption input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--button);
+  flex-shrink: 0;
 }
 
 /* Scrollable Middle Area (Never Clips Last Item) */
@@ -293,5 +331,25 @@
   .stepPill {
     padding: 6px 8px;
     font-size: 12px;
+  }
+}
+
+@media (max-height: 640px) {
+  .header {
+    padding: 11px 16px 10px;
+    gap: 8px;
+  }
+  .bodyStep3 {
+    padding: 10px 16px 8px;
+    gap: 8px;
+  }
+  .stepTitle {
+    font-size: 16px;
+  }
+  .stepSubtitle {
+    font-size: 12px;
+  }
+  .footer {
+    padding: 10px 16px;
   }
 }

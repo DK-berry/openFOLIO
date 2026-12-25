@@ -578,7 +578,7 @@
     padding: 10px 14px;
   }
   .actionsInner {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 6px;
   }
   .actionsInner :global(.primary),
@@ -612,7 +612,7 @@
     padding: 10px 14px;
   }
   .actionsInner {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 6px;
   }
   .actionsInner :global(.primary),

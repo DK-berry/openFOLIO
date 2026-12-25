@@ -903,12 +903,12 @@ export function Tracking({ sources }: { sources: boolean }) {
         }>
       ).filter((sub) => sub.items.length > 0);
 
-    const typeSections = [
+    const rawSections = [
       ...(venueTypeFilter === "all" || venueTypeFilter === "conference"
         ? [
             {
               key: "conference" as const,
-              heading: venueTypeFilter === "all" ? "一、学术会议" : "学术会议",
+              baseHeading: "学术会议",
               en: "Conferences",
               icon: Presentation,
               total: conferenceItems.length,
@@ -920,7 +920,7 @@ export function Tracking({ sources }: { sources: boolean }) {
         ? [
             {
               key: "journal" as const,
-              heading: venueTypeFilter === "all" ? "二、学术期刊" : "学术期刊",
+              baseHeading: "学术期刊",
               en: "Journals",
               icon: BookOpen,
               total: journalItems.length,
@@ -932,7 +932,7 @@ export function Tracking({ sources }: { sources: boolean }) {
         ? [
             {
               key: "other" as const,
-              heading: "三、预印本与追踪刊会",
+              baseHeading: "预印本与追踪刊会",
               en: "Preprints & Feeds",
               icon: Rss,
               total: otherItems.length,
@@ -947,6 +947,15 @@ export function Tracking({ sources }: { sources: boolean }) {
           ]
         : []),
     ].filter((section) => section.total > 0);
+
+    const cnOrdinals = ["一、", "二、", "三、"];
+    const typeSections = rawSections.map((section, idx) => ({
+      ...section,
+      heading:
+        rawSections.length > 1
+          ? `${cnOrdinals[idx] ?? ""}${section.baseHeading}`
+          : section.baseHeading,
+    }));
 
     const hasAnyVenueFilter =
       venueTypeFilter !== "all" ||

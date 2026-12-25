@@ -36,6 +36,29 @@ import styles from "./backfill.module.css";
 
 type BackfillViewMode = "swipe" | "list" | "timeline";
 
+const BACKFILL_STATE_KEY = "openfolio:backfill-state";
+
+type StoredBackfillState = {
+  viewMode?: BackfillViewMode;
+  year?: YearFilter;
+  directionId?: string;
+  venueId?: string;
+};
+
+function readStoredBackfillState(): StoredBackfillState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(BACKFILL_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object"
+      ? (parsed as StoredBackfillState)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 const yearNumberToFilter = (year: number) => String(year);
 
 const recalibrateResultSchema = z.object({
@@ -47,6 +70,8 @@ const recalibrateResultSchema = z.object({
 export function BackfillView() {
   const toast = useToast();
   const manageRef = useRef<HTMLDetailsElement>(null);
+  const barRef = useRef<HTMLElement>(null);
+  const restoredBackfillRef = useRef(false);
   const { mutate } = useSWRConfig();
 
   const [viewMode, setViewMode] = useState<BackfillViewMode>("swipe");
@@ -57,6 +82,27 @@ export function BackfillView() {
   const [venueQuery, setVenueQuery] = useState("");
   const [coverageExpanded, setCoverageExpanded] = useState(false);
   const [recalibrating, setRecalibrating] = useState(false);
+
+  useEffect(() => {
+    if (!coverageExpanded) return;
+    function onPointerDown(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !barRef.current?.contains(event.target)
+      ) {
+        setCoverageExpanded(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setCoverageExpanded(false);
+    }
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [coverageExpanded]);
 
   const statusUrl = venueId
     ? `/api/backfill/status?venueId=${encodeURIComponent(venueId)}`
@@ -83,13 +129,52 @@ export function BackfillView() {
         : parseYearFilter(params.get("year"));
     const direction = params.get("direction")?.trim() ?? "";
     const venue = params.get("venue")?.trim() ?? "";
+    const hasExplicitParams = Boolean(parsedYear || direction || venue);
+    const saved = hasExplicitParams ? null : readStoredBackfillState();
     const frame = requestAnimationFrame(() => {
+      if (saved) {
+        if (
+          saved.viewMode === "swipe" ||
+          saved.viewMode === "list" ||
+          saved.viewMode === "timeline"
+        ) {
+          setViewMode(saved.viewMode);
+        }
+        if (saved.year) {
+          const validSavedYear = parseYearFilter(saved.year);
+          if (validSavedYear) setYear(validSavedYear);
+        }
+        if (typeof saved.directionId === "string") {
+          setDirectionId(saved.directionId);
+        }
+        if (typeof saved.venueId === "string") {
+          setVenueId(saved.venueId);
+        }
+      }
       if (parsedYear) setYear(parsedYear);
       if (direction) setDirectionQuery(direction);
       if (venue) setVenueQuery(venue);
+      restoredBackfillRef.current = true;
     });
     return () => cancelAnimationFrame(frame);
   }, []);
+
+  useEffect(() => {
+    if (!restoredBackfillRef.current || typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        BACKFILL_STATE_KEY,
+        JSON.stringify({
+          viewMode,
+          year,
+          directionId,
+          venueId,
+        } satisfies StoredBackfillState),
+      );
+    } catch {
+      // Ignore storage quota restrictions
+    }
+  }, [viewMode, year, directionId, venueId]);
 
   useEffect(() => {
     if (!venueQuery || !venuesRes.data?.length) return;
@@ -246,7 +331,11 @@ export function BackfillView() {
 
   // Compact sub-bar row + expandable 2000–present year coverage matrix
   const topSlot = (
-    <section className={styles.bar} aria-label={`${rangeLabel} 补档筛选栏`}>
+    <section
+      ref={barRef}
+      className={styles.bar}
+      aria-label={`${rangeLabel} 补档筛选栏`}
+    >
       <div className={styles.compactRow}>
         <YearRangePicker
           value={year}
@@ -294,7 +383,7 @@ export function BackfillView() {
                   value={venueId}
                   onChange={(e) => setVenueId(e.target.value)}
                 >
-                  <option value="">全部白名单刊会 ({venuesRes.data.length})</option>
+                  <option value="">全部已追踪刊会 ({venuesRes.data.length})</option>
                   {confVenues.length > 0 && (
                     <optgroup label={`学术会议 (${confVenues.length})`}>
                       {confVenues.map((v) => {
@@ -389,6 +478,7 @@ export function BackfillView() {
           onSelectYear={(yr) => {
             const next = yearNumberToFilter(yr);
             setYear((prev) => (prev === next ? "all" : next));
+            setCoverageExpanded(false);
           }}
           onBackfillRange={(fromY, toY) =>
             triggerRangeBackfill(fromY, toY, { includeClassics: true })

@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { LoaderCircle, Play, Plus, SlidersHorizontal, X } from "lucide-react";
+import {
+  LoaderCircle,
+  Play,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { z } from "zod";
 import { directionList } from "@/shared";
 import { request, useResource } from "../api";
@@ -53,7 +60,12 @@ const BUILTIN_COPY: Record<string, { title: string; desc: string }> = {
   },
 };
 
-function describeRule(item: AutomationItem): { title: string; desc: string } {
+const okSchema = z.object({ ok: z.boolean() });
+
+function describeRule(
+  item: AutomationItem,
+  directionNameById: ReadonlyMap<string, string>,
+): { title: string; desc: string } {
   const builtin = BUILTIN_COPY[item.id];
   if (builtin) return builtin;
   if (item.kind === "scholar_publication") {
@@ -67,8 +79,15 @@ function describeRule(item: AutomationItem): { title: string; desc: string } {
       typeof item.condition?.minScore === "number"
         ? item.condition.minScore
         : 85;
+    const rawDirId =
+      typeof item.condition?.directionId === "string"
+        ? item.condition.directionId
+        : "";
+    const dirName = rawDirId ? directionNameById.get(rawDirId) : undefined;
     return {
-      title: `高分方向自动提醒（≥ ${score} 分）`,
+      title: dirName
+        ? `高分方向提醒：${dirName}（≥ ${score} 分）`
+        : `高分方向自动提醒（≥ ${score} 分）`,
       desc: "当指定研究方向出现高相关新论文时，自动加入精读清单。",
     };
   }
@@ -162,6 +181,7 @@ export function WatchRules({
         "POST",
       );
       await onMutate();
+      window.dispatchEvent(new Event("folio:tasks-updated"));
       toast(res.summary || "已执行观察规则");
       if (res.artifactId && onOpenArtifact) {
         onOpenArtifact(res.artifactId);
@@ -173,6 +193,27 @@ export function WatchRules({
       );
     } finally {
       setRunningId(null);
+    }
+  }
+
+  async function deleteCustomRule(item: AutomationItem) {
+    if (busyId || BUILTIN_COPY[item.id]) return;
+    setBusyId(item.id);
+    try {
+      await request(
+        `/api/automations/${encodeURIComponent(item.id)}`,
+        okSchema,
+        "DELETE",
+      );
+      await onMutate();
+      toast("已删除自定义观察规则");
+    } catch (error) {
+      toast(
+        error instanceof Error ? error.message : "删除观察规则失败",
+        true,
+      );
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -205,10 +246,15 @@ export function WatchRules({
     }
   }
 
+  const directionNameById = new Map(
+    (directionsRes.data ?? []).map((dir) => [dir.id, dir.name] as const),
+  );
+
   return (
     <>
       {items.map((item) => {
-        const copy = describeRule(item);
+        const copy = describeRule(item, directionNameById);
+        const isBuiltin = Boolean(BUILTIN_COPY[item.id]);
         const isRunning = runningId === item.id || item.running;
         const isEditing = editingId === item.id;
         return (
@@ -240,6 +286,19 @@ export function WatchRules({
                 {item.lastSummary ? ` · ${item.lastSummary}` : ""}
               </span>
               <div className={styles.ruleFootActions}>
+                {!isBuiltin && (
+                  <button
+                    type="button"
+                    className={styles.iconMini}
+                    title="删除自定义规则"
+                    aria-label={`删除观察规则：${copy.title}`}
+                    disabled={busyId === item.id}
+                    data-automation-delete={item.id}
+                    onClick={() => void deleteCustomRule(item)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </button>
+                )}
                 <button
                   type="button"
                   className={styles.iconMini}

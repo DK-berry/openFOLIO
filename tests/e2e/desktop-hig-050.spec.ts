@@ -405,6 +405,7 @@ test.describe("openFOLIO 0.7.0 Desktop HIG & P0 UX Verification", () => {
 
     // Seed sample venues/directions and a sample paper so all 7 routes render rich content
     await request.post("/api/seed");
+    await request.patch("/api/profile", { data: { onboardingCompleted: true } });
     await request.post("/api/papers", {
       data: {
         title:
@@ -587,6 +588,14 @@ test.describe("openFOLIO 0.7.0 Desktop HIG & P0 UX Verification", () => {
         }
 
         if (route.name === "venues-coverage") {
+          const recommendCard = page.locator('[data-venue-recommend="true"]');
+          await expect(recommendCard).toBeVisible();
+          const expandBtn = recommendCard.getByRole("button", {
+            name: "展开推荐",
+          });
+          if (await expandBtn.isVisible().catch(() => false)) {
+            await expandBtn.click();
+          }
           await expect(page.locator('[aria-label="研究方向"]')).toBeVisible();
         }
 

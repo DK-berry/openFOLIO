@@ -66,6 +66,7 @@ export function MemoryManager({
   const [editCategory, setEditCategory] =
     useState<ResearchMemory["category"]>("direction");
   const [editContent, setEditContent] = useState("");
+  const [editRevision, setEditRevision] = useState<number | undefined>();
   const [busy, setBusy] = useState(false);
   const [undoItem, setUndoItem] = useState<{
     id: string;
@@ -133,8 +134,13 @@ export function MemoryManager({
       setAdding(false);
       await mutate();
       toast("已新增一条科研记忆");
-    } catch {
-      toast("新增记忆失败，请检查内容后重试", true);
+    } catch (error) {
+      toast(
+        error instanceof Error && error.message
+          ? error.message
+          : "新增记忆失败，请检查内容后重试",
+        true,
+      );
     } finally {
       setBusy(false);
     }
@@ -149,13 +155,31 @@ export function MemoryManager({
         `/api/memory/${encodeURIComponent(id)}`,
         researchMemory,
         "PATCH",
-        { category: editCategory, content },
+        {
+          category: editCategory,
+          content,
+          ...(typeof editRevision === "number"
+            ? { expectedRevision: editRevision }
+            : {}),
+        },
       );
       setEditingId(null);
+      setEditRevision(undefined);
       await mutate();
       toast("记忆已更新");
-    } catch {
-      toast("保存编辑失败，请重试", true);
+    } catch (error) {
+      toast(
+        error instanceof Error && error.message
+          ? error.message
+          : "保存编辑失败，请重试",
+        true,
+      );
+      // Preserve draft while refreshing server revision so user can immediately save again
+      const refreshed = await mutate();
+      const latest = refreshed?.items.find((entry) => entry.id === id);
+      if (latest && typeof latest.revision === "number") {
+        setEditRevision(latest.revision);
+      }
     } finally {
       setBusy(false);
     }
@@ -442,6 +466,7 @@ export function MemoryManager({
                             setEditingId(item.id);
                             setEditCategory(item.category);
                             setEditContent(item.content);
+                            setEditRevision(item.revision);
                           }}
                         >
                           <Pencil aria-hidden="true" />

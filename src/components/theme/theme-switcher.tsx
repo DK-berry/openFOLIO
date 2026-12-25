@@ -29,7 +29,7 @@ const THEME_OPTIONS: Array<{
     value: "system",
     shortLabel: "自动",
     title: "跟随系统",
-    desc: "随 macOS / 浏览器外观自动切换",
+    desc: "随系统外观自动切换",
     icon: Contrast,
   },
 ];

@@ -166,7 +166,7 @@
 }
 
 .nodeCircleFollowed {
-  fill: var(--tint);
+  fill: color-mix(in srgb, var(--accent) 12%, var(--surface));
   stroke: var(--accent);
   stroke-width: 2.4;
 }

@@ -128,6 +128,9 @@ export function LoadError({ retry }: { retry: () => void }) {
     <div role="alert" className="center">
       <CircleAlert />
       <h2>无法载入数据</h2>
+      <p className="muted">
+        本地数据暂时未能响应，请点击重试；若持续失败，可前往设置检查后台状态或重新打开应用。
+      </p>
       <button type="button" className="secondary" onClick={retry}>
         重试
       </button>

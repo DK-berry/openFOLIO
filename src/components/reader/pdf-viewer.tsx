@@ -124,6 +124,7 @@ export function PdfViewer({
   });
   const lastSavedPosRef = useRef<string>("");
   const restoredKeyRef = useRef<string | null>(null);
+  const navLockUntilRef = useRef<number>(0);
   const byPage = useMemo(() => {
     const grouped = new Map<number, Highlight[]>();
     for (const h of highlights) {
@@ -226,30 +227,65 @@ export function PdfViewer({
     [pdf],
   );
   const pageCount = pdf?.sizes.length ?? 0;
+  const [fitReadyKey, setFitReadyKey] = useState<string | null>(null);
 
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || !pdfKey || widestPage <= 0) return;
+    let settledFrame = 0;
+    let markedReady = false;
     const observer = new ResizeObserver(() => {
       const available = scroller.clientWidth - 40;
-      if (available > 0) onFitScaleChange(available / widestPage);
+      if (available > 0) {
+        onFitScaleChange(available / widestPage);
+        if (!markedReady) {
+          markedReady = true;
+          cancelAnimationFrame(settledFrame);
+          settledFrame = requestAnimationFrame(() => {
+            setFitReadyKey(pdfKey);
+          });
+        }
+      }
     });
     observer.observe(scroller);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(settledFrame);
+      observer.disconnect();
+    };
   }, [onFitScaleChange, pdfKey, widestPage]);
 
-  // Preserve viewport vertical reading anchor smoothly across scale changes
+  // Preserve viewport vertical reading anchor using page-top relative (page, offset)
+  // and suppress remapping before initial position restore finishes so reloads have zero drift.
   const prevScaleRef = useRef(scale);
   useEffect(() => {
     const scroller = scrollRef.current;
     const prevScale = prevScaleRef.current;
     prevScaleRef.current = scale;
-    if (!scroller || !pdfKey || prevScale <= 0 || Math.abs(scale - prevScale) < 0.001) {
+    if (
+      !scroller ||
+      !pdfKey ||
+      restoredKeyRef.current !== pdfKey ||
+      prevScale <= 0 ||
+      Math.abs(scale - prevScale) < 0.001
+    ) {
       return;
     }
-    const centerY = scroller.scrollTop + scroller.clientHeight / 2;
-    const nextCenterY = centerY * (scale / prevScale);
-    scroller.scrollTop = Math.max(0, nextCenterY - scroller.clientHeight / 2);
+    const { page, offset } = positionRef.current;
+    const node = scroller.querySelector<HTMLElement>(
+      `[data-pdf-page="${page}"]`,
+    );
+    if (!node) return;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const cardRect = node.getBoundingClientRect();
+    const pageTop = cardRect.top - scrollerRect.top + scroller.scrollTop;
+    const nextTop = Math.max(
+      0,
+      Math.min(
+        scroller.scrollHeight - scroller.clientHeight,
+        pageTop + offset * cardRect.height,
+      ),
+    );
+    scroller.scrollTop = nextTop;
   }, [scale, pdfKey]);
 
   useEffect(() => {
@@ -289,6 +325,12 @@ export function PdfViewer({
 
     function report() {
       if (!scroller) return;
+      if (
+        restoredKeyRef.current !== pdfKey ||
+        performance.now() < navLockUntilRef.current
+      ) {
+        return;
+      }
       const { top, bottom } = scroller.getBoundingClientRect();
       let max = 0;
       let page = 1;
@@ -360,9 +402,16 @@ export function PdfViewer({
   }, [pdfKey, pageCount, onCurrentPageChange, paper.id, pdfVersion]);
 
   // Restore saved page-by-page + offset reading position once per loaded PDF version
+  // AFTER ResizeObserver has stabilized fitScale so repeated reloads stay pixel-exact.
   useEffect(() => {
     const scroller = scrollRef.current;
-    if (!pdf || !scroller || !pdfKey || restoredKeyRef.current === pdfKey) {
+    if (
+      !pdf ||
+      !scroller ||
+      !pdfKey ||
+      fitReadyKey !== pdfKey ||
+      restoredKeyRef.current === pdfKey
+    ) {
       return;
     }
     let cancelled = false;
@@ -409,6 +458,7 @@ export function PdfViewer({
                 pageTop + targetOffset * cardRect.height,
               ),
             );
+            navLockUntilRef.current = performance.now() + 260;
             scrollRef.current.scrollTo({ top, behavior: "instant" });
             requestAnimationFrame(() => {
               if (!cancelled) {
@@ -417,7 +467,7 @@ export function PdfViewer({
                 restoredKeyRef.current = pdfKey;
               }
             });
-            if (targetPage > 1 || targetOffset > 0.1) {
+            if (targetPage > 1) {
               jumpToast.current(`已续读至第 ${targetPage} 页`);
             }
           });
@@ -429,7 +479,7 @@ export function PdfViewer({
     return () => {
       cancelled = true;
     };
-  }, [pdf, pdfKey, paper.id, pdfVersion, onCurrentPageChange]);
+  }, [pdf, pdfKey, fitReadyKey, paper.id, pdfVersion, onCurrentPageChange]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -474,6 +524,7 @@ export function PdfViewer({
     const instant = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
+    navLockUntilRef.current = performance.now() + 950;
     scroller.scrollTo({ top, left, behavior: instant ? "instant" : "smooth" });
     positionRef.current = { page, offset: 0 };
     onCurrentPageChange(page);
@@ -498,6 +549,7 @@ export function PdfViewer({
         frame = requestAnimationFrame(reveal);
         return;
       }
+      navLockUntilRef.current = 0;
       setPulse({
         ...jumpTarget,
         page,

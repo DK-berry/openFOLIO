@@ -274,10 +274,12 @@ export function RecommendProgressCard({
   progress,
   elapsedMs,
   busy,
+  failed = false,
 }: {
   progress: RecommendProgress;
   elapsedMs: number;
   busy: boolean;
+  failed?: boolean;
 }) {
   const currentStep = progress.step;
   const total = progress.total ?? 0;
@@ -287,40 +289,57 @@ export function RecommendProgressCard({
     total > 0 ? Math.min(100, Math.round((checked / total) * 100)) : 0;
   const sec = (Math.max(elapsedMs, progress.elapsedMs) / 1000).toFixed(1);
 
-  const step1State = currentStep > 1 ? "done" : "active";
-  const step2State =
-    currentStep > 2 ? "done" : currentStep === 2 ? "active" : "pending";
-  const step3State =
-    currentStep >= 4 || !busy
+  const isFailed = failed && !busy;
+  const step1State: "done" | "active" | "error" | "pending" =
+    currentStep > 1 ? "done" : isFailed ? "error" : "active";
+  const step2State: "done" | "active" | "error" | "pending" =
+    currentStep > 2
+      ? "done"
+      : currentStep === 2
+        ? isFailed
+          ? "error"
+          : "active"
+        : "pending";
+  const step3State: "done" | "active" | "error" | "pending" = isFailed
+    ? currentStep >= 3
+      ? "error"
+      : "pending"
+    : currentStep >= 4 || !busy
       ? "done"
       : currentStep === 3
         ? "active"
         : "pending";
 
   const step1Detail =
-    progress.proxy === undefined
-      ? "正在读取本机网络与系统代理配置…"
-      : progress.proxy
-        ? "已自动继承系统代理，准备连接数据源"
-        : "直连网络就绪";
+    step1State === "error"
+      ? "网络或代理检测中断，请检查连接后重试"
+      : progress.proxy === undefined
+        ? "正在读取本机网络与系统代理配置…"
+        : progress.proxy
+          ? "已自动继承系统代理，准备连接数据源"
+          : "直连网络就绪";
 
   const step2Detail =
-    step2State === "pending"
-      ? "等待网络就绪后分析研究方向"
-      : step2State === "active"
-        ? progress.mode && progress.mode !== "catalog"
-          ? `正在通过 ${progress.mode} 分析研究方向，生成 15–25 个候选刊会…`
-          : "正在匹配内置核心刊会目录与公开索引…"
-        : progress.generated
-          ? `已生成 ${progress.generated} 个候选，合并去重后共 ${total || progress.generated} 个`
-          : `已从内置核心目录匹配 ${total} 个候选刊会`;
+    step2State === "error"
+      ? "研究方向分析中断，请检查模型或网络设置"
+      : step2State === "pending"
+        ? "等待网络就绪后分析研究方向"
+        : step2State === "active"
+          ? progress.mode && progress.mode !== "catalog"
+            ? `正在通过 ${progress.mode} 分析研究方向，生成 15–25 个候选刊会…`
+            : "正在匹配内置核心刊会目录与公开索引…"
+          : progress.generated
+            ? `已生成 ${progress.generated} 个候选，合并去重后共 ${total || progress.generated} 个`
+            : `已从内置核心目录匹配 ${total} 个候选刊会`;
 
   const step3Detail =
-    step3State === "pending"
-      ? "等待候选列表生成后并发核验 OpenAlex / Crossref"
-      : total > 0
-        ? `并发核验刊会：已核验 ${verified} / ${total}（已检查 ${checked} / ${total}）`
-        : "正在并发核验刊会元数据…";
+    step3State === "error"
+      ? "公开索引并发核验未完成，请重试"
+      : step3State === "pending"
+        ? "等待候选列表生成后并发核验 OpenAlex / Crossref"
+        : total > 0
+          ? `并发核验刊会：已核验 ${verified} / ${total}（已检查 ${checked} / ${total}）`
+          : "正在并发核验刊会元数据…";
 
   return (
     <div
@@ -329,18 +348,23 @@ export function RecommendProgressCard({
       aria-live="polite"
       data-recommend-progress="true"
       data-step={currentStep}
+      data-failed={isFailed ? "true" : "false"}
     >
       <div className={styles.progressTop}>
         <span className={styles.progressHeading}>
           {busy ? (
             <LoaderCircle className="animate-spin" aria-hidden="true" />
+          ) : isFailed ? (
+            <CircleAlert style={{ color: "var(--amber)" }} aria-hidden="true" />
           ) : (
             <CheckCircle2 style={{ color: "var(--emerald)" }} aria-hidden="true" />
           )}
           <span>
             {busy
               ? "正在智能推荐并并发核验追踪刊会…"
-              : "刊会推荐与并发核验已完成"}
+              : isFailed
+                ? "核验中断"
+                : "刊会推荐与并发核验已完成"}
           </span>
         </span>
         <span className={styles.stopwatch} data-recommend-stopwatch="true">
@@ -353,6 +377,8 @@ export function RecommendProgressCard({
           <span className={styles.stepIcon} aria-hidden="true">
             {step1State === "done" ? (
               <Check size={14} />
+            ) : step1State === "error" ? (
+              <CircleAlert size={14} />
             ) : (
               <LoaderCircle size={14} className="animate-spin" />
             )}
@@ -367,6 +393,8 @@ export function RecommendProgressCard({
           <span className={styles.stepIcon} aria-hidden="true">
             {step2State === "done" ? (
               <Check size={14} />
+            ) : step2State === "error" ? (
+              <CircleAlert size={14} />
             ) : step2State === "active" ? (
               <LoaderCircle size={14} className="animate-spin" />
             ) : (
@@ -383,6 +411,8 @@ export function RecommendProgressCard({
           <span className={styles.stepIcon} aria-hidden="true">
             {step3State === "done" ? (
               <Check size={14} />
+            ) : step3State === "error" ? (
+              <CircleAlert size={14} />
             ) : step3State === "active" ? (
               <LoaderCircle size={14} className="animate-spin" />
             ) : (

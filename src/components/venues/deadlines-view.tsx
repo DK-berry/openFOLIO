@@ -360,7 +360,7 @@ export function DeadlinesView({
                     data-scope="tracked"
                     onClick={() => setScopeOverride("tracked")}
                   >
-                    我的白名单
+                    我追踪的会议
                     <span className={styles.scopeCount}>{summary.tracked}</span>
                   </button>
                   <button
@@ -382,7 +382,7 @@ export function DeadlinesView({
                   <span className={styles.metricSep} aria-hidden="true">
                     ·
                   </span>
-                  <span>白名单追踪 {summary.tracked}</span>
+                  <span>已追踪会议 {summary.tracked}</span>
                   <span className={styles.metricSep} aria-hidden="true">
                     ·
                   </span>
@@ -422,6 +422,10 @@ export function DeadlinesView({
 
               <span className={styles.tzNote}>北京时间 (UTC+8)</span>
             </div>
+
+            <p className="muted text-[11.5px] leading-snug">
+              当前内置 CCF 计算机领域顶会截稿日历；其他学科期刊与会议请在「刊会覆盖」中自由追踪。
+            </p>
 
             <div className={styles.filterRow}>
               <div
@@ -502,7 +506,7 @@ export function DeadlinesView({
             scope === "tracked" && summary.tracked === 0 && !hasActiveFilter ? (
               <Empty
                 icon={<CalendarDays size={36} className="accent" />}
-                title="白名单中还没有启用的会议"
+                title="已追踪刊会中还没有启用的会议"
                 description="可先查看全部顶会截稿日历，或前往刊会覆盖启用你关注的会议。"
               >
                 <div className="flex flex-wrap justify-center gap-2">
@@ -583,7 +587,7 @@ export function DeadlinesView({
                               className={styles.trackedDot}
                               aria-hidden="true"
                             />
-                            白名单
+                            已追踪
                           </span>
                         )}
 

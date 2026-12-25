@@ -45,6 +45,7 @@
   --status-warning: #d97706;
   --status-danger: #d92b30;
   --button: #0066cc;
+  --button-hover: #0055b3;
   --raised: #ffffff;
   --switch-track: #d1d1d6;
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.04);
@@ -94,6 +95,7 @@
   --status-warning: #fbbf24;
   --status-danger: #ff6961;
   --button: #1a6fd1;
+  --button-hover: #2272ce;
   --raised: #262c3a;
   --switch-track: #3a3f4d;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.25);
@@ -523,8 +525,15 @@ nav {
   padding-right: 14px;
 }
 
-.agent-toggle {
+.toolbar-global-actions {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.agent-toggle {
   color: var(--muted);
   font-weight: 500;
   font-size: 13px;
@@ -554,7 +563,7 @@ nav {
 }
 .primary:hover,
 .send:hover {
-  background: var(--accent-hover);
+  background: var(--button-hover);
 }
 .danger {
   background: #d92b30;
@@ -1544,7 +1553,8 @@ dialog::backdrop {
 @container (max-width: 760px) {
   .toolbar {
     flex-wrap: wrap;
-    padding: 8px 14px;
+    padding: 6px 12px;
+    gap: 6px 8px;
   }
   .toolbar-slot {
     order: 3;

@@ -84,7 +84,32 @@ export function LegacyImportCard() {
     };
   }, []);
 
-  if (!isDesktop) return null;
+  if (!isDesktop) {
+    return (
+      <article
+        className={styles.providerCard}
+        aria-label="无损导入旧版 openFOLIO 文库"
+        data-legacy-import-card="web-note"
+      >
+        <div className={styles.providerHeader}>
+          <div className={styles.providerTitleWrap}>
+            <h3 className={styles.providerName}>
+              <span className="inline-flex items-center gap-1.5">
+                <FolderInput size={16} className="accent" aria-hidden="true" />
+                无损导入旧版文库
+              </span>
+            </h3>
+            <span className={styles.statusPill} data-state="none">
+              仅桌面端可用
+            </span>
+          </div>
+        </div>
+        <p className="muted text-[12.5px] leading-relaxed">
+          通过桌面应用打开 openFOLIO 时，可在此一键只读导入旧版数据目录并进行双端 SHA-256 校验；当前浏览器模式仅访问本地启动目录。
+        </p>
+      </article>
+    );
+  }
 
   async function handleInspect() {
     if (busy) return;
@@ -312,19 +337,21 @@ export function LegacyImportCard() {
 
       {wsStatus?.jobsPaused && wsStatus.runId && (
         <div
-          className={styles.testFeedback}
-          data-ok="true"
+          className={styles.pausedBanner}
           role="status"
           data-import-jobs-paused="true"
         >
-          <span>
-            当前处于导入文库，后台自动调度默认暂停以防旧任务误运行
-            {wsStatus.pendingReview > 0
-              ? `（已隔离 ${wsStatus.pendingReview} 条历史未完成任务）`
-              : ""}
-            。核对文献与笔记无误后可恢复自动调度，或一键回滚。
-          </span>
-          <div className="flex flex-wrap gap-2 mt-1.5">
+          <div className={styles.pausedBannerLead}>
+            <CircleAlert aria-hidden="true" />
+            <span>
+              当前处于导入文库，后台自动调度默认暂停以防旧任务误运行
+              {wsStatus.pendingReview > 0
+                ? `（已隔离 ${wsStatus.pendingReview} 条历史未完成任务）`
+                : ""}
+              。核对文献与笔记无误后可恢复自动调度，或一键回滚。
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               className="primary"

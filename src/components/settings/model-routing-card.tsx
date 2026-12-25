@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   Brain,
   CheckCircle2,
-  Compass,
   LoaderCircle,
   SlidersHorizontal,
   Zap,
 } from "lucide-react";
+import { z } from "zod";
 import type { AiModelsResponse } from "@/shared";
 import {
   modelChannelId,
@@ -32,8 +32,14 @@ import {
   describeEndpointReadiness,
   modelsForChannel,
   type EffortLevel,
+  type OllamaTagsState,
 } from "./model-routing-utils";
 import styles from "./model-routing.module.css";
+
+const ollamaTagsSchema = z.object({
+  reachable: z.boolean(),
+  models: z.array(z.string()),
+});
 
 function RoleSlotCard({
   tier,
@@ -44,8 +50,10 @@ function RoleSlotCard({
   desktop,
   models,
   agyModels,
+  ollamaStatus,
   disabled,
   onChange,
+  onConfigureCredentials,
 }: {
   tier: "fast" | "deep";
   title: string;
@@ -55,8 +63,10 @@ function RoleSlotCard({
   desktop: ReturnType<typeof useDesktop>["data"];
   models: AiModelsResponse | undefined;
   agyModels: readonly string[];
+  ollamaStatus?: OllamaTagsState;
   disabled: boolean;
   onChange: (next: ModelEndpointRef) => void;
+  onConfigureCredentials?: () => void;
 }) {
   const isDesktop = Boolean(desktop?.desktop);
   const meta = CHANNEL_META[value.channel];
@@ -65,13 +75,21 @@ function RoleSlotCard({
     desktop,
     models,
     agyModels,
+    ollamaStatus?.models,
   );
-  const readiness = describeEndpointReadiness(value, desktop, models);
+  const readiness = describeEndpointReadiness(
+    value,
+    desktop,
+    models,
+    ollamaStatus,
+  );
+  const isOllama = value.channel === "ollama";
   const showCustomModelInput =
-    value.channel === "ollama" ||
+    isOllama ||
     (value.channel !== "agy" &&
       meta.group === "account" &&
       availableModels.length === 0);
+  const ollamaDatalistId = `ollama-models-${tier}`;
 
   const accountChannels = ORDERED_CHANNELS.filter(
     (id) => CHANNEL_META[id].group === "account",
@@ -163,7 +181,7 @@ function RoleSlotCard({
         </select>
       </label>
 
-      {availableModels.length > 0 ? (
+      {!isOllama && availableModels.length > 0 ? (
         <label className={styles.field}>
           <span>选择模型</span>
           <select
@@ -191,15 +209,16 @@ function RoleSlotCard({
         </label>
       ) : showCustomModelInput ? (
         <label className={styles.field}>
-          <span>模型名称（可选）</span>
+          <span>{isOllama ? "Ollama 模型名称（可自由输入）" : "模型名称（可选）"}</span>
           <input
             className={styles.input}
             aria-label={`${title}模型名称`}
             data-role-model={tier}
+            list={isOllama ? ollamaDatalistId : undefined}
             disabled={disabled}
             placeholder={
-              value.channel === "ollama"
-                ? "例如：llama3.2 / qwen2.5:14b"
+              isOllama
+                ? "例如：llama3.2 / qwen2.5:14b / deepseek-r1"
                 : "留空使用官方默认模型"
             }
             value={value.model}
@@ -207,6 +226,13 @@ function RoleSlotCard({
               onChange({ ...value, model: event.target.value })
             }
           />
+          {isOllama && (
+            <datalist id={ollamaDatalistId}>
+              {availableModels.map((modelName) => (
+                <option key={modelName} value={modelName} />
+              ))}
+            </datalist>
+          )}
         </label>
       ) : null}
 
@@ -246,26 +272,36 @@ function RoleSlotCard({
           />
           <span>{readiness.text}</span>
         </span>
+        {!readiness.ready && !isOllama && onConfigureCredentials && (
+          <button
+            type="button"
+            className={styles.readinessAction}
+            onClick={onConfigureCredentials}
+          >
+            去下方配置 →
+          </button>
+        )}
       </div>
     </article>
   );
 }
 
-export function ModelRoutingCard({
-  onOpenOnboarding,
-}: {
-  onOpenOnboarding?: () => void;
-}) {
+export function ModelRoutingCard() {
   const toast = useToast();
   const desktopRes = useDesktop();
   const modelsRes = useResource("/api/models", stewardModelsResponse);
-  const routingRes = useResource("/api/models/routing", modelRoutingConfig);
+  const routingRes = useResource("/api/models/routing", modelRoutingStatus);
+  const ollamaRes = useResource("/api/models/ollama/tags", ollamaTagsSchema);
 
   const [draft, setDraft] = useState<ModelRoutingConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [agyModels, setAgyModels] = useState<string[]>([]);
   const loadedAgyRef = useRef(false);
+
+  const serverConfig = routingRes.data
+    ? modelRoutingConfig.parse(routingRes.data)
+    : undefined;
 
   const agyInstalled = Boolean(
     desktopRes.data?.desktop &&
@@ -292,18 +328,25 @@ export function ModelRoutingCard({
     return () => ctrl.abort();
   }, [agyInstalled]);
 
-  const activeConfig = draft ?? routingRes.data;
+  const activeConfig = draft ?? serverConfig;
   const dirty = Boolean(
     draft &&
-      routingRes.data &&
-      JSON.stringify(draft) !== JSON.stringify(routingRes.data),
+      serverConfig &&
+      JSON.stringify(draft) !== JSON.stringify(serverConfig),
   );
 
   function updateDraft(patch: (prev: ModelRoutingConfig) => ModelRoutingConfig) {
-    const base = draft ?? routingRes.data;
+    const base = draft ?? serverConfig;
     if (!base) return;
     setSavedNotice(false);
     setDraft(patch(base));
+  }
+
+  function scrollToCredentials() {
+    const target = document.getElementById("channel-credentials");
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }
 
   async function saveConfig(nextConfig?: ModelRoutingConfig) {
@@ -311,16 +354,16 @@ export function ModelRoutingCard({
     if (!payload || saving) return;
     setSaving(true);
     try {
-      const normalized: ModelRoutingConfig = payload.unified
-        ? { ...payload, fast: payload.deep }
-        : payload;
+      const normalized = modelRoutingConfig.parse(
+        payload.unified ? { ...payload, fast: payload.deep } : payload,
+      );
       const saved = await request(
         "/api/models/routing",
         modelRoutingStatus,
         "PUT",
         normalized,
       );
-      await routingRes.mutate(modelRoutingConfig.parse(saved), false);
+      await routingRes.mutate(saved, false);
       await modelsRes.mutate();
       setDraft(null);
       setSavedNotice(saved.ready);
@@ -378,16 +421,6 @@ export function ModelRoutingCard({
               }}
             />
           </label>
-          {desktopRes.data?.desktop && onOpenOnboarding && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={onOpenOnboarding}
-            >
-              <Compass size={14} aria-hidden="true" />
-              3 步快速引导
-            </button>
-          )}
         </div>
       </div>
 
@@ -408,7 +441,9 @@ export function ModelRoutingCard({
             desktop={desktopRes.data}
             models={modelsRes.data}
             agyModels={agyModels}
+            ollamaStatus={ollamaRes.data}
             disabled={saving}
+            onConfigureCredentials={scrollToCredentials}
             onChange={(fast) => updateDraft((prev) => ({ ...prev, fast }))}
           />
         )}
@@ -419,14 +454,16 @@ export function ModelRoutingCard({
           tag="推理深 · 质量优先"
           description={
             activeConfig.unified
-              ? "统一负责待审阅看点、PDF 全文精读、多篇综述与 Steward 自主规划。"
-              : "用于 PDF 全文精读、多篇对比矩阵、选题空白报告与 Steward 自主工具规划。"
+              ? "统一负责待审阅看点、PDF 全文精读、多篇综述与 openFOLIO 助手自主规划。"
+              : "用于 PDF 全文精读、多篇对比矩阵、选题空白报告与 openFOLIO 助手自主工具规划。"
           }
           value={activeConfig.deep}
           desktop={desktopRes.data}
           models={modelsRes.data}
           agyModels={agyModels}
+          ollamaStatus={ollamaRes.data}
           disabled={saving}
+          onConfigureCredentials={scrollToCredentials}
           onChange={(deep) =>
             updateDraft((prev) => ({
               ...prev,

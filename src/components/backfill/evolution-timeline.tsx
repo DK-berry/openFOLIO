@@ -969,7 +969,7 @@ export function EvolutionTimeline({
                 hoveredNode.item.venueAbbr ??
                   hoveredVenue?.abbr ??
                   hoveredNode.item.rawVenue ??
-                  "白名单刊会",
+                  "已追踪刊会",
                 hoveredVenue?.kind,
                 hoveredNode.year,
               );
@@ -1037,7 +1037,7 @@ export function EvolutionTimeline({
               selectedNode.item.venueAbbr ??
                 selectedVenue?.abbr ??
                 selectedNode.item.rawVenue ??
-                "白名单刊会",
+                "已追踪刊会",
               selectedVenue?.kind,
               selectedNode.year,
             );
