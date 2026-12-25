@@ -120,7 +120,7 @@ export function UpdateSheetModal() {
                   </span>
                   {!isUpToDate && info.asset && (
                     <span>
-                      {info.asset.name} · {formatBytes(info.asset.size)}
+                      {info.asset.name}{info.asset.size ? ` · ${formatBytes(info.asset.size)}` : ""}
                     </span>
                   )}
                   {!isUpToDate && !info.asset && assetDisplayName && (

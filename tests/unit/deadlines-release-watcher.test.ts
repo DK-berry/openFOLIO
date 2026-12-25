@@ -396,7 +396,7 @@ it("upgrades a populated database twice without dropping existing rows", () => {
     initial.close();
     const legacy = new Database(path);
     legacy.exec(
-      "DROP TABLE conference_deadlines; DROP TABLE venue_release_watches; ALTER TABLE radar_items DROP COLUMN arrival_tag",
+      "DROP TRIGGER entry_added; DROP TRIGGER entry_changed; DROP TRIGGER feed_item_changed; DROP VIEW feed_source; DROP TABLE conference_deadlines; DROP TABLE venue_release_watches; ALTER TABLE radar_items DROP COLUMN arrival_tag",
     );
     legacy.close();
     for (let i = 0; i < 2; i++) {

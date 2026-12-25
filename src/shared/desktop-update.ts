@@ -7,7 +7,7 @@ export const assetName = z
 export const digest = z.string().regex(/^[0-9a-f]{64}$/);
 export const progress = z.object({
   downloadedBytes: z.int().nonnegative(),
-  totalBytes: z.int().positive(),
+  totalBytes: z.int().nonnegative(),
   percent: z.int().min(0).max(100),
   speedBps: z.number().nonnegative(),
   etaSec: z.number().nonnegative(),
@@ -38,6 +38,10 @@ export const updateInfo = z.object({
   runId: digest.optional(),
   notesZh: z.string().optional(),
   notesEn: z.string().optional(),
-  asset: z.object({ name: assetName, size: z.int().positive() }).optional(),
+  asset: z
+    .object({ name: assetName, size: z.int().nonnegative().optional() })
+    .optional(),
+  metadataSource: z.enum(["github_api", "direct_fallback"]).optional(),
+  fallbackReason: z.enum(["rate_limited", "api_unavailable"]).optional(),
   channel: z.enum(["signed", "community"]).optional(),
 });

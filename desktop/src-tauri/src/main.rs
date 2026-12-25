@@ -122,7 +122,47 @@ fn bounded_control_frames() {
     assert_eq!(read_control(&mut input).unwrap().unwrap()["msg"], "测试");
     assert!(read_control(&mut input).unwrap().is_none());
 }
-fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> Result<Engine> {
+// Only test launches with an explicit scratch directory publish these markers.
+// No URLs, secrets, file names or platform error messages cross this boundary.
+fn smoke_marker(name: &str, payload: Value) -> std::io::Result<()> {
+    if env::var_os("OPENFOLIO_SMOKE").is_none() {
+        return Ok(());
+    }
+    let Some(dir) = env::var_os("OPENFOLIO_DATA_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    else {
+        return Ok(());
+    };
+    let tmp = dir.join(format!("{name}.tmp"));
+    fs::write(&tmp, payload.to_string())?;
+    fs::rename(&tmp, dir.join(format!("{name}.json")))
+}
+fn smoke_phase(phase: &str, start: Instant) {
+    if smoke_marker(
+        "phase",
+        json!({"phase":phase,"ms":start.elapsed().as_millis()}),
+    )
+    .is_err()
+    {
+        eprintln!("smoke marker failed");
+    }
+}
+fn smoke_failure(phase: &str, start: Instant) {
+    eprintln!("smoke failed {phase}");
+    let _ = smoke_marker(
+        "failed",
+        json!({"phase":phase,"ms":start.elapsed().as_millis()}),
+    );
+}
+
+fn start(
+    app: &tauri::AppHandle,
+    port: u16,
+    token: String,
+    started: Instant,
+    window_ms: u128,
+) -> Result<Engine> {
     let root = app.path().resource_dir()?.join("engine");
     let data = env::var_os("OPENFOLIO_DATA_DIR")
         .map(PathBuf::from)
@@ -174,7 +214,8 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
         .env("OPENFOLIO_BUILD", BUILD);
     if test {
         cmd.env("OPENFOLIO_SMOKE", "1")
-            .env("FOLIO_DISABLE_SCHEDULERS", "1");
+            .env("FOLIO_DISABLE_SCHEDULERS", "1")
+            .stderr(Stdio::inherit());
     }
     #[cfg(unix)]
     {
@@ -187,6 +228,10 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
         cmd.creation_flags(0x08000000);
     }
     let mut child = cmd.spawn()?;
+    let spawn_ms = started.elapsed().as_millis();
+    if test {
+        smoke_phase("engine", started);
+    }
     let input = Arc::new(Mutex::new(child.stdin.take().unwrap()));
     let output = child.stdout.take().unwrap();
     #[cfg(windows)]
@@ -230,6 +275,10 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
         )
         .is_err()
         {
+            if test {
+                smoke_failure("stdin", started);
+                handle.exit(1);
+            }
             return;
         }
         drop(keys);
@@ -240,13 +289,23 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
             eprintln!("Update cache cleanup deferred");
         }
         let mut reader = BufReader::new(output);
+        let mut phase = "control";
         while let Ok(Some(msg)) = read_control(&mut reader) {
             match msg["op"].as_str() {
                 Some("listening") => {
                     let Some(token) = startup.take() else { break };
+                    phase = "health";
+                    let listening_ms = started.elapsed().as_millis();
+                    if test {
+                        smoke_phase(phase, started);
+                    }
                     let Ok(client) = reqwest::blocking::Client::builder()
                         .no_proxy()
-                        .timeout(Duration::from_secs(12))
+                        .timeout(Duration::from_secs(if test && cfg!(windows) {
+                            35
+                        } else {
+                            12
+                        }))
                         .build()
                     else {
                         break;
@@ -259,15 +318,26 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
                     {
                         break;
                     }
-                    if test {
-                        let ready = json!({"ms":started.elapsed().as_millis(),"port":port,"pid":msg["pid"],"proxy":msg["proxy"].is_string()});
-                        let _ =
-                            fs::write(data.join("ready.tmp"), ready.to_string()).and_then(|()| {
-                                fs::rename(data.join("ready.tmp"), data.join("ready.json"))
-                            });
+                    let health_ms = started.elapsed().as_millis();
+                    phase = "navigate";
+                    let Some(win) = handle.get_webview_window("main") else {
+                        break;
+                    };
+                    if win
+                        .navigate(format!("{origin}/_launch").parse().unwrap())
+                        .is_err()
+                    {
+                        break;
                     }
-                    if let Some(win) = handle.get_webview_window("main") {
-                        let _ = win.navigate(format!("{origin}/_launch").parse().unwrap());
+                    if test {
+                        phase = "publish";
+                        let ready = json!({"ms":started.elapsed().as_millis(),"port":port,"pid":msg["pid"],"proxy":msg["proxy"].is_string(),
+                            "windowMs":window_ms,"spawnMs":spawn_ms-window_ms,"engineMs":listening_ms-spawn_ms,"healthMs":health_ms-listening_ms});
+                        if smoke_marker("ready", ready).is_err() {
+                            break;
+                        }
+                        phase = "pages";
+                        smoke_phase(phase, started);
                     }
                 }
                 Some(
@@ -317,6 +387,11 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
                 _ => {}
             }
         }
+        if test {
+            smoke_failure(phase, started);
+            handle.exit(1);
+            return;
+        }
         if let Some(win) = handle.get_webview_window("main") {
             let _ =
                 win.eval("document.body.textContent='本地引擎无法启动，请重新打开 openFOLIO。'");
@@ -350,6 +425,9 @@ fn setup(app: &mut tauri::App, started: Instant) -> Result<()> {
     let smoke =
         env::var_os("OPENFOLIO_DATA_DIR").is_some() && env::var_os("OPENFOLIO_SMOKE").is_some();
     let handle = app.handle().clone();
+    if smoke {
+        smoke_phase("window", started);
+    }
     WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
         .initialization_script(init)
         .initialization_script(if smoke { include_str!("smoke.js") } else { "" })
@@ -378,7 +456,11 @@ fn setup(app: &mut tauri::App, started: Instant) -> Result<()> {
         })
         .build()?;
     drop(listener);
-    let engine = start(app.handle(), port, token, started)?;
+    let window_ms = started.elapsed().as_millis();
+    if smoke {
+        smoke_phase("spawn", started);
+    }
+    let engine = start(app.handle(), port, token, started, window_ms)?;
     app.manage(Mutex::new(Some(engine)));
     Ok(())
 }
@@ -388,7 +470,13 @@ fn main() {
     #[cfg(feature = "signed-updates")]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     let app = builder
-        .setup(move |app| setup(app, started))
+        .setup(move |app| {
+            setup(app, started).inspect_err(|_| {
+                if env::var_os("OPENFOLIO_SMOKE").is_some() {
+                    smoke_failure("setup", started);
+                }
+            })
+        })
         .build(tauri::generate_context!())
         .expect("Desktop initialization failed");
     app.run(|handle, event| {

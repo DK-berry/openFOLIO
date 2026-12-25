@@ -211,7 +211,7 @@ fn copy_verified(
     r: &Release,
     cancel: &AtomicBool,
     emit: &impl Fn(Value),
-) -> Result<()> {
+) -> Result<u64> {
     let mut file = OpenOptions::new().create_new(true).write(true).open(path)?;
     let start = Instant::now();
     let mut tick = start;
@@ -227,7 +227,7 @@ fn copy_verified(
             break;
         }
         n += len as u64;
-        if n > r.size {
+        if n > 1_073_741_824 || (r.size > 0 && n > r.size) {
             return Err("size".into());
         }
         file.write_all(&buf[..len])?;
@@ -235,16 +235,16 @@ fn copy_verified(
         if tick.elapsed() >= Duration::from_millis(200) || n == r.size {
             let speed = n as f64 / start.elapsed().as_secs_f64().max(0.001);
             emit(
-                json!({"downloadedBytes":n,"totalBytes":r.size,"percent":100*n/r.size,"speedBps":speed as u64,"etaSec":((r.size-n) as f64/speed).ceil() as u64}),
+                json!({"downloadedBytes":n,"totalBytes":r.size,"percent":(100*n).checked_div(r.size).unwrap_or_default(),"speedBps":speed as u64,"etaSec":(r.size.saturating_sub(n) as f64/speed).ceil() as u64}),
             );
             tick = Instant::now();
         }
     }
-    if n != r.size || hex(&h.finalize()) != r.sha {
+    if n == 0 || (r.size > 0 && n != r.size) || hex(&h.finalize()) != r.sha {
         return Err("checksum".into());
     }
     file.sync_all()?;
-    Ok(())
+    Ok(n)
 }
 impl State {
     pub fn execute(
@@ -270,16 +270,25 @@ impl State {
         }
         let mut guard = self.release.try_lock().map_err(|_| "busy")?;
         if op == "check_update" {
+            *guard = None;
             let client = github::client(data)?;
-            let (release, meta) = github::check(&client)?;
-            *guard = release;
+            let (mut release, meta) = github::check(&client)?;
+            let metadata = |mut value: Value| {
+                if let Some(reason) = meta["fallback"].as_str() {
+                    value["metadataSource"] = json!("direct_fallback");
+                    value["fallbackReason"] = json!(reason);
+                } else {
+                    value["metadataSource"] = json!("github_api");
+                }
+                value
+            };
             let url = format!(
                 "https://github.com/DK-berry/openFOLIO/releases/tag/{}",
                 meta["tag_name"].as_str().ok_or("tag")?
             );
             let published = &meta["published_at"];
             let current = env!("CARGO_PKG_VERSION");
-            let Some(r) = guard.as_mut() else {
+            let Some(r) = release.as_mut() else {
                 let latest = meta["tag_name"]
                     .as_str()
                     .ok_or("tag")?
@@ -290,16 +299,16 @@ impl State {
                     .chars()
                     .take(16000)
                     .collect();
-                return Ok(
+                return Ok(metadata(
                     json!({"available":false,"current":current,"latest":latest,"publishedAt":published,"releaseUrl":url,"notesZh":notes,"notesEn":notes}),
-                );
+                ));
             };
             #[cfg(feature = "signed-updates")]
             {
                 use tauri_plugin_updater::UpdaterExt;
                 let raw: Value = serde_json::from_str(&github::small(
                     &client,
-                    "https://github.com/DK-berry/openFOLIO/releases/latest/download/latest.json",
+                    &format!("{}latest.json", r.base),
                     1_000_000,
                 )?)?;
                 let update = app
@@ -314,9 +323,11 @@ impl State {
                 }
                 r.signed = Some(update);
             }
-            return Ok(
+            let info = metadata(
                 json!({"current":current,"available":true,"latest":r.version,"publishedAt":published,"releaseUrl":url,"notesZh":r.notes,"notesEn":r.notes,"runId":r.id,"channel":if cfg!(feature="signed-updates"){"signed"}else{"community"},"asset":{"name":r.name,"size":r.size}}),
             );
+            *guard = release;
+            return Ok(info);
         }
         let r = guard.as_mut().ok_or("check first")?;
         if msg["runId"] != r.id {
@@ -339,13 +350,17 @@ impl State {
                 return Err("asset digest".into());
             }
             let body = github::fetch(&client, &format!("{}{}", r.base, r.name))?;
-            if body.content_length().is_some_and(|n| n != r.size) {
-                return Err("length".into());
+            if let Some(n) = body.content_length() {
+                if n == 0 || n > 1_073_741_824 || (r.size > 0 && n != r.size) {
+                    return Err("length".into());
+                }
+                r.size = n;
             }
             if part.try_exists()? {
                 fs::remove_file(&part)?
             }
-            let result = copy_verified(body, &part, r, &self.cancel, &emit).and_then(|()| {
+            let result = copy_verified(body, &part, r, &self.cancel, &emit).and_then(|size| {
+                r.size = size;
                 if self.cancel.load(Ordering::SeqCst) {
                     Err("cancelled".into())
                 } else {
@@ -450,6 +465,15 @@ mod tests {
         assert_eq!(hash_file(&tmp, 7).unwrap(), r.sha);
         fs::remove_file(&tmp).unwrap();
         assert!(copy_verified(b"changed".as_slice(), &tmp, &r, &cancel, &|_| {}).is_err());
+        fs::remove_file(&tmp).unwrap();
+        let unknown = Release {
+            sha: r.sha.clone(),
+            ..Default::default()
+        };
+        assert_eq!(
+            copy_verified(bytes.as_slice(), &tmp, &unknown, &cancel, &|_| {}).unwrap(),
+            7
+        );
         fs::remove_file(&tmp).unwrap();
         cancel.store(true, Ordering::SeqCst);
         assert!(copy_verified(bytes.as_slice(), &tmp, &r, &cancel, &|_| {}).is_err());

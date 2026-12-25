@@ -98,11 +98,12 @@ export function isBusy(error: unknown): boolean {
 }
 export async function respond<T>(
   schema: z.ZodType<T>,
-  work: (repo: Repository) => T | undefined | Promise<T | undefined>,
+  work: (repo: Repository) => T | undefined | Promise<T | Response | undefined>,
   status: number | ((value: T) => number) = 200,
 ) {
   try {
     const result = await work(repository());
+    if (result instanceof Response) return result;
     if (result === undefined) return failure(404, "NOT_FOUND", "未找到该记录");
     return Response.json(schema.parse(result), {
       status: typeof status === "number" ? status : status(result),

@@ -70,7 +70,20 @@ it("imports a six-migration database, maps legacy groups, rebuilds FTS, and neve
     const db = openRepository(join(src, "app.db"));
     const t = openRepository(join(dest, "app.db"));
     t.close();
+    for (const name of db.client
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE type='trigger' AND (name LIKE 'revision_%' OR name LIKE 'entry_%' OR name LIKE 'feed_%' OR name LIKE 'search_venue_%')",
+      )
+      .pluck()
+      .all())
+      db.client.exec("DROP TRIGGER " + name);
+    db.client.exec("DROP VIEW feed_source");
     const extras = [
+      "read_model_revision",
+      "radar_feed_facts",
+      "radar_feed_directions",
+      "radar_search_keys",
+      "memory_suggestion_details",
       "paper_qa_turns",
       "workspace_state",
       "venue_catalog_links",
@@ -196,7 +209,7 @@ it("does not steal a live switch, recovers a crashed v7 import and calibrates be
       ALTER TABLE research_tasks DROP COLUMN source_url;
       ALTER TABLE research_tasks DROP COLUMN radar_item_id;
       ALTER TABLE workspace_state DROP COLUMN onboarding_completed;
-      DELETE FROM __drizzle_migrations WHERE created_at=1797490009000;
+      DELETE FROM __drizzle_migrations WHERE created_at>=1797490009000;
     `);
     from.close();
     openRepository(join(dest, "app.db")).close();

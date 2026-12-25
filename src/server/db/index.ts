@@ -1,3 +1,5 @@
+import { holdRestoredLibrary } from "../import-legacy/lease";
+import { initializeReadModel, scheduleFieldIndex } from "./read-model";
 import { reconcileRanks, calibrate } from "../deadlines/ccf-7th";
 import { createRadarFeed } from "./radar-feed";
 import { reconcilePresetScholars } from "../social/presets";
@@ -201,8 +203,15 @@ function withRank<
     : row;
 }
 export function openRepository(filename: string, options: { bare?: boolean } = {}) {
-  if (filename !== ":memory:") mkdirSync(dirname(filename), { recursive: true });
-  const client = new Database(filename, { timeout: 80 });
+  const lease = holdRestoredLibrary(filename);
+  let client: Database.Database;
+  try {
+    if (filename !== ":memory:") mkdirSync(dirname(filename), { recursive: true });
+    client = new Database(filename, { timeout: 80 });
+  } catch (error) {
+    lease?.close();
+    throw error;
+  }
   const db = drizzle(client, { casing: "snake_case" });
   try {
     client.pragma("foreign_keys = ON");
@@ -227,6 +236,8 @@ export function openRepository(filename: string, options: { bare?: boolean } = {
     migratePaperImportance(client);
     migratePaperCollections(client);
     migrateDeadlines(client);
+    initializeReadModel(client);
+    if (!options.bare) scheduleFieldIndex(client);
     reconcileRanks(client);
     if(!options.bare)reconcilePresetScholars(db);
     if(!options.bare)db.insert(researchProfile)
@@ -235,6 +246,7 @@ export function openRepository(filename: string, options: { bare?: boolean } = {
       .run();
   } catch (error) {
     client.close();
+    lease?.close();
     throw error;
   }
   return {
@@ -260,7 +272,10 @@ export function openRepository(filename: string, options: { bare?: boolean } = {
         client.pragma(`busy_timeout=${previous}`);
       }
     },
-    close: () => client.close(),
+    close: () => {
+      client.close();
+      lease?.close();
+    },
     graphVersion: () =>
       db.get<{ version: number }>(
         sql`select version from scholar_graph_version where id = 1`,

@@ -1,3 +1,4 @@
+import { dataRevision } from "../db/read-model";
 import { sql } from "drizzle-orm";
 import {
   type BackfillOverviewQuery,
@@ -119,7 +120,32 @@ type NodeDetail = {
   venueTier: string | null;
 };
 
+const layouts = new WeakMap<
+  Repository,
+  { version: number; results: Map<string, BackfillTimelineOverview> }
+>();
 export function getBackfillTimelineOverview(
+  repo: Repository,
+  query: BackfillOverviewQuery,
+) {
+  if (repo.client.inTransaction) return layout(repo, query);
+  const version = dataRevision(repo.client);
+  let cache = layouts.get(repo);
+  if (cache?.version !== version) {
+    cache = { version, results: new Map() };
+    layouts.set(repo, cache);
+  }
+  const key = JSON.stringify(query);
+  const cached = cache.results.get(key);
+  if (cached) return cached;
+  const result = layout(repo, query);
+  if (cache.results.size >= 12)
+    cache.results.delete(cache.results.keys().next().value!);
+  cache.results.set(key, result);
+  return result;
+}
+
+function layout(
   { db }: Repository,
   { year, years, yearFrom, yearTo, venueId, directionId }: BackfillOverviewQuery,
 ): BackfillTimelineOverview {
@@ -128,14 +154,14 @@ export function getBackfillTimelineOverview(
       SELECT id, open_alex_id AS openAlexId, display_name AS displayName, display_name_zh AS displayNameZh
       FROM scholars WHERE followed_at IS NOT NULL
     `);
-    const date = sql`coalesce(nullif(e.publication_date, ''), i.published_at)`;
+    const date = sql`e.effective_date`;
     const rows = tx.all<LightRow>(sql`
-      SELECT i.id, ${date} AS date, i.citation_count AS citationCount,
-        e.score AS entryScore, i.triage_status AS triageStatus, e.classic,
-        coalesce(e.direction_ids_json, i.matched_direction_ids_json) AS directions,
+      SELECT e.id, ${date} AS date, e.citation_count AS citationCount,
+        e.score AS entryScore, e.triage_status AS triageStatus, e.classic,
+        e.direction_ids_json AS directions,
         ${followed.length ? sql`e.scholar_ids_json` : sql`NULL`} AS scholarIds,
-        ${followed.length ? sql`json_extract(i.authors_json, '$[0]')` : sql`NULL`} AS firstAuthor
-      FROM radar_entries e JOIN radar_items i ON i.id = e.radar_item_id
+        ${followed.length ? sql`e.first_author` : sql`NULL`} AS firstAuthor
+      FROM radar_feed_facts e
       WHERE e.stream = 'backfill'
         ${
           year === "classic"
@@ -147,8 +173,8 @@ export function getBackfillTimelineOverview(
         ${years ? sql`AND CAST(substr(${date},1,4) AS INTEGER) IN (SELECT value FROM json_each(${JSON.stringify(years)}))` : sql.empty()}
         ${yearFrom ? sql`AND ${date} >= ${yearFrom}` : sql.empty()}
         ${yearTo ? sql`AND ${date} < ${yearTo + "\uffff"}` : sql.empty()}
-        ${venueId ? sql`AND i.venue_id = ${venueId}` : sql.empty()}
-      ORDER BY e.score DESC, e.publication_date DESC, e.radar_item_id
+        ${venueId ? sql`AND e.venue_id = ${venueId}` : sql.empty()}
+      ORDER BY e.score DESC, e.publication_date DESC, e.id
     `);
     const directionsByList = new Map<string, { ids: string[]; count: number }>();
     const items: (TimelineInputItem & { row: LightRow })[] = [];

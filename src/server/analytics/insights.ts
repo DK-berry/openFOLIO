@@ -1,3 +1,4 @@
+import { dataRevision } from "../db/read-model";
 import { calibrate } from "../deadlines/ccf-7th";
 import { decodeHtmlEntities } from "@/shared/html-entities";
 import { z } from "zod";
@@ -139,7 +140,7 @@ function displayAuthorName(value: string) {
     : name;
 }
 
-function normalizeAuthor(value: string) {
+function authorKey(value: string) {
   return normalize(displayAuthorName(value))
     .replace(
       /\b(?:[a-z]\.\s*){2,}/g,
@@ -186,6 +187,15 @@ function increment<K>(counts: Map<K, number>, key: K) {
 }
 
 function authorRegistry(registered: (typeof scholars.$inferSelect)[]) {
+  const keys = new Map<string, string>();
+  function normalizeAuthor(name: string) {
+    let key = keys.get(name);
+    if (key === undefined) {
+      key = authorKey(name);
+      keys.set(name, key);
+    }
+    return key;
+  }
   const identities = new Map<string, Identity>();
   const names = new Map<string, Set<Identity>>();
   const searchNames = new Map<Identity, Set<string>>();
@@ -702,10 +712,9 @@ export function getInsights(
 ): Insights {
   const query = insightsQuery.parse(input);
   const client = repo.db.$client;
-  // Changes on this connection and commits on other connections are tracked separately.
   // Bypass the shared cache for reads of uncommitted state.
   if (client.inTransaction) return aggregate(readSnapshot(repo), query);
-  const version = `${currentYear()}:${client.pragma("data_version", { simple: true })}:${client.prepare("SELECT total_changes()").pluck().get()}`;
+  const version = `${currentYear()}:${dataRevision(client)}`;
   let current = snapshots.get(repo);
   if (current?.version !== version) {
     current = { version, snapshot: readSnapshot(repo), results: new Map() };

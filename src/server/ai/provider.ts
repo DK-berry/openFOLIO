@@ -194,7 +194,55 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export class IncompleteStream extends Error {}
+async function streamCompletion(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  emit: (delta: string) => void,
+) {
+  let content = "",
+    tokens = 0,
+    finished = false;
+  try {
+    for await (const line of streamLines(body, signal)) {
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data) continue;
+      if (data === "[DONE]") {
+        finished = true;
+        break;
+      }
+      const chunk = JSON.parse(data);
+      if (chunk.error) throw new IncompleteStream();
+      const choice = chunk.choices?.[0];
+      if (choice?.finish_reason) {
+        if (choice.finish_reason !== "stop") throw new IncompleteStream();
+        finished = true;
+      }
+      const delta = choice?.delta?.content;
+      if (typeof delta === "string" && delta) {
+        if (content.length + delta.length > 128_000) throw new IncompleteStream();
+        content += delta;
+        emit(delta);
+      }
+      if (
+        Number.isSafeInteger(chunk.usage?.total_tokens) &&
+        chunk.usage.total_tokens >= 0
+      )
+        tokens = chunk.usage.total_tokens;
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if (content) throw new IncompleteStream();
+    throw error;
+  }
+  if (!finished) throw new IncompleteStream();
+  return { content, tokens };
+}
+
 async function postCompletion<T>(input: {
+  resolved?: ResolvedAiConfig;
+  onDelta?: (text: string) => void;
   system?: string;
   prompt: string;
   model?: string;
@@ -212,12 +260,15 @@ async function postCompletion<T>(input: {
   provider: AiProviderId | "ollama";
   model: string;
 }> {
-  const config = resolveAiConfig({
-    provider: input.provider,
-    model: input.model,
-    role: input.role,
-  });
-  if (!config.apiKey) throw new Error("未配置 AI 密钥");
+  const config =
+    input.resolved ??
+    resolveAiConfig({
+      provider: input.provider,
+      model: input.model,
+      role: input.role,
+    });
+  if (!config.apiKey && !config.selection && config.provider !== "ollama")
+    throw new Error("未配置 AI 密钥");
   const url = config.baseUrl + "/chat/completions";
   const messages: Array<{ role: string; content: string }> = [];
   if (input.system) {
@@ -230,6 +281,7 @@ async function postCompletion<T>(input: {
       ? { reasoning_effort: config.effort }
       : {}),
     temperature: input.temperature ?? 0,
+    ...(input.onDelta ? { stream: true } : {}),
     ...(input.responseFormat ? { response_format: { type: "json_object" } } : {}),
     ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
     messages,
@@ -250,6 +302,7 @@ async function postCompletion<T>(input: {
         config.selection ?? selected(),
         messages.map((m) => m.role + "\n" + m.content).join("\n\n"),
         signal,
+        input.onDelta,
       );
       return {
         data: input.parse(answer),
@@ -266,7 +319,7 @@ async function postCompletion<T>(input: {
           {
             method: "POST",
             headers: {
-              authorization: "Bearer " + config.apiKey,
+              ...(config.apiKey ? { authorization: "Bearer " + config.apiKey } : {}),
               "content-type": "application/json",
             },
             signal,
@@ -300,6 +353,23 @@ async function postCompletion<T>(input: {
       void response.body?.cancel().catch(() => undefined);
       throw lastError;
     }
+    if (
+      input.onDelta &&
+      response.body &&
+      !response.headers.get("content-type")?.includes("application/json")
+    ) {
+      const { content, tokens } = await streamCompletion(
+        response.body,
+        signal,
+        input.onDelta,
+      );
+      return {
+        data: input.parse(content),
+        tokens,
+        provider: config.provider,
+        model: config.model,
+      };
+    }
     const result = completion.parse(
       JSON.parse(
         (await readBounded(response.body, 8 * 1024 * 1024, signal)).toString("utf8"),
@@ -318,6 +388,8 @@ async function postCompletion<T>(input: {
 }
 
 export async function chatJson<T>(options: {
+  resolved?: ResolvedAiConfig;
+  onDelta?: (text: string) => void;
   system: string;
   prompt: string;
   schema: z.ZodType<T>;
@@ -335,6 +407,8 @@ export async function chatJson<T>(options: {
     role: options.role,
     timeoutMs: options.timeoutMs,
     signal: options.signal,
+    onDelta: options.onDelta,
+    resolved: options.resolved,
     responseFormat: true,
     parse: (content) => {
       const cleaned = content.trim().replace(/^```(?:json)?([\s\S]*)```$/i, "$1");

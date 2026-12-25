@@ -30,20 +30,18 @@ export function getBackfillStatus(repo: Repository, q: Record<string, string> = 
       classic: q.year === "classic" ? 1 : 0,
       years: q.years ? JSON.stringify(q.years.split(",").map(Number)) : null,
     };
-    const where = ` FROM radar_entries e JOIN radar_items i ON i.id=e.radar_item_id
- WHERE e.stream='backfill' AND (@venue IS NULL OR i.venue_id=@venue)
- AND (@dir IS NULL OR EXISTS(SELECT 1 FROM json_each(e.direction_ids_json) WHERE value=@dir))
- AND (@years IS NULL OR CAST(substr(coalesce(nullif(e.publication_date,''),i.published_at),1,4) AS INTEGER) IN (SELECT value FROM json_each(@years)))
- AND (@classic=0 OR e.classic=1)
- AND coalesce(nullif(e.publication_date,''),i.published_at)>=@lo
- AND coalesce(nullif(e.publication_date,''),i.published_at)<@hi`;
+    const where = ` FROM radar_feed_facts e
+ WHERE e.stream='backfill' AND e.effective_date>=@lo AND e.effective_date<@hi
+ ${args.venue !== null ? "AND e.venue_id=@venue" : ""}
+ ${args.dir !== null ? "AND e.id IN (SELECT item_id FROM radar_feed_directions WHERE stream='backfill' AND direction_id=@dir)" : ""}
+ ${args.years ? "AND CAST(substr(e.effective_date,1,4) AS INTEGER) IN (SELECT value FROM json_each(@years))" : ""}
+ ${args.classic ? "AND e.classic=1" : ""}`;
     const db = repo.client;
     const rows = db
-      .prepare<[typeof args], { y: number; n: number; c: number }>(
-        `SELECT CAST(substr(coalesce(nullif(e.publication_date,''),i.published_at),1,4) AS INTEGER) y,count(*) n,sum(e.classic) c` +
-          where +
-          " GROUP BY y",
-      )
+      .prepare<
+        [typeof args],
+        { y: number; n: number; c: number }
+      >(`SELECT CAST(substr(e.effective_date,1,4) AS INTEGER) y,count(*) n,sum(e.classic) c` + where + " GROUP BY y")
       .all(args);
     let classics = 0,
       total = 0;
@@ -56,15 +54,14 @@ export function getBackfillStatus(repo: Repository, q: Record<string, string> = 
       else if (y === 2024 || y === 2025 || y === 2026) byYear[y] += n;
     }
     for (const row of db
-      .prepare<[typeof args], { id: string; n: number }>(
-        "SELECT value id,count(DISTINCT radar_item_id) n FROM (SELECT e.radar_item_id,e.direction_ids_json" +
-          where +
-          "),json_each(direction_ids_json) GROUP BY value",
-      )
+      .prepare<
+        [typeof args],
+        { id: string; n: number }
+      >("SELECT direction_id id,count(*) n FROM radar_feed_directions WHERE stream='backfill' AND item_id IN (SELECT e.id" + where + ") GROUP BY direction_id")
       .all(args))
       byDirection[row.id] = row.n;
     const byVenueCount = db
-      .prepare("SELECT count(DISTINCT i.venue_id)" + where)
+      .prepare("SELECT count(DISTINCT e.venue_id)" + where)
       .pluck()
       .get(args) as number;
     const totalVenues = repo

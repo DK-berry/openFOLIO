@@ -36,7 +36,6 @@ fn allowed_download(raw: &str) -> bool {
                 .iter()
                 .any(|suffix| asset == format!("openFOLIO-{version}-{suffix}")))
 }
-const LATEST: &str = "https://github.com/DK-berry/openFOLIO/releases/latest/download/latest.json";
 fn allowed(url: &Url) -> bool {
     url.scheme() == "https"
         && url.username().is_empty()
@@ -48,42 +47,155 @@ fn allowed(url: &Url) -> bool {
             Some("objects.githubusercontent.com" | "release-assets.githubusercontent.com")
         )
 }
+fn redirect(raw: &str) -> Result<Url> {
+    if raw.len() > 8192
+        || raw
+            .bytes()
+            .any(|c| c.is_ascii_control() || c == b'\\' || c == b' ')
+        || !(raw.starts_with("https://objects.githubusercontent.com/")
+            || raw.starts_with("https://release-assets.githubusercontent.com/"))
+    {
+        return Err("redirect".into());
+    }
+    let next = Url::parse(raw)?;
+    if !allowed(&next) {
+        return Err("redirect".into());
+    }
+    Ok(next)
+}
 pub fn fetch(client: &Client, raw: &str) -> Result<Response> {
-    if raw != API && raw != LATEST && !allowed_download(raw) {
+    if !allowed_download(raw) {
         return Err("not a release asset".into());
     }
     let mut url = Url::parse(raw)?;
+    let mut visited = std::collections::HashSet::new();
+    let metadata = raw.ends_with("/SHA256SUMS.txt") || raw.ends_with("/latest.json");
     for _ in 0..4 {
-        let resp = client.get(url.clone()).send()?;
+        if !visited.insert(url.clone()) {
+            break;
+        }
+        let request = client.get(url.clone());
+        let resp = if metadata {
+            request.timeout(Duration::from_secs(15))
+        } else {
+            request
+        }
+        .send()?;
         if resp.status() == 200 {
             return Ok(resp);
         }
-        if !resp.status().is_redirection() {
-            break;
-        }
-        url = url.join(resp.headers().get("location").ok_or("redirect")?.to_str()?)?;
-        if !(allowed(&url)
-            || (raw == LATEST
-                && allowed_download(url.as_str())
-                && url.path().ends_with("/latest.json")))
+        if !matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308)
+            || resp.headers().get_all("location").iter().count() != 1
         {
             break;
         }
+        url = redirect(resp.headers().get("location").ok_or("redirect")?.to_str()?)?;
     }
     Err("download refused".into())
 }
 pub fn small(client: &Client, url: &str, cap: u64) -> Result<String> {
+    bounded(fetch(client, url)?, cap)
+}
+fn bounded(body: impl Read, cap: u64) -> Result<String> {
     let mut s = String::new();
-    fetch(client, url)?.take(cap + 1).read_to_string(&mut s)?;
+    body.take(cap + 1).read_to_string(&mut s)?;
     if s.len() as u64 > cap {
         return Err("oversized".into());
     }
     Ok(s)
 }
-pub fn check(client: &Client) -> Result<(Option<Release>, Value)> {
-    let meta: Value = serde_json::from_str(&small(client, API, 2_000_000)?)?;
-    Ok((parse(&meta)?, meta))
+const HEAD: &str = "https://github.com/DK-berry/openFOLIO/releases/latest";
+const TAG: &str = "https://github.com/DK-berry/openFOLIO/releases/tag/";
+fn asset_name(v: &semver::Version) -> Result<String> {
+    let name = match (
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        cfg!(feature = "signed-updates"),
+    ) {
+        ("macos", "aarch64", false) => format!("openFOLIO_{v}_arm64.dmg"),
+        ("macos", "aarch64", true) => format!("openFOLIO-{v}-darwin-aarch64.app.tar.gz"),
+        ("windows", "x86_64", _) => format!("openFOLIO-{v}-windows-x86_64-setup.exe"),
+        _ => return Err("unsupported".into()),
+    };
+    Ok(name)
 }
+
+fn fallback_reason(status: Option<u16>) -> Result<&'static str> {
+    match status {
+        Some(403 | 429) => Ok("rate_limited"),
+        None => Ok("api_unavailable"),
+        _ => Err("api refused".into()),
+    }
+}
+fn direct(
+    status: Option<u16>,
+    head: impl FnOnce() -> Result<String>,
+    read: impl FnOnce(&str) -> Result<String>,
+) -> Result<(Option<Release>, Value)> {
+    let reason = fallback_reason(status)?;
+    let location = head()?;
+    let tag = location.strip_prefix(TAG).ok_or("redirect")?;
+    let v = semver::Version::parse(tag.strip_prefix('v').ok_or("tag")?)?;
+    if !v.pre.is_empty() || !v.build.is_empty() || tag != format!("v{v}") {
+        return Err("non-stable".into());
+    }
+    let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
+    if v < current {
+        return Err("downgrade".into());
+    }
+    let meta = json!({"tag_name":tag,"fallback":reason});
+    if v == current {
+        return Ok((None, meta));
+    }
+    let name = asset_name(&v)?;
+    let base = format!("{PREFIX}{tag}/");
+    let manifest = read(&format!("{base}SHA256SUMS.txt"))?;
+    let sha = checksum(&manifest, &name)?;
+    Ok((
+        Some(Release {
+            id: crate::random(),
+            version: v.to_string(),
+            base,
+            name,
+            digest: Some(format!("sha256:{sha}")),
+            ..Default::default()
+        }),
+        meta,
+    ))
+}
+
+pub fn check(client: &Client) -> Result<(Option<Release>, Value)> {
+    let status = match client.get(API).timeout(Duration::from_secs(20)).send() {
+        Ok(resp) if resp.status() == 200 => {
+            let mut meta: Value = serde_json::from_str(&bounded(resp, 2_000_000)?)?;
+            let release = parse(&meta)?;
+            meta["fallback"] = Value::Null;
+            return Ok((release, meta));
+        }
+        Ok(resp) => Some(resp.status().as_u16()),
+        Err(error) if error.is_connect() || error.is_timeout() => None,
+        Err(error) => return Err(error.into()),
+    };
+    direct(
+        status,
+        || {
+            let resp = client.head(HEAD).timeout(Duration::from_secs(20)).send()?;
+            if !matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308)
+                || resp.headers().get_all("location").iter().count() != 1
+            {
+                return Err("redirect".into());
+            }
+            Ok(resp
+                .headers()
+                .get("location")
+                .ok_or("redirect")?
+                .to_str()?
+                .to_owned())
+        },
+        |url| small(client, url, 65536),
+    )
+}
+
 pub fn parse(meta: &Value) -> Result<Option<Release>> {
     if meta["draft"] != false || meta["prerelease"] != false {
         return Err("non-stable".into());
@@ -96,16 +208,7 @@ pub fn parse(meta: &Value) -> Result<Option<Release>> {
     if v <= semver::Version::parse(env!("CARGO_PKG_VERSION"))? {
         return Ok(None);
     }
-    let name = match (
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        cfg!(feature = "signed-updates"),
-    ) {
-        ("macos", "aarch64", false) => format!("openFOLIO_{v}_arm64.dmg"),
-        ("macos", "aarch64", true) => format!("openFOLIO-{v}-darwin-aarch64.app.tar.gz"),
-        ("windows", "x86_64", _) => format!("openFOLIO-{v}-windows-x86_64-setup.exe"),
-        _ => return Err("unsupported".into()),
-    };
+    let name = asset_name(&v)?;
     let base = format!("{PREFIX}{tag}/");
     let assets = meta["assets"].as_array().ok_or("no assets")?;
     let find = |key: &str| -> Result<&Value> {
@@ -146,7 +249,77 @@ pub fn parse(meta: &Value) -> Result<Option<Release>> {
 mod tests {
     use super::*;
     #[test]
+    fn fallback_is_status_and_tag_bound() {
+        for status in [Some(403), Some(429), None] {
+            let name = asset_name(&semver::Version::parse("999.1.2").unwrap()).unwrap();
+            let (release, meta) = direct(
+                status,
+                || Ok(format!("{TAG}v999.1.2")),
+                |url| {
+                    assert_eq!(url, format!("{PREFIX}v999.1.2/SHA256SUMS.txt"));
+                    Ok(format!("{}  {name}", "a".repeat(64)))
+                },
+            )
+            .unwrap();
+            let release = release.unwrap();
+            assert_eq!(release.size, 0);
+            assert_eq!(
+                release.digest.unwrap(),
+                format!("sha256:{}", "a".repeat(64))
+            );
+            assert_eq!(
+                meta["fallback"],
+                if status.is_some() {
+                    "rate_limited"
+                } else {
+                    "api_unavailable"
+                }
+            );
+        }
+        assert!(direct(Some(404), || panic!(), |_| panic!()).is_err());
+        for location in [
+            "https://example.org/v999.1.2",
+            "https://github.com/DK-berry/other/releases/tag/v999.1.2",
+            "/DK-berry/openFOLIO/releases/tag/v999.1.2",
+        ] {
+            assert!(direct(Some(403), || Ok(location.to_owned()), |_| panic!()).is_err());
+        }
+        for tag in [
+            "v0.0.1",
+            "v999.1.2-alpha",
+            "v999.1.2+build",
+            "v999.1.2?x",
+            "v999.1.2/../a",
+            "v999.1.2#x",
+            "v999.01.2",
+        ] {
+            assert!(direct(Some(429), || Ok(format!("{TAG}{tag}")), |_| panic!()).is_err());
+        }
+        assert!(direct(
+            Some(403),
+            || Ok(format!("{TAG}v999.1.2")),
+            |_| Ok(format!("{}  wrong.exe", "a".repeat(64)))
+        )
+        .is_err());
+        #[cfg(feature = "signed-updates")]
+        #[cfg(target_os = "macos")]
+        assert!(direct(
+            Some(403),
+            || Ok(format!("{TAG}v999.1.2")),
+            |_| Ok(format!("{}  openFOLIO_999.1.2_arm64.dmg", "a".repeat(64)))
+        )
+        .is_err());
+    }
+    #[test]
     fn redirect_boundaries() {
+        for bad in [
+            "//objects.githubusercontent.com/asset",
+            "https://objects.githubusercontent.com:443/asset",
+            "https://objects.githubusercontent.com/a#x",
+            "https://objects.githubusercontent.com.evil/a",
+        ] {
+            assert!(redirect(bad).is_err());
+        }
         for url in [
             "https://github.com.evil.example/",
             "http://objects.githubusercontent.com/x",

@@ -1,10 +1,12 @@
+import { legacyCleanupInput } from "@/shared/legacy-copies";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { activate, inspect, rollback, stage } from "./index";
+import { activate, inspect, rollback, stage, listCopies, cleanupCopies } from "./index";
 import { control, acquire } from "../desktop/control";
 import { body, endpoint, InvalidInput } from "../v7-http";
 type Job = {
   state: string;
+  completed?: number;
   controller: AbortController;
   report?: Awaited<ReturnType<typeof stage>>;
 };
@@ -15,11 +17,34 @@ const rootGlobal = globalThis as typeof globalThis & {
   };
 };
 const runtime = (rootGlobal.legacyImports ??= { handles: new Map(), jobs: new Map() });
+function prune() {
+  const now = Date.now();
+  for (const [id, handle] of runtime.handles)
+    if (handle.until <= now) runtime.handles.delete(id);
+  for (const [id, job] of runtime.jobs)
+    if (
+      job.completed !== undefined &&
+      (job.completed + (job.state === "ready" ? 30 : 10) * 60_000 <= now ||
+        runtime.jobs.size > 32)
+    )
+      runtime.jobs.delete(id);
+}
 export function importRequest(op: string, request: Request) {
   return endpoint(async (repo) => {
     const native = control(),
       root = process.env.OPENFOLIO_LIBRARY_ROOT;
     if (!root) throw new InvalidInput("未选择桌面文库");
+    prune();
+    if (op === "copies" || op === "cleanup") {
+      const input =
+        op === "cleanup" ? await body(request, legacyCleanupInput) : undefined;
+      const release = acquire("library");
+      try {
+        return await (input ? cleanupCopies(root, input) : listCopies(root));
+      } finally {
+        release();
+      }
+    }
     if (op === "resume") {
       const { runId } = await body(
         request,
@@ -29,9 +54,11 @@ export function importRequest(op: string, request: Request) {
       try {
         if (
           !repo.client
-            .prepare(`UPDATE workspace_state SET jobs_paused=0 WHERE id=1
+            .prepare(
+              `UPDATE workspace_state SET jobs_paused=0 WHERE id=1
      AND origin='import' AND jobs_paused=1
-     AND ?=(SELECT id FROM import_runs ORDER BY rowid DESC LIMIT 1)`)
+     AND ?=(SELECT id FROM import_runs ORDER BY rowid DESC LIMIT 1)`,
+            )
             .run(runId).changes
         )
           throw new InvalidInput("不是当前暂停的导入文库", undefined, 409);
@@ -91,7 +118,12 @@ export function importRequest(op: string, request: Request) {
         .catch(() => {
           job.state = job.controller.signal.aborted ? "cancelled" : "failed";
         })
-        .finally(release);
+        .finally(() => {
+          job.completed = Date.now();
+          prune();
+          release();
+          setTimeout(prune, (job.state === "ready" ? 30 : 10) * 60_000).unref();
+        });
       return Response.json({ jobId }, { status: 202 });
     }
     if (op === "status" || op === "cancel") {

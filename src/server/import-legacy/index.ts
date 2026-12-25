@@ -1,3 +1,10 @@
+import { restoredLibraryInUse } from "./lease";
+import {
+  legacyCopiesResponseSchema,
+  legacyCleanupInput,
+  legacyCleanupResponse,
+} from "@/shared/legacy-copies";
+import { derivedTables, rebuildFeed } from "../db/read-model";
 import { reconcileRanks } from "../deadlines/ccf-7th";
 import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
@@ -235,7 +242,7 @@ function identify(db: Database.Database) {
     .prepare("SELECT created_at,hash FROM __drizzle_migrations ORDER BY created_at")
     .all() as { created_at: number; hash: string }[];
   requireSafe(
-    [6, 9, 10].includes(ledger.length) &&
+    [6, 9, 10, 11].includes(ledger.length) &&
       versions.every((v, i) => ledger[i].created_at === v) &&
       ledger.every((x) => /^[a-f0-9]{64}$/i.test(x.hash)),
   );
@@ -395,6 +402,8 @@ function transfer(
       for (const t of extra)
         if (
           !entities.includes(t) &&
+          !derivedTables.has(t) &&
+          !t.startsWith("sqlite_") &&
           !t.includes("_fts") &&
           t !== "__drizzle_migrations"
         ) {
@@ -505,6 +514,10 @@ function transfer(
         );
       }
       for (const trigger of triggers) db.exec(trigger.sql);
+      rebuildFeed(db);
+      db.exec(
+        "UPDATE research_memories SET revision=1 WHERE revision IS NULL OR revision<1",
+      );
       assertSame(count(from), count(db));
       reconcileRanks(db);
       db.prepare(
@@ -557,7 +570,10 @@ function manifest(root: string, id: string): Manifest {
   requireSafe(Object.keys(data.sums).every((t) => /^[a-z_][a-z0-9_]*$/.test(t)));
   return data;
 }
-export async function stage(source: string, root: string, signal?: AbortSignal) {
+export function stage(source: string, root: string, signal?: AbortSignal) {
+  return locked(root, () => stageLibrary(source, root, signal));
+}
+async function stageLibrary(source: string, root: string, signal?: AbortSignal) {
   source = directory(source);
   root = directory(root);
   requireSafe(
@@ -634,9 +650,8 @@ export async function verify(root: string, id: string) {
   assertSame(m.files, await inventory(path));
   return { ok: true, runId: id, counts: m.counts, attachments: m.files.length };
 }
-async function switchLibrary(root: string, id: string, rollback: boolean) {
-  const { marker, area, candidate, final } = paths(root, id);
-  const m = manifest(root, id);
+async function locked<T>(root: string, work: () => T | Promise<T>) {
+  directory(root);
   // An ownerless pre-upgrade marker cannot be safely stolen.
   requireSafe(!lstatSync(join(root, ".library-switch"), { throwIfNoEntry: false }));
   const path = join(root, ".library-switch.sqlite");
@@ -644,6 +659,15 @@ async function switchLibrary(root: string, id: string, rollback: boolean) {
   const lock = new Database(path, { timeout: 0 });
   try {
     lock.exec("BEGIN EXCLUSIVE");
+    return await work();
+  } finally {
+    lock.close();
+  }
+}
+async function switchLibrary(root: string, id: string, rollback: boolean) {
+  return locked(root, async () => {
+    const { marker, area, candidate, final } = paths(root, id);
+    const m = manifest(root, id);
     const prev = pointer(root);
     const next = "restored-" + id;
     if (rollback) {
@@ -672,10 +696,140 @@ async function switchLibrary(root: string, id: string, rollback: boolean) {
     } else renameSync(marker, join(area, "prior-" + randomUUID()));
     sync(root);
     return { ok: true, runId: id, restartRequired: true };
-  } finally {
-    // SQLite releases the OS lock on close, including after abrupt process death.
-    lock.close();
-  }
+  });
 }
 export const activate = (root: string, id: string) => switchLibrary(root, id, false);
 export const rollback = (root: string, id: string) => switchLibrary(root, id, true);
+
+function sizeOfTree(path: string): number {
+  const root = directory(path);
+  let bytes = 0;
+  for (const entry of readdirSync(/* turbopackIgnore: true */ root, {
+    withFileTypes: true,
+  })) {
+    const file = join(root, entry.name);
+    bytes += entry.isDirectory() ? sizeOfTree(file) : regular(file).size;
+  }
+  return bytes;
+}
+
+// Called under the same cross-process OS lock as staging and pointer changes.
+// A malformed manifest, link or missing active DB aborts the entire scan.
+function scanCopies(root: string) {
+  const activeLibrary = pointer(root),
+    imports = join(root, ".imports");
+  const chain = new Set<string>(),
+    staged = new Set<string>(),
+    busy = new Set<string>();
+  const runs = new Map<string, Manifest>();
+  const ids = readdirSync(/* turbopackIgnore: true */ root).filter(
+    (id) => id.startsWith("restored-") && validRun.test(id.slice(9)),
+  );
+  if (lstatSync(imports, { throwIfNoEntry: false })) {
+    directory(imports);
+    for (const run of readdirSync(/* turbopackIgnore: true */ imports)) {
+      requireSafe(validRun.test(run));
+      const { area, candidate } = paths(root, run);
+      directory(area);
+      ids.push(".imports/" + run);
+      if (!lstatSync(join(area, "manifest.json"), { throwIfNoEntry: false })) {
+        busy.add(run);
+        continue;
+      }
+      const m = manifest(root, run);
+      requireSafe(
+        typeof m.previous === "string" &&
+          (!m.previous ||
+            (m.previous.startsWith("restored-") && validRun.test(m.previous.slice(9)))),
+      );
+      if (m.previous) chain.add(m.previous.slice(9));
+      runs.set(run, m);
+      if (lstatSync(candidate, { throwIfNoEntry: false })) staged.add(run);
+    }
+  }
+  for (const id of ids) {
+    if (id.startsWith("restored-") && restoredLibraryInUse(directory(child(root, id))))
+      busy.add(id.slice(9));
+  }
+  const current = process.env.FOLIO_DATA_DIR;
+  if (current) {
+    const rel = relative(root, realpathSync(current));
+    if (rel.startsWith("restored-") && validRun.test(rel.slice(9)))
+      busy.add(rel.slice(9));
+  }
+  const copies = ids.sort().map((id) => {
+    const run = id.slice(9),
+      path = child(root, id),
+      importArea = id.startsWith(".imports/");
+    const protectReason =
+      activeLibrary === "restored-" + run
+        ? "active"
+        : chain.has(run)
+          ? "rollback_chain"
+          : busy.has(run)
+            ? "in_progress"
+            : undefined;
+    const sizeBytes = sizeOfTree(path);
+    const created = lstatSync(path).birthtime;
+    return {
+      id,
+      kind:
+        importArea && staged.has(run)
+          ? "staged_candidate"
+          : runs.has(run) && !protectReason
+            ? "rolled_back"
+            : "restored_copy",
+      createdAt: created.getTime() > 0 ? created.toISOString() : null,
+      sizeBytes,
+      paperCount: staged.has(run) ? runs.get(run)?.counts.papers : undefined,
+      protected: !!protectReason,
+      protectReason,
+    };
+  });
+  return legacyCopiesResponseSchema.parse({
+    activeLibrary,
+    copies,
+    reclaimableBytes: copies.reduce(
+      (n, item) => n + (item.protected ? 0 : item.sizeBytes),
+      0,
+    ),
+  });
+}
+export const listCopies = (root: string) => locked(root, () => scanCopies(root));
+export function cleanupCopies(root: string, input: unknown) {
+  const { ids } = legacyCleanupInput.parse(input);
+  return locked(root, () => {
+    const { activeLibrary, copies } = scanCopies(root);
+    const deletedIds: string[] = [],
+      skippedIds: string[] = [];
+    let freedBytes = 0;
+    for (const id of new Set(ids)) {
+      const copy = copies.find((item) => item.id === id);
+      if (!copy || copy.protected) {
+        skippedIds.push(id);
+        continue;
+      }
+      const path = directory(child(root, id));
+      const quarantine = join(root, ".retiring-" + randomUUID());
+      requireSafe(pointer(root) === activeLibrary);
+      renameSync(path, quarantine);
+      try {
+        directory(quarantine);
+        requireSafe(sizeOfTree(quarantine) === copy.sizeBytes);
+        rmSync(quarantine, { recursive: true });
+      } catch (error) {
+        if (!lstatSync(path, { throwIfNoEntry: false })) renameSync(quarantine, path);
+        throw error;
+      }
+      deletedIds.push(id);
+      freedBytes += copy.sizeBytes;
+    }
+    sync(root);
+    return legacyCleanupResponse.parse({
+      ok: true,
+      deletedIds,
+      skippedIds,
+      freedBytes,
+    });
+  });
+}

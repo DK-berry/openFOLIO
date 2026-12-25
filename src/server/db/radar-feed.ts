@@ -1,3 +1,4 @@
+import { dataRevision, fieldCandidates } from "./read-model";
 import type Database from "better-sqlite3";
 import { eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
@@ -172,7 +173,12 @@ const comma = sql`, `;
 const conjunction = sql` AND `;
 const statuses = sql`i.triage_status IN ('saved', 'dismissed')`;
 
-export function radarFeedSource(filters: RadarFeedFilters, latestSince: string) {
+export function radarFeedSource(
+  filters: RadarFeedFilters,
+  latestSince: string,
+  matches?: string[],
+  prefilter?: string[],
+) {
   const { stream, year, years, yearFrom, yearTo, venueId, directionId, status, q } =
     filters;
   const archiveOverlay =
@@ -191,31 +197,39 @@ export function radarFeedSource(filters: RadarFeedFilters, latestSince: string) 
     );
   if (range[0]) archiveConditions.push(sql`e.publication_date >= ${range[0]}`);
   if (range[1]) archiveConditions.push(sql`e.publication_date < ${range[1]}`);
-  const from = archiveOverlay
-    ? sql`radar_items i LEFT JOIN radar_entries e ON ${sql.join(archiveConditions, conjunction)}`
-    : stream === "all"
-      ? sql`radar_items i`
-      : sql`radar_entries e JOIN radar_items i ON i.id = e.radar_item_id`;
+  const narrow = stream !== "all" && (!q || matches !== undefined);
+  const meta = narrow ? sql`i` : sql`e`;
+  const from = narrow
+    ? sql`radar_feed_facts i`
+    : archiveOverlay
+      ? sql`radar_items i LEFT JOIN radar_entries e ON ${sql.join(archiveConditions, conjunction)}`
+      : stream === "all"
+        ? sql`radar_items i`
+        : sql`radar_entries e JOIN radar_items i ON i.id = e.radar_item_id`;
   const where: SQL[] = [];
-  if (stream !== "all") where.push(sql`e.stream = ${stream}`);
-  if (stream === "latest") where.push(sql`e.day >= ${latestSince}`);
+  if (stream !== "all") where.push(sql`${meta}.stream = ${stream}`);
+  if (stream === "latest") where.push(sql`${meta}.day >= ${latestSince}`);
 
-  const directions = entry
-    ? sql`coalesce(e.direction_ids_json, i.matched_direction_ids_json)`
-    : sql`i.matched_direction_ids_json`;
+  const directions = narrow
+    ? sql`i.direction_ids_json`
+    : entry
+      ? sql`coalesce(${meta}.direction_ids_json, i.matched_direction_ids_json)`
+      : sql`i.matched_direction_ids_json`;
   const score =
-    entry && !filters.itemScore
-      ? sql`coalesce(e.score, i.ai_score, 0)`
-      : sql`coalesce(i.ai_score, 0)`;
+    narrow && !filters.itemScore
+      ? sql`i.score`
+      : entry && !filters.itemScore
+        ? sql`coalesce(${meta}.score, i.ai_score, 0)`
+        : sql`coalesce(i.ai_score, 0)`;
   const unscored = sql`(i.ai_score IS NULL AND ${score} = 0)`;
   const effectiveDate = entry
-    ? sql`coalesce(nullif(trim(e.publication_date), ''), trim(i.published_at))`
+    ? sql`coalesce(nullif(trim(${meta}.publication_date), ''), trim(i.published_at))`
     : sql`trim(i.published_at)`;
   if (years)
     where.push(
       sql`CAST(substr(${effectiveDate},1,4) AS INTEGER) IN (SELECT value FROM json_each(${JSON.stringify(years)}))`,
     );
-  if (year === "classic") where.push(entry ? sql`e.classic = 1` : sql`0`);
+  if (year === "classic") where.push(entry ? sql`${meta}.classic = 1` : sql`0`);
   if (range[0] || range[1]) {
     const inRange = (column: SQL) =>
       sql.join(
@@ -228,13 +242,17 @@ export function radarFeedSource(filters: RadarFeedFilters, latestSince: string) 
     // Keep the bare entry date range available to the stream/year index.
     where.push(
       entry
-        ? sql`((${inRange(sql`e.publication_date`)}) OR (nullif(trim(e.publication_date), '') IS NULL AND ${inRange(effectiveDate)}))`
+        ? sql`((${inRange(sql`${meta}.publication_date`)}) OR (nullif(trim(${meta}.publication_date), '') IS NULL AND ${inRange(effectiveDate)}))`
         : inRange(effectiveDate),
     );
   }
   if (venueId) where.push(sql`i.venue_id = ${venueId}`);
   if (status) where.push(sql`i.triage_status = ${status}`);
-  if (directionId)
+  if (directionId && narrow)
+    where.push(
+      sql`i.id IN (SELECT item_id FROM radar_feed_directions WHERE stream=${stream} AND direction_id=${directionId})`,
+    );
+  else if (directionId)
     where.push(
       sql`EXISTS (SELECT 1 FROM json_each(${directions}) WHERE value = ${directionId})`,
     );
@@ -245,7 +263,13 @@ export function radarFeedSource(filters: RadarFeedFilters, latestSince: string) 
     const minimum = sql`${score} >= ${filters.minScore}`;
     where.push(filters.includeUnscored ? sql`(${minimum} OR ${unscored})` : minimum);
   }
-  if (q && filters.fields) {
+  if (prefilter)
+    where.push(
+      sql`e.id IN (SELECT value FROM json_each(${JSON.stringify(prefilter)}))`,
+    );
+  if (matches)
+    where.push(sql`i.id IN (SELECT value FROM json_each(${JSON.stringify(matches)}))`);
+  else if (q && filters.fields) {
     const columns = [
       sql`i.title`,
       sql`i.abstract`,
@@ -345,45 +369,68 @@ export function createRadarFeed(
     return { meta: { savedCount, dismissedCount, personalized }, affinities };
   }
 
+  function search(filters: RadarFeedFilters, latestSince: string) {
+    const { stream, q, fields } = filters;
+    if (!q || stream === "all") return;
+    const ids = fields ? fieldCandidates(client, q.toLowerCase()) : undefined;
+    const source = radarFeedSource({ stream, q, fields }, latestSince, undefined, ids);
+    return db
+      .all<{ id: string }>(sql`SELECT i.id FROM ${source.from} ${source.where}`)
+      .map((row) => row.id);
+  }
+
   function count(
     filters: RadarFeedFilters,
     groupDirections = false,
     groupStatuses = false,
   ) {
-    const source = radarFeedSource(filters, shanghaiDay(Date.now() - 29 * 86400_000));
-    return db.transaction(() => ({
-      ...(filters.stream === "backfill" && {
-        totalAll: db.get<{ n: number }>(
-          sql`SELECT count(*) n FROM radar_entries WHERE stream='backfill'`,
+    return db.transaction(() => {
+      const since = shanghaiDay(Date.now() - 29 * 86400_000);
+      const source = radarFeedSource(filters, since, search(filters, since));
+      return {
+        ...(filters.stream === "backfill" && {
+          totalAll: db.get<{ n: number }>(
+            sql`SELECT count(*) n FROM radar_entries WHERE stream='backfill'`,
+          )!.n,
+        }),
+        total: db.get<{ n: number }>(
+          sql`SELECT count(*) n FROM ${source.from} ${source.where}`,
         )!.n,
-      }),
-      total: db.get<{ n: number }>(
-        sql`SELECT count(*) n FROM ${source.from} ${source.where}`,
-      )!.n,
-      directions: groupDirections
-        ? db.all<{ id: string; count: number }>(sql`
+        directions:
+          groupDirections && filters.stream !== "all"
+            ? db.all<{ id: string; count: number }>(sql`
+          SELECT direction_id id,count(*) count FROM radar_feed_directions WHERE stream=${filters.stream}
+          AND item_id IN (SELECT i.id FROM ${source.from} ${source.where}) GROUP BY direction_id`)
+            : groupDirections
+              ? db.all<{ id: string; count: number }>(sql`
             SELECT value id, count(DISTINCT i.id) count
             FROM ${source.from}, json_each(${source.directions}) ${source.where} GROUP BY value
           `)
-        : [],
-      ...(groupStatuses && {
-        statuses: Object.fromEntries(
-          db
-            .all<{ status: string; n: number }>(
-              sql`
+              : [],
+        ...(groupStatuses && {
+          statuses: Object.fromEntries(
+            db
+              .all<{ status: string; n: number }>(
+                sql`
                 SELECT i.triage_status status, count(*) n
                 FROM ${source.from} ${source.where} GROUP BY status
               `,
-            )
-            .map(({ status, n }) => [status, n]),
-        ),
-      }),
-    }));
+              )
+              .map(({ status, n }) => [status, n]),
+          ),
+        }),
+      };
+    });
   }
 
-  function page(filters: RadarFeedFilters, limit?: number, cursor?: Continuation) {
+  function selectPage(
+    filters: RadarFeedFilters,
+    limit?: number,
+    cursor?: Continuation,
+  ) {
     return db.transaction(() => {
       const latestSince = shanghaiDay(Date.now() - 29 * 86400_000);
+      const matches = search(filters, latestSince);
       const {
         from,
         where,
@@ -392,7 +439,7 @@ export function createRadarFeed(
         score,
         unscored,
         entry,
-      } = radarFeedSource(filters, latestSince);
+      } = radarFeedSource(filters, latestSince, matches);
       const diversify = interleavesArchiveDirections(filters);
       const freshLatest = prioritizesFreshLatest(filters);
       const history = getHistory(filters.stream, latestSince);
@@ -423,7 +470,8 @@ export function createRadarFeed(
           : unscored
         : undefined;
       const candidateScope = diversify
-        ? radarFeedSource({ ...filters, status: undefined }, latestSince).predicate
+        ? radarFeedSource({ ...filters, status: undefined }, latestSince, matches)
+            .predicate
         : filtersPredicate;
       const conditions = [candidateScope, eligible].filter(
         (value) => value !== undefined,
@@ -433,19 +481,19 @@ export function createRadarFeed(
         const floorScope = [
           filtersPredicate,
           eligible,
-          priority !== undefined ? sql`e.score < ${priority}` : undefined,
+          priority !== undefined ? sql`i.score < ${priority}` : undefined,
         ].filter((value) => value !== undefined);
         // A score partition is independent of all other scores. Rank complete
         // partitions, but skip scores that cannot fill this page and its lookahead.
         // With a cursor, include its complete score partition plus enough lower
         // scores to fill the page even if none of the tied rows remain.
         const floor = db.get<{ score: number }>(sql`
-          SELECT e.score score FROM ${from}
+          SELECT i.score score FROM ${from}
           WHERE ${sql.join(floorScope, conjunction)}
-          ORDER BY e.score DESC LIMIT 1 OFFSET ${limit}
+          ORDER BY i.score DESC LIMIT 1 OFFSET ${limit}
         `);
-        if (priority !== undefined) conditions.push(sql`e.score <= ${priority}`);
-        if (floor) conditions.push(sql`e.score >= ${floor.score}`);
+        if (priority !== undefined) conditions.push(sql`i.score <= ${priority}`);
+        if (floor) conditions.push(sql`i.score >= ${floor.score}`);
       }
       const predicate = conditions.length
         ? sql`WHERE ${sql.join(conditions, conjunction)}`
@@ -471,23 +519,23 @@ export function createRadarFeed(
       const base = freshLatest
         ? personalize
           ? sql`${score} + radar_affinity(${directions}, i.venue_id)`
-          : sql`e.score`
+          : sql`i.score`
         : byEntry
-          ? sql`e.score`
+          ? sql`i.score`
           : sql`coalesce(i.ai_score, -1)`;
       const dateExpr = freshLatest
-        ? sql`coalesce(nullif(trim(e.publication_date), ''), trim(i.published_at), '')`
-        : sql`coalesce(${byEntry ? sql`e.publication_date` : sql`i.published_at`}, '')`;
+        ? sql`coalesce(nullif(trim(i.publication_date), ''), trim(i.published_at), '')`
+        : sql`coalesce(${byEntry ? sql`i.publication_date` : sql`i.published_at`}, '')`;
       const dayExpr = freshLatest
         ? sql`i.fetched_at`
         : byEntry
-          ? sql`e.day`
+          ? sql`i.day`
           : sql`i.fetched_at`;
       const candidates = sql`
-        SELECT ${byEntry ? sql`e.id` : sql`i.id`} id, i.id item_id,
-          ${entry ? sql`e.id` : sql`NULL`} entry_id, i.triage_status status,
+        SELECT ${byEntry ? sql`i.entry_id` : sql`i.id`} id, i.id item_id,
+          ${byEntry ? sql`i.entry_id` : entry ? sql`e.id` : sql`NULL`} entry_id, i.triage_status status,
           ${base} base,
-          ${freshLatest && mixed ? sql`e.score raw_base,` : sql``}
+          ${freshLatest && mixed ? sql`i.score raw_base,` : sql``}
           ${dateExpr} date,
           ${dayExpr} day, ${rank} rank
           ${diversify ? sql`, json_extract(${directions}, '$[0]') primary_direction` : sql``}
@@ -640,5 +688,30 @@ export function createRadarFeed(
     });
   }
 
+  // Keep only bounded, committed pages. Every ranking input (including the
+  // cursor's frozen affinities and the Shanghai day) participates in the key.
+  const pages = new Map<string, ReturnType<typeof selectPage>>();
+  let version = -1;
+  function page(filters: RadarFeedFilters, limit?: number, cursor?: Continuation) {
+    if (!limit || limit > 100 || client.inTransaction)
+      return selectPage(filters, limit, cursor);
+    const current = dataRevision(client);
+    if (version !== current) {
+      pages.clear();
+      version = current;
+    }
+    const key = JSON.stringify([
+      filters,
+      limit,
+      cursor,
+      shanghaiDay(Date.now() - 29 * 86400_000),
+    ]);
+    const cached = pages.get(key);
+    if (cached) return structuredClone(cached);
+    const result = selectPage(filters, limit, cursor);
+    if (pages.size >= 12) pages.delete(pages.keys().next().value!);
+    pages.set(key, structuredClone(result));
+    return result;
+  }
   return { count, detail, page };
 }

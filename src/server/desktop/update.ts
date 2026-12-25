@@ -54,7 +54,7 @@ export async function verifyDownload(
     .object({
       fileName: assetName,
       manifest: z.string().max(65536),
-      size: z.int().positive(),
+      size: z.int().positive().max(1_073_741_824),
       sha256: digest,
     })
     .parse(data);
@@ -118,6 +118,13 @@ export function updateRequest(op: string, request: Request) {
     if (state.busy) throw new InvalidInput("正在更新", undefined, 409);
     if (op === "check") {
       const release = acquire("check");
+      Object.assign(state, {
+        info: undefined,
+        phase: "idle",
+        runId: undefined,
+        token: undefined,
+        event: undefined,
+      });
       try {
         const info = updateInfo.parse(await call("check_update"));
         Object.assign(state, {
@@ -207,6 +214,13 @@ export function updateRequest(op: string, request: Request) {
                 result,
                 request.signal,
               );
+              if (
+                state.info?.asset &&
+                (payload.fileName !== state.info.asset.name ||
+                  (state.info.asset.size &&
+                    state.info.asset.size !== (result as { size: number }).size))
+              )
+                throw Error("Package mismatch");
               const token = verified.parse(
                 await call("verify_update", { runId, ...payload }),
               );

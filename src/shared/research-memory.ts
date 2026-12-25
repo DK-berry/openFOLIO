@@ -28,6 +28,9 @@ export const researchMemory = memoryInput.extend({
 export const memorySuggestion = memoryInput.extend({
   id: z.string(),
   reason: z.string().max(200),
+  scope: z.enum(["subtopic", "direction", "method", "venue"]).optional(),
+  parentDirection: z.string().trim().max(120).optional(),
+  sampleCount: z.int().positive().optional(),
 });
 export type ResearchMemory = z.infer<typeof researchMemory>;
 export type MemorySuggestion = z.infer<typeof memorySuggestion>;

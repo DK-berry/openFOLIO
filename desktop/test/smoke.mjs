@@ -11,8 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-
 import { cleanupWebView } from "./cleanup.mjs";
+import { marker, safeTail, waitForReady } from "./smoke-state.mjs";
 import { observeWindows } from "./windows-tree.mjs";
 
 const data = mkdtempSync(join(tmpdir(), "of-webview-"));
@@ -47,7 +47,15 @@ const routes = [
 let failed = false;
 try {
 	for (const mode of ["first", "restart", "kill"]) {
-		for (const file of [ready, pages, checks]) rmSync(file, { force: true });
+		for (const file of [
+			ready,
+			pages,
+			checks,
+			join(data, "phase.json"),
+			join(data, "failed.json"),
+			join(data, "failures.txt"),
+		])
+			rmSync(file, { force: true });
 		// Do not restore an interrupted previous test run or alter the user's saved windows.
 		const args =
 			process.platform === "darwin"
@@ -59,6 +67,11 @@ try {
 					]
 				: [];
 		const profile = join(data, `webview-${mode}`);
+		const started = performance.now();
+		let readyAt = 0,
+			stage = "ready",
+			stderr = "",
+			timings = {};
 		const child = spawn(realpathSync(process.argv[2]), args, {
 			env: {
 				...process.env,
@@ -68,21 +81,43 @@ try {
 					? { WEBVIEW2_USER_DATA_FOLDER: profile }
 					: {}),
 			},
-			stdio: "ignore",
+			stdio: ["ignore", "ignore", "pipe"],
+		});
+		child.stderr.on("data", (chunk) => {
+			stderr = (stderr + chunk).slice(-8192);
 		});
 		const exit = once(child, "exit");
-		const limit = setTimeout(() => child.kill("SIGKILL"), 45000);
+		const windowsCI = process.platform === "win32";
+		let limit;
 		try {
-			for (
-				let i = 0;
-				i < 300 && !existsSync(ready) && child.exitCode === null;
-				i++
-			)
-				await delay(50);
-			const info = JSON.parse(readFileSync(ready, "utf8"));
+			const info = await Promise.race([
+				waitForReady(data, child, windowsCI ? 60000 : 30000),
+				exit.then(() => {
+					throw Error("smoke exit");
+				}),
+			]);
+			readyAt = performance.now();
+			timings = {
+				windowMs: info.windowMs,
+				spawnMs: info.spawnMs,
+				engineMs: info.engineMs,
+				healthMs: info.healthMs,
+			};
+			stage = "pages";
+			limit = setTimeout(
+				() => {
+					stage = "pages timeout";
+					child.kill("SIGKILL");
+				},
+				windowsCI ? 90000 : 45000,
+			);
 			assert.notEqual(info.port, 3210);
 			assert.equal(
-				(await fetch(`http://127.0.0.1:${info.port}/api/health`)).status,
+				(
+					await fetch(`http://127.0.0.1:${info.port}/api/health`, {
+						signal: AbortSignal.timeout(10000),
+					})
+				).status,
 				401,
 			);
 			// A point sample at readiness, excluding WebKit helpers.
@@ -105,6 +140,7 @@ try {
 				console.log(JSON.stringify({ mode, workingSet: windows.workingSet }));
 			if (mode === "kill") child.kill("SIGKILL");
 			const [code] = await exit;
+			assert(!marker(data, "failed"), "smoke failed");
 			if (mode !== "kill") {
 				assert.equal(code, 0);
 				const responses = new Set(
@@ -123,6 +159,7 @@ try {
 			assert(dead(child.pid) && dead(info.pid), "residual process");
 			console.log({
 				mode,
+				pagesMs: Math.round(performance.now() - readyAt),
 				shell: child.pid,
 				...info,
 				proxy: Boolean(info.proxy),
@@ -131,9 +168,39 @@ try {
 				residual: 0,
 				serverErrors: 0,
 			});
+		} catch (error) {
+			const reason =
+				/^(?:smoke (?:failed|exit|timeout)|invalid smoke marker)$/.test(
+					error.message,
+				)
+					? error.message
+					: "smoke check failed";
+			const now = performance.now();
+			const failure = marker(data, "failed"),
+				phase = marker(data, "phase");
+			console.error(
+				JSON.stringify({
+					mode,
+					reason,
+					stage,
+					phase,
+					failure,
+					...timings,
+					totalMs: Math.round(now - started),
+					readyMs: readyAt ? Math.round(readyAt - started) : null,
+					pagesMs: readyAt ? Math.round(now - readyAt) : null,
+					code: child.exitCode,
+					signal: child.signalCode,
+					stderr: safeTail(stderr),
+				}),
+			);
+			throw Error(reason);
 		} finally {
 			clearTimeout(limit);
-			if (!dead(child.pid)) child.kill("SIGKILL");
+			if (child.pid && !dead(child.pid)) {
+				child.kill("SIGKILL");
+				await exit.catch(() => {});
+			}
 		}
 	}
 } catch (error) {

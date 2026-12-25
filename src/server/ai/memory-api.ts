@@ -18,37 +18,78 @@ export const patchMemory = (r: Request, c: Context) =>
     const id = await getId(c),
       patch = await body(
         r,
-        memoryInput
-          .partial()
-          .extend({
-            expectedRevision: z.int().positive().optional(),
-            enabled: z.boolean().optional(),
-          }),
+        memoryInput.partial().extend({
+          expectedRevision: z.int().positive().optional(),
+          enabled: z.boolean().optional(),
+        }),
       );
-    const old = memories(repo).find((m) => m.id === id);
-    if (!old) return;
-    const changed = repo.client
-      .prepare(
-        "UPDATE research_memories SET category=?,content=?,enabled=?,revision=revision+1,updated_at=? WHERE id=? AND deleted_at IS NULL AND revision=?",
-      )
-      .run(
-        patch.category ?? old.category,
-        patch.content ?? old.content,
-        Number(patch.enabled ?? old.enabled),
-        new Date().toISOString(),
-        id,
-        patch.expectedRevision ?? old.revision,
-      );
-    if (!changed.changes)
-      throw new InvalidInput("记忆已更新，请保留草稿并刷新后重试", undefined, 409);
-    return memories(repo).find((m) => m.id === id);
+    const header = r.headers.get("if-match");
+    const match = header?.match(/^"([1-9]\d*)"$/);
+    const revision = match ? Number(match[1]) : patch.expectedRevision;
+    if (
+      header !== null &&
+      (!match ||
+        !Number.isSafeInteger(revision) ||
+        (patch.expectedRevision !== undefined && patch.expectedRevision !== revision))
+    )
+      throw new InvalidInput("记忆版本无效");
+    if (
+      patch.content === undefined &&
+      patch.category === undefined &&
+      patch.enabled === undefined
+    )
+      throw new InvalidInput("请提供要编辑的内容");
+    return repo.client
+      .transaction(() => {
+        const old = memories(repo).find((m) => m.id === id);
+        if (!old) return;
+        const conflict = (status: number) =>
+          Response.json(
+            {
+              error: {
+                code: status === 428 ? "REVISION_REQUIRED" : "CONFLICT",
+                message: "记忆已更新，请保留草稿并刷新后重试",
+                revision: old.revision,
+              },
+            },
+            {
+              status,
+              headers: { "Cache-Control": "no-store", ETag: '"' + old.revision + '"' },
+            },
+          );
+        if (
+          (patch.category !== undefined || patch.content !== undefined) &&
+          revision === undefined
+        )
+          return conflict(428);
+        const changed = repo.client
+          .prepare(
+            `UPDATE research_memories
+        SET category=coalesce(?,category),content=coalesce(?,content),enabled=coalesce(?,enabled),revision=revision+1,updated_at=?
+        WHERE id=? AND deleted_at IS NULL AND revision=?`,
+          )
+          .run(
+            patch.category ?? null,
+            patch.content ?? null,
+            patch.enabled === undefined ? null : Number(patch.enabled),
+            new Date().toISOString(),
+            id,
+            revision ?? old.revision,
+          );
+        if (!changed.changes) return conflict(header ? 412 : 409);
+        const item = memories(repo).find((m) => m.id === id)!;
+        return Response.json(item, {
+          headers: { "Cache-Control": "no-store", ETag: '"' + item.revision + '"' },
+        });
+      })
+      .immediate();
   });
 export const forgetMemory = (_: Request, c: Context) =>
   endpoint(async (repo) => {
     const id = await getId(c);
     const result = repo.client
       .prepare(
-        "UPDATE research_memories SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+        "UPDATE research_memories SET deleted_at=?,revision=revision+1 WHERE id=? AND deleted_at IS NULL",
       )
       .run(new Date().toISOString(), id);
     if (result.changes) return { ok: true };
@@ -58,7 +99,7 @@ export const restoreMemory = (r: Request) =>
     const { id } = await body(r, z.strictObject({ id: z.string() }));
     const result = repo.client
       .prepare(
-        "UPDATE research_memories SET deleted_at=NULL WHERE id=? AND deleted_at>=?",
+        "UPDATE research_memories SET deleted_at=NULL,revision=revision+1 WHERE id=? AND deleted_at>=?",
       )
       .run(id, new Date(Date.now() - 6000).toISOString());
     if (!result.changes) throw new InvalidInput("撤销时间已过", undefined, 409);
@@ -78,9 +119,12 @@ export const settings = (r: Request) =>
 export const decide = (r: Request, c: Context) =>
   endpoint(async (repo) => {
     const id = await getId(c),
-      { decision } = await body(
+      { decision, content } = await body(
         r,
-        z.strictObject({ decision: z.enum(["accept", "dismiss"]) }),
+        z.strictObject({
+          decision: z.enum(["accept", "dismiss"]),
+          content: memoryInput.shape.content.optional(),
+        }),
       );
     const db = repo.client;
     return db
@@ -92,8 +136,14 @@ export const decide = (r: Request, c: Context) =>
           .get(id) as (MemorySuggestion & Pick<ResearchMemory, "source">) | undefined;
         if (!item) return;
         const memory =
-          decision === "accept" ? addMemory(repo, item, item.reason) : undefined;
-        if (!memory)
+          decision === "accept"
+            ? addMemory(
+                repo,
+                { ...item, content: content ?? item.content },
+                item.reason,
+              )
+            : undefined;
+        if (!memory || (content && content !== item.content))
           db.prepare("INSERT OR REPLACE INTO memory_cooldowns VALUES(?,?,?)").run(
             item.category,
             item.content,

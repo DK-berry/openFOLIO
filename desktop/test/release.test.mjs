@@ -179,3 +179,40 @@ test("Windows profile cleanup retries locked files and preserves a prior failure
 	assert.doesNotThrow(() => clean(true));
 	assert.equal(warnings, 1);
 });
+
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { safeTail, waitForReady } from "./smoke-state.mjs";
+
+test("smoke separates ready, native failure, exit and timeout and redacts output", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "smoke-protocol-"));
+	const running = { exitCode: null, signalCode: null };
+	try {
+		await assert.rejects(waitForReady(dir, running, 0), /smoke timeout/);
+		await assert.rejects(
+			waitForReady(dir, { ...running, exitCode: 0 }, 50),
+			/smoke exit/,
+		);
+		await assert.rejects(
+			waitForReady(dir, { ...running, signalCode: "SIGKILL" }, 50),
+			/smoke exit/,
+		);
+		writeFileSync(
+			join(dir, "ready.json"),
+			JSON.stringify({ pid: 7, port: 51234 }),
+		);
+		assert.equal((await waitForReady(dir, running, 50)).pid, 7);
+		writeFileSync(
+			join(dir, "failed.json"),
+			JSON.stringify({ phase: "health" }),
+		);
+		await assert.rejects(waitForReady(dir, running, 50), /smoke failed/);
+		assert.deepEqual(
+			safeTail("private string\nEADDRINUSE http://example.org/?private"),
+			["[redacted]", "EADDRINUSE"],
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

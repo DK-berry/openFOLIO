@@ -539,10 +539,12 @@ it("stores completed QA per paper and clears only the requested history", async 
 it("cancels upstream calls and does not commit an offline answer after abort", async () => {
   const id = paper().id;
   vi.stubEnv("FOLIO_DISABLE_LLM", "0");
-  vi.spyOn(provider, "getAiConfig").mockReturnValue({
+  vi.spyOn(provider, "resolveAiConfig").mockReturnValue({
     apiKey: randomUUID(),
-    fastModel: "a",
-    strongModel: "b",
+    model: "b",
+    provider: "openai",
+    providerLabel: "test",
+    modelLabel: "b",
     baseUrl: "https://model.example",
   });
   const controller = new AbortController();

@@ -72,7 +72,7 @@ it.each([
   ).rejects.toThrow();
   expect(existsSync(file)).toBe(false);
 });
-function mockNative() {
+function mockNative(direct = false) {
   let error = "",
     installed = 0,
     cancelled = false;
@@ -88,7 +88,10 @@ function mockNative() {
           publishedAt: "2026-12-25T00:00:00Z",
           current: "0.7.0",
           latest: version,
-          asset: { name: fileName, size: 7 },
+          ...(direct
+            ? { metadataSource: "direct_fallback", fallbackReason: "rate_limited" }
+            : {}),
+          asset: direct ? { name: fileName } : { name: fileName, size: 7 },
           runId,
         };
       if (op === "download_update") {
@@ -98,7 +101,7 @@ function mockNative() {
         writeFileSync(file, payload);
         progress?.({
           downloadedBytes: 7,
-          totalBytes: 7,
+          totalBytes: direct ? 0 : 7,
           percent: 100,
           speedBps: 1000,
           etaSec: 0,
@@ -131,6 +134,18 @@ function mockNative() {
     cancelled: () => cancelled,
   };
 }
+it("preserves a rate-limited native check and verifies a download without content length", async () => {
+  mockNative(true);
+  expect(await (await invoke("check")).json()).toMatchObject({
+    metadataSource: "direct_fallback",
+    fallbackReason: "rate_limited",
+    asset: { name: fileName },
+  });
+  const frames = await (await invoke("download", { runId })).text();
+  expect(frames).toContain('"totalBytes":0');
+  expect(frames).toContain("event: verified");
+  await invoke("cancel");
+});
 it("checks both verifiers, streams progress, checkpoints before a one-shot install", async () => {
   const mock = mockNative();
   await invoke("check");
