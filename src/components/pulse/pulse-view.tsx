@@ -44,6 +44,7 @@ import {
 } from "@/shared";
 import { ToolbarPortal } from "../layout/workspace";
 import { Empty, Loading, useToast } from "../ui/feedback";
+import { Select } from "../ui/select";
 import styles from "./pulse.module.css";
 
 const CATEGORY_ORDER = [
@@ -1069,8 +1070,10 @@ export function PulseView() {
         })}
 
         {otherArchiveDays.length > 0 && (
-          <select
-            className={styles.archiveSelect}
+          <Select
+            size="md"
+            variant="pill"
+            active={otherArchiveDays.some((d) => d.day === selectedDay)}
             aria-label="选择历史归档日期"
             data-archive-select="true"
             value={
@@ -1092,7 +1095,7 @@ export function PulseView() {
                 {d.day}（{d.count} 条）
               </option>
             ))}
-          </select>
+          </Select>
         )}
 
         <label className={styles.datePickerWrap} title="按日期查看历史归档">
@@ -1674,8 +1677,10 @@ export function PulseView() {
                     );
                   })}
                   {categories.length > 1 && (
-                    <select
-                      className={styles.categorySelect}
+                    <Select
+                      size="md"
+                      variant="pill"
+                      active={activeCategory !== "all"}
                       aria-label="热点分类筛选"
                       value={activeCategory}
                       onChange={(event) =>
@@ -1688,7 +1693,7 @@ export function PulseView() {
                           {category}（{count}）
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                 </div>
 

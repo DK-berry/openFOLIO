@@ -23,6 +23,7 @@ import { RADAR_LATEST_COUNT } from "@/shared/radar-feed-contract";
 import { request, useResource } from "../api";
 import { ToolbarPortal } from "../layout/workspace";
 import { Empty, Loading, LoadError, useToast } from "../ui/feedback";
+import { Select } from "../ui/select";
 import {
   buildTimelineNodes,
   CATEGORY_LABELS,
@@ -420,12 +421,13 @@ export function DeadlinesView({
                 </div>
               </div>
 
-              <span className={styles.tzNote}>北京时间 (UTC+8)</span>
+              <span
+                className={styles.tzNote}
+                title="当前内置 CCF 计算机领域顶会截稿日历；其他学科期刊与会议请在「刊会覆盖」中自由追踪。"
+              >
+                CCF 截稿 · 北京时间 (UTC+8)
+              </span>
             </div>
-
-            <p className="muted text-[11.5px] leading-snug">
-              当前内置 CCF 计算机领域顶会截稿日历；其他学科期刊与会议请在「刊会覆盖」中自由追踪。
-            </p>
 
             <div className={styles.filterRow}>
               <div
@@ -447,9 +449,10 @@ export function DeadlinesView({
                 ))}
               </div>
 
-              <select
+              <Select
+                size="md"
+                active={rank !== "all"}
                 aria-label="按会议等级筛选"
-                className={styles.filterSelect}
                 value={rank}
                 data-deadlines-rank-select="true"
                 onChange={(e) => setRank(e.target.value as DeadlineRankFilter)}
@@ -459,11 +462,12 @@ export function DeadlinesView({
                     {label}
                   </option>
                 ))}
-              </select>
+              </Select>
 
-              <select
+              <Select
+                size="md"
+                active={category !== "all"}
                 aria-label="按学科分类筛选"
-                className={styles.filterSelect}
                 value={category}
                 data-deadlines-category-select="true"
                 onChange={(e) =>
@@ -476,7 +480,7 @@ export function DeadlinesView({
                     {CATEGORY_LABELS[cat]}
                   </option>
                 ))}
-              </select>
+              </Select>
 
               <label className={`search ${styles.searchInput}`}>
                 <Search aria-hidden="true" />

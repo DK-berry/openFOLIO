@@ -13,6 +13,7 @@ import { z } from "zod";
 import { directionList } from "@/shared";
 import { request, useResource } from "../api";
 import { useToast } from "../ui/feedback";
+import { Select } from "../ui/select";
 import styles from "./tasks-watch.module.css";
 
 export const automationItemSchema = z.object({
@@ -387,9 +388,10 @@ export function WatchRules({
       ) : (
         <div className={styles.createRuleBox} data-automation-create-form="true">
           <strong className="text-[12.5px]">新建观察规则模板</strong>
-          <select
+          <Select
+            size="md"
+            fullWidth
             aria-label="观察规则模板"
-            className={styles.ruleSelect}
             value={templateKind}
             onChange={(event) =>
               setTemplateKind(
@@ -403,13 +405,14 @@ export function WatchRules({
             <option value="direction_score">
               研究方向出现高相关论文 → 自动加入精读清单
             </option>
-          </select>
+          </Select>
 
           {templateKind === "direction_score" && (
             <>
-              <select
+              <Select
+                size="md"
+                fullWidth
                 aria-label="选择研究方向"
-                className={styles.ruleSelect}
                 value={directionId}
                 onChange={(event) => setDirectionId(event.target.value)}
               >
@@ -419,7 +422,7 @@ export function WatchRules({
                     {dir.name}
                   </option>
                 ))}
-              </select>
+              </Select>
               <label className="flex items-center justify-between text-[12px] muted">
                 <span>最低相关性分数阈值</span>
                 <input

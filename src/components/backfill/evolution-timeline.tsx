@@ -26,7 +26,7 @@ import {
   type Direction,
   type Venue,
 } from "@/shared";
-import { RADAR_BACKFILL_COUNT } from "@/shared/radar-feed-contract";
+import { RADAR_BACKFILL_COUNT, RADAR_PAGE_SIZE } from "@/shared/radar-feed-contract";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
 import { formatHttpErrorMessage, request } from "../api";
 import { useScholarDrawer } from "../scholars/scholar-context";
@@ -193,7 +193,10 @@ export function EvolutionTimeline({
 
   const { timelineUrl, fallbackRadarUrl } = useMemo(() => {
     const timelineParams = new URLSearchParams({ mode: "overview" });
-    const radarParams = new URLSearchParams({ stream: "backfill" });
+    const radarParams = new URLSearchParams({
+      stream: "backfill",
+      limit: String(RADAR_PAGE_SIZE),
+    });
     if (yearFilter && yearFilter !== "all") {
       timelineParams.set("year", yearFilter);
       radarParams.set("year", yearFilter);
@@ -208,6 +211,7 @@ export function EvolutionTimeline({
     }
     if (externalVenue) {
       timelineParams.set("venueId", externalVenue);
+      radarParams.set("venueId", externalVenue);
     }
     const qs = timelineParams.toString();
     return {

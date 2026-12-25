@@ -74,22 +74,22 @@ Triage new arrivals in a warm paper-card stream (with Dark Mode *Obsidian Studio
 
 ---
 
-### 3. Split-Pane PDF Reader, Zero-Drift Resume &amp; Page-Grounded AI Q&amp;A
+### 3. Split-Pane PDF Reader, Frosted Selection Capsule &amp; Streaming Page-Grounded Q&amp;A
 
-Read local PDFs in crisp 2× Retina rendering with an eye-friendly soft-paper tone in Dark Mode, text highlights, region figure clips, GFM Markdown tables in notes, pixel-exact reload position resume, and persisted paper Q&amp;A with clickable `[p.1 ↗]` / `[p.2 ↗]` source jump pills.
+Read local PDFs in crisp 2× Retina rendering with an eye-friendly soft-paper tone in Dark Mode, an external `p.1` page badge that never touches paper headers, and a **single-row macOS frosted selection capsule** for one-click fluorescent highlights, instant **"Ask AI about this passage"** true SSE streaming (with mid-stream stop preserving drafts), or quoting to notes—paired with GFM Markdown tables, pixel-exact reload position resume, and compact `[p.1 ↗]` / `[p.2 ↗]` source jump pills.
 
 <p align="center">
-  <img src="docs/screenshots/reader-ai-dark.png" alt="Dark mode PDF reader with soft-paper vector figure, text highlights, and page-grounded AI Q&A table" width="100%" />
+  <img src="docs/screenshots/reader-ai-dark.png" alt="Dark mode PDF reader with single-row frosted selection capsule, external p.1 badge, soft-paper vector figure, and streaming page-grounded AI Q&A table" width="100%" />
 </p>
 
 ---
 
-### 4. Fast / Deep Model Routing, Transparent Memory &amp; In-App Verified Updates
+### 4. macOS Sequoia Grouped Settings, Sub-Topic Memory &amp; Verified Updates
 
-Split lightweight tasks (**Fast** model—such as local **Ollama**) from deep synthesis (**Deep** model—such as an official CLI login or API key) while inspecting and editing every preference in **Research Memory**. Track CCF-calibrated conference deadlines and release watches with `.ics` export, and download updates directly inside the app with independent **SHA-256 verification** by both the native shell and engine.
+Manage preferences across a **macOS Sequoia 5-group layout** with unified Apple HIG selectors—splitting lightweight tasks (**Fast** model—such as local **Ollama**) from deep synthesis (**Deep** model—such as an official CLI login or API key) while inspecting **Transparent Research Memory** with sub-topic negative-feedback suggestions (protecting your core research direction, with inline editing) and safe cleanup of unused legacy migration copies. Track CCF-calibrated conference deadlines and release watches with `.ics` export, and download updates directly inside the app with rate-limit-resilient direct fallback and independent **SHA-256 verification** by both the native shell and engine.
 
 <p align="center">
-  <img src="docs/screenshots/ai-routing-memory.png" alt="Fast/Deep dual-role AI routing mixing local Ollama and official accounts alongside Transparent Research Memory drawer" width="49%" />
+  <img src="docs/screenshots/ai-routing-memory.png" alt="macOS Sequoia 5-group Settings with unified Apple HIG selectors mixing local Ollama and official accounts alongside Transparent Research Memory drawer with sub-topic suggestion" width="49%" />
   <img src="docs/screenshots/venues-update-sheet.png" alt="Conference deadlines timeline with native in-app Update Sheet showing verified SHA-256 badge" width="49%" />
 </p>
 
@@ -103,7 +103,7 @@ Split lightweight tasks (**Fast** model—such as local **Ollama**) from deep sy
 1. **Triage (`/triage`)**: Dual Swipe-card and List modes with relevance scoring, Chinese takeaways, transfer notes, 6.5s Undo on save/dismiss, and one-click Add to Reading List.
 2. **Historical Backfill (`/backfill`)**: Dynamic `2000–current year` range selector, 3×9 annual coverage popover, missing-year resume, and interactive Evolution Timeline.
 3. **My Library (`/library`)**: 8-column sortable table (sticky actions on narrow windows), collections, 1–3 star ratings, reading progress, BibTeX/Markdown export, and online DOI/PMID/arXiv search.
-4. **PDF Reader (`/reader/[id]`)**: Native PDF.js 2× viewer, soft-paper Dark Mode, highlights &amp; region crops, auto-saved revision-safe notes with GFM table support, zero-drift page resume, and persisted page-grounded AI Q&amp;A.
+4. **PDF Reader (`/reader/[id]`)**: Native PDF.js 2× viewer, soft-paper Dark Mode, single-row frosted selection capsule (one-click highlights, Ask AI SSE streaming with mid-stream stop, quote to notes), region crops, revision-safe GFM table notes, zero-drift page resume, and persisted page-grounded Q&amp;A.
 5. **Academic Pulse (`/pulse`)**: Non-blocking fast paint with daily cross-disciplinary **"Serendipity Paper"** ("今日破茧一文") and curated academic &amp; frontier briefings.
 6. **Venues &amp; Deadlines (`/venues`)**: Cross-disciplinary venue coverage audits, 60-second concurrent OpenAlex/Crossref verification, CCF-calibrated deadline timelines, release watches, and `.ics` calendar export.
 7. **Academic Insights (`/insights`)**: Latest-first 27-year venue × year heatmaps, prolific scholar rankings, and interactive co-authorship graphs.

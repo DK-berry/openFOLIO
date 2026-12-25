@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import styles from "./reader.module.css";
 
 const INLINE_TOKEN =
-  /(\[(?:p\.|P)(\d+)(?: ↗)?\])|(\*\*([^*]+)\*\*)|(`([^`]+)`)/g;
+  /(\[(?:p\.|P)(\d+)(?: ↗)?\])|(\*\*([^*]+)\*\*)|(`([^`]+)`)|(\*([^*\n]+)\*)/g;
 
 function splitTableRow(line: string): string[] {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
@@ -75,6 +75,8 @@ function renderInline(
           {match[6]}
         </code>,
       );
+    } else if (match[7] && match[8]) {
+      nodes.push(<em key={`${keyPrefix}-i-${match.index}`}>{match[8]}</em>);
     }
     lastIndex = match.index + match[0].length;
   }
@@ -88,11 +90,16 @@ function renderInline(
 export function MarkdownView({
   markdown,
   onJumpToPage,
+  streaming = false,
 }: {
   markdown: string;
   onJumpToPage: (page: number, quote?: string) => void;
+  streaming?: boolean;
 }) {
-  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  const normalized = streaming
+    ? markdown.replace(/\[(?:p\.?|P)\d*$/, "")
+    : markdown;
+  const lines = normalized.replace(/\r\n?/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
 
@@ -102,6 +109,23 @@ export function MarkdownView({
 
     if (!trimmed) {
       i++;
+      continue;
+    }
+
+    if (trimmed.startsWith("```")) {
+      const start = i;
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i]!.trim().startsWith("```")) {
+        codeLines.push(lines[i]!);
+        i++;
+      }
+      if (i < lines.length) i++;
+      blocks.push(
+        <pre key={`code-${start}`} className={styles.mdPre}>
+          <code>{codeLines.join("\n")}</code>
+        </pre>,
+      );
       continue;
     }
 
@@ -252,6 +276,7 @@ export function MarkdownView({
     while (
       i < lines.length &&
       lines[i]!.trim() &&
+      !lines[i]!.trim().startsWith("```") &&
       !/^(#{1,3}\s|> |[-*]\s|\d+\.\s)/.test(lines[i]!.trim()) &&
       !(
         lines[i]!.includes("|") &&
@@ -269,5 +294,15 @@ export function MarkdownView({
     );
   }
 
-  return <div className={styles.markdown}>{blocks}</div>;
+  return (
+    <div
+      className={styles.markdown}
+      data-markdown-streaming={streaming ? "true" : undefined}
+    >
+      {blocks}
+      {streaming && (
+        <span className={styles.qaStreamingCaret} aria-hidden="true" />
+      )}
+    </div>
+  );
 }

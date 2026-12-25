@@ -5,17 +5,43 @@ import {
   CheckCircle2,
   CircleAlert,
   FolderInput,
+  HardDrive,
   LoaderCircle,
+  Lock,
   Play,
   RotateCcw,
   ShieldCheck,
+  Trash2,
   X,
 } from "lucide-react";
 import { z } from "zod";
+import {
+  legacyCleanupResponse,
+  legacyCopiesResponseSchema,
+} from "@/shared/legacy-copies";
 import { request, useResource } from "../api";
-import { useToast } from "../ui/feedback";
+import { Dialog, useToast } from "../ui/feedback";
 import { useDesktop } from "./desktop";
 import styles from "./settings-cards.module.css";
+
+function formatCopyBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
+const COPY_KIND_LABELS = {
+  restored_copy: "恢复文库副本",
+  staged_candidate: "暂存迁移副本",
+  rolled_back: "已回滚副本",
+} as const;
+
+const PROTECT_REASON_LABELS = {
+  active: "当前使用中",
+  rollback_chain: "回滚链受保护",
+  in_progress: "进行中",
+} as const;
 
 const workspaceImportStatusSchema = z.object({
   origin: z.string(),
@@ -57,6 +83,10 @@ export function LegacyImportCard() {
     isDesktop ? "/api/desktop/import/status" : null,
     workspaceImportStatusSchema,
   );
+  const copiesRes = useResource(
+    isDesktop ? "/api/desktop/import/copies" : null,
+    legacyCopiesResponseSchema,
+  );
 
   const [step, setStep] = useState<
     "idle" | "inspecting" | "inspected" | "staging" | "ready" | "activated"
@@ -71,6 +101,11 @@ export function LegacyImportCard() {
     attachments: number;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cleaningCopies, setCleaningCopies] = useState(false);
+  const [confirmCleanupOpen, setConfirmCleanupOpen] = useState(false);
+  const [deselectedIds, setDeselectedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -307,6 +342,57 @@ export function LegacyImportCard() {
 
   const wsStatus = statusRes.data;
   const activeRunId = staged?.runId ?? wsStatus?.runId ?? null;
+  const copies = copiesRes.data?.copies ?? [];
+  const reclaimableCopies = copies.filter((copy) => !copy.protected);
+  const selectedCleanupCopies = reclaimableCopies.filter(
+    (copy) => !deselectedIds.has(copy.id),
+  );
+  const selectedCleanupBytes = selectedCleanupCopies.reduce(
+    (sum, copy) => sum + copy.sizeBytes,
+    0,
+  );
+
+  function toggleCopySelection(copyId: string) {
+    setDeselectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(copyId)) next.delete(copyId);
+      else next.add(copyId);
+      return next;
+    });
+  }
+
+  async function handleConfirmCleanup() {
+    if (cleaningCopies || selectedCleanupCopies.length === 0) return;
+    setCleaningCopies(true);
+    try {
+      const result = await request(
+        "/api/desktop/import/cleanup",
+        legacyCleanupResponse,
+        "POST",
+        {
+          ids: selectedCleanupCopies.map((c) => c.id),
+          confirm: true,
+        },
+      );
+      setConfirmCleanupOpen(false);
+      setDeselectedIds(new Set());
+      await copiesRes.mutate();
+      if (result.deletedIds.length > 0) {
+        toast(
+          `已清理 ${result.deletedIds.length} 个未引用副本，释放 ${formatCopyBytes(result.freedBytes)}`,
+        );
+      } else {
+        toast("未删除任何副本（所选副本受保护或已被清理）");
+      }
+    } catch (error) {
+      toast(
+        error instanceof Error ? error.message : "清理未引用副本失败，请重试",
+        true,
+      );
+    } finally {
+      setCleaningCopies(false);
+    }
+  }
 
   return (
     <article
@@ -495,6 +581,140 @@ export function LegacyImportCard() {
           )}
         </div>
       </div>
+
+      {/* Unused Legacy & Restored Library Copies Storage Management */}
+      {copies.length > 0 && (
+        <div
+          className={styles.copiesPanel}
+          data-legacy-copies-panel="true"
+          aria-label="迁移与恢复副本磁盘占用"
+        >
+          <div className={styles.copiesHeader}>
+            <span className={styles.copiesTitle}>
+              <HardDrive size={14} aria-hidden="true" />
+              迁移与恢复副本空间（共 {copies.length} 份）
+            </span>
+            <span
+              className={styles.statusPill}
+              data-state={
+                (copiesRes.data?.reclaimableBytes ?? 0) > 0 ? "saved" : "none"
+              }
+              data-reclaimable-bytes={copiesRes.data?.reclaimableBytes ?? 0}
+            >
+              {(copiesRes.data?.reclaimableBytes ?? 0) > 0
+                ? `可释放 ${formatCopyBytes(copiesRes.data!.reclaimableBytes)}`
+                : "均受保护 · 无需清理"}
+            </span>
+          </div>
+
+          <ul className={styles.copiesList} aria-label="副本列表">
+            {copies.map((copy) => {
+              const checked = !copy.protected && !deselectedIds.has(copy.id);
+              const protectLabel = copy.protectReason
+                ? PROTECT_REASON_LABELS[copy.protectReason]
+                : "受保护";
+              return (
+                <li
+                  key={copy.id}
+                  className={styles.copyRow}
+                  data-copy-id={copy.id}
+                  data-copy-protected={copy.protected ? "true" : "false"}
+                >
+                  <label className={styles.copyCheckLabel}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={copy.protected || cleaningCopies}
+                      aria-label={`选择清理 ${COPY_KIND_LABELS[copy.kind]} ${copy.id}`}
+                      onChange={() => toggleCopySelection(copy.id)}
+                    />
+                    <span className={styles.copyMain}>
+                      <span className={styles.copyNameRow}>
+                        <strong>{COPY_KIND_LABELS[copy.kind]}</strong>
+                        <code className={styles.copyIdCode}>
+                          {copy.id.slice(0, 18)}…
+                        </code>
+                        {copy.protected && (
+                          <span
+                            className={styles.copyProtectBadge}
+                            data-protect-reason={copy.protectReason}
+                          >
+                            <Lock size={10} aria-hidden="true" />
+                            {protectLabel}
+                          </span>
+                        )}
+                      </span>
+                      <span className={styles.copyMeta}>
+                        {formatCopyBytes(copy.sizeBytes)}
+                        {copy.paperCount !== undefined
+                          ? ` · ${copy.paperCount} 篇文献`
+                          : ""}
+                        {copy.createdAt
+                          ? ` · ${copy.createdAt.slice(0, 10)}`
+                          : ""}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+
+          {reclaimableCopies.length > 0 && (
+            <div className={styles.copiesFooter}>
+              <span className="muted text-[11.5px]">
+                受保护的活动文库与回滚链不可勾选删除，安全边界不受影响。
+              </span>
+              <button
+                type="button"
+                className="secondary"
+                disabled={
+                  cleaningCopies || selectedCleanupCopies.length === 0
+                }
+                data-legacy-cleanup-btn="true"
+                onClick={() => setConfirmCleanupOpen(true)}
+              >
+                <Trash2 size={13} aria-hidden="true" />
+                清理未引用副本（{formatCopyBytes(selectedCleanupBytes)}）
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {confirmCleanupOpen && (
+        <Dialog
+          title="确认清理未引用副本"
+          close={() => {
+            if (!cleaningCopies) setConfirmCleanupOpen(false);
+          }}
+        >
+          <p className="muted leading-relaxed">
+            将永久删除所选 {selectedCleanupCopies.length} 份未引用迁移/恢复副本（预计释放{" "}
+            <strong>{formatCopyBytes(selectedCleanupBytes)}</strong>
+            ）。删除后无法撤销，所选副本中若包含独立改动也将一并移除；当前活动文库与回滚保护链不会受到任何影响。
+          </p>
+          <footer>
+            <button
+              type="button"
+              className="secondary"
+              disabled={cleaningCopies}
+              onClick={() => setConfirmCleanupOpen(false)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="danger"
+              disabled={cleaningCopies}
+              data-legacy-cleanup-confirm="true"
+              onClick={() => void handleConfirmCleanup()}
+            >
+              {cleaningCopies ? "清理中…" : "确认永久清理"}
+            </button>
+          </footer>
+        </Dialog>
+      )}
     </article>
   );
 }

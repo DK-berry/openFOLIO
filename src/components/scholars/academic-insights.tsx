@@ -9,6 +9,7 @@ import type { Insights } from "@/server/analytics/insights";
 import { request, useResource } from "../api";
 import { ToolbarPortal } from "../layout/workspace";
 import { LoadError, Loading } from "../ui/feedback";
+import { Select } from "../ui/select";
 import { ScholarDetail, VenueDetail } from "./insights-detail";
 import {
   formatCount,
@@ -311,7 +312,9 @@ export function AcademicInsights() {
             <div className={styles.filters} role="group" aria-label="统计筛选">
               <label className={styles.select}>
                 <span>年份</span>
-                <select
+                <Select
+                  size="sm"
+                  variant="inline"
                   aria-label="年份范围"
                   value={yearRange}
                   onChange={(event) => setYearRange(event.target.value)}
@@ -324,11 +327,13 @@ export function AcademicInsights() {
                       {year}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <label className={styles.select}>
                 <span>方向</span>
-                <select
+                <Select
+                  size="sm"
+                  variant="inline"
                   aria-label="研究方向"
                   value={directionId}
                   onChange={(event) => setDirectionId(event.target.value)}
@@ -339,7 +344,7 @@ export function AcademicInsights() {
                       {direction.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <div className="tabs" role="group" aria-label="刊会类型">
                 {(Object.keys(venues) as InsightsVenueType[]).map((key) => (

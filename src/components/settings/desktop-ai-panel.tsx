@@ -25,6 +25,7 @@ import {
   modelDisplayName,
   stewardModelsResponse,
 } from "../steward/chat-contract";
+import { Select } from "../ui/select";
 import styles from "./desktop-ai.module.css";
 
 export type DesktopAccount = {
@@ -879,9 +880,10 @@ export function DesktopAiPanel({
                     : ""}
                 </span>
                 {accountMode === "agy" && agyModels.length > 0 ? (
-                  <select
+                  <Select
+                    size="lg"
+                    fullWidth
                     aria-label="模型 ID"
-                    className={styles.select}
                     value={accountModel}
                     onChange={(e) => setAccountModel(e.target.value)}
                   >
@@ -891,7 +893,7 @@ export function DesktopAiPanel({
                         {id}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 ) : (
                   <input
                     aria-label="模型 ID"
@@ -906,9 +908,10 @@ export function DesktopAiPanel({
               {accountMode === "agy" || accountMode === "codex" ? (
                 <label className={styles.field}>
                   <span>推理强度</span>
-                  <select
+                  <Select
+                    size="lg"
+                    fullWidth
                     aria-label="推理强度"
-                    className={styles.select}
                     value={accountEffort}
                     onChange={(e) =>
                       setAccountEffort(e.target.value as Selection["effort"])
@@ -917,7 +920,7 @@ export function DesktopAiPanel({
                     <option value="low">低推理（响应最快）</option>
                     <option value="medium">中推理（均衡）</option>
                     <option value="high">高推理（深度分析）</option>
-                  </select>
+                  </Select>
                 </label>
               ) : (
                 <div className={styles.field}>
@@ -1062,9 +1065,10 @@ export function DesktopAiPanel({
                   <label className={styles.field}>
                     <span>本地模型名称</span>
                     {ollamaModels.length > 0 ? (
-                      <select
+                      <Select
+                        size="lg"
+                        fullWidth
                         aria-label="模型 ID"
-                        className={styles.select}
                         value={ollamaModel}
                         onChange={(e) => setOllamaModel(e.target.value)}
                       >
@@ -1073,7 +1077,7 @@ export function DesktopAiPanel({
                             {m}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     ) : (
                       <input
                         aria-label="模型 ID"
@@ -1165,9 +1169,10 @@ export function DesktopAiPanel({
 
                   <label className={styles.field}>
                     <span>默认模型</span>
-                    <select
+                    <Select
+                      size="lg"
+                      fullWidth
                       aria-label={`${activeApiProvider.label} 模型`}
-                      className={styles.select}
                       value={activeApiDraft.model}
                       onChange={(e) =>
                         patchApiDraft(apiPreset, { model: e.target.value })
@@ -1178,7 +1183,7 @@ export function DesktopAiPanel({
                           {modelDisplayName(m)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
 
                   {variant === "onboarding" ? (

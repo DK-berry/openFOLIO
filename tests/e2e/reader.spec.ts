@@ -264,33 +264,39 @@ test("read a three-zone PDF, navigate bookmarks and search, save crops and notes
     await expect(page.getByRole("heading", { name: "边界条件与验证实验" })).toBeVisible();
 
     // 5. Create a highlight via real text selection in Page 1's PDF.js TextLayer
-    await page.evaluate(() => {
-      const span = document.querySelector('[data-pdf-page="1"] span');
-      if (!span || !span.firstChild) {
-        throw new Error("PDF.js TextLayer span not found on page 1");
-      }
-      const range = document.createRange();
-      range.selectNodeContents(span);
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-      const pageCard = document.querySelector('[data-pdf-page="1"]');
-      pageCard?.firstElementChild?.dispatchEvent(
-        new MouseEvent("mouseup", { bubbles: true, cancelable: true }),
-      );
-    });
+    const selectFirstSpan = () =>
+      page.evaluate(() => {
+        const span = document.querySelector('[data-pdf-page="1"] [class*="textLayer"] span');
+        if (!span || !span.firstChild) {
+          throw new Error("PDF.js TextLayer span not found on page 1");
+        }
+        const range = document.createRange();
+        range.selectNodeContents(span);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        const pageCard = document.querySelector('[data-pdf-page="1"]');
+        pageCard?.firstElementChild?.dispatchEvent(
+          new MouseEvent("mouseup", { bubbles: true, cancelable: true }),
+        );
+      });
 
+    await selectFirstSpan();
     const popover = page.locator('[data-selection-popover="true"]');
     await expect(popover).toBeVisible();
-    await popover
-      .getByRole("button", { name: "方法设计", exact: true })
-      .click();
-    await popover
-      .getByRole("button", { name: "引用到笔记", exact: true })
-      .click();
+    // 1-click highlight bead immediately saves highlight and remembers color ("方法设计")
+    await popover.getByRole("button", { name: /方法设计/ }).click();
+    await expect(popover).toHaveCount(0);
     await expect(
       page.locator('[data-pdf-page="1"] [aria-label^="查看高亮："]').first(),
     ).toBeVisible();
+
+    // Re-select and click "摘录到笔记" (uses remembered color "方法设计")
+    await selectFirstSpan();
+    await expect(popover).toBeVisible();
+    await popover
+      .getByRole("button", { name: "摘录到笔记", exact: true })
+      .click();
     await expect(page.getByLabel("论文笔记")).toHaveValue(/p\.1 · 方法设计/);
     const quoteCard = page.getByRole("article").filter({ hasText: "方法设计" });
     await quoteCard.getByRole("button", { name: "[p.1 ↗]" }).click();

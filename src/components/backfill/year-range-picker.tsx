@@ -2,6 +2,7 @@
 
 import { CalendarRange, ChevronDown, ChevronUp } from "lucide-react";
 import { listYears, maxYear as getCurrentMaxYear, minYear as DEFAULT_MIN_YEAR } from "@/shared/backfill-range";
+import { Select } from "../ui/select";
 import styles from "./backfill.module.css";
 
 export type YearFilter = string;
@@ -143,10 +144,12 @@ export function YearRangePicker({
         data-year-range-picker="true"
       >
         <CalendarRange size={13} className={styles.rangeIcon} aria-hidden="true" />
-        <select
+        <Select
+          size="sm"
+          variant="inline"
           aria-label="起始年份"
           data-year-from-select="true"
-          className={styles.rangeSelect}
+          selectClassName={styles.rangeSelect}
           value={String(selectedFrom)}
           onChange={(e) => handleFromChange(e.target.value)}
         >
@@ -155,14 +158,16 @@ export function YearRangePicker({
               {y}
             </option>
           ))}
-        </select>
+        </Select>
         <span className={styles.rangeDash} aria-hidden="true">
           –
         </span>
-        <select
+        <Select
+          size="sm"
+          variant="inline"
           aria-label="结束年份"
           data-year-to-select="true"
-          className={styles.rangeSelect}
+          selectClassName={styles.rangeSelect}
           value={String(selectedTo)}
           onChange={(e) => handleToChange(e.target.value)}
         >
@@ -171,7 +176,7 @@ export function YearRangePicker({
               {y}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
       <button

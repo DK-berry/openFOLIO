@@ -17,6 +17,7 @@ import { z } from "zod";
 import { type AiModelConfigItem, type AiModelProviderId } from "@/shared";
 import { request, useResource } from "../api";
 import { LoadError, Loading, useToast } from "../ui/feedback";
+import { Select } from "../ui/select";
 import {
   modelDisplayName,
   modelIdMaxLength,
@@ -392,8 +393,9 @@ export function AiModelsCard() {
 
                         <label className={styles.field}>
                           <span>默认模型</span>
-                          <select
-                            className={styles.select}
+                          <Select
+                            size="lg"
+                            fullWidth
                             aria-label={`${provider.label} 默认模型`}
                             value={
                               draft.customModel === undefined ? draft.model : ""
@@ -411,7 +413,7 @@ export function AiModelsCard() {
                                 {modelDisplayName(m)}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </label>
 
                         <label className={styles.field}>

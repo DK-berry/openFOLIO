@@ -1,13 +1,59 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
 import { z } from "zod";
 import styles from "./steward-v7.module.css";
 
 const httpUrl = z.httpUrl();
+const READER_LINK_RE = /^\/reader\/([A-Za-z0-9_-]{1,128})$/;
 
 const INLINE_TOKEN =
-  /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))|(\*\*([^*]+)\*\*)|(`([^`]+)`)|(\[(\d{1,2})\])|(https?:\/\/[^\s)<>]+)/g;
+  /(\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/reader\/[A-Za-z0-9_-]{1,128})\))|(\*\*([^*]+)\*\*)|(`([^`]+)`)|(~~([^~\n]+)~~)|(\*([^*\n]+)\*)|(\[(\d{1,2})\])|(https?:\/\/[^\s)<>]+)/g;
+
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Ignore clipboard permission failures gracefully
+    }
+  }
+
+  return (
+    <div className={styles.codeBlockWrap} data-code-block="true">
+      <div className={styles.codeBlockHead}>
+        <span className={styles.codeBlockLang}>{lang || "text"}</span>
+        <button
+          type="button"
+          className={styles.codeCopyBtn}
+          aria-label="复制代码"
+          data-code-copy-btn="true"
+          onClick={() => void handleCopy()}
+        >
+          {copied ? (
+            <>
+              <Check size={12} aria-hidden="true" />
+              <span>已复制</span>
+            </>
+          ) : (
+            <>
+              <Copy size={12} aria-hidden="true" />
+              <span>复制</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className={styles.mdPre}>
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
 
 function splitTableRow(line: string): string[] {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
@@ -54,21 +100,37 @@ function renderInline(
       nodes.push(text.slice(lastIndex, match.index));
     }
     if (match[1] && match[2] && match[3]) {
-      const checked = httpUrl.safeParse(match[3]);
-      if (checked.success) {
+      const readerMatch = READER_LINK_RE.exec(match[3]);
+      if (readerMatch?.[1] && onOpenPaper) {
+        const targetId = readerMatch[1];
         nodes.push(
-          <a
-            key={`${keyPrefix}-a-${match.index}`}
-            className={styles.mdLink}
-            href={checked.data}
-            target="_blank"
-            rel="noreferrer"
+          <button
+            key={`${keyPrefix}-rp-${match.index}`}
+            type="button"
+            className={styles.mdPaperLink}
+            data-reader-inline-link={targetId}
+            onClick={() => onOpenPaper(targetId)}
           >
             {match[2]}
-          </a>,
+          </button>,
         );
       } else {
-        nodes.push(match[2]);
+        const checked = httpUrl.safeParse(match[3]);
+        if (checked.success) {
+          nodes.push(
+            <a
+              key={`${keyPrefix}-a-${match.index}`}
+              className={styles.mdLink}
+              href={checked.data}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {match[2]}
+            </a>,
+          );
+        } else {
+          nodes.push(match[2]);
+        }
       }
     } else if (match[4] && match[5]) {
       nodes.push(
@@ -76,12 +138,19 @@ function renderInline(
       );
     } else if (match[6] && match[7]) {
       nodes.push(
-        <code key={`${keyPrefix}-c-${match.index}`} className={styles.mdCodeInline}>
+        <code
+          key={`${keyPrefix}-c-${match.index}`}
+          className={styles.mdCodeInline}
+        >
           {match[7]}
         </code>,
       );
     } else if (match[8] && match[9]) {
-      const refNum = Number.parseInt(match[9], 10);
+      nodes.push(<del key={`${keyPrefix}-s-${match.index}`}>{match[9]}</del>);
+    } else if (match[10] && match[11]) {
+      nodes.push(<em key={`${keyPrefix}-i-${match.index}`}>{match[11]}</em>);
+    } else if (match[12] && match[13]) {
+      const refNum = Number.parseInt(match[13], 10);
       const targetPaperId =
         paperIds && refNum >= 1 && refNum <= paperIds.length
           ? paperIds[refNum - 1]
@@ -99,11 +168,11 @@ function renderInline(
           </button>,
         );
       } else {
-        nodes.push(match[8]);
+        nodes.push(match[12]);
       }
-    } else if (match[10]) {
-      const rawUrl = match[10].replace(/[.,;:!?。，；：！？]+$/, "");
-      const trailing = match[10].slice(rawUrl.length);
+    } else if (match[14]) {
+      const rawUrl = match[14].replace(/[.,;:!?。，；：！？]+$/, "");
+      const trailing = match[14].slice(rawUrl.length);
       const checked = httpUrl.safeParse(rawUrl);
       if (checked.success) {
         nodes.push(
@@ -119,7 +188,7 @@ function renderInline(
         );
         if (trailing) nodes.push(trailing);
       } else {
-        nodes.push(match[10]);
+        nodes.push(match[14]);
       }
     }
     lastIndex = match.index + match[0].length;
@@ -155,6 +224,12 @@ export function MarkdownTableView({
 
     if (trimmed.startsWith("```")) {
       const start = i;
+      const lang = trimmed
+        .slice(3)
+        .trim()
+        .replace(/[^a-zA-Z0-9_+#.-]/g, "")
+        .slice(0, 24)
+        .toLowerCase();
       const codeLines: string[] = [];
       i += 1;
       while (i < lines.length && !lines[i]!.trim().startsWith("```")) {
@@ -163,9 +238,11 @@ export function MarkdownTableView({
       }
       if (i < lines.length) i += 1;
       blocks.push(
-        <pre key={`code-${start}`} className={styles.mdPre}>
-          <code>{codeLines.join("\n")}</code>
-        </pre>,
+        <CodeBlock
+          key={`code-${start}`}
+          lang={lang}
+          code={codeLines.join("\n")}
+        />,
       );
       continue;
     }
@@ -221,7 +298,12 @@ export function MarkdownTableView({
               <tr>
                 {headers.map((header, hIdx) => (
                   <th key={`th-${start}-${hIdx}`}>
-                    {renderInline(header, `th-${start}-${hIdx}`, paperIds, onOpenPaper)}
+                    {renderInline(
+                      header,
+                      `th-${start}-${hIdx}`,
+                      paperIds,
+                      onOpenPaper,
+                    )}
                   </th>
                 ))}
               </tr>
@@ -280,7 +362,12 @@ export function MarkdownTableView({
         <blockquote key={`q-${start}`} className={styles.mdQuote}>
           {quoteLines.map((qLine, qIdx) => (
             <p key={`ql-${start}-${qIdx}`} className={styles.mdP}>
-              {renderInline(qLine, `ql-${start}-${qIdx}`, paperIds, onOpenPaper)}
+              {renderInline(
+                qLine,
+                `ql-${start}-${qIdx}`,
+                paperIds,
+                onOpenPaper,
+              )}
             </p>
           ))}
         </blockquote>,

@@ -8,7 +8,6 @@ import {
   Cpu,
   Download,
   Globe,
-  KeyRound,
   LoaderCircle,
   RefreshCw,
 } from "lucide-react";
@@ -28,31 +27,66 @@ import styles from "./desktop-ai.module.css";
 export type { DesktopSnapshot, DesktopAccount } from "./desktop-ai-panel";
 
 export function useDesktop() {
-  return useSWR<DesktopSnapshot | { desktop: false; onboardingCompleted?: boolean; totalPapersCount?: number }>(
-    "/api/desktop",
-    async (url) => (await fetch(url)).json(),
-    { revalidateOnFocus: false },
+  return useSWR<
+    | DesktopSnapshot
+    | {
+        desktop: false;
+        onboardingCompleted?: boolean;
+        totalPapersCount?: number;
+      }
+  >("/api/desktop", async (url) => (await fetch(url)).json(), {
+    revalidateOnFocus: false,
+  });
+}
+
+/**
+ * Group 2 (AI 模型与路由): Official CLI accounts & Keychain API credentials.
+ */
+export function DesktopAiCredentialsCard() {
+  const { data, mutate } = useDesktop();
+  if (!data?.desktop) return null;
+
+  return (
+    <div id="channel-credentials" className={styles.card} data-desktop-settings="true">
+      <div className={styles.cardHeader}>
+        <div className={styles.cardTitleGroup}>
+          <strong className={styles.cardTitle}>
+            <Cpu aria-hidden="true" />
+            通道授权与凭据管理
+          </strong>
+          <span className={styles.cardSubtitle}>
+            在此登录官方账号（Google Antigravity / OpenAI Codex / Gemini / Claude）或保存系统钥匙串托管的 API Key，上方「模型智能分工」将实时读取就绪状态。
+          </span>
+        </div>
+      </div>
+
+      <DesktopAiPanel
+        desktop={data}
+        mutateDesktop={() => mutate()}
+        variant="settings"
+      />
+    </div>
   );
 }
 
-export function DesktopSettings() {
+/**
+ * Group 1 (外观与语言): System / custom HTTP proxy override affecting sync, AI, and updater.
+ */
+export function DesktopProxyCard() {
   const { data, mutate } = useDesktop();
-  const updater = useDesktopUpdate();
   const [proxyInput, setProxyInput] = useState<string>();
   const [proxyFeedback, setProxyFeedback] = useState<{
     tone: "ok" | "error";
     text: string;
   } | null>(null);
-  const [pairCode, setPairCode] = useState("");
-  const [busyAction, setBusyAction] = useState<"proxy" | "pair" | null>(null);
+  const [saving, setSaving] = useState(false);
 
   if (!data?.desktop) return null;
-
   const proxyInfo = describeProxyBanner(data.proxy);
 
   async function saveProxy() {
-    if (busyAction || proxyInput === undefined) return;
-    setBusyAction("proxy");
+    if (saving || proxyInput === undefined) return;
+    setSaving(true);
     setProxyFeedback(null);
     try {
       const res = await fetch("/api/desktop", {
@@ -78,30 +112,76 @@ export function DesktopSettings() {
     } catch {
       setProxyFeedback({ tone: "error", text: "保存代理失败，请重试。" });
     } finally {
-      setBusyAction(null);
+      setSaving(false);
     }
   }
 
-  async function fetchPairCode() {
-    if (busyAction) return;
-    setBusyAction("pair");
-    try {
-      const res = await fetch("/api/desktop", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "pair" }),
-      });
-      const reply = (await res.json()) as { ok: boolean; code?: string };
-      if (reply.ok && reply.code) {
-        setPairCode(reply.code);
-      }
-    } finally {
-      setBusyAction(null);
-    }
-  }
+  return (
+    <div
+      id="desktop-proxy"
+      className={styles.card}
+      data-desktop-proxy-card="true"
+    >
+      <div className={styles.cardTitleGroup}>
+        <strong className={styles.cardTitle}>
+          <Globe aria-hidden="true" />
+          网络与系统代理
+        </strong>
+        <span className={styles.cardSubtitle}>
+          {proxyInfo.label} · {proxyInfo.note}
+        </span>
+      </div>
+
+      <div className={styles.proxyInputRow}>
+        <input
+          aria-label="手动代理"
+          className={styles.input}
+          placeholder="留空继承系统代理，或填写代理 URL / direct 直连"
+          value={proxyInput ?? data.proxy.override}
+          onChange={(e) => setProxyInput(e.target.value)}
+        />
+        <button
+          type="button"
+          className="secondary"
+          disabled={saving || proxyInput === undefined}
+          onClick={() => void saveProxy()}
+        >
+          {saving ? "保存中…" : "保存代理"}
+        </button>
+      </div>
+
+      {proxyFeedback && (
+        <div
+          role="status"
+          className={styles.liveProgress}
+          data-state={proxyFeedback.tone}
+        >
+          <span className={styles.liveProgressMain}>
+            {proxyFeedback.tone === "ok" ? (
+              <CheckCircle2 aria-hidden="true" />
+            ) : (
+              <CircleAlert aria-hidden="true" />
+            )}
+            <span>{proxyFeedback.text}</span>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Group 5 (备份、迁移与更新): Desktop version metadata & on-demand verified update check.
+ * Connector pair code lives exclusively in PublishersAccessCard (Group 4) to avoid duplication.
+ */
+export function DesktopAboutUpdateCard() {
+  const { data } = useDesktop();
+  const updater = useDesktopUpdate();
+
+  if (!data?.desktop) return null;
 
   async function checkUpdates() {
-    if (busyAction || updater.phase === "checking") return;
+    if (updater.phase === "checking") return;
     await updater.checkUpdate(true);
   }
 
@@ -114,170 +194,85 @@ export function DesktopSettings() {
     updater.phase === "verified";
 
   return (
-    <div className={styles.panel} data-desktop-settings="true">
-      {/* Channel Credentials & Accounts Card */}
-      <div id="channel-credentials" className={styles.card}>
-        <div className={styles.cardHeader}>
-          <div className={styles.cardTitleGroup}>
+    <div
+      id="desktop-update"
+      className={styles.card}
+      data-desktop-about-card="true"
+    >
+      <div className={styles.aboutRow}>
+        <div className={styles.aboutIdentity}>
+          <OpenFolioMark size={28} />
+          <div className={styles.aboutMeta}>
             <strong className={styles.cardTitle}>
-              <Cpu aria-hidden="true" />
-              通道授权与凭据管理
+              {OPENFOLIO_BRAND_NAME} 桌面端与软件更新
             </strong>
-            <span className={styles.cardSubtitle}>
-              在此登录官方账号（Google Antigravity / OpenAI Codex / Gemini / Claude）或保存系统钥匙串托管的 API Key，上方「模型智能分工」将实时读取就绪状态。
-            </span>
-          </div>
-        </div>
-
-        <DesktopAiPanel
-          desktop={data}
-          mutateDesktop={() => mutate()}
-          variant="settings"
-        />
-      </div>
-
-      {/* System Proxy Override Card */}
-      <div className={styles.card} data-desktop-proxy-card="true">
-        <div className={styles.cardTitleGroup}>
-          <strong className={styles.cardTitle}>
-            <Globe aria-hidden="true" />
-            网络与系统代理
-          </strong>
-          <span className={styles.cardSubtitle}>
-            {proxyInfo.label} · {proxyInfo.note}
-          </span>
-        </div>
-
-        <div className={styles.proxyInputRow}>
-          <input
-            aria-label="手动代理"
-            className={styles.input}
-            placeholder="留空继承系统代理，或填写代理 URL / direct 直连"
-            value={proxyInput ?? data.proxy.override}
-            onChange={(e) => setProxyInput(e.target.value)}
-          />
-          <button
-            type="button"
-            className="secondary"
-            disabled={busyAction !== null || proxyInput === undefined}
-            onClick={() => void saveProxy()}
-          >
-            {busyAction === "proxy" ? "保存中…" : "保存代理"}
-          </button>
-        </div>
-
-        {proxyFeedback && (
-          <div
-            role="status"
-            className={styles.liveProgress}
-            data-state={proxyFeedback.tone}
-          >
-            <span className={styles.liveProgressMain}>
-              {proxyFeedback.tone === "ok" ? (
-                <CheckCircle2 aria-hidden="true" />
-              ) : (
-                <CircleAlert aria-hidden="true" />
-              )}
-              <span>{proxyFeedback.text}</span>
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Desktop App, Connector Pair & On-Demand Update Check */}
-      <div className={styles.card} data-desktop-about-card="true">
-        <div className={styles.aboutRow}>
-          <div className={styles.aboutIdentity}>
-            <OpenFolioMark size={28} />
-            <div className={styles.aboutMeta}>
-              <strong className={styles.cardTitle}>
-                {OPENFOLIO_BRAND_NAME} 桌面端
-              </strong>
-              <span className={styles.aboutSlogan}>
-                {OPENFOLIO_SLOGAN_ZH}
-                <span className={styles.aboutVersion}>
-                  {" "}
-                  · v{versionText} · 构建 {buildShort}
-                </span>
+            <span className={styles.aboutSlogan}>
+              {OPENFOLIO_SLOGAN_ZH}
+              <span className={styles.aboutVersion}>
+                {" "}
+                · v{versionText} · 构建 {buildShort}
               </span>
-            </div>
+            </span>
           </div>
-          <div className={styles.actionGroup}>
+        </div>
+        <div className={styles.actionGroup}>
+          {hasReadyUpdate ? (
+            <button
+              type="button"
+              className="primary"
+              data-open-update-sheet-btn="true"
+              onClick={() => updater.setSheetOpen(true)}
+            >
+              <Download size={14} aria-hidden="true" />
+              {updater.phase === "verified"
+                ? "安装新版本"
+                : `查看新版本 v${updater.info?.latest ?? ""}`}
+            </button>
+          ) : (
             <button
               type="button"
               className="secondary"
-              disabled={busyAction !== null}
-              onClick={() => void fetchPairCode()}
+              disabled={updater.phase === "checking"}
+              data-check-update-btn="true"
+              onClick={() => void checkUpdates()}
             >
-              <KeyRound size={14} aria-hidden="true" />
-              获取本次 Connector 配对码
+              {updater.phase === "checking" ? (
+                <LoaderCircle
+                  size={14}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <RefreshCw size={14} aria-hidden="true" />
+              )}
+              检查更新
             </button>
-            {hasReadyUpdate ? (
-              <button
-                type="button"
-                className="primary"
-                data-open-update-sheet-btn="true"
-                onClick={() => updater.setSheetOpen(true)}
-              >
-                <Download size={14} aria-hidden="true" />
-                {updater.phase === "verified"
-                  ? "安装新版本"
-                  : `查看新版本 v${updater.info?.latest ?? ""}`}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busyAction !== null || updater.phase === "checking"}
-                data-check-update-btn="true"
-                onClick={() => void checkUpdates()}
-              >
-                {updater.phase === "checking" ? (
-                  <LoaderCircle
-                    size={14}
-                    className="animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <RefreshCw size={14} aria-hidden="true" />
-                )}
-                检查更新
-              </button>
-            )}
-          </div>
+          )}
         </div>
-
-        <span className={styles.cardSubtitle}>
-          仅在你主动点击「检查更新」时匿名查询公开正式版信息，支持应用内实时进度下载与 SHA-256 完整性校验。
-        </span>
-
-        {pairCode && (
-          <label className={styles.field}>
-            <span>本次会话扩展配对码（重启应用后自动刷新）</span>
-            <input
-              aria-label="一次会话配对码"
-              className={styles.pairInput}
-              readOnly
-              value={pairCode}
-              onFocus={(e) => e.target.select()}
-            />
-          </label>
-        )}
-
-        {updater.phase === "up_to_date" && updater.info && (
-          <div
-            role="status"
-            className={styles.liveProgress}
-            data-state="ok"
-            data-update-status="true"
-          >
-            <span className={styles.liveProgressMain}>
-              <CheckCircle2 aria-hidden="true" />
-              <span>当前已是最新正式版（v{updater.info.current}）。</span>
-            </span>
-          </div>
-        )}
       </div>
+
+      <span className={styles.cardSubtitle}>
+        仅在你主动点击「检查更新」时匿名查询公开正式版信息；遇到共享代理限流时自动切换官方发布页直连核验，并严格执行 SHA-256 完整性校验。
+      </span>
+
+      {updater.phase === "up_to_date" && updater.info && (
+        <div
+          role="status"
+          className={styles.liveProgress}
+          data-state="ok"
+          data-update-status="true"
+        >
+          <span className={styles.liveProgressMain}>
+            <CheckCircle2 aria-hidden="true" />
+            <span>当前已是最新正式版（v{updater.info.current}）。</span>
+          </span>
+        </div>
+      )}
     </div>
   );
+}
+
+/** Backwards-compatible alias rendering AI credentials card inside AiModelsCard. */
+export function DesktopSettings() {
+  return <DesktopAiCredentialsCard />;
 }

@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { highlight, paper, type Highlight } from "@/shared";
+import { qaResponseSchema } from "@/shared/qa-stream";
+
+export { qaResponseSchema };
 
 export type PageRect = Highlight["rects"][number];
 export type InteractionMode = "text" | "crop";
@@ -30,13 +33,6 @@ export const citationSchema = z.strictObject({
   quote: z.string(),
 });
 
-export const qaResponseSchema = z.strictObject({
-  answer: z.string(),
-  citations: z.array(citationSchema),
-  mode: z.enum(["llm", "offline"]),
-  tokens: z.int().nonnegative(),
-});
-
 export const highlightListSchema = z.array(highlight);
 
 export const downloadResponseSchema = z.strictObject({
@@ -56,7 +52,9 @@ export type QaTurn = {
   answer: string;
   citations: CitationItem[];
   mode: "llm" | "offline";
-  status?: "pending" | "done" | "error" | "cancelled";
+  modelLabel?: string;
+  ttftMs?: number;
+  status?: "connecting" | "streaming" | "done" | "stopped" | "error";
   errorMessage?: string;
 };
 

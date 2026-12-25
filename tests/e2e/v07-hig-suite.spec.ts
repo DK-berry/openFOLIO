@@ -139,9 +139,9 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
         });
       });
 
-      // --- C: Dual-Role Model Routing on /settings ---
+      // --- C: Dual-Role Model Routing on /settings#models ---
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto("/settings");
+      await page.goto("/settings#models");
       await setTheme(page, "light");
 
       const routingCard = page.locator('[data-model-routing-card="true"]');
@@ -182,6 +182,7 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
       await expect(page.locator("[data-provider-card]")).toHaveCount(0);
 
       // --- B: Transparent Research Memory on /settings#memory ---
+      await page.locator('[data-settings-tab="research"]').click();
       const memManager = page.locator('[data-memory-manager="settings"]');
       await memManager.scrollIntoViewIfNeeded();
       await expect(memManager).toBeVisible();
@@ -694,7 +695,7 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
 
       // --- E: Settings: Cloud Backup Details, Legacy Import, and In-App One-Click Update ---
       await page.setViewportSize({ width: 1280, height: 800 });
-      await page.goto("/settings");
+      await page.goto("/settings?tab=backup");
 
       // Cloud backup candidateDetails visible
       const cloudCandidates = page.locator('[data-backup-cloud-candidates="true"]');

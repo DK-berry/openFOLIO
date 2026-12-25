@@ -123,26 +123,12 @@ for (const { width, theme } of [
       .click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     const nav = page.getByRole("navigation", { name: "设置分区导航" });
-    const tab = nav.getByRole("button", { name: "数据备份", exact: true });
+    const tab = nav.locator('[data-settings-tab="backup"]');
     await tab.click();
-    await expect(tab).toHaveAttribute("aria-current", "true");
+    await expect(tab).toHaveAttribute("aria-current", "page");
     const card = page.getByRole("region", { name: "数据备份（云盘或本地）" });
-    const heading = card.getByRole("heading", { level: 2 });
-    const bar = page.locator("[data-settings-anchor-bar]");
-    await expect
-      .poll(async () => {
-        const [title, anchor] = await Promise.all([
-          heading.boundingBox(),
-          bar.boundingBox(),
-        ]);
-        return Math.round(title!.y - anchor!.y - anchor!.height);
-      })
-      .toBe(24);
-    const publisherEdge = await page
-      .locator("#publishers")
-      .evaluate((section) => section.getBoundingClientRect().bottom);
-    const barBox = (await bar.boundingBox())!;
-    expect(publisherEdge).toBeLessThanOrEqual(barBox.y + barBox.height);
+    await expect(card).toBeVisible();
+    await expect(page.locator("#publishers")).toHaveCount(0);
 
     await expect(card.getByText("云盘已就绪")).toBeVisible();
     await expect(card.getByLabel("备份目标路径")).toHaveValue(
@@ -177,7 +163,7 @@ for (const { width, theme } of [
     expect(manifest.snapshot).toMatch(/^app-\d{8}-\d{6}\.sqlite$/);
     expect(manifest.dbBytes).toBeGreaterThan(0);
     await page.reload();
-    await tab.click();
+    await expect(tab).toHaveAttribute("aria-current", "page");
     await expect(
       card.getByRole("list", { name: "最近备份记录" }).getByRole("listitem"),
     ).toContainText("成功");

@@ -43,6 +43,7 @@ import {
   LoadError,
   useToast,
 } from "./ui/feedback";
+import { Select } from "./ui/select";
 
 type Entry = Venue | Direction;
 
@@ -234,13 +235,13 @@ function SourceFields({ entry }: { entry?: Venue }) {
       <div className="field-row">
         <label>
           类型
-          <select name="kind" defaultValue={entry?.kind ?? "conference"}>
+          <Select size="lg" fullWidth name="kind" defaultValue={entry?.kind ?? "conference"}>
             {Object.entries(kinds).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label>
           级别
@@ -261,7 +262,9 @@ function SourceFields({ entry }: { entry?: Venue }) {
           <div className="field-row">
             <label>
               数据来源
-              <select
+              <Select
+                size="lg"
+                fullWidth
                 name="connectorType"
                 defaultValue={entry?.connectorType ?? "openalex"}
               >
@@ -270,11 +273,13 @@ function SourceFields({ entry }: { entry?: Venue }) {
                     {v}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label>
               评级体系
-              <select
+              <Select
+                size="lg"
+                fullWidth
                 name="rankSystem"
                 defaultValue={entry?.rankSystem ?? "other"}
               >
@@ -283,7 +288,7 @@ function SourceFields({ entry }: { entry?: Venue }) {
                     {k === "other" ? "其他" : k.toUpperCase()}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
           <label>
@@ -523,7 +528,7 @@ function PatrolStrip() {
       <div className="patrol-row">
         <div className="patrol-lead">
           <div className="patrol-title-line">
-            <Clock size={16} className="accent" />
+            <Clock size={15} className="accent" />
             <strong>后台定时自动巡检</strong>
             <span
               className={
@@ -534,20 +539,34 @@ function PatrolStrip() {
             >
               {data.enabled ? "自动巡检已开启" : "已暂停"}
             </span>
-          </div>
-          <div className="patrol-meta">
-            <span>上次巡检：{formatPatrolTime(data.lastPatrolAt)}</span>
-            <span aria-hidden="true">·</span>
-            <span>下次巡检：{formatPatrolTime(data.nextPatrolAt)}</span>
+            <span className="patrol-meta">
+              <span>每日 {data.times.join(" · ")}</span>
+              <span aria-hidden="true">·</span>
+              <span>上次 {formatPatrolTime(data.lastPatrolAt)}</span>
+              <span aria-hidden="true">·</span>
+              <span>下次 {formatPatrolTime(data.nextPatrolAt)}</span>
+            </span>
           </div>
           {data.lastSummary && (
-            <p className="patrol-meta mt-0.5" data-patrol-summary="true">
+            <p
+              className="patrol-meta patrol-summary-line"
+              data-patrol-summary="true"
+              title={data.lastSummary}
+            >
               {data.lastSummary}
             </p>
           )}
         </div>
 
         <div className="patrol-actions">
+          <button
+            type="button"
+            className="chip-toggle"
+            aria-expanded={editingTimes}
+            onClick={() => setEditingTimes((v) => !v)}
+          >
+            {editingTimes ? "收起时间" : "调整时间"}
+          </button>
           <button
             type="button"
             role="switch"
@@ -569,13 +588,13 @@ function PatrolStrip() {
         </div>
       </div>
 
-      <div className="patrol-schedule-bar">
-        <span className="patrol-schedule-label">每日巡检时间</span>
-        <div className="patrol-time-chips">
-          {data.times.map((t) => (
-            <span key={t} className="patrol-time-chip">
-              <span>{t}</span>
-              {editingTimes && (
+      {editingTimes && (
+        <div className="patrol-schedule-bar">
+          <span className="patrol-schedule-label">每日巡检时间</span>
+          <div className="patrol-time-chips">
+            {data.times.map((t) => (
+              <span key={t} className="patrol-time-chip">
+                <span>{t}</span>
                 <button
                   type="button"
                   className="patrol-time-remove"
@@ -585,10 +604,8 @@ function PatrolStrip() {
                 >
                   <X size={11} />
                 </button>
-              )}
-            </span>
-          ))}
-          {editingTimes ? (
+              </span>
+            ))}
             <span className="patrol-time-add">
               <input
                 type="time"
@@ -613,17 +630,9 @@ function PatrolStrip() {
                 完成
               </button>
             </span>
-          ) : (
-            <button
-              type="button"
-              className="chip-toggle"
-              onClick={() => setEditingTimes(true)}
-            >
-              调整时间
-            </button>
-          )}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
@@ -1036,22 +1045,115 @@ export function Tracking({ sources }: { sources: boolean }) {
               <PatrolStrip />
               {coverageError}
 
-              {coverageRes.data && (
-                <section
-                  className="settings-card"
-                  aria-label="刊会补档覆盖审计汇总"
-                  data-venue-coverage-summary="true"
-                >
-                  <div className="settings-scope-bar">
-                    <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
-                      <CheckCircle2 size={15} className="accent" />
+              {/* Unified Conference/Journal Switcher + Domain & Coverage Filter Card */}
+              <div
+                className="settings-card venue-filter-card"
+                data-venue-coverage-summary={coverageRes.data ? "true" : undefined}
+              >
+                <div className="venue-filter-top">
+                  <div
+                    className="venue-type-tabs"
+                    role="group"
+                    aria-label="按会议与期刊类型筛选"
+                    data-venue-type-tabs="true"
+                  >
+                    {(
+                      [
+                        [
+                          "conference",
+                          "学术会议",
+                          totalConferences,
+                          Presentation,
+                        ],
+                        ["journal", "学术期刊", totalJournals, BookOpen],
+                        ["all", "全部", venuesData.length, LibraryBig],
+                      ] as const
+                    ).map(([typeKey, label, count, TypeIcon]) => (
+                      <button
+                        key={typeKey}
+                        type="button"
+                        className="venue-type-tab"
+                        aria-pressed={venueTypeFilter === typeKey}
+                        data-venue-type={typeKey}
+                        onClick={() => setVenueTypeFilter(typeKey)}
+                      >
+                        <TypeIcon size={14} aria-hidden="true" />
+                        <span>{label}</span>
+                        <span className="venue-type-count">{count}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="venue-filter-right">
+                    <div
+                      className="tabs"
+                      role="group"
+                      aria-label="按研究领域筛选"
+                      data-venue-domain-tabs="true"
+                    >
+                      {(
+                        [
+                          ["all", "全部领域"],
+                          ["priority", "优先来源"],
+                          ["general", "其他来源"],
+                        ] as const
+                      ).map(([domKey, label]) => (
+                        <button
+                          key={domKey}
+                          type="button"
+                          aria-pressed={domainFilter === domKey}
+                          data-venue-domain={domKey}
+                          onClick={() => setDomainFilter(domKey)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="settings-scope-meta">
+                      <span className="tabular-nums">
+                        已关注 {enabledCount}/{venuesData.length}
+                      </span>
+                      <button
+                        type="button"
+                        className="popover-btn"
+                        data-active={enabledOnly}
+                        aria-pressed={enabledOnly}
+                        onClick={() => setEnabledOnly((v) => !v)}
+                      >
+                        仅看已启用
+                      </button>
+                      {hasAnyVenueFilter && (
+                        <button
+                          type="button"
+                          className="chip-toggle"
+                          onClick={() => {
+                            setVenueTypeFilter("all");
+                            setDomainFilter("all");
+                            setCoverageFilter("all");
+                            setEnabledOnly(false);
+                            setSearch("");
+                          }}
+                        >
+                          重置
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {coverageRes.data && (
+                  <div
+                    className="venue-filter-bottom"
+                    aria-label="刊会补档覆盖审计汇总"
+                  >
+                    <div className="venue-coverage-stat">
+                      <CheckCircle2 size={14} className="accent shrink-0" />
                       <span className="tabular-nums">
                         {formatCoverageScopeLabel(coverageRes.data.items)} ·
-                        已深度覆盖 {coverageRes.data.summary.coveredVenues} /{" "}
-                        {coverageRes.data.summary.totalVenues} 刊会 ·
-                        无届次或未出卷{" "}
-                        {coverageRes.data.summary.unavailableVenues} ·
-                        本轮命中 {coverageRes.data.summary.totalMatched} 篇
+                        覆盖 {coverageRes.data.summary.coveredVenues}/
+                        {coverageRes.data.summary.totalVenues} · 命中{" "}
+                        {coverageRes.data.summary.totalMatched} 篇
                       </span>
                     </div>
                     <div
@@ -1089,103 +1191,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                       ))}
                     </div>
                   </div>
-                </section>
-              )}
-
-              {/* Primary Conference vs Journal Type Switcher + Domain Toggle */}
-              <div className="settings-card venue-filter-card">
-                <div className="venue-filter-top">
-                  <div
-                    className="venue-type-tabs"
-                    role="group"
-                    aria-label="按会议与期刊类型筛选"
-                    data-venue-type-tabs="true"
-                  >
-                    {(
-                      [
-                        [
-                          "conference",
-                          "学术会议",
-                          totalConferences,
-                          Presentation,
-                        ],
-                        ["journal", "学术期刊", totalJournals, BookOpen],
-                        ["all", "全部", venuesData.length, LibraryBig],
-                      ] as const
-                    ).map(([typeKey, label, count, TypeIcon]) => (
-                      <button
-                        key={typeKey}
-                        type="button"
-                        className="venue-type-tab"
-                        aria-pressed={venueTypeFilter === typeKey}
-                        data-venue-type={typeKey}
-                        onClick={() => setVenueTypeFilter(typeKey)}
-                      >
-                        <TypeIcon size={14} aria-hidden="true" />
-                        <span>{label}</span>
-                        <span className="venue-type-count">{count}</span>
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="settings-scope-meta">
-                    <span className="tabular-nums">
-                      已关注 {enabledCount} / {venuesData.length}
-                    </span>
-                    <button
-                      type="button"
-                      className="popover-btn"
-                      data-active={enabledOnly}
-                      aria-pressed={enabledOnly}
-                      onClick={() => setEnabledOnly((v) => !v)}
-                    >
-                      仅看已启用
-                    </button>
-                  </div>
-                </div>
-
-                <div className="venue-filter-bottom">
-                  <div
-                    className="tabs"
-                    role="group"
-                    aria-label="按研究领域筛选"
-                    data-venue-domain-tabs="true"
-                  >
-                    {(
-                      [
-                        ["all", "全部领域"],
-                        ["priority", "优先来源"],
-                        ["general", "其他来源"],
-                      ] as const
-                    ).map(([domKey, label]) => (
-                      <button
-                        key={domKey}
-                        type="button"
-                        aria-pressed={domainFilter === domKey}
-                        data-venue-domain={domKey}
-                        onClick={() => setDomainFilter(domKey)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {hasAnyVenueFilter && (
-                    <button
-                      type="button"
-                      className="chip-toggle"
-                      onClick={() => {
-                        setVenueTypeFilter("all");
-                        setDomainFilter("all");
-                        setCoverageFilter("all");
-                        setEnabledOnly(false);
-                        setSearch("");
-                      }}
-                    >
-                      重置筛选
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
 
               {typeSections.length === 0 ? (

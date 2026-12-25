@@ -1,11 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { NotebookPen, Sparkles } from "lucide-react";
 import type { PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import type { Highlight } from "@/shared";
 import { useToast } from "../ui/feedback";
 import { HIGHLIGHT_COLORS } from "./annotation-format";
 import { areaText, readPageText } from "./pdf-content";
+import {
+  computeSelectionPopoverPlacement,
+  type PopoverPlacement,
+} from "./selection-popover";
 import {
   highlightRects,
   rectStyle,
@@ -16,6 +21,26 @@ import {
   type SelectionContext,
 } from "./types";
 import styles from "./reader.module.css";
+
+const LAST_COLOR_KEY = "folio:reader-highlight-color";
+
+function readLastColor(): string {
+  try {
+    const saved = window.localStorage.getItem(LAST_COLOR_KEY);
+    if (saved && HIGHLIGHT_COLORS.some((c) => c.hex === saved)) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return HIGHLIGHT_COLORS[0].hex;
+}
+
+function writeLastColor(hex: string) {
+  try {
+    window.localStorage.setItem(LAST_COLOR_KEY, hex);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function box(x1: number, y1: number, x2: number, y2: number): PageRect {
   const clamp = (value: number) => Math.max(0, Math.min(1, value));
@@ -54,8 +79,17 @@ function cropCanvas(source: HTMLCanvasElement, rect: PageRect) {
 }
 
 type Popup =
-  | { mode: "text"; selection: SelectionContext }
-  | { mode: "crop"; rect: PageRect; image: Blob };
+  | {
+      mode: "text";
+      selection: SelectionContext;
+      placement: PopoverPlacement;
+    }
+  | {
+      mode: "crop";
+      rect: PageRect;
+      image: Blob;
+      placement: PopoverPlacement;
+    };
 
 export function PdfPage({
   pdfjs,
@@ -100,7 +134,9 @@ export function PdfPage({
   const toast = useToast();
   const [popup, setPopup] = useState<Popup | null>(null);
   const [marquee, setMarquee] = useState<PageRect | null>(null);
-  const [color, setColor] = useState<string>(HIGHLIGHT_COLORS[0].hex);
+  const [activeColor, setActiveColor] = useState<string>(() =>
+    typeof window === "undefined" ? HIGHLIGHT_COLORS[0].hex : readLastColor(),
+  );
   const [busy, setBusy] = useState(false);
   const [failedScale, setFailedScale] = useState<number | null>(null);
   const [previousMode, setPreviousMode] = useState(mode);
@@ -175,19 +211,100 @@ export function PdfPage({
     };
   }, [doc, page, pdfjs, scale]);
 
+  // 4-way clean dismissal: outside pointerdown, Escape, collapsed selection, or scroll > 24px
   useEffect(() => {
     if (!popup) return;
-    function close(event: globalThis.PointerEvent) {
+    const pane = card.current?.closest<HTMLElement>('[aria-label="PDF 阅读区"]');
+    const startScrollTop = pane?.scrollTop ?? 0;
+    const startScrollLeft = pane?.scrollLeft ?? 0;
+
+    let interactingInsidePopover = false;
+
+    function handlePointerDown(event: globalThis.PointerEvent) {
       if (
         event.target instanceof Element &&
         event.target.closest("[data-selection-popover]")
-      )
+      ) {
+        interactingInsidePopover = true;
         return;
+      }
+      interactingInsidePopover = false;
       setPopup(null);
     }
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
+
+    function handlePointerUp() {
+      interactingInsidePopover = false;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setPopup(null);
+        window.getSelection()?.removeAllRanges();
+      }
+    }
+
+    function handleSelectionChange() {
+      if (popup?.mode !== "text" || interactingInsidePopover) return;
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+        setPopup(null);
+      }
+    }
+
+    function handlePaneScroll() {
+      if (!pane) return;
+      if (
+        Math.abs(pane.scrollTop - startScrollTop) > 24 ||
+        Math.abs(pane.scrollLeft - startScrollLeft) > 24
+      ) {
+        setPopup(null);
+      }
+    }
+
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("selectionchange", handleSelectionChange);
+    pane?.addEventListener("scroll", handlePaneScroll, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("selectionchange", handleSelectionChange);
+      pane?.removeEventListener("scroll", handlePaneScroll);
+    };
   }, [popup]);
+
+  function computePlacement(rects: readonly PageRect[]): PopoverPlacement {
+    const cardEl = card.current;
+    const pageRect = cardEl?.getBoundingClientRect() ?? {
+      left: 0,
+      top: 0,
+      width,
+      height,
+    };
+    const paneEl = cardEl?.closest<HTMLElement>('[aria-label="PDF 阅读区"]');
+    const paneRect = paneEl?.getBoundingClientRect();
+    return computeSelectionPopoverPlacement({
+      rects,
+      pageWidth: pageRect.width || width,
+      pageHeight: pageRect.height || height,
+      pageRectInViewport: {
+        left: pageRect.left,
+        top: pageRect.top,
+        width: pageRect.width || width,
+        height: pageRect.height || height,
+      },
+      paneRectInViewport: paneRect
+        ? {
+            left: paneRect.left,
+            right: paneRect.right,
+            top: paneRect.top,
+            bottom: paneRect.bottom,
+          }
+        : undefined,
+    });
+  }
 
   function handleMouseUp() {
     if (mode !== "text" || !card.current) return;
@@ -210,8 +327,13 @@ export function PdfPage({
         return rect.width && rect.height ? [rect] : [];
       })
       .slice(0, 48);
-    if (rects.length)
-      setPopup({ mode: "text", selection: { page, text: value, rects } });
+    if (rects.length) {
+      setPopup({
+        mode: "text",
+        selection: { page, text: value, rects },
+        placement: computePlacement(rects),
+      });
+    }
   }
 
   function point(event: PointerEvent<HTMLDivElement>) {
@@ -263,7 +385,12 @@ export function PdfPage({
     try {
       const image = await cropCanvas(readyCanvas.current, rect);
       if (!image) throw new Error("No crop image");
-      setPopup({ mode: "crop", rect, image });
+      setPopup({
+        mode: "crop",
+        rect,
+        image,
+        placement: computePlacement([rect]),
+      });
     } catch {
       toast("截图失败，请重新框选", true);
     }
@@ -281,7 +408,7 @@ export function PdfPage({
               .getPage(page)
               .then(readPageText)
               .then(
-                (text) => areaText(text, draft.rect),
+                (pageContent) => areaText(pageContent, draft.rect),
                 () => "",
               )
           : "";
@@ -297,10 +424,16 @@ export function PdfPage({
     }
   }
 
-  async function saveText(selection: SelectionContext, quote: boolean) {
+  async function saveText(
+    selection: SelectionContext,
+    quote: boolean,
+    colorHex: string = activeColor,
+  ) {
     setBusy(true);
+    setActiveColor(colorHex);
+    writeLastColor(colorHex);
     try {
-      if (await onCreateHighlight(selection, color, quote)) {
+      if (await onCreateHighlight(selection, colorHex, quote)) {
         setPopup(null);
         window.getSelection()?.removeAllRanges();
       }
@@ -312,10 +445,6 @@ export function PdfPage({
   const visiblePopup = popup?.mode === mode ? popup : null;
   const draftRect =
     marquee ?? (visiblePopup?.mode === "crop" ? visiblePopup.rect : null);
-  const anchor =
-    visiblePopup?.mode === "text" ? visiblePopup.selection.rects[0] : draftRect;
-  const above =
-    visiblePopup?.mode === "text" && anchor && anchor.y * height > 105;
 
   return (
     <>
@@ -386,102 +515,136 @@ export function PdfPage({
               style={rectStyle(rect)}
             />
           ))}
-        <span className={styles.pageBadge}>p.{page}</span>
         {failedScale === scale && (
           <p className={styles.pageRenderError}>这一页暂时无法显示</p>
         )}
       </div>
-      {visiblePopup && anchor && (
+
+      {visiblePopup && (
         <div
           data-selection-popover="true"
-          className={`${styles.selectionPopover} ${above ? styles.popoverAbove : ""}`}
+          data-popover-mode={visiblePopup.mode}
+          data-popover-above={visiblePopup.placement.above ? "true" : "false"}
+          role="toolbar"
+          aria-label={
+            visiblePopup.mode === "text" ? "划词快捷操作" : "区域截图操作"
+          }
+          className={`${styles.selectionPopover} ${
+            visiblePopup.placement.above ? styles.popoverAbove : ""
+          }`}
           style={{
-            left: `clamp(min(50%, 205px), ${(anchor.x + anchor.width / 2) * 100}%, max(50%, calc(100% - 205px)))`,
-            top: `${(anchor.y + (above ? 0 : anchor.height)) * 100}%`,
+            left: `${visiblePopup.placement.leftPx}px`,
+            top: `${visiblePopup.placement.topPx}px`,
+          }}
+          onMouseDown={(event) => {
+            // Preserve native text selection highlight while clicking action buttons
+            event.preventDefault();
+          }}
+          onPointerDown={(event) => {
+            event.preventDefault();
           }}
         >
+          <span
+            className={styles.popoverCaret}
+            style={{
+              left: `calc(50% + ${visiblePopup.placement.caretOffsetPx}px)`,
+            }}
+            aria-hidden="true"
+          />
+
           {visiblePopup.mode === "text" ? (
-            <>
+            <div className={styles.popoverCapsuleRow}>
               <div
-                className={styles.swatches}
+                className={styles.colorBeads}
                 role="group"
-                aria-label="高亮颜色"
+                aria-label="一键荧光高亮"
               >
                 {HIGHLIGHT_COLORS.map((choice) => (
                   <button
                     key={choice.hex}
                     type="button"
-                    aria-pressed={color === choice.hex}
+                    className={styles.colorBeadBtn}
+                    data-highlight-bead={choice.hex}
+                    data-active={activeColor === choice.hex ? "true" : undefined}
+                    aria-label={`高亮 · ${choice.label}`}
+                    title={`一键高亮 · ${choice.label}`}
                     disabled={busy}
-                    onClick={() => setColor(choice.hex)}
+                    onClick={() =>
+                      void saveText(visiblePopup.selection, false, choice.hex)
+                    }
                   >
                     <span
-                      className={styles.colorDot}
+                      className={styles.colorBead}
                       style={{ backgroundColor: choice.hex }}
                     />
-                    {choice.label}
                   </button>
                 ))}
               </div>
-              <div className={styles.popActions}>
-                <button
-                  className={styles.popBtn}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void saveText(visiblePopup.selection, false)}
-                >
-                  高亮
-                </button>
-                <button
-                  className={styles.popBtn}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void saveText(visiblePopup.selection, true)}
-                >
-                  引用到笔记
-                </button>
-                <button
-                  className={styles.popBtn}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    onAskSelection(visiblePopup.selection);
-                    window.getSelection()?.removeAllRanges();
-                    setPopup(null);
-                  }}
-                >
-                  问 AI
-                </button>
-              </div>
-            </>
-          ) : (
-            <div className={styles.popActions}>
+
+              <span className={styles.popoverDivider} aria-hidden="true" />
+
               <button
-                className={styles.popBtn}
+                type="button"
+                className={`${styles.popoverActionBtn} ${styles.popoverActionAi}`}
+                data-selection-ask-ai="true"
+                disabled={busy}
+                onClick={() => {
+                  onAskSelection(visiblePopup.selection);
+                  window.getSelection()?.removeAllRanges();
+                  setPopup(null);
+                }}
+              >
+                <Sparkles size={13} aria-hidden="true" />
+                <span>问 AI 这段话</span>
+              </button>
+
+              <span className={styles.popoverDivider} aria-hidden="true" />
+
+              <button
+                type="button"
+                className={styles.popoverActionBtn}
+                data-selection-quote-note="true"
+                disabled={busy}
+                onClick={() =>
+                  void saveText(visiblePopup.selection, true, activeColor)
+                }
+              >
+                <NotebookPen size={13} aria-hidden="true" />
+                <span>摘录到笔记</span>
+              </button>
+            </div>
+          ) : (
+            <div className={styles.popoverCapsuleRow}>
+              <button
+                className={styles.popoverActionBtn}
                 type="button"
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "note")}
               >
                 插入笔记
               </button>
+              <span className={styles.popoverDivider} aria-hidden="true" />
               <button
-                className={styles.popBtn}
+                className={`${styles.popoverActionBtn} ${styles.popoverActionAi}`}
                 type="button"
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "ai")}
               >
+                <Sparkles size={13} aria-hidden="true" />
                 AI 拆解图表/公式
               </button>
+              <span className={styles.popoverDivider} aria-hidden="true" />
               <button
-                className={styles.popBtn}
+                className={styles.popoverActionBtn}
                 type="button"
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "save")}
               >
                 仅保存剪藏
               </button>
+              <span className={styles.popoverDivider} aria-hidden="true" />
               <button
-                className={styles.popBtn}
+                className={styles.popoverActionBtn}
                 type="button"
                 disabled={busy}
                 onClick={() => setPopup(null)}
@@ -492,6 +655,13 @@ export function PdfPage({
           )}
         </div>
       )}
+      <span
+        className={styles.pageBadge}
+        data-pdf-page-badge={page}
+        aria-hidden="true"
+      >
+        p.{page}
+      </span>
     </>
   );
 }

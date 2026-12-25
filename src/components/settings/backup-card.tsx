@@ -6,6 +6,7 @@ import useSWR from "swr";
 import { z } from "zod";
 import { request } from "@/components/api";
 import { LoadError, Loading } from "@/components/ui/feedback";
+import { Select } from "@/components/ui/select";
 import type { BackupStatus, BackupSummary } from "@/server/backup";
 import { LegacyImportCard } from "./legacy-import-card";
 import styles from "./settings-cards.module.css";
@@ -272,9 +273,10 @@ export function BackupCard() {
                   使用原系统凭据库中的密钥恢复到新文库，重启后生效。换机前请先安全迁移系统凭据并验证备份。
                 </p>
                 <div className={styles.restoreRow}>
-                  <select
+                  <Select
+                    size="lg"
+                    wrapperClassName="flex-1 min-w-[220px]"
                     aria-label="恢复快照"
-                    className={styles.select}
                     value={snapshot}
                     onChange={(e) => setSnapshot(e.target.value)}
                     disabled={Boolean(pending) || running}
@@ -287,7 +289,7 @@ export function BackupCard() {
                           {item.name}
                         </option>
                       ))}
-                  </select>
+                  </Select>
                   <button
                     type="button"
                     className="secondary"

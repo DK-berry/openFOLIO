@@ -20,6 +20,7 @@ import {
 } from "@/shared/research-memory";
 import { request, useResource } from "../api";
 import { LoadError, Loading, useToast } from "../ui/feedback";
+import { Select } from "../ui/select";
 import {
   MEMORY_CATEGORY_LABELS,
   MemorySuggestionBar,
@@ -149,20 +150,49 @@ export function MemoryManager({
   async function handleSaveEdit(id: string) {
     const content = editContent.trim();
     if (!content || busy) return;
+    const currentItem = items.find((entry) => entry.id === id);
+    const revisionToSend = editRevision ?? currentItem?.revision;
     setBusy(true);
     try {
-      await request(
-        `/api/memory/${encodeURIComponent(id)}`,
-        researchMemory,
-        "PATCH",
-        {
+      const response = await fetch(`/api/memory/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           category: editCategory,
           content,
-          ...(typeof editRevision === "number"
-            ? { expectedRevision: editRevision }
+          ...(typeof revisionToSend === "number"
+            ? { expectedRevision: revisionToSend }
             : {}),
-        },
-      );
+        }),
+      });
+      if (!response.ok) {
+        const isConflict =
+          response.status === 409 ||
+          response.status === 412 ||
+          response.status === 428;
+        let msg = isConflict
+          ? "该记忆已在别处更新，已保留你的草稿并同步最新版本号，请再次点击保存"
+          : "保存编辑失败，请重试";
+        try {
+          const errJson = (await response.json()) as {
+            error?: { message?: string };
+          };
+          if (!isConflict && errJson?.error?.message) {
+            msg = errJson.error.message;
+          }
+        } catch {
+          // Use fallback conflict/error message
+        }
+        toast(msg, true);
+        // Preserve draft while refreshing server revision so user can immediately save again
+        const refreshed = await mutate();
+        const latest = refreshed?.items.find((entry) => entry.id === id);
+        if (latest && typeof latest.revision === "number") {
+          setEditRevision(latest.revision);
+        }
+        return;
+      }
+      researchMemory.parse(await response.json());
       setEditingId(null);
       setEditRevision(undefined);
       await mutate();
@@ -174,7 +204,6 @@ export function MemoryManager({
           : "保存编辑失败，请重试",
         true,
       );
-      // Preserve draft while refreshing server revision so user can immediately save again
       const refreshed = await mutate();
       const latest = refreshed?.items.find((entry) => entry.id === id);
       if (latest && typeof latest.revision === "number") {
@@ -310,9 +339,9 @@ export function MemoryManager({
           }}
         >
           <div className={styles.composerRow}>
-            <select
+            <Select
+              size="md"
               aria-label="选择记忆分类"
-              className={styles.categorySelect}
               value={newCategory}
               onChange={(event) =>
                 setNewCategory(memoryCategory.parse(event.target.value))
@@ -323,7 +352,7 @@ export function MemoryManager({
                   {MEMORY_CATEGORY_LABELS[cat]}
                 </option>
               ))}
-            </select>
+            </Select>
             <input
               aria-label="输入科研记忆内容"
               className={styles.textInput}
@@ -388,9 +417,9 @@ export function MemoryManager({
                     }}
                   >
                     <div className={styles.composerRow}>
-                      <select
+                      <Select
+                        size="md"
                         aria-label="修改记忆分类"
-                        className={styles.categorySelect}
                         value={editCategory}
                         onChange={(event) =>
                           setEditCategory(
@@ -403,7 +432,7 @@ export function MemoryManager({
                             {MEMORY_CATEGORY_LABELS[cat]}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                       <input
                         aria-label="修改记忆内容"
                         className={styles.textInput}
@@ -440,7 +469,11 @@ export function MemoryManager({
                       >
                         {MEMORY_CATEGORY_LABELS[item.category]}
                       </span>
-                      <p className={styles.memoryContent}>{item.content}</p>
+                      <p className={styles.memoryContent}>
+                        {item.category === "dislike"
+                          ? item.content.replace(/^(?:不感兴趣|减少关注)[：:]\s*/, "")
+                          : item.content}
+                      </p>
                     </div>
                     <div className={styles.memoryFooter}>
                       <span className={styles.memoryMeta}>

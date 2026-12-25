@@ -263,10 +263,9 @@
 }
 
 .catalogRow input,
-.catalogRow select,
 .catalogRow button {
   min-width: 0;
-  min-height: 30px;
+  min-height: 28px;
   padding: 3px 6px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -440,15 +439,52 @@
   margin-left: auto;
 }
 
+.streamWrap {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .stream {
   position: relative;
   flex: 1 1 0;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 18px 16px;
+}
+
+.scrollToBottomBtn {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+  box-shadow: var(--shadow-elevated);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.scrollToBottomBtn:hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
 }
 
 .guide {
@@ -477,21 +513,28 @@
 .capabilities button {
   display: grid;
   grid-template-rows: auto auto 1fr;
-  gap: 5px;
+  gap: 6px;
   align-content: start;
   height: 100%;
-  padding: 10px;
+  padding: 11px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--fill);
+  border-radius: 11px;
+  background: var(--surface);
+  box-shadow: var(--card-specular), var(--shadow);
   color: var(--ink);
   text-align: left;
   font-size: 12px;
   line-height: 1.48;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
 }
 
 .capabilities button:hover:not(:disabled) {
-  background: var(--tint);
+  background: color-mix(in srgb, var(--tint) 58%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+  transform: translateY(-1px);
 }
 
 .capabilities strong {

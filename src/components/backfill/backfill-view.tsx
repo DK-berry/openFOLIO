@@ -22,6 +22,7 @@ import { ToolbarPortal } from "../layout/workspace";
 import { useSyncJobs, type BackfillStartOptions } from "../sync/sync-context";
 import { Inbox } from "../triage/inbox";
 import { useToast } from "../ui/feedback";
+import { Select } from "../ui/select";
 import { EvolutionTimeline } from "./evolution-timeline";
 import {
   YearRangePicker,
@@ -353,8 +354,10 @@ export function BackfillView() {
           {viewMode !== "timeline" &&
             directionsRes.data &&
             directionsRes.data.length > 0 && (
-              <select
-                className={styles.dirSelect}
+              <Select
+                size="md"
+                active={Boolean(directionId)}
+                wrapperClassName={styles.dirSelectWrap}
                 aria-label="按研究方向筛选补档"
                 value={directionId}
                 onChange={(e) => setDirectionId(e.target.value)}
@@ -365,7 +368,7 @@ export function BackfillView() {
                     {d.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
 
           {venuesRes.data &&
@@ -377,8 +380,10 @@ export function BackfillView() {
                 (v) => v.kind !== "conference" && v.kind !== "journal",
               );
               return (
-                <select
-                  className={styles.dirSelect}
+                <Select
+                  size="md"
+                  active={Boolean(venueId)}
+                  wrapperClassName={styles.dirSelectWrap}
                   aria-label="按刊会筛选补档"
                   value={venueId}
                   onChange={(e) => setVenueId(e.target.value)}
@@ -423,7 +428,7 @@ export function BackfillView() {
                       })}
                     </optgroup>
                   )}
-                </select>
+                </Select>
               );
             })()}
 

@@ -33,7 +33,7 @@ test("all workspace routes load cleanly with zero shortcuts and default-closed a
     ["/library", "我的文献", "还没有收藏论文"],
     ["/venues", "会议与期刊", "还没有关注的会议/期刊"],
     ["/directions", "研究兴趣", "还没有研究兴趣"],
-    ["/settings", "偏好与设置", "科研画像"],
+    ["/settings", "偏好与设置", "外观主题"],
   ] as const) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
@@ -219,6 +219,7 @@ test("phone layout in dark mode can open navigation and save profile with tag ch
     .getByRole("navigation", { name: "工作台" })
     .getByRole("link", { name: "偏好与设置" })
     .click();
+  await page.locator('[data-settings-tab="research"]').click();
   await page.getByLabel("研究简介").fill("Data analytics");
   await page.getByLabel("研究主线").fill("Index Construction");
   await page.getByLabel("研究主线").press("Enter");

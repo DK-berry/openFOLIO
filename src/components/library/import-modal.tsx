@@ -20,6 +20,7 @@ import {
   type PaperImportance,
 } from "@/shared";
 import { Dialog, useToast } from "../ui/feedback";
+import { Select } from "../ui/select";
 import {
   paperSearchAddResponse,
   paperSearchResponse,
@@ -248,7 +249,9 @@ export function ImportModal({
     <div className={modal.options}>
       <label>
         {mode === "search" ? "默认星级" : "重要度"}
-        <select
+        <Select
+          size="lg"
+          fullWidth
           value={importance}
           onChange={(event) =>
             setImportance(paperImportance.parse(Number(event.target.value)))
@@ -259,12 +262,14 @@ export function ImportModal({
               {stars} {label}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       {collections.length > 0 && (
         <label>
           归入分组
-          <select
+          <Select
+            size="lg"
+            fullWidth
             value={collectionId}
             onChange={(event) => setCollectionId(event.target.value)}
           >
@@ -274,7 +279,7 @@ export function ImportModal({
                 {name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
     </div>

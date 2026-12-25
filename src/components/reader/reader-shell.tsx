@@ -47,6 +47,7 @@ import { elsevierDoi } from "@/shared/elsevier-doi";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { request, useResource } from "../api";
 import { Feedback, LoadError, Loading, useToast } from "../ui/feedback";
+import { Select } from "../ui/select";
 import { AiInspector, type InspectorTab } from "./ai-inspector";
 import { annotationMarkdown } from "./annotation-format";
 import { NoteStudio, appendMarkdown, useNoteDraft } from "./note-studio";
@@ -736,8 +737,9 @@ function ReaderInner({ paperId }: { paperId: string }) {
             {PAPER_IMPORTANCE[currentPaper.importance].stars}
           </ImportanceStars>
         </ImportancePicker>
-        <select
-          className={styles.statusSelect}
+        <Select
+          size="md"
+          wrapperClassName={styles.statusSelectWrap}
           aria-label="阅读状态"
           value={currentPaper.readStatus}
           onChange={(event) =>
@@ -749,7 +751,7 @@ function ReaderInner({ paperId }: { paperId: string }) {
               {label}
             </option>
           ))}
-        </select>
+        </Select>
 
         {hasPdf && (
           <>
@@ -1125,7 +1127,8 @@ function ReaderInner({ paperId }: { paperId: string }) {
             ask({
               page: selection.page,
               text: selection.text,
-              question: "请解释这段原文，并说明它在论文中起到什么作用。",
+              question: "请结合论文上下文解释这段原文，并说明它在方法或结论中的作用。",
+              askImmediately: true,
             })
           }
           onSelectHighlight={(h) => {

@@ -390,7 +390,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
               onClick={() => {
                 if (screen === "phone") setNav(false);
               }}
-              href="/settings"
+              href="/settings?tab=profile"
             >
               <span className="avatar" aria-hidden="true">
                 {avatarInitial}

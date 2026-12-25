@@ -20,6 +20,7 @@ import {
 } from "@/shared";
 import { request } from "../api";
 import { Dialog } from "../ui/feedback";
+import { Select } from "../ui/select";
 import styles from "./library.module.css";
 
 export const readStatuses = [
@@ -325,8 +326,9 @@ function ActionSelect({
   children: ReactNode;
 }) {
   return (
-    <select
-      className={styles.batchSelect}
+    <Select
+      size="sm"
+      wrapperClassName={styles.batchSelectWrap}
       aria-label={label}
       disabled={disabled}
       value=""
@@ -336,7 +338,7 @@ function ActionSelect({
         {label}
       </option>
       {children}
-    </select>
+    </Select>
   );
 }
 

@@ -2,6 +2,7 @@
 
 import { useDesktop } from "../settings/desktop";
 import {
+  ArrowDown,
   ArrowUp,
   ArrowUpRight,
   Brain,
@@ -65,6 +66,7 @@ import {
   type EffortLevel,
 } from "../settings/model-routing-utils";
 import { Dialog, useToast } from "../ui/feedback";
+import { Select } from "../ui/select";
 import { ArtifactCard } from "./artifact-card";
 import { ArtifactHistory } from "./artifact-history";
 import { ArtifactPanel } from "./artifact-panel";
@@ -1040,7 +1042,9 @@ export function ModelPillSwitcher({
           {providers.length > 0 && (
             <div className={styles.catalogControls}>
               <div className={styles.catalogRow}>
-                <select
+                <Select
+                  size="sm"
+                  fullWidth
                   aria-label="模型供应商"
                   value={selectedProvider}
                   disabled={switching || discovering}
@@ -1056,7 +1060,7 @@ export function ModelPillSwitcher({
                       {label}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <button
                   type="button"
                   disabled={switching || discovering}
@@ -1198,6 +1202,8 @@ export function Steward({
   const busy = useRef(false);
   const log = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
+  const lastTouchYRef = useRef<number | null>(null);
+  const [autoFollowPaused, setAutoFollowPaused] = useState(false);
   const guide = useRef<HTMLElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const { mutate: revalidate } = useSWRConfig();
@@ -1503,6 +1509,7 @@ export function Steward({
 
     busy.current = true;
     stickToBottomRef.current = true;
+    setAutoFollowPaused(false);
     setSubview("chat");
     setGuideOpen(undefined);
     setDraft("");
@@ -1713,6 +1720,43 @@ export function Steward({
   const runningToolLabel = liveActivities.find(
     (item) => item.state === "running",
   )?.labelZh;
+
+  function disengageAutoFollow() {
+    if (!stickToBottomRef.current) return;
+    stickToBottomRef.current = false;
+    setAutoFollowPaused(true);
+  }
+
+  function jumpToLatestReply() {
+    stickToBottomRef.current = true;
+    setAutoFollowPaused(false);
+    log.current?.scrollTo({
+      top: log.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }
+
+  const livePaperIds = useMemo(() => {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const a of liveArtifacts) {
+      for (const pid of a.paperIds) {
+        if (!seen.has(pid)) {
+          seen.add(pid);
+          ids.push(pid);
+        }
+      }
+    }
+    for (const act of liveActivities) {
+      for (const item of act.displayItems ?? []) {
+        if (item.paperId && !seen.has(item.paperId)) {
+          seen.add(item.paperId);
+          ids.push(item.paperId);
+        }
+      }
+    }
+    return ids;
+  }, [liveActivities, liveArtifacts]);
 
   return (
     <div
@@ -1930,17 +1974,42 @@ export function Steward({
             />
           )}
 
-          <div
-            ref={log}
-            className={styles.stream}
-            role="log"
-            aria-label="助手对话"
-            onScroll={(event) => {
-              stickToBottomRef.current = isNearScrollBottom(
-                event.currentTarget,
-              );
-            }}
-          >
+          <div className={styles.streamWrap}>
+            <div
+              ref={log}
+              className={styles.stream}
+              role="log"
+              aria-label="助手对话"
+              onWheel={(event) => {
+                if (event.deltaY < 0) disengageAutoFollow();
+              }}
+              onTouchStart={(event) => {
+                lastTouchYRef.current = event.touches[0]?.clientY ?? null;
+              }}
+              onTouchMove={(event) => {
+                const y = event.touches[0]?.clientY;
+                if (
+                  y !== undefined &&
+                  lastTouchYRef.current !== null &&
+                  y > lastTouchYRef.current + 6
+                ) {
+                  disengageAutoFollow();
+                }
+                lastTouchYRef.current = y ?? null;
+              }}
+              onScroll={(event) => {
+                const el = event.currentTarget;
+                if (isNearScrollBottom(el, 24)) {
+                  stickToBottomRef.current = true;
+                  setAutoFollowPaused(false);
+                } else if (
+                  el.scrollHeight - el.scrollTop - el.clientHeight >
+                  140
+                ) {
+                  setAutoFollowPaused(true);
+                }
+              }}
+            >
             {error && !history && (
               <div className={styles.loading} role="alert">
                 无法载入对话
@@ -1981,6 +2050,24 @@ export function Steward({
               const turnArtifacts = (turnMeta?.artifactIds ?? [])
                 .map((aid) => artifactMap.get(aid))
                 .filter((a): a is ResearchArtifact => Boolean(a));
+              const turnPaperIds: string[] = [];
+              const seenPaperIds = new Set<string>();
+              for (const a of turnArtifacts) {
+                for (const pid of a.paperIds) {
+                  if (!seenPaperIds.has(pid)) {
+                    seenPaperIds.add(pid);
+                    turnPaperIds.push(pid);
+                  }
+                }
+              }
+              for (const act of activities) {
+                for (const item of act.displayItems ?? []) {
+                  if (item.paperId && !seenPaperIds.has(item.paperId)) {
+                    seenPaperIds.add(item.paperId);
+                    turnPaperIds.push(item.paperId);
+                  }
+                }
+              }
               const lastToolName = turnMeta?.toolTrace?.at(-1)?.tool;
               const view =
                 turnMeta?.viewLink ??
@@ -2028,6 +2115,7 @@ export function Steward({
                   <MarkdownTableView
                     content={message.content}
                     compact={true}
+                    paperIds={turnPaperIds.length > 0 ? turnPaperIds : undefined}
                     onOpenPaper={(paperId) => go(`/reader/${paperId}`)}
                   />
 
@@ -2131,7 +2219,14 @@ export function Steward({
                     className={styles.assistant}
                     data-steward-streaming="true"
                   >
-                    <MarkdownTableView content={streamText} compact={true} />
+                    <MarkdownTableView
+                      content={streamText}
+                      compact={true}
+                      paperIds={
+                        livePaperIds.length > 0 ? livePaperIds : undefined
+                      }
+                      onOpenPaper={(paperId) => go(`/reader/${paperId}`)}
+                    />
                   </div>
                 )}
                 {liveArtifacts.map((artifact) => (
@@ -2157,6 +2252,19 @@ export function Steward({
                   </div>
                 )}
               </>
+            )}
+            </div>
+
+            {autoFollowPaused && (Boolean(pending) || (messages?.length ?? 0) > 0) && (
+              <button
+                type="button"
+                className={styles.scrollToBottomBtn}
+                data-steward-scroll-bottom="true"
+                onClick={jumpToLatestReply}
+              >
+                <ArrowDown size={13} aria-hidden="true" />
+                <span>{pending ? "正在生成 · 回到最新回复" : "回到最新回复"}</span>
+              </button>
             )}
           </div>
 

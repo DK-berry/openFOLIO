@@ -3,11 +3,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
   ArrowUp,
   Compass,
   LoaderCircle,
   RefreshCw,
   Sparkles,
+  Square,
   Trash2,
   X,
 } from "lucide-react";
@@ -15,23 +17,24 @@ import { z } from "zod";
 import { type Paper } from "@/shared";
 import { modelRoutingStatus } from "@/shared/model-routing";
 import {
+  qaResponseSchema,
+  qaStreamEventSchema,
+  type QaStreamEvent,
+} from "@/shared/qa-stream";
+import {
   effectiveRoleEndpoint,
   formatEndpointLabel,
 } from "../settings/model-routing-utils";
 import { stewardModelsResponse } from "../steward/chat-contract";
 import { useToast } from "../ui/feedback";
 import {
+  isNearScrollBottom,
   ModelPillSwitcher,
   resolveActiveModel,
   StewardPanel,
 } from "../steward/panel";
 import { MarkdownView } from "./markdown-view";
-import {
-  qaResponseSchema,
-  type BriefPayload,
-  type Passage,
-  type QaTurn,
-} from "./types";
+import { type BriefPayload, type Passage, type QaTurn } from "./types";
 import { request, useResource } from "../api";
 import styles from "./reader.module.css";
 
@@ -50,7 +53,7 @@ const qaHistorySchema = z.object({
 
 const qaClearSchema = z.object({ deleted: z.number().int().nonnegative() });
 
-function sanitizeReaderError(error: unknown): string {
+export function sanitizeReaderError(error: unknown): string {
   const raw = error instanceof Error ? error.message : "";
   if (
     !raw ||
@@ -62,6 +65,119 @@ function sanitizeReaderError(error: unknown): string {
   return raw;
 }
 
+/**
+ * Incrementally parse SSE frames from a text buffer, returning parsed events and remaining tail.
+ */
+export function drainQaSseBuffer(buffer: string): {
+  events: QaStreamEvent[];
+  rest: string;
+} {
+  const events: QaStreamEvent[] = [];
+  const normalized = buffer.replace(/\r\n/g, "\n");
+  const frames = normalized.split("\n\n");
+  const rest = frames.pop() ?? "";
+  for (const frame of frames) {
+    if (!frame.trim()) continue;
+    let dataText = "";
+    for (const line of frame.split("\n")) {
+      if (line.startsWith("data:")) {
+        dataText += (dataText ? "\n" : "") + line.slice(5).trim();
+      }
+    }
+    if (!dataText) continue;
+    try {
+      const parsed = qaStreamEventSchema.safeParse(JSON.parse(dataText));
+      if (parsed.success) events.push(parsed.data);
+    } catch {
+      // Ignore malformed SSE comments or non-JSON keep-alive frames
+    }
+  }
+  return { events, rest };
+}
+
+async function streamPaperQa(
+  paperId: string,
+  payload: {
+    question: string;
+    selectedText?: string;
+    selectedPage?: number;
+  },
+  signal: AbortSignal,
+  onEvent: (event: QaStreamEvent) => void,
+): Promise<{
+  completed: boolean;
+  fallbackResult?: z.infer<typeof qaResponseSchema>;
+  errorMessage?: string;
+}> {
+  const response = await fetch(`/api/papers/${encodeURIComponent(paperId)}/qa`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    },
+    body: JSON.stringify({ ...payload, stream: true }),
+    signal,
+  });
+
+  if (!response.ok) {
+    let message = `请求失败 (${response.status})`;
+    try {
+      const json = (await response.json()) as {
+        error?: { message?: string };
+        message?: string;
+      };
+      message = json?.error?.message || json?.message || message;
+    } catch {
+      // Fall back to HTTP status message
+    }
+    throw new Error(message);
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/event-stream")) {
+    const parsed = qaResponseSchema.parse(await response.json());
+    return { completed: true, fallbackResult: parsed };
+  }
+  if (!response.body) {
+    throw new Error("问答流连接中断，请重试");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let sawDone = false;
+  let errorMessage: string | undefined;
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const drained = drainQaSseBuffer(buffer);
+      buffer = drained.rest;
+      for (const ev of drained.events) {
+        if (ev.type === "done") sawDone = true;
+        if (ev.type === "error") errorMessage = ev.message;
+        onEvent(ev);
+      }
+    }
+    // Drain any final complete frame without trailing blank line
+    if (buffer.trim()) {
+      const drained = drainQaSseBuffer(buffer + "\n\n");
+      for (const ev of drained.events) {
+        if (ev.type === "done") sawDone = true;
+        if (ev.type === "error") errorMessage = ev.message;
+        onEvent(ev);
+      }
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+
+  return { completed: sawDone, errorMessage };
+}
+
 export type InspectorTab = "brief" | "transfer" | "qa";
 
 const QUICK_QUESTIONS = [
@@ -69,6 +185,12 @@ const QUICK_QUESTIONS = [
   "实验证据最薄弱或可疑之处在哪？",
   "这个方法可以怎样用到我的研究中？",
 ];
+
+function formatTtft(ms?: number): string {
+  if (ms === undefined || ms < 0) return "";
+  if (ms < 950) return `首字 ${Math.max(50, Math.round(ms))}ms`;
+  return `首字 ${(ms / 1000).toFixed(1)}s`;
+}
 
 export function AiInspector({
   paper,
@@ -101,6 +223,7 @@ export function AiInspector({
   const activeModelLabel = activeDeepEndpoint
     ? formatEndpointLabel(activeDeepEndpoint)
     : activeReaderModel.label;
+
   const [turnsState, setTurnsState] = useState<{
     paperId: string;
     items: QaTurn[];
@@ -113,15 +236,21 @@ export function AiInspector({
       return { paperId: paper.id, items: next };
     });
   }
+
   const [clearingQa, setClearingQa] = useState(false);
   const [draft, setDraft] = useState<{
     passage: Passage | null;
     value: string;
   } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [waitingMs, setWaitingMs] = useState(0);
+  const [scrollPaused, setScrollPaused] = useState(false);
+
   const automaticallyAsked = useRef<Passage | null>(null);
   const qaAbortRef = useRef<AbortController | null>(null);
   const qaFeedRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
+  const lastTouchYRef = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -158,6 +287,29 @@ export function AiInspector({
     };
   }, []);
 
+  const hasConnectingTurn = turns.some((t) => t.status === "connecting");
+  useEffect(() => {
+    if (!hasConnectingTurn) return;
+    const started = performance.now();
+    const timer = window.setInterval(() => {
+      setWaitingMs(Math.round(performance.now() - started));
+    }, 200);
+    return () => {
+      window.clearInterval(timer);
+      setWaitingMs(0);
+    };
+  }, [hasConnectingTurn]);
+
+  // Follow streaming output ONLY when user has not scrolled up
+  const lastTurn = turns[turns.length - 1];
+  const lastAnswerLen = lastTurn?.answer.length ?? 0;
+  const lastTurnStatus = lastTurn?.status;
+  useEffect(() => {
+    const el = qaFeedRef.current;
+    if (!el || activeTab !== "qa" || !stickToBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [turns.length, lastAnswerLen, lastTurnStatus, activeTab]);
+
   async function clearQaHistory() {
     if (clearingQa || asking) return;
     setClearingQa(true);
@@ -181,8 +333,12 @@ export function AiInspector({
       ? draft.value
       : (selectedPassage?.question ?? "");
 
-  function cancelQuestion() {
+  function stopQuestion() {
     qaAbortRef.current?.abort();
+  }
+
+  function removeDraftTurn(turnId: string) {
+    setTurns((prev) => prev.filter((item) => item.id !== turnId));
   }
 
   async function submitQuestion(
@@ -192,29 +348,37 @@ export function AiInspector({
     const promptText = (override ?? question).trim();
     if (!promptText || asking) return;
     setAsking(true);
-    const passage = overridePassage !== undefined ? overridePassage : selectedPassage;
-    const turnId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setWaitingMs(0);
+    stickToBottomRef.current = true;
+    setScrollPaused(false);
+
+    const passage =
+      overridePassage !== undefined ? overridePassage : selectedPassage;
+    const tempTurnId = `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const startedAtMs = performance.now();
+    let firstDeltaRecorded = false;
 
     qaAbortRef.current?.abort();
     const controller = new AbortController();
     qaAbortRef.current = controller;
 
-    // Immediately show the user's question & cancelable loading card (never blank-screen for 90s)
     setTurns((prev) => [
       ...prev,
       {
-        id: turnId,
+        id: tempTurnId,
         question: promptText,
-        selectedText: passage?.text.slice(0, 200),
+        selectedText: passage?.text.slice(0, 220),
         selectedPage: passage?.page,
         answer: "",
         citations: [],
         mode: "llm",
-        status: "pending",
+        status: "connecting",
       },
     ]);
-    setDraft((current) => (current?.passage === selectedPassage ? null : current));
-    if (selectedPassage && overridePassage === undefined) {
+    setDraft((current) =>
+      current?.passage === selectedPassage ? null : current,
+    );
+    if (selectedPassage) {
       onClearSelectedPassage(selectedPassage);
     }
     requestAnimationFrame(() => {
@@ -225,10 +389,8 @@ export function AiInspector({
     });
 
     try {
-      const result = await request(
-        `/api/papers/${paper.id}/qa`,
-        qaResponseSchema,
-        "POST",
+      const outcome = await streamPaperQa(
+        paper.id,
         {
           question: promptText,
           ...(passage
@@ -238,22 +400,113 @@ export function AiInspector({
               }
             : {}),
         },
-        { signal: controller.signal },
+        controller.signal,
+        (event) => {
+          if (controller.signal.aborted) return;
+          if (event.type === "meta") {
+            setTurns((prev) =>
+              prev.map((turn) =>
+                turn.id === tempTurnId
+                  ? {
+                      ...turn,
+                      mode: event.mode,
+                      modelLabel: event.modelLabel,
+                    }
+                  : turn,
+              ),
+            );
+          } else if (event.type === "delta") {
+            const ttft = !firstDeltaRecorded
+              ? Math.round(performance.now() - startedAtMs)
+              : undefined;
+            if (!firstDeltaRecorded) firstDeltaRecorded = true;
+            setTurns((prev) =>
+              prev.map((turn) =>
+                turn.id === tempTurnId
+                  ? {
+                      ...turn,
+                      status: "streaming",
+                      ttftMs: turn.ttftMs ?? ttft,
+                      answer: event.reset ? event.text : turn.answer + event.text,
+                    }
+                  : turn,
+              ),
+            );
+          } else if (event.type === "citation") {
+            setTurns((prev) =>
+              prev.map((turn) => {
+                if (turn.id !== tempTurnId) return turn;
+                const duplicate = turn.citations.some(
+                  (c) =>
+                    c.page === event.citation.page &&
+                    c.quote === event.citation.quote,
+                );
+                if (duplicate) return turn;
+                return {
+                  ...turn,
+                  citations: [...turn.citations, event.citation],
+                };
+              }),
+            );
+          } else if (event.type === "done") {
+            setTurns((prev) =>
+              prev.map((turn) =>
+                turn.id === tempTurnId
+                  ? {
+                      ...turn,
+                      id: event.turnId || turn.id,
+                      answer: event.result.answer,
+                      citations: event.result.citations,
+                      mode: event.result.mode,
+                      status: "done",
+                    }
+                  : turn,
+              ),
+            );
+          } else if (event.type === "error") {
+            const msg = sanitizeReaderError(new Error(event.message));
+            setTurns((prev) =>
+              prev.map((turn) =>
+                turn.id === tempTurnId
+                  ? { ...turn, status: "error", errorMessage: msg }
+                  : turn,
+              ),
+            );
+          }
+        },
       );
+
       if (controller.signal.aborted) return;
-      setTurns((prev) =>
-        prev.map((turn) =>
-          turn.id === turnId
-            ? {
-                ...turn,
-                answer: result.answer,
-                citations: result.citations,
-                mode: result.mode,
-                status: "done",
-              }
-            : turn,
-        ),
-      );
+
+      if (outcome.fallbackResult) {
+        const res = outcome.fallbackResult;
+        setTurns((prev) =>
+          prev.map((turn) =>
+            turn.id === tempTurnId
+              ? {
+                  ...turn,
+                  answer: res.answer,
+                  citations: res.citations,
+                  mode: res.mode,
+                  ttftMs: Math.round(performance.now() - startedAtMs),
+                  status: "done",
+                }
+              : turn,
+          ),
+        );
+      } else if (outcome.errorMessage) {
+        toast(sanitizeReaderError(new Error(outcome.errorMessage)), true);
+      } else if (!outcome.completed) {
+        const msg = "流式连接意外中断，回答未完成，请重试";
+        setTurns((prev) =>
+          prev.map((turn) =>
+            turn.id === tempTurnId
+              ? { ...turn, status: "error", errorMessage: msg }
+              : turn,
+          ),
+        );
+        toast(msg, true);
+      }
     } catch (error) {
       const aborted =
         controller.signal.aborted ||
@@ -261,14 +514,14 @@ export function AiInspector({
       if (aborted) {
         setTurns((prev) =>
           prev.map((turn) =>
-            turn.id === turnId ? { ...turn, status: "cancelled" } : turn,
+            turn.id === tempTurnId ? { ...turn, status: "stopped" } : turn,
           ),
         );
       } else {
         const message = sanitizeReaderError(error);
         setTurns((prev) =>
           prev.map((turn) =>
-            turn.id === turnId
+            turn.id === tempTurnId
               ? { ...turn, status: "error", errorMessage: message }
               : turn,
           ),
@@ -283,15 +536,35 @@ export function AiInspector({
     }
   }
 
-  const askAboutClip = useEffectEvent((passage: Passage) => {
+  const askAboutPassage = useEffectEvent((passage: Passage) => {
     if (automaticallyAsked.current === passage) return;
     automaticallyAsked.current = passage;
-    void submitQuestion(passage.question);
+    void submitQuestion(passage.question, {
+      text: passage.text,
+      page: passage.page,
+    });
   });
+
   useEffect(() => {
-    if (selectedPassage?.askImmediately && !asking)
-      askAboutClip(selectedPassage);
+    if (selectedPassage?.askImmediately && !asking) {
+      askAboutPassage(selectedPassage);
+    }
   }, [asking, selectedPassage]);
+
+  function disengageAutoScroll() {
+    if (!stickToBottomRef.current) return;
+    stickToBottomRef.current = false;
+    setScrollPaused(true);
+  }
+
+  function jumpToFeedBottom() {
+    stickToBottomRef.current = true;
+    setScrollPaused(false);
+    qaFeedRef.current?.scrollTo({
+      top: qaFeedRef.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }
 
   if (stewardOpen) {
     return (
@@ -314,6 +587,8 @@ export function AiInspector({
       </div>
     );
   }
+
+  const persistedCount = turns.filter((t) => t.status === "done").length;
 
   return (
     <>
@@ -468,125 +743,230 @@ export function AiInspector({
 
       {activeTab === "qa" && (
         <>
-          <div ref={qaFeedRef} className={styles.inspectorBody}>
-            {turns.length === 0 ? (
-              <div className="center" style={{ paddingBottom: 16 }}>
-                <Sparkles size={28} className="accent" />
-                <h2>问问这篇论文</h2>
-                <p className="muted">
-                  直接提问或在 PDF 中划选句子点击「问
-                  AI」，回答中的每个页码都可以点击跳到原文。
-                </p>
-                <div className={styles.quickPrompts}>
-                  {QUICK_QUESTIONS.map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      className={styles.quickChip}
-                      onClick={() => void submitQuestion(q)}
-                    >
-                      {q}
-                    </button>
-                  ))}
+          <div className={styles.qaBodyWrap}>
+            <div
+              ref={qaFeedRef}
+              className={styles.inspectorBody}
+              onWheel={(e) => {
+                if (e.deltaY < 0) disengageAutoScroll();
+              }}
+              onTouchStart={(e) => {
+                lastTouchYRef.current = e.touches[0]?.clientY ?? null;
+              }}
+              onTouchMove={(e) => {
+                const y = e.touches[0]?.clientY;
+                if (
+                  y !== undefined &&
+                  lastTouchYRef.current !== null &&
+                  y > lastTouchYRef.current + 6
+                ) {
+                  disengageAutoScroll();
+                }
+                lastTouchYRef.current = y ?? null;
+              }}
+              onScroll={(e) => {
+                const nearBottom = isNearScrollBottom(e.currentTarget, 24);
+                if (nearBottom) {
+                  stickToBottomRef.current = true;
+                  setScrollPaused(false);
+                } else if (
+                  e.currentTarget.scrollHeight -
+                    e.currentTarget.scrollTop -
+                    e.currentTarget.clientHeight >
+                  120
+                ) {
+                  setScrollPaused(true);
+                }
+              }}
+            >
+              {turns.length === 0 ? (
+                <div className="center" style={{ paddingBottom: 16 }}>
+                  <Sparkles size={28} className="accent" />
+                  <h2>问问这篇论文</h2>
+                  <p className="muted">
+                    直接提问或在 PDF 中划选句子点「问 AI 这段话」，回答支持实时流式呈现，每个页码都可一键回跳原文。
+                  </p>
+                  <div className={styles.quickPrompts}>
+                    {QUICK_QUESTIONS.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        className={styles.quickChip}
+                        onClick={() => void submitQuestion(q)}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className={styles.qaFeed} data-qa-feed="true">
-                <div className={styles.qaFeedHeader}>
-                  <span className="muted text-[11.5px]">
-                    已保存 {turns.length} 条问答记录
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.qaClearBtn}
-                    disabled={clearingQa || asking}
-                    data-qa-clear-btn="true"
-                    onClick={() => void clearQaHistory()}
-                  >
-                    <Trash2 size={12} aria-hidden="true" />
-                    清空问答
-                  </button>
-                </div>
-                {turns.map((turn) => (
-                  <div
-                    key={turn.id}
-                    className={styles.qaCard}
-                    data-qa-status={turn.status ?? "done"}
-                  >
-                    <div className={styles.qaQuestion}>{turn.question}</div>
-                    {turn.selectedText && (
-                      <div className={styles.qaSelectedQuote}>
-                        引用第 {turn.selectedPage ?? 1} 页：{turn.selectedText}
-                      </div>
+              ) : (
+                <div className={styles.qaFeed} data-qa-feed="true">
+                  <div className={styles.qaFeedHeader}>
+                    <span className="muted text-[11.5px]">
+                      已保存 {persistedCount} 条问答记录
+                    </span>
+                    {persistedCount > 0 && (
+                      <button
+                        type="button"
+                        className={styles.qaClearBtn}
+                        disabled={clearingQa || asking}
+                        data-qa-clear-btn="true"
+                        onClick={() => void clearQaHistory()}
+                      >
+                        <Trash2 size={12} aria-hidden="true" />
+                        清空问答
+                      </button>
                     )}
-                    {turn.status === "pending" ? (
-                      <div className={styles.qaPendingRow} role="status">
-                        <LoaderCircle className="animate-spin" size={14} />
-                        <span>正在检索原文并生成回答…</span>
-                        <button
-                          type="button"
-                          className={styles.qaCancelBtn}
-                          onClick={cancelQuestion}
-                        >
-                          取消
-                        </button>
-                      </div>
-                    ) : turn.status === "cancelled" ? (
-                      <div className={styles.qaErrorRow}>
-                        <span>已取消本次提问</span>
-                        <button
-                          type="button"
-                          className={styles.qaRetryBtn}
-                          disabled={asking}
-                          onClick={() =>
-                            void submitQuestion(
-                              turn.question,
-                              turn.selectedText
-                                ? {
-                                    text: turn.selectedText,
-                                    page: turn.selectedPage ?? 1,
-                                  }
-                                : null,
-                            )
-                          }
-                        >
-                          重新提问
-                        </button>
-                      </div>
-                    ) : turn.status === "error" ? (
-                      <div className={styles.qaErrorRow} role="alert">
-                        <span>{turn.errorMessage ?? "追问失败，请重试"}</span>
-                        <button
-                          type="button"
-                          className={styles.qaRetryBtn}
-                          disabled={asking}
-                          onClick={() =>
-                            void submitQuestion(
-                              turn.question,
-                              turn.selectedText
-                                ? {
-                                    text: turn.selectedText,
-                                    page: turn.selectedPage ?? 1,
-                                  }
-                                : null,
-                            )
-                          }
-                        >
-                          重试
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        {turn.mode === "offline" && (
-                          <div className={styles.qaOfflineBadge}>
-                            离线检索模式（未连接在线 AI）
+                  </div>
+                  {turns.map((turn) => {
+                    const isStreaming = turn.status === "streaming";
+                    const isConnecting = turn.status === "connecting";
+                    const isStopped = turn.status === "stopped";
+                    const isError = turn.status === "error";
+                    const hasPartialAnswer = turn.answer.trim().length > 0;
+                    const ttftText = formatTtft(turn.ttftMs);
+
+                    return (
+                      <div
+                        key={turn.id}
+                        className={styles.qaCard}
+                        data-qa-status={turn.status ?? "done"}
+                      >
+                        <div className={styles.qaQuestion}>{turn.question}</div>
+                        {turn.selectedText && (
+                          <button
+                            type="button"
+                            className={styles.qaSelectedQuote}
+                            onClick={() =>
+                              onJumpToPage(
+                                turn.selectedPage ?? 1,
+                                turn.selectedText,
+                              )
+                            }
+                            title={`跳转到第 ${turn.selectedPage ?? 1} 页`}
+                          >
+                            引用第 {turn.selectedPage ?? 1} 页：
+                            {turn.selectedText}
+                          </button>
+                        )}
+
+                        {isConnecting && (
+                          <div className={styles.qaPendingRow} role="status">
+                            <LoaderCircle
+                              className="animate-spin shrink-0"
+                              size={14}
+                            />
+                            <span>
+                              {turn.selectedPage
+                                ? `正在检索第 ${turn.selectedPage} 页与上下文…`
+                                : "正在检索原文并生成回答…"}
+                              {waitingMs >= 1200
+                                ? ` (${(waitingMs / 1000).toFixed(1)}s)`
+                                : ""}
+                            </span>
+                            <button
+                              type="button"
+                              className={styles.qaCancelBtn}
+                              onClick={stopQuestion}
+                            >
+                              停止
+                            </button>
                           </div>
                         )}
-                        <MarkdownView
-                          markdown={turn.answer}
-                          onJumpToPage={onJumpToPage}
-                        />
-                        {turn.citations.length > 0 && (
+
+                        {(hasPartialAnswer || turn.status === "done") && (
+                          <>
+                            <div className={styles.qaMetaRow}>
+                              {turn.mode === "offline" ? (
+                                <span className={styles.qaOfflineBadge}>
+                                  离线检索模式
+                                </span>
+                              ) : turn.modelLabel ? (
+                                <span className={styles.qaMetaBadge}>
+                                  {turn.modelLabel}
+                                </span>
+                              ) : null}
+                              {ttftText && (
+                                <span
+                                  className={styles.qaMetaBadge}
+                                  data-qa-ttft="true"
+                                >
+                                  {ttftText}
+                                </span>
+                              )}
+                            </div>
+                            <MarkdownView
+                              markdown={turn.answer}
+                              streaming={isStreaming}
+                              onJumpToPage={onJumpToPage}
+                            />
+                          </>
+                        )}
+
+                        {isStopped && (
+                          <div
+                            className={styles.qaStoppedBar}
+                            role="status"
+                            data-qa-stopped-bar="true"
+                          >
+                            <span>已停止生成（未写入问答历史）</span>
+                            <div className={styles.qaStoppedActions}>
+                              <button
+                                type="button"
+                                className={styles.qaRetryBtn}
+                                disabled={asking}
+                                onClick={() => {
+                                  removeDraftTurn(turn.id);
+                                  void submitQuestion(
+                                    turn.question,
+                                    turn.selectedText
+                                      ? {
+                                          text: turn.selectedText,
+                                          page: turn.selectedPage ?? 1,
+                                        }
+                                      : null,
+                                  );
+                                }}
+                              >
+                                重新提问
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.qaCancelBtn}
+                                onClick={() => removeDraftTurn(turn.id)}
+                              >
+                                移除草稿
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {isError && (
+                          <div className={styles.qaErrorRow} role="alert">
+                            <span>{turn.errorMessage ?? "追问失败，请重试"}</span>
+                            <button
+                              type="button"
+                              className={styles.qaRetryBtn}
+                              disabled={asking}
+                              onClick={() => {
+                                removeDraftTurn(turn.id);
+                                void submitQuestion(
+                                  turn.question,
+                                  turn.selectedText
+                                    ? {
+                                        text: turn.selectedText,
+                                        page: turn.selectedPage ?? 1,
+                                      }
+                                    : null,
+                                );
+                              }}
+                            >
+                              重试
+                            </button>
+                          </div>
+                        )}
+
+                        {turn.citations.length > 0 && !isConnecting && (
                           <div className={styles.citationList}>
                             {turn.citations.map((cite, idx) => (
                               <button
@@ -605,11 +985,23 @@ export function AiInspector({
                             ))}
                           </div>
                         )}
-                      </>
-                    )}
-                  </div>
-                ))}
-              </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {scrollPaused && turns.length > 0 && (
+              <button
+                type="button"
+                className={styles.qaScrollBottomBtn}
+                data-qa-scroll-bottom="true"
+                onClick={jumpToFeedBottom}
+              >
+                <ArrowDown size={13} aria-hidden="true" />
+                <span>{asking ? "正在生成 · 回到最新" : "回到最新回答"}</span>
+              </button>
             )}
           </div>
 
@@ -651,19 +1043,38 @@ export function AiInspector({
                 onChange={(e) =>
                   setDraft({ passage: selectedPassage, value: e.target.value })
                 }
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault();
+                    void submitQuestion();
+                  }
+                }}
               />
-              <button
-                type="submit"
-                aria-label="发送追问"
-                className="send"
-                disabled={asking || !question.trim()}
-              >
-                {asking ? (
-                  <LoaderCircle className="animate-spin" />
-                ) : (
+              {asking ? (
+                <button
+                  type="button"
+                  aria-label="停止生成"
+                  title="停止生成"
+                  className={styles.qaStopFab}
+                  data-qa-stop-btn="true"
+                  onClick={stopQuestion}
+                >
+                  <Square size={12} aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  aria-label="发送追问"
+                  className="send"
+                  disabled={!question.trim()}
+                >
                   <ArrowUp />
-                )}
-              </button>
+                </button>
+              )}
             </form>
           </div>
         </>

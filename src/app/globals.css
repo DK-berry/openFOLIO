@@ -876,22 +876,22 @@ nav {
 
 /* Background Patrol Card & Single-Venue Backfill Button */
 .patrol-card {
-  padding: 15px 18px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 8px;
 }
 .patrol-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
 }
 .patrol-lead {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
   flex: 1;
 }
@@ -899,8 +899,13 @@ nav {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 14px;
+  gap: 6px 8px;
+  font-size: 13.5px;
+}
+.patrol-summary-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .patrol-status-pill {
   display: inline-flex;
@@ -1074,8 +1079,8 @@ nav {
 .venue-filter-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 18px;
+  gap: 8px;
+  padding: 10px 14px;
 }
 
 .venue-filter-top {
@@ -1083,7 +1088,23 @@ nav {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 14px;
+  gap: 8px 12px;
+}
+
+.venue-filter-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.venue-coverage-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .venue-type-tabs {
@@ -1141,8 +1162,8 @@ nav {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding-top: 10px;
+  gap: 6px 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
 }
 
@@ -1454,7 +1475,7 @@ dialog::backdrop {
   font-weight: 500;
   min-width: 0;
 }
-.fields :is(input, select, textarea),
+.fields :is(input, textarea),
 .settings :is(textarea, input) {
   padding: 8px 11px;
   border-radius: 9px;
@@ -1553,8 +1574,8 @@ dialog::backdrop {
 @container (max-width: 760px) {
   .toolbar {
     flex-wrap: wrap;
-    padding: 6px 12px;
-    gap: 6px 8px;
+    padding: 5px 10px;
+    gap: 4px 6px;
   }
   .toolbar-slot {
     order: 3;

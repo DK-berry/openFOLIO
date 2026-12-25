@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  ArrowUpRight,
   CheckCircle2,
   CircleAlert,
   Download,
@@ -73,6 +74,11 @@ export function UpdateSheetModal() {
   const notesText = lang === "zh" ? zhTrim || enTrim : enTrim || zhTrim;
 
   const isBusyDownload = phase === "downloading" || phase === "verifying";
+  const isDirectFallback = info?.metadataSource === "direct_fallback";
+  const hasKnownTotal = Boolean(progress && progress.totalBytes > 0);
+  const safePercent = hasKnownTotal
+    ? Math.min(100, Math.max(0, progress!.percent))
+    : 0;
   const isUpToDate =
     phase === "up_to_date" ||
     Boolean(info && !info.available && info.current === info.latest);
@@ -163,6 +169,36 @@ export function UpdateSheetModal() {
             </div>
           )}
 
+          {isDirectFallback && phase !== "up_to_date" && (
+            <div
+              className={styles.fallbackCard}
+              role="status"
+              data-update-fallback-banner="true"
+            >
+              <div className={styles.fallbackHead}>
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>已通过官方直连通道核验版本</span>
+              </div>
+              <p className={styles.honestNote}>
+                {info?.fallbackReason === "rate_limited"
+                  ? "当前网络出口触发 GitHub API 匿名限流，已自动切换官方发布页直连校验；安装包下载后仍严格执行 SHA-256 完整性校验。"
+                  : "已通过官方发布页直连通道核验版本与摘要清单；安装包下载后仍严格执行 SHA-256 完整性校验。"}
+              </p>
+              {!notesText && info?.releaseUrl && (
+                <a
+                  href={info.releaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={styles.fallbackReleaseLink}
+                  data-update-release-link="true"
+                >
+                  前往 GitHub 官方发布页查看完整更新说明
+                  <ArrowUpRight size={13} aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          )}
+
           {notesText && phase !== "up_to_date" && (
             <section aria-label="更新亮点">
               <div className={styles.notesHead}>
@@ -209,24 +245,46 @@ export function UpdateSheetModal() {
                       ? `正在下载 ${downloadTargetName}`
                       : "正在下载安装包"}
                 </span>
-                <span className={styles.progressPct}>
-                  {phase === "verifying" ? "100%" : `${progress?.percent ?? 0}%`}
+                <span className={styles.progressPct} data-update-progress-pct="true">
+                  {phase === "verifying"
+                    ? "100%"
+                    : hasKnownTotal
+                      ? `${safePercent}%`
+                      : "下载中"}
                 </span>
               </div>
               <div className={styles.track}>
-                <div
-                  className={styles.fill}
-                  style={{
-                    width: `${phase === "verifying" ? 100 : (progress?.percent ?? 0)}%`,
-                  }}
-                />
+                {phase === "downloading" && !hasKnownTotal ? (
+                  <div
+                    className={`${styles.fill} ${styles.fillIndeterminate}`}
+                    data-update-indeterminate="true"
+                  />
+                ) : (
+                  <div
+                    className={styles.fill}
+                    style={{
+                      width: `${phase === "verifying" ? 100 : safePercent}%`,
+                    }}
+                  />
+                )}
               </div>
               {progress && phase === "downloading" && (
-                <div className={styles.metricsLine}>
-                  已下载 {formatBytes(progress.downloadedBytes)} /{" "}
-                  {formatBytes(progress.totalBytes)} ·{" "}
-                  {formatSpeed(progress.speedBps)}
-                  {progress.etaSec > 0 ? ` · ${formatEta(progress.etaSec)}` : ""}
+                <div className={styles.metricsLine} data-update-metrics="true">
+                  {hasKnownTotal ? (
+                    <>
+                      已下载 {formatBytes(progress.downloadedBytes)} /{" "}
+                      {formatBytes(progress.totalBytes)} ·{" "}
+                      {formatSpeed(progress.speedBps)}
+                      {progress.etaSec > 0
+                        ? ` · ${formatEta(progress.etaSec)}`
+                        : ""}
+                    </>
+                  ) : (
+                    <>
+                      已下载 {formatBytes(progress.downloadedBytes)} ·{" "}
+                      {formatSpeed(progress.speedBps)}
+                    </>
+                  )}
                 </div>
               )}
             </div>

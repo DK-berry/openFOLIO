@@ -23,6 +23,7 @@ import {
   stewardModelsResponse,
 } from "../steward/chat-contract";
 import { useToast } from "../ui/feedback";
+import { Select } from "../ui/select";
 import { useDesktop } from "./desktop";
 import {
   CHANNEL_META,
@@ -123,8 +124,9 @@ function RoleSlotCard({
 
       <label className={styles.field}>
         <span>选择通道</span>
-        <select
-          className={styles.select}
+        <Select
+          size="lg"
+          fullWidth
           aria-label={`${title}通道`}
           data-role-channel={tier}
           disabled={disabled}
@@ -178,14 +180,15 @@ function RoleSlotCard({
           <optgroup label="本机离线模型">
             <option value="ollama">{CHANNEL_META.ollama.label}</option>
           </optgroup>
-        </select>
+        </Select>
       </label>
 
       {!isOllama && availableModels.length > 0 ? (
         <label className={styles.field}>
           <span>选择模型</span>
-          <select
-            className={styles.select}
+          <Select
+            size="lg"
+            fullWidth
             aria-label={`${title}模型`}
             data-role-model={tier}
             disabled={disabled}
@@ -205,7 +208,7 @@ function RoleSlotCard({
                 {modelDisplayName(modelName)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       ) : showCustomModelInput ? (
         <label className={styles.field}>

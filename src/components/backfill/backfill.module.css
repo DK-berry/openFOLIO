@@ -127,23 +127,9 @@
 }
 
 .rangeSelect {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  min-width: 54px;
   font-variant-numeric: tabular-nums;
-  padding: 2px 3px;
-  cursor: pointer;
-  min-width: 44px;
-  text-align: center;
-}
-
-.rangeSelect:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-  border-radius: 4px;
+  font-weight: 600;
 }
 
 .rangeDash {
@@ -374,16 +360,8 @@
   gap: 6px;
 }
 
-.dirSelect {
-  height: 29px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 500;
-  width: clamp(110px, 15vw, 172px);
+.dirSelectWrap {
+  width: clamp(120px, 16vw, 184px);
 }
 
 .management {
@@ -460,9 +438,9 @@
   .selectGroup {
     flex-wrap: wrap;
   }
-  .dirSelect {
+  .dirSelectWrap {
     width: auto;
-    min-width: 126px;
+    min-width: 132px;
     max-width: 100%;
   }
 }

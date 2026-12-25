@@ -56,10 +56,10 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: var(--card-specular), var(--shadow-card);
-  padding: 12px 16px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .summaryRow {
@@ -139,7 +139,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
   min-width: 0;
 }

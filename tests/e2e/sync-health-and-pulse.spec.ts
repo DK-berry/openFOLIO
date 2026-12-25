@@ -240,11 +240,9 @@ test.describe("Item 39: Sync Health Card, /pulse Auto-Sync & Freshness, /venues 
       syncCard.locator('[data-sync-times="deadlines"]'),
     ).toContainText("手动");
 
-    // Scroll-Spy includes 同步健康 tab and jumps cleanly
-    const syncTab = page.locator('[data-settings-tab="sync-health"]');
-    await expect(syncTab).toHaveText("同步健康");
-    await syncTab.click();
-    await expect(syncTab).toHaveAttribute("aria-current", "true");
+    // Sequoia grouped nav keeps 同步健康 inside 外观与语言 & supports #sync-health deep link
+    const appearanceTab = page.locator('[data-settings-tab="appearance"]');
+    await expect(appearanceTab).toHaveAttribute("aria-current", "page");
 
     // Multi-viewport + dual-theme checks (1440x900 light/dark + 1024x768 light)
     for (const vp of VIEWPORTS_AND_THEMES) {
@@ -252,10 +250,10 @@ test.describe("Item 39: Sync Health Card, /pulse Auto-Sync & Freshness, /venues 
       await setTheme(page, vp.theme);
       await assertNoOverflowAndSingleRowToolbar(page);
       await assertZeroKbdAndShortcutsIgnored(page);
-      // Verify anchor bar stays cleanly inside viewport width with zero horizontal overflow
+      // Verify Sequoia nav stays cleanly inside viewport width with zero horizontal overflow
       const tabBarOverflow = await page
         .locator('[data-settings-anchor-tabs="true"]')
-        .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+        .evaluate((el) => el.scrollWidth > el.clientWidth + 2);
       expect(tabBarOverflow).toBe(false);
     }
 

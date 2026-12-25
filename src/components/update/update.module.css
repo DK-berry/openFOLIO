@@ -228,6 +228,62 @@
   background: var(--emerald);
 }
 
+.fillIndeterminate {
+  width: 38%;
+  animation: updateIndeterminate 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes updateIndeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fillIndeterminate {
+    width: 100%;
+    opacity: 0.72;
+    animation: none;
+  }
+}
+
+.fallbackCard {
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
+  background: color-mix(in srgb, var(--tint) 42%, var(--surface-subtle));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fallbackHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.fallbackReleaseLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--accent);
+}
+
+.fallbackReleaseLink:hover {
+  text-decoration: underline;
+}
+
 .metricsLine {
   font-size: 12px;
   color: var(--muted);

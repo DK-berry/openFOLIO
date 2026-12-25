@@ -521,10 +521,10 @@ export function PdfViewer({
         scroller.scrollLeft + x,
       ),
     );
-    const instant = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    navLockUntilRef.current = performance.now() + 950;
+    const instant =
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      Math.abs(top - scroller.scrollTop) > scroller.clientHeight * 1.5;
+    navLockUntilRef.current = performance.now() + (instant ? 180 : 950);
     scroller.scrollTo({ top, left, behavior: instant ? "instant" : "smooth" });
     positionRef.current = { page, offset: 0 };
     onCurrentPageChange(page);

@@ -16,7 +16,6 @@ import {
   ArrowUpRight,
   BookOpen,
   Check,
-  ChevronDown,
   Download,
   FileUp,
   Folder,
@@ -58,6 +57,7 @@ import { isDegenerateRadarCopy } from "@/shared/radar-copy";
 import { formatVenueWithYear } from "../triage/publication";
 import { Dialog, Empty, LoadError, Loading, useToast } from "../ui/feedback";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
+import { Select } from "../ui/select";
 import { ImportModal } from "./import-modal";
 import { RelatedDrawer } from "./related-drawer";
 import {
@@ -933,14 +933,13 @@ export function LibraryView() {
                 refresh={collectionsRes.mutate}
               />
 
-              <div
-                className={styles.selectWrap}
-                data-active={Boolean(directionFilter)}
-                data-filter-control="direction"
-              >
-                <select
+              <div data-filter-control="direction">
+                <Select
+                  size="md"
+                  active={Boolean(directionFilter)}
+                  wrapperClassName={styles.filterSelectWrap}
+                  selectClassName={styles.filterSelectInput}
                   aria-label="按类别筛选"
-                  className={styles.filterSelect}
                   value={directionFilter}
                   onChange={(event) => setDirectionFilter(event.target.value)}
                 >
@@ -950,22 +949,19 @@ export function LibraryView() {
                       {dir.name}（{directionCounts.get(dir.id) ?? 0}）
                     </option>
                   ))}
-                </select>
-                <ChevronDown
-                  size={13}
-                  aria-hidden="true"
-                  className={styles.selectChevron}
-                />
+                </Select>
               </div>
 
               <div
-                className={`${styles.selectWrap} ${styles.desktopOnlyFilter}`}
-                data-active={importanceFilter !== "all"}
+                className={styles.desktopOnlyFilter}
                 data-filter-control="importance"
               >
-                <select
+                <Select
+                  size="md"
+                  active={importanceFilter !== "all"}
+                  wrapperClassName={styles.filterSelectWrap}
+                  selectClassName={styles.filterSelectImportance}
                   aria-label="按星级筛选"
-                  className={styles.filterSelect}
                   value={importanceFilter}
                   onChange={(event) =>
                     setImportanceFilter(
@@ -981,22 +977,19 @@ export function LibraryView() {
                       {stars} {label}（{importanceCounts[value]}）
                     </option>
                   ))}
-                </select>
-                <ChevronDown
-                  size={13}
-                  aria-hidden="true"
-                  className={styles.selectChevron}
-                />
+                </Select>
               </div>
 
               <div
-                className={`${styles.selectWrap} ${styles.desktopOnlyFilter}`}
-                data-active={yearFilter !== "all"}
+                className={styles.desktopOnlyFilter}
                 data-filter-control="year"
               >
-                <select
+                <Select
+                  size="md"
+                  active={yearFilter !== "all"}
+                  wrapperClassName={styles.filterSelectWrap}
+                  selectClassName={styles.filterSelectYear}
                   aria-label="按年份筛选"
-                  className={styles.filterSelect}
                   value={yearFilter}
                   onChange={(event) => setYearFilter(event.target.value)}
                 >
@@ -1006,22 +999,19 @@ export function LibraryView() {
                       {year}（{count}）
                     </option>
                   ))}
-                </select>
-                <ChevronDown
-                  size={13}
-                  aria-hidden="true"
-                  className={styles.selectChevron}
-                />
+                </Select>
               </div>
 
               <div
-                className={`${styles.selectWrap} ${styles.desktopOnlyFilter}`}
-                data-active={pdfFilter !== "all"}
+                className={styles.desktopOnlyFilter}
                 data-filter-control="pdf"
               >
-                <select
+                <Select
+                  size="md"
+                  active={pdfFilter !== "all"}
+                  wrapperClassName={styles.filterSelectWrap}
+                  selectClassName={styles.filterSelectPdf}
                   aria-label="按 PDF 状态筛选"
-                  className={styles.filterSelect}
                   value={pdfFilter}
                   onChange={(event) =>
                     setPdfFilter(event.target.value as PdfFilterValue)
@@ -1032,12 +1022,7 @@ export function LibraryView() {
                       {label}
                     </option>
                   ))}
-                </select>
-                <ChevronDown
-                  size={13}
-                  aria-hidden="true"
-                  className={styles.selectChevron}
-                />
+                </Select>
               </div>
 
               <div
@@ -1076,7 +1061,10 @@ export function LibraryView() {
                         >
                           <label className={styles.moreFilterField}>
                             <span>星级</span>
-                            <select
+                            <Select
+                              size="md"
+                              fullWidth
+                              active={importanceFilter !== "all"}
                               aria-label="按星级筛选"
                               value={importanceFilter}
                               onChange={(event) =>
@@ -1097,11 +1085,14 @@ export function LibraryView() {
                                   </option>
                                 ),
                               )}
-                            </select>
+                            </Select>
                           </label>
                           <label className={styles.moreFilterField}>
                             <span>年份</span>
-                            <select
+                            <Select
+                              size="md"
+                              fullWidth
+                              active={yearFilter !== "all"}
                               aria-label="按年份筛选"
                               value={yearFilter}
                               onChange={(event) =>
@@ -1114,11 +1105,14 @@ export function LibraryView() {
                                   {year}（{count}）
                                 </option>
                               ))}
-                            </select>
+                            </Select>
                           </label>
                           <label className={styles.moreFilterField}>
                             <span>PDF 状态</span>
-                            <select
+                            <Select
+                              size="md"
+                              fullWidth
+                              active={pdfFilter !== "all"}
                               aria-label="按 PDF 状态筛选"
                               value={pdfFilter}
                               onChange={(event) =>
@@ -1132,7 +1126,7 @@ export function LibraryView() {
                                   {label}
                                 </option>
                               ))}
-                            </select>
+                            </Select>
                           </label>
                         </div>
                       )}
@@ -1142,29 +1136,25 @@ export function LibraryView() {
               </div>
 
               <div className={styles.sortGroup} data-filter-control="sort">
-                <div className={styles.sortSelectWrap}>
-                  <select
-                    aria-label="排序方式"
-                    className={styles.sortSelect}
-                    value={sortField}
-                    onChange={(event) =>
-                      handleSortFieldChange(
-                        event.target.value as PaperSortField,
-                      )
-                    }
-                  >
-                    {SORT_FIELD_OPTIONS.map(([value, label]) => (
-                      <option key={value} value={value}>
-                        按{label}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={13}
-                    aria-hidden="true"
-                    className={styles.selectChevron}
-                  />
-                </div>
+                <Select
+                  size="md"
+                  variant="inline"
+                  wrapperClassName={styles.sortSelectWrap}
+                  selectClassName={styles.sortSelect}
+                  aria-label="排序方式"
+                  value={sortField}
+                  onChange={(event) =>
+                    handleSortFieldChange(
+                      event.target.value as PaperSortField,
+                    )
+                  }
+                >
+                  {SORT_FIELD_OPTIONS.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      按{label}
+                    </option>
+                  ))}
+                </Select>
                 <button
                   type="button"
                   className={styles.sortDirBtn}
@@ -1495,32 +1485,27 @@ export function LibraryView() {
                           </div>
 
                           <div className={styles.colStatus} data-col="status">
-                            <div className={styles.tableSelectWrap}>
-                              <select
-                                aria-label={`更新「${entry.title}」阅读状态`}
-                                className={styles.tableStatusSelect}
-                                value={entry.readStatus}
-                                disabled={updating}
-                                onChange={(event) =>
-                                  void updatePapers({
-                                    paperIds: [entry.id],
-                                    readStatus: event.target
-                                      .value as Paper["readStatus"],
-                                  })
-                                }
-                              >
-                                {readStatuses.map(([value, label]) => (
-                                  <option key={value} value={value}>
-                                    {label}
-                                  </option>
-                                ))}
-                              </select>
-                              <ChevronDown
-                                size={12}
-                                aria-hidden="true"
-                                className={styles.tableSelectChevron}
-                              />
-                            </div>
+                            <Select
+                              size="sm"
+                              wrapperClassName={styles.tableSelectWrap}
+                              selectClassName={styles.tableStatusSelect}
+                              aria-label={`更新「${entry.title}」阅读状态`}
+                              value={entry.readStatus}
+                              disabled={updating}
+                              onChange={(event) =>
+                                void updatePapers({
+                                  paperIds: [entry.id],
+                                  readStatus: event.target
+                                    .value as Paper["readStatus"],
+                                })
+                              }
+                            >
+                              {readStatuses.map(([value, label]) => (
+                                <option key={value} value={value}>
+                                  {label}
+                                </option>
+                              ))}
+                            </Select>
                           </div>
 
                           <div className={styles.colPdf} data-col="pdf">
@@ -1945,32 +1930,25 @@ export function LibraryView() {
                         )}
 
                         <div className={styles.rightActions}>
-                          <div className={styles.cardSelectWrap}>
-                            <select
-                              aria-label={`更新「${entry.title}」阅读状态`}
-                              className={styles.statusSelect}
-                              value={entry.readStatus}
-                              disabled={updating}
-                              onChange={(event) =>
-                                void updatePapers({
-                                  paperIds: [entry.id],
-                                  readStatus: event.target
-                                    .value as Paper["readStatus"],
-                                })
-                              }
-                            >
-                              {readStatuses.map(([value, label]) => (
-                                <option key={value} value={value}>
-                                  {label}
-                                </option>
-                              ))}
-                            </select>
-                            <ChevronDown
-                              size={12}
-                              aria-hidden="true"
-                              className={styles.tableSelectChevron}
-                            />
-                          </div>
+                          <Select
+                            size="sm"
+                            aria-label={`更新「${entry.title}」阅读状态`}
+                            value={entry.readStatus}
+                            disabled={updating}
+                            onChange={(event) =>
+                              void updatePapers({
+                                paperIds: [entry.id],
+                                readStatus: event.target
+                                  .value as Paper["readStatus"],
+                              })
+                            }
+                          >
+                            {readStatuses.map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
+                          </Select>
                           <PaperActions
                             disabled={updating}
                             groups={collections}

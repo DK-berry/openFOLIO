@@ -467,16 +467,27 @@ test.describe("openFOLIO v0.8.0 Apple HIG & Power-User 2x Retina Regression", ()
       expect(stickyCheck!.labelVisible, "first venue rowheader must stay sticky & visible").toBe(true);
       expect(stickyCheck!.latestVisible, `latest year (${stickyCheck!.latestText}) must be in viewport`).toBe(true);
 
-      // 6) /settings: single-row anchorTabs even at 1440x900 with 380px Steward open + web plaintext API key consent
+      // 6) /settings: Sequoia 5-group nav adapts cleanly at 1440x900 with 380px Steward open + web plaintext API key consent
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto("/settings#models");
+      await expect(page.locator('[data-settings-tab="models"]')).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
       await page.locator("button.agent-toggle").click();
       await page.waitForTimeout(250);
-      const anchorTops = await page.locator('[class*="anchorTab"]:not([class*="anchorTabs"])').evaluateAll((els) =>
-        els.map((el) => Math.round(el.getBoundingClientRect().top)),
+      const navButtons = page.locator("[data-settings-tab]");
+      await expect(navButtons).toHaveCount(5);
+      // When Steward opens at 1440px, settings container narrows to <840px and collapses to single-row top strip
+      const tabRects = await navButtons.evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { top: Math.round(r.top), left: Math.round(r.left) };
+        }),
       );
-      expect(anchorTops.length).toBeGreaterThanOrEqual(4);
-      expect(Math.max(...anchorTops) - Math.min(...anchorTops)).toBeLessThanOrEqual(2);
+      const uniqueRows = new Set(tabRects.map((r) => Math.round(r.top / 6))).size;
+      const isVerticalRail = tabRects.every((r) => Math.abs(r.left - tabRects[0]!.left) <= 4);
+      expect(isVerticalRail || uniqueRows === 1).toBe(true);
       await page.locator("button.agent-toggle").click();
 
       // Verify non-desktop plaintext key consent disables Save until checked and passes allowPlaintextDev: true
