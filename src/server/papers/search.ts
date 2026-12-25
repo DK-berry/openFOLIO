@@ -331,6 +331,8 @@ function titleMatch(title: string, query: string) {
 }
 
 const bilingualTerms = [
+  ["生物医学","biomedicine"], ["气候建模","climate modeling"], ["宏观经济","macroeconomics"],
+  ["材料科学","materials science"], ["数理统计","mathematical statistics"], ["量子物理","quantum physics"],
   ["信息检索", "資訊檢索", "information retrieval"],
   ["机器学习", "機器學習", "machine learning"],
   ["可复现性", "可重现性", "reproducibility"],

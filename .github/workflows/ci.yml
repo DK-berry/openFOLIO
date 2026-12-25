@@ -25,7 +25,7 @@ jobs:
           node-version: '24.24.0'
       - run: npm ci && npm ci --prefix desktop
       - run: npm audit && npm audit --prefix desktop
-      - run: npm run typecheck && npm run lint && npm test
+      - run: npm run check:neutral && npm run typecheck && npm run lint && npm test
       - run: npm run typecheck --prefix desktop && npm run lint --prefix desktop
       - run: node --test desktop/test/release.test.mjs
       - run: npm run build --prefix desktop
@@ -37,6 +37,8 @@ jobs:
           cargo fmt --check
           cargo clippy --release --all-targets --locked -- -D warnings
           cargo test --release --locked
+          cargo clippy --features signed-updates --all-targets --locked -- -D warnings
+          cargo test --features signed-updates --locked
           cargo install cargo-audit --locked --version 0.23.0
           cargo audit
 

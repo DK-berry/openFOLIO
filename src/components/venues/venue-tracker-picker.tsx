@@ -46,8 +46,8 @@ export type RecommendProgress = {
 export type VenueRowFilter = "all" | "verified" | "unverified";
 
 export const TOPIC_EXAMPLES: ReadonlyArray<{ label: string; topic: string }> = [
-  { label: "人工智能教育", topic: "人工智能教育 / AI in Education" },
-  { label: "大模型与推理", topic: "大语言模型与智能体推理 / LLM Reasoning & Agents" },
+  { label: "气候建模", topic: "气候建模 / Climate modeling" },
+  { label: "宏观经济", topic: "宏观经济 / Macroeconomics" },
   { label: "医学影像 AI", topic: "人工智能医学影像分析 / Medical Imaging AI" },
   { label: "能源与双碳政策", topic: "能源转型与碳排放政策 / Energy Transition Policy" },
 ];

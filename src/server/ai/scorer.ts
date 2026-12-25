@@ -314,7 +314,7 @@ export async function scoreCandidates<
   profile: ResearchProfile | undefined,
   useLlm = true,
   budget?: { signal: AbortSignal; onScored?: (count: number) => void },
-  { enrich = false }: { enrich?: boolean } = {},
+  { enrich = false, balanced=false }: { enrich?: boolean;balanced?:boolean } = {},
 ) {
   const enabled = directions.filter((d) => d.enabled);
   const evaluate = (candidate: T) => {
@@ -323,7 +323,7 @@ export async function scoreCandidates<
     if (coarse) {
       return [{ candidate, coarse, score: heuristic(coarse) }];
     }
-    if (candidate.scholarIds?.length) {
+    if ((balanced&&!enabled.length) || candidate.scholarIds?.length) {
       return [
         {
           candidate,
@@ -371,6 +371,7 @@ export async function scoreCandidates<
 
     const requestBatch = async (batch: typeof survivors) => {
       const request = {
+        role:"scorer" as const,
         system,
         model,
         timeoutMs: budget

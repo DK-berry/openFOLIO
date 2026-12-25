@@ -139,7 +139,7 @@ export function DesktopSettings({
     }
   }
 
-  const versionText = data.app?.version ?? "0.6.0";
+  const versionText = data.app?.version ?? "0.7.0";
   const buildShort = (data.app?.build || "dev").slice(0, 7);
 
   return (

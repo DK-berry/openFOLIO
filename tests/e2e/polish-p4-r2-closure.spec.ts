@@ -40,42 +40,42 @@ test.beforeAll(() => {
       tx.insert(venues)
         .values([
           {
-            id: "p4-lak",
-            abbr: "LAK",
-            fullName: "Learning Analytics and Knowledge",
+            id: "p4-langx",
+            abbr: "LANGX",
+            fullName: "Language and Knowledge",
             kind: "conference",
             rankSystem: "other",
-            rankValue: "LAK 领域顶会",
+            rankValue: "LANGX 领域顶会",
             connectorType: "dblp",
             connectorConfig: {},
           },
           {
-            id: "p4-aied",
-            abbr: "AIED",
-            fullName: "Artificial Intelligence in Education",
+            id: "p4-clim",
+            abbr: "CLIM",
+            fullName: "AI for Climate Simulation",
             kind: "conference",
             rankSystem: "other",
-            rankValue: "AIED 领域顶会",
+            rankValue: "CLIM 领域顶会",
             connectorType: "dblp",
             connectorConfig: {},
           },
           {
-            id: "p4-edm",
-            abbr: "EDM",
-            fullName: "Educational Data Mining",
+            id: "p4-archive",
+            abbr: "ARCH",
+            fullName: "Open Archive",
             kind: "conference",
             rankSystem: "other",
-            rankValue: "EDM 领域顶会",
+            rankValue: "ARCH 领域顶会",
             connectorType: "dblp",
             connectorConfig: {},
           },
           {
             id: "p4-jla",
-            abbr: "JLA",
-            fullName: "Journal of Learning Analytics",
+            abbr: "JDS",
+            fullName: "Open Research Series 13",
             kind: "journal",
             rankSystem: "other",
-            rankValue: "JLA 领域顶刊",
+            rankValue: "JDS 领域顶刊",
             connectorType: "openalex",
             connectorConfig: {},
           },
@@ -85,20 +85,20 @@ test.beforeAll(() => {
 
       // Seed co-authored pairs matching the seeded scholar roster to form a dense connected graph
       const coauthorPairs: Array<[string, string, number]> = [
-        ["Dragan Gašević", "Rose Luckin", 4],
-        ["Dragan Gašević", "Ryan S. Baker", 4],
-        ["Dragan Gašević", "Kenneth R. Koedinger", 3],
-        ["Rose Luckin", "Ryan S. Baker", 2],
-        ["Ryan S. Baker", "Kenneth R. Koedinger", 5],
+        ["Dana Márquez", "Robin Gray", 4],
+        ["Dana Márquez", "Sam Rowan", 4],
+        ["Dana Márquez", "Robin Fields", 3],
+        ["Robin Gray", "Sam Rowan", 2],
+        ["Sam Rowan", "Robin Fields", 5],
         ["Qi Liu", "Enhong Chen", 12],
       ];
 
       // Seed 360 backfill papers (exceeding 340 representative overview cap)
       const venueCycle = [
-        { id: "p4-lak", tier: "LAK 领域顶会" },
-        { id: "p4-aied", tier: "AIED 领域顶会" },
-        { id: "p4-edm", tier: "EDM 领域顶会" },
-        { id: "p4-jla", tier: "JLA 领域顶刊" },
+        { id: "p4-langx", tier: "LANGX 领域顶会" },
+        { id: "p4-clim", tier: "CLIM 领域顶会" },
+        { id: "p4-archive", tier: "ARCH 领域顶会" },
+        { id: "p4-jla", tier: "JDS 领域顶刊" },
       ];
       const coauthorAuthors: string[][] = [];
       for (const [a, b, count] of coauthorPairs) {
@@ -113,13 +113,13 @@ test.beforeAll(() => {
         const authors =
           idx < coauthorAuthors.length
             ? coauthorAuthors[idx]!
-            : [idx % 10 === 0 ? "Dragan Gašević" : "Research Author"];
+            : [idx % 10 === 0 ? "Dana Márquez" : "Research Author"];
         return {
           id: `p4-bf-${String(idx).padStart(4, "0")}`,
           title:
             idx === 0
               ? "Deep Information Retrieval Foundations for Classroom Modeling"
-              : `Adaptive Learning Analytics Benchmark Study ${idx}`,
+              : `Adaptive Data Analytics Benchmark Study ${idx}`,
           authors,
           externalUrl: `https://example.org/p4-bf-${idx}`,
           venueId: v.id,
@@ -158,15 +158,15 @@ test.beforeAll(() => {
           .run();
       }
 
-      // Seed 1 latest triage item with duplicate prefix venueTier ("JLA 领域顶刊")
+      // Seed 1 latest triage item with duplicate prefix venueTier ("JDS 领域顶刊")
       tx.insert(radarItems)
         .values({
           id: "p4-triage-jla",
-          title: "Longitudinal Self-Regulated Learning Analytics in Higher Education",
-          authors: ["Dragan Gašević", "Rose Luckin"],
+          title: "Longitudinal Self-Regulated Data Analytics in Higher Climate",
+          authors: ["Dana Márquez", "Robin Gray"],
           externalUrl: "https://example.org/p4-triage-jla",
           venueId: "p4-jla",
-          venueTier: "JLA 领域顶刊",
+          venueTier: "JDS 领域顶刊",
           uniqueKey: "title:p4-triage-jla",
           publishedAt: "2026-03-10",
           abstract:
@@ -202,13 +202,13 @@ test.beforeAll(() => {
           title: "Counterfactual Ranking Analysis for Adaptive Search Systems",
           authors: ["Qi Liu", "Enhong Chen"],
           abstract:
-            "A deterministic graph analysis model validated across four classroom datasets.",
+            "A deterministic graph analysis model validated across four field study datasets.",
           publishedAt: "2025-05-01",
           externalUrl: "https://example.org/p4-lib-paper",
           doi: "10.1145/3636555.3636999",
           readStatus: "unread",
           importance: 3,
-          metadata: { venueTier: "LAK 领域顶会" },
+          metadata: { venueTier: "LANGX 领域顶会" },
         })
         .onConflictDoNothing()
         .run();
@@ -396,26 +396,26 @@ test("verifies all 4 P4-R2 closure fixes in production build with 0 errors and 0
   await page.goto("/scholars");
   const venueTable = page.getByRole("table", { name: "刊会发文排行" });
   await expect(venueTable).toBeVisible();
-  await expect(venueTable).toContainText("LAK");
-  await expect(venueTable).toContainText("AIED");
+  await expect(venueTable).toContainText("LANGX");
+  await expect(venueTable).toContainText("CLIM");
   await expect(venueTable).toContainText("领域顶会");
   await expect(venueTable).toContainText("领域顶刊");
   const venueTableText = await venueTable.innerText();
-  expect(venueTableText).not.toContain("LAK 领域顶会");
-  expect(venueTableText).not.toContain("AIED 领域顶会");
-  expect(venueTableText).not.toContain("EDM 领域顶会");
-  expect(venueTableText).not.toContain("JLA 领域顶刊");
+  expect(venueTableText).not.toContain("LANGX 领域顶会");
+  expect(venueTableText).not.toContain("CLIM 领域顶会");
+  expect(venueTableText).not.toContain("ARCH 领域顶会");
+  expect(venueTableText).not.toContain("JDS 领域顶刊");
   expect(await page.locator("kbd").count()).toBe(0);
 
   await page.goto("/triage");
   const storyCard = page.locator('[data-story-card="true"]').first();
   await expect(storyCard).toBeVisible();
-  await expect(storyCard).toContainText("JLA · 2026");
+  await expect(storyCard).toContainText("JDS · 2026");
   await expect(storyCard).toContainText("领域顶刊");
   const storyHeaderText = await storyCard
     .locator('[data-venue-bar="true"]')
     .innerText();
-  expect(storyHeaderText).not.toContain("JLA 领域顶刊");
+  expect(storyHeaderText).not.toContain("JDS 领域顶刊");
   expect(await page.locator("kbd").count()).toBe(0);
 
   expect(consoleErrors).toEqual([]);

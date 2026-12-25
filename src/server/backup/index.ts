@@ -420,6 +420,7 @@ export async function getBackupStatus() {
   return {
     config,
     candidates,
+    candidateDetails:candidates.map(path=>({path,provider:/onedrive/i.test(path)?"OneDrive":/google.?drive/i.test(path)?"Google Drive":/icloud|CloudDocs/i.test(path)?"iCloud":"local"})),
     desktop: Boolean(globalThis.openfolio),
     encrypted: Boolean((globalThis.openfolio?.keys.backup ?? process.env.FOLIO_BACKUP_KEY)?.trim()),
     available: Boolean(checked),

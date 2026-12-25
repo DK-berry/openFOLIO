@@ -1,5 +1,6 @@
 "use client";
 
+import {minYear,maxYear} from "@/shared/backfill-range";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import useSWR, { useSWRConfig } from "swr";
@@ -441,7 +442,7 @@ export function EvolutionTimeline({
   const milestoneColumn = useMemo(
     () =>
       axisMode.kind === "multi_year"
-        ? (columnStats.find((s) => s.key === 2015) ?? null)
+        ? (columnStats.find((s) => s.key === minYear) ?? null)
         : null,
     [axisMode.kind, columnStats],
   );
@@ -517,7 +518,7 @@ export function EvolutionTimeline({
       <Empty
         icon={<Archive size={38} className="accent" />}
         title="十年演进图谱暂无文献数据"
-        description="点击「启动 2015–2026 深度补档」拉取白名单刊会核心文献后，即可在此按发表年份与引用影响力全景探索研究脉络。"
+        description="启动深度补档后，可按发表年份与引用影响力探索研究脉络。"
       >
         <button
           type="button"
@@ -526,7 +527,7 @@ export function EvolutionTimeline({
           onClick={onTriggerBackfill}
         >
           <Archive size={16} />
-          启动 2015–2026 深度补档
+          启动 {minYear}–{maxYear()} 深度补档
         </button>
       </Empty>
     );
@@ -630,7 +631,7 @@ export function EvolutionTimeline({
             aria-label={
               axisMode.kind === "single_year"
                 ? `${axisMode.year} 年论文月度分布图`
-                : "2015–2026 十年演进图谱"
+                : minYear+"–"+maxYear()+" 研究演进图谱"
             }
             data-timeline-svg="true"
             onClick={(e) => {
@@ -639,9 +640,9 @@ export function EvolutionTimeline({
               }
             }}
           >
-            {/* 2015 timeline Milestone Backdrop Band & Line */}
+            {/* First timeline Milestone Backdrop Band & Line */}
             {milestoneColumn && (
-              <g data-timeline-milestone-guide="2015">
+              <g data-timeline-milestone-guide={minYear}>
                 <rect
                   x={milestoneColumn.x - 18}
                   y={TIMELINE_PAD_TOP}
@@ -720,7 +721,7 @@ export function EvolutionTimeline({
 
               return (
                 <g key={`col-${stat.key}`} data-timeline-xtick={tickAttr}>
-                  {!(axisMode.kind === "multi_year" && stat.key === 2015) && (
+                  {!(axisMode.kind === "multi_year" && stat.key === minYear) && (
                     <line
                       x1={stat.x}
                       y1={TIMELINE_PAD_TOP}
@@ -800,7 +801,7 @@ export function EvolutionTimeline({
                       canFilterYear
                         ? styles.axisTickInteractive
                         : axisMode.kind === "multi_year" &&
-                            (stat.key === 2015 || stat.key === 2026)
+                            (stat.key === minYear || stat.key === maxYear())
                           ? styles.axisTickStrong
                           : styles.axisTick
                     }
@@ -912,9 +913,9 @@ export function EvolutionTimeline({
               );
             })}
 
-            {/* 2015 timeline Milestone Pill rendered in dedicated top track above scatter dots (0px overlap) */}
+            {/* First timeline Milestone Pill rendered in dedicated top track above scatter dots (0px overlap) */}
             {milestoneColumn && (
-              <g data-timeline-milestone="2015">
+              <g data-timeline-milestone={minYear}>
                 <rect
                   x={milestoneColumn.x - 18}
                   y={TIMELINE_PAD_TOP}
@@ -939,7 +940,7 @@ export function EvolutionTimeline({
                     textAnchor="middle"
                     className={styles.milestoneLabel}
                   >
-                    2015 补档起点
+                    {minYear} 补档起点
                   </text>
                 </g>
               </g>

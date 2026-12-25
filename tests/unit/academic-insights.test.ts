@@ -26,11 +26,11 @@ function venue(id: string, type: "conference" | "journal" = "conference") {
     .insert(venues)
     .values({
       id,
-      abbr: id.toUpperCase(),
+      abbr: id==="archive"?"ARCH":id==="jla"?"JDS":id.toUpperCase(),
       fullName:
-        id === "edm"
-          ? "Educational Data Mining"
-          : "Journal of Learning Analytics",
+        id === "archive"
+          ? "Open Archive"
+          : "Open Research Series 13",
       kind: type,
       rankSystem: "ccf",
       rankValue: "A",
@@ -47,7 +47,7 @@ function item(id: string, data: Partial<typeof radarItems.$inferInsert> = {}) {
       id,
       title: id,
       uniqueKey: `title:${id}`,
-      venueId: "edm",
+      venueId: "archive",
       externalUrl: "https://example.org",
       publishedAt: "2024-06-01",
       ...data,
@@ -74,7 +74,7 @@ function entry(
 }
 
 it("counts a work once across streams and excludes dismissed records", () => {
-  venue("edm");
+  venue("archive");
   for (const id of ["valid", "wrong-source"]) {
     item(id, {
       triageStatus: id === "valid" ? "new" : "dismissed",
@@ -86,17 +86,17 @@ it("counts a work once across streams and excludes dismissed records", () => {
   const result = getInsights(repo);
   expect(result.summary.paperCount).toBe(1);
   expect(result.venues[0]).toMatchObject({
-    abbr: "EDM",
+    abbr: "ARCH",
     totalCount: 1,
     recent3Count: 1,
     byYear: { "2025": 1 },
     papers: [{ id: "valid", year: 2025 }],
   });
-  expect(result.venueYearMatrix.rows[0]?.counts[10]).toBe(1);
+  expect(result.venueYearMatrix.rows[0]?.counts[25]).toBe(1);
 });
 
 it("uses entry years and direction assignments, including older radar and standalone saved works", () => {
-  venue("edm");
+  venue("archive");
   venue("jla", "journal");
   repo.db
     .insert(directions)
@@ -118,7 +118,7 @@ it("uses entry years and direction assignments, including older radar and standa
     directionIds: ["writing"],
   });
   item("dismissed", { triageStatus: "dismissed" });
-  item("out-of-range", { publishedAt: "2014-01-01" });
+  item("out-of-range", { publishedAt: "1999-01-01" });
   item("unclassified", { venueId: null });
   for (const id of ["old", "dismissed", "standalone"]) {
     repo.db
@@ -147,7 +147,7 @@ it("uses entry years and direction assignments, including older radar and standa
     getInsights(repo, { yearRange: "pre2024", venueType: "conference" })
       .venues[0],
   ).toMatchObject({
-    abbr: "EDM",
+    abbr: "ARCH",
     totalCount: 1,
     byYear: { "2023": 1 },
     recent3Count: 0,
@@ -163,7 +163,7 @@ it("uses entry years and direction assignments, including older radar and standa
       yearRange: "2026",
     }).venues[0],
   ).toMatchObject({
-    abbr: "JLA",
+    abbr: "JDS",
     totalCount: 1,
     byYear: { "2026": 1 },
     byDirection: [
@@ -172,11 +172,11 @@ it("uses entry years and direction assignments, including older radar and standa
     ],
   });
   expect(
-    getInsights(repo, { directionId: "writing", q: "educational" }).summary
+    getInsights(repo, { directionId: "writing", q: "unrelated" }).summary
       .paperCount,
   ).toBe(0);
   expect(
-    getInsights(repo, { q: "Journal of Learning" }).summary.paperCount,
+    getInsights(repo, { q: "Open Research Series 13" }).summary.paperCount,
   ).toBe(2);
 });
 
@@ -196,7 +196,7 @@ function author(
 }
 
 it("reconciles case, accents and OpenAlex aliases and returns exact author-by-venue counts", () => {
-  venue("edm");
+  venue("archive");
   venue("jla", "journal");
   repo.db
     .insert(scholars)
@@ -215,11 +215,11 @@ it("reconciles case, accents and OpenAlex aliases and returns exact author-by-ve
       },
     ])
     .run();
-  item("2019-edm", {
+  item("2019-archive", {
     publishedAt: "2019-07-12",
     authors: ["  JOSE  RIVERA ", "Lina Park"],
   });
-  item("2024-edm", {
+  item("2024-archive", {
     authors: ["Lina Park", "Pepe Rivera", "José Rivera"],
     authorProfiles: [
       author("Lina Park", "A303", "Design Institute"),
@@ -244,16 +244,16 @@ it("reconciles case, accents and OpenAlex aliases and returns exact author-by-ve
     byYear: { "2019": 1, "2024": 1, "2026": 1 },
     byVenue: [
       {
-        venueId: "edm",
-        venueAbbr: "EDM",
-        venueName: "Educational Data Mining",
+        venueId: "archive",
+        venueAbbr: "ARCH",
+        venueName: "Open Archive",
         venueType: "conference",
         count: 2,
       },
       {
         venueId: "jla",
-        venueAbbr: "JLA",
-        venueName: "Journal of Learning Analytics",
+        venueAbbr: "JDS",
+        venueName: "Open Research Series 13",
         venueType: "journal",
         count: 1,
       },
@@ -285,7 +285,7 @@ it("reconciles case, accents and OpenAlex aliases and returns exact author-by-ve
 });
 
 it("keeps explicitly identified namesakes distinct", () => {
-  venue("edm");
+  venue("archive");
   item("coauthors", {
     authors: ["Lee Kim", "Lee Kim"],
     authorProfiles: [author("Lee Kim", "A501"), author("Lee Kim", "A502")],
@@ -307,7 +307,7 @@ it("keeps explicitly identified namesakes distinct", () => {
 });
 
 it("serves a 12,922-work warm snapshot under 20 ms and invalidates in-place edits", () => {
-  venue("edm");
+  venue("archive");
   repo.db.transaction(() => {
     for (let i = 0; i < 12_922; i++) {
       item(`work-${i}`, {

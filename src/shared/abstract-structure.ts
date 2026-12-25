@@ -217,7 +217,7 @@ function parseStructuredSections(cleaned: string): AbstractSection[] | null {
   const explicitSections = buildSectionsFromMatches(cleaned, explicitMatches);
   if (explicitSections) return explicitSections;
 
-  // Pass 2: Colon-less academic headers (Wiley / JCAL / Elsevier style:
+  // Pass 2: Colon-less academic headers (Wiley / JCM / Elsevier style:
   // "Background The integration... Objectives This meta-analysis... Methods Web of Science... Results ... Conclusions ...")
   const colonlessRegex = new RegExp(
     `(?:^|[\\n]|(?<=[.!?])\\s+)(${HEADER_PATTERN_SOURCE})(?:\\s*[:：—–-])?[ \\t]+(?=[A-Z0-9"“'(])`,

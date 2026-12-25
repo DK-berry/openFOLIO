@@ -36,24 +36,24 @@ describe("Scholar graph focused layout, isolated tray & anchor zoom", () => {
     {
       id: "s1",
       openAlexId: "A1001",
-      displayName: "Dragan Gašević",
-      group: "ai_edu",
+      displayName: "Dana Márquez",
+      group: "primary",
       followedAt: "2026-12-01T00:00:00.000Z",
       citedByCount: 45000,
     },
     {
       id: "s2",
       openAlexId: "A1002",
-      displayName: "Ryan S. Baker",
-      group: "ai_edu",
+      displayName: "Sam Rowan",
+      group: "primary",
       followedAt: "2026-12-01T00:00:00.000Z",
       citedByCount: 38000,
     },
     {
       id: "s3",
       openAlexId: "A1003",
-      displayName: "Kenneth R. Koedinger",
-      group: "ai_edu",
+      displayName: "Robin Fields",
+      group: "primary",
       followedAt: "2026-12-01T00:00:00.000Z",
       citedByCount: 52000,
     },
@@ -61,7 +61,7 @@ describe("Scholar graph focused layout, isolated tray & anchor zoom", () => {
       id: `iso-${idx}`,
       openAlexId: `A200${idx}`,
       displayName: `Isolated Scholar ${idx}`,
-      group: idx % 2 === 0 ? "ai_edu" : "general_ai",
+      group: idx % 2 === 0 ? "primary" : "general_ai",
       followedAt: idx === 0 ? "2026-12-02T00:00:00.000Z" : null,
       citedByCount: 1000 + idx * 100,
     })),
@@ -142,7 +142,7 @@ describe("Evolution timeline multi-year and single-year layout", () => {
     const multi = resolveTimelineAxisMode("all", [2015, 2026]);
     expect(multi.kind).toBe("multi_year");
     if (multi.kind === "multi_year") {
-      expect(multi.years[0]).toBe(2015);
+      expect(multi.years[0]).toBe(2000);
       expect(multi.years[multi.years.length - 1]).toBe(2026);
     }
   });
@@ -163,7 +163,7 @@ describe("Evolution timeline multi-year and single-year layout", () => {
       axisMode: resolveTimelineAxisMode("all"),
       isFollowed: () => false,
     });
-    expect(multiLayout.columnStep).toBeGreaterThanOrEqual(80);
+    expect(multiLayout.columnStep).toBeCloseTo((1040-58-38)/(new Date().getFullYear()-2000));
     expect(multiLayout.plottedNodes).toHaveLength(3);
   });
 

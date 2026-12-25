@@ -1,3 +1,5 @@
+import {sources as adapters} from "../connectors/source-capabilities";
+import {contextProfile} from "@/server/ai/research-context";
 import { sql } from "drizzle-orm";
 import { scoreCandidates } from "../ai/scorer";
 import {
@@ -320,9 +322,9 @@ async function publications(
   const until = year ? year + "-12-31" : shanghaiDay(now);
   const verified = (r: Candidate) =>
     (hasVerifiedVenueScope(r, v.abbr) ||
-      (v.abbr === "EDM" &&
+      (v.abbr === adapters.archiveKey &&
         r.rawSource === "crossref" &&
-        r.venueAbbr === "EDM")) &&
+        r.venueAbbr === adapters.archiveKey)) &&
     (year
       ? (r.year ?? Number(r.publishedAt?.slice(0, 4))) === year
       : !!r.publishedAt &&
@@ -386,7 +388,7 @@ async function publications(
         return sweep(page, "openalex");
       },
     });
-  if (year || (issns.length && v.abbr !== "JEDM"))
+  if (year || (issns.length && v.abbr !== adapters.journalKey))
     sources.push({
       name: "Crossref",
       run: async (signal) => {
@@ -448,7 +450,7 @@ function identities(row: {
 // unseen matches and leave the window open until they are exhausted.
 function shortlist(repo: Repository, t: Target) {
   const directions = repo.listDirections().filter((d) => d.enabled);
-  const profile = repo.profile();
+  const profile = contextProfile(repo);
   const best: Awaited<ReturnType<typeof scoreCandidates<Candidate>>>["items"] =
     [];
   let known: Set<string> | undefined;

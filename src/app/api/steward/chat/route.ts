@@ -1,3 +1,7 @@
+import { chatHistoryV7, chatTurnV7 } from "@/shared/steward-v7";
+import { startRun } from "@/server/ai/orchestrator";
+import { modelEndpointRef } from "@/shared/model-routing";
+import { z } from "zod";
 import { id } from "@/shared";
 import {
   chatHistory,
@@ -13,6 +17,9 @@ import { body, failure, respond, parse } from "@/server/http";
 export const runtime = "nodejs";
 
 const turnInput = chatInput.extend({
+  version: z.literal(7).optional(),
+  channel: modelEndpointRef.shape.channel.optional(),
+  effort: modelEndpointRef.shape.effort,
   conversationId: id.optional(),
   focusedPaperId: id.optional(),
 });
@@ -27,6 +34,38 @@ function conversation(request: Request) {
 }
 
 export function GET(request: Request) {
+  if (
+    new URL(request.url).searchParams.get("version") === "7" ||
+    request.headers.get("x-folio-events") === "v7"
+  ) {
+    return respond(chatHistoryV7, (repo) => {
+      const scope = conversation(request);
+      const history = createSteward(repo, scope).history();
+      const completed = repo.client
+        .prepare(`SELECT r.id AS runId,r.turn_id AS turnId,t.result_json AS result
+        FROM steward_runs r JOIN steward_turns t USING(conversation_id,turn_id)
+        WHERE r.conversation_id=? AND r.state IN ('done','failed','cancelled') AND t.result_json IS NOT NULL
+        ORDER BY r.rowid DESC LIMIT 100`)
+        .all(scope.conversationId ?? "local") as {
+        runId: string;
+        turnId: string;
+        result: string;
+      }[];
+      const turns = completed.reverse().flatMap(({ runId, turnId, result }) => {
+        const turn = chatTurnV7.safeParse(JSON.parse(result)).data;
+        return turn
+          ? [{ runId, turnId, turn: { ...turn, toolCalls: [], uiActions: [] } }]
+          : [];
+      });
+      return {
+        ...history,
+        turns,
+        messages: history.messages
+          .filter((m) => m.role === "user" || m.role === "assistant")
+          .map((m) => ({ ...m, toolName: null, toolInput: null, toolResult: null })),
+      };
+    });
+  }
   return respond(chatHistory, (repo) =>
     createSteward(repo, conversation(request)).history(),
   );
@@ -35,10 +74,7 @@ export function GET(request: Request) {
 function streamingResponse(
   request: Request,
   mediaType: "text/event-stream" | "application/x-ndjson",
-  turn: (
-    signal: AbortSignal,
-    emit: (event: ChatEvent) => void,
-  ) => Promise<ChatTurn>,
+  turn: (signal: AbortSignal, emit: (event: ChatEvent) => void) => Promise<ChatTurn>,
 ) {
   const encoder = new TextEncoder();
   const disconnect = new AbortController();
@@ -70,9 +106,7 @@ function streamingResponse(
         emit({
           type: "error",
           reason:
-            error instanceof StewardTurnConflict
-              ? error.message
-              : "本地数据暂时不可用",
+            error instanceof StewardTurnConflict ? error.message : "本地数据暂时不可用",
         });
       } finally {
         if (!cancelled) controller.close();
@@ -103,6 +137,9 @@ export async function POST(request: Request) {
   let conflict: Response | undefined;
   const json = await respond(chatTurn.nullable(), async (repo) => {
     const {
+      version,
+      channel,
+      effort,
       message,
       conversationId,
       focusedPaperId,
@@ -130,14 +167,17 @@ export async function POST(request: Request) {
         }
       : paperContext;
     const steward = createSteward(repo, { conversationId });
-    const options = { paperContext: focused, provider, model, turnId };
+    const options = { paperContext: focused, provider, model, turnId, channel, effort };
+    if (version === 7 || request.headers.get("x-folio-events") === "v7") {
+      liveResponse = startRun(repo, request, message, conversationId, options);
+      return null;
+    }
     const sse = accept?.includes("text/event-stream");
     if (sse || stream || accept?.includes("application/x-ndjson")) {
       liveResponse = streamingResponse(
         request,
         sse ? "text/event-stream" : "application/x-ndjson",
-        (signal, onEvent) =>
-          steward.turn(message, { ...options, signal, onEvent }),
+        (signal, onEvent) => steward.turn(message, { ...options, signal, onEvent }),
       );
       return null;
     }

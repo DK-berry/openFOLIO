@@ -72,13 +72,13 @@ function requestedUrl(call: unknown[]): URL {
 
 const openAlexWork = {
   id: "https://openalex.org/W100",
-  display_name: "Causal Learning Analytics",
+  display_name: "Causal Data Analytics",
   doi: "https://doi.org/10.1234/ABC",
   publication_date: "2024-05-17",
   publication_year: 2024,
   cited_by_count: 42,
   abstract_inverted_index: {
-    Learning: [0],
+    Data: [0],
     analytics: [1],
     improves: [2],
     "causal,": [3],
@@ -147,9 +147,9 @@ describe("openalex connector", () => {
     expect(candidates).toHaveLength(2);
     expect(candidates[0]).toMatchObject({
       uniqueKey: "doi:10.1234/abc",
-      title: "Causal Learning Analytics",
+      title: "Causal Data Analytics",
       authors: ["Sample Author One", "Sample Author Two", "Third Author"],
-      abstract: "Learning analytics improves causal, inference.",
+      abstract: "Data analytics improves causal, inference.",
       publishedAt: "2024-05-17",
       year: 2024,
       doi: "10.1234/abc",
@@ -279,7 +279,7 @@ describe("openreview connector", () => {
             pdate: Date.UTC(2025, 9, 2),
             cdate: Date.UTC(2025, 8, 20),
             content: {
-              title: { value: "Disentangling Learner Ability" },
+              title: { value: "Disentangling Operator Ability" },
               authors: { value: ["A. Author", "B. Author"] },
               abstract: {
                 value: "We study causal\n   inference under AI support.",
@@ -309,7 +309,7 @@ describe("openreview connector", () => {
     expect(candidates).toHaveLength(1);
     expect(candidates[0]).toMatchObject({
       uniqueKey: "doi:10.5555/iclr.2026",
-      title: "Disentangling Learner Ability",
+      title: "Disentangling Operator Ability",
       authors: ["A. Author", "B. Author"],
       abstract: "We study causal inference under AI support.",
       doi: "10.5555/iclr.2026",
@@ -361,7 +361,7 @@ describe("arxiv connector", () => {
           <published>2024-01-15T18:00:00Z</published>
           <title>
             Causal &amp; Disentangled
-            Learners
+            Operators
           </title>
           <summary>
             First line
@@ -401,7 +401,7 @@ describe("arxiv connector", () => {
     expect(candidates).toHaveLength(1);
     expect(candidates[0]).toMatchObject({
       uniqueKey: "arxiv:2401.12345",
-      title: "Causal & Disentangled Learners",
+      title: "Causal & Disentangled Operators",
       abstract: "First line second line <evidence>.",
       authors: ["Ada Lovelace", "Alan Turing"],
       arxivId: "2401.12345",
@@ -421,11 +421,11 @@ describe("arxiv connector", () => {
       <summary>Summary.</summary></entry></feed>`;
     const fetchMock = mockFetch(() => textResponse(feed, 200, "application/xml"));
     const validated = await connector.validate({
-      query: 'all:"education"',
+      query: 'all:"climate"',
     });
     expect(validated).toMatchObject({ ok: true, sampleCount: 1 });
     const sent = requestedUrl(fetchMock.mock.calls[0]!);
-    expect(sent.searchParams.get("search_query")).toContain('all:"education"');
+    expect(sent.searchParams.get("search_query")).toContain('all:"climate"');
     expect(
       (
         await connector.validate({
@@ -444,7 +444,7 @@ describe("hf papers connector", () => {
         publishedAt: "2025-02-17T00:00:00.000Z",
         paper: {
           id: "2502.12345",
-          title: "Agentic Learner Models",
+          title: "Agentic Operator Models",
           authors: [{ name: "Grace Hopper" }, { name: "Alan Kay" }],
           summary: "We build an\n  agentic evaluator.",
           publishedAt: "2025-02-17T00:00:00.000Z",
@@ -472,7 +472,7 @@ describe("hf papers connector", () => {
     expect(candidates[0]).toMatchObject({
       uniqueKey: "arxiv:2502.12345",
       arxivId: "2502.12345",
-      title: "Agentic Learner Models",
+      title: "Agentic Operator Models",
       authors: ["Grace Hopper", "Alan Kay"],
       abstract: "We build an agentic evaluator.",
       publishedAt: "2025-02-17",
@@ -517,7 +517,7 @@ describe("dblp connector", () => {
     const anubisHtml = `<!doctype html><html><head><title>Making sure you're not a bot!</title></head><body><h1>Anubis</h1><p>bot verification challenge</p></body></html>`;
     mockFetch(() => textResponse(anubisHtml, 202, "text/html"));
     const connector = getConnector("dblp");
-    const validation = await connector.validate({ venueKey: "conf/aied" });
+    const validation = await connector.validate({ venueKey: "conf/clim" });
     expect(validation.ok).toBe(false);
     expect(validation.message).toMatch(/Anubis/i);
     expect(validation.message).toMatch(/202/);
@@ -526,7 +526,7 @@ describe("dblp connector", () => {
 
     mockFetch(() => textResponse(anubisHtml, 202, "text/html"));
     try {
-      await connector.fetchCandidates({ config: { venueKey: "conf/aied" } });
+      await connector.fetchCandidates({ config: { venueKey: "conf/clim" } });
       expect.unreachable("DBLP Anubis response must throw");
     } catch (error) {
       expect(error).toBeInstanceOf(DblpBlockedError);
@@ -536,7 +536,7 @@ describe("dblp connector", () => {
       expect(blocked.diagnostic).toMatchObject({
         connector: "dblp",
         code: "DBLP_ANUBIS_CHALLENGE",
-        venueKey: "conf/aied",
+        venueKey: "conf/clim",
         httpStatus: 202,
         retryable: true,
       });
@@ -548,7 +548,7 @@ describe("dblp connector", () => {
     mockFetch(() => new Promise<Response>(() => {}));
     const started = Date.now();
     const validation = await getConnector("dblp").validate({
-      venueKey: "conf/aied",
+      venueKey: "conf/clim",
       timeoutMs: 100,
     });
     expect(Date.now() - started).toBeLessThan(1500);
@@ -567,9 +567,9 @@ describe("dblp connector", () => {
                 author: [{ text: "Alice Zhang" }, { text: "Bob Li" }],
               },
               year: "2024",
-              venue: "AIED",
+              venue: "CLIM",
               ee: "https://doi.org/10.1007/978-3-031-00001-1",
-              key: "conf/aied/Zhang2024",
+              key: "conf/clim/Zhang2024",
             },
           },
         },
@@ -578,7 +578,7 @@ describe("dblp connector", () => {
     const fetchMock = mockFetch(() => jsonResponse(payload));
     const connector = getConnector("dblp");
     const candidates = await connector.fetchCandidates({
-      config: { venueKey: "conf/aied" },
+      config: { venueKey: "conf/clim" },
       year: 2024,
       limit: 3,
     });
@@ -586,7 +586,7 @@ describe("dblp connector", () => {
     expect(`${sent.origin}${sent.pathname}`).toBe(
       "https://dblp.org/search/publ/api",
     );
-    expect(sent.searchParams.get("q")).toContain("streamid:conf/aied:");
+    expect(sent.searchParams.get("q")).toContain("streamid:conf/clim:");
     expect(sent.searchParams.get("q")).toContain("year:2024:");
     expect(sent.searchParams.get("h")).toBe("3");
     expect(candidates).toHaveLength(1);
@@ -601,7 +601,7 @@ describe("dblp connector", () => {
       rawSource: "dblp",
     });
 
-    const validation = await connector.validate({ venueKey: "conf/aied" });
+    const validation = await connector.validate({ venueKey: "conf/clim" });
     expect(validation).toMatchObject({ ok: true, sampleCount: 1 });
     expect((await connector.validate({ venueKey: "not-a-key" })).ok).toBe(false);
   });
@@ -743,18 +743,18 @@ describe("dedupe utilities", () => {
     expect(computeUniqueKey(undefined, "2401.12345", "Ignored")).toBe(
       "arxiv:2401.12345",
     );
-    const first = computeUniqueKey({ title: "  Learner,  Ability: A Study! " });
-    const second = computeUniqueKey({ title: "learner ability a study" });
+    const first = computeUniqueKey({ title: "  Operator,  Ability: A Study! " });
+    const second = computeUniqueKey({ title: "operator ability a study" });
     expect(first).toBe(second);
     expect(first).toMatch(/^title:[0-9a-f]{40}$/);
-    expect(normalizeTitle("  Learner,\n Ability! ")).toBe("learner ability");
+    expect(normalizeTitle("  Operator,\n Ability! ")).toBe("operator ability");
     expect(() => computeUniqueKey({ title: "   " })).toThrow();
   });
 
   it("merges duplicates deterministically while preserving the richest metadata", () => {
     const base = {
       uniqueKey: "doi:10.1000/abc",
-      title: "Learner Ability",
+      title: "Operator Ability",
       externalUrl: "https://example.org/paper",
       doi: "10.1000/abc",
     };
@@ -793,7 +793,7 @@ describe("dedupe utilities", () => {
     expect(merged).toHaveLength(2);
     expect(merged[0]).toMatchObject({
       uniqueKey: "doi:10.1000/abc",
-      title: "Learner Ability",
+      title: "Operator Ability",
       authors: ["A", "B"],
       abstract: "Longer abstract",
       oaPdfUrl: "https://example.org/paper.pdf",
@@ -846,7 +846,7 @@ describe("connector registry", () => {
       ["hf_papers", { endpoint: "https://example.org/api/daily_papers" }],
       ["hf_papers", { endpoint: "https://huggingface.co/api/daily_papers", limit: 0 }],
       ["dblp", {}],
-      ["dblp", { venueKey: "aied" }],
+      ["dblp", { venueKey: "clim" }],
       ["custom_url", {}],
       ["custom_url", { url: "javascript:alert(1)" }],
     ];

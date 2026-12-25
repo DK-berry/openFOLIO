@@ -60,8 +60,8 @@ it("uses one keyed request for 15 sources and immediately stops on daily quota",
 });
 
 const journal = {
-  abbr: "C&E",
-  fullName: "Computers & Education",
+  abbr: "M&D",
+  fullName: "Open Research Series 8",
   rankValue: "Q1",
 };
 function article(day: string, container = journal.fullName) {
@@ -112,7 +112,7 @@ it("keeps Crossref provenance and rejects off-venue and preprint hits", async ()
       },
     }),
   );
-  const rows = await fetchCrossrefJournalWorks("0360-1315", journal, options);
+  const rows = await fetchCrossrefJournalWorks("0360-0300", journal, options);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
     venueTier: "Q1",
@@ -168,7 +168,7 @@ it.each(["latest", "backfill", "empty"] as const)(
       stream: mode === "latest" ? "latest" : "backfill",
       useLlm: false,
     });
-    expect(calls.some((url) => url.includes("journals/0360-1315/works"))).toBe(
+    expect(calls.some((url) => url.includes("journals/0360-0300/works"))).toBe(
       true,
     );
     expect(result.inserted).toBe(1);
@@ -216,7 +216,7 @@ function paper(n: number) {
       title: "Information retrieval " + n,
       authors: ["Jane Doe"],
       publishedAt: "2020-01-01",
-      abstract: "We measured AUC on Corpus-B. Sample size was 120 students.",
+      abstract: "We measured AUC on Corpus-B. Sample size was 120 participants.",
       externalUrl: "https://doi.org/10.5555/" + n,
     }),
   );
@@ -229,7 +229,7 @@ it("extracts custom values for all targets, preserves manual cells, and validate
   expect(extracted.status).toBe(200);
   expect(
     (await extracted.json()).customValues[paperId]["样本量与被试"],
-  ).toContain("120 students");
+  ).toContain("120 participants");
   expect(
     (
       await patch(request({ customValues: { Dataset: "Revised" } }), {
@@ -350,11 +350,11 @@ it("returns offline neighbors, then caches only DOI references and verified citi
   expect(mock).toHaveBeenCalledTimes(count);
 });
 
-it("recovers an empty ITS slice with exact proceedings aliases and preserves year-only dates", async () => {
+it("recovers an empty BOOKX slice with exact proceedings aliases and preserves year-only dates", async () => {
   const venue = repo.addVenue(
     venueInput.parse({
-      abbr: "ITS",
-      fullName: "International Conference on Intelligent Tutoring Systems",
+      abbr: "BOOKX",
+      fullName: "Open Research Series 3",
       kind: "conference",
       connectorType: "openalex",
       connectorConfig: { sourceId: "S8" },
@@ -374,11 +374,11 @@ it("recovers an empty ITS slice with exact proceedings aliases and preserves yea
     return Response.json({
       message: {
         items: [
-          article("2022", "Intelligent Tutoring Systems"),
+          article("2022", "Integrated Trial Systems"),
           {
             ...article(
               "2022",
-              "International Journal of Intelligent Tutoring Systems",
+              "International Journal of Integrated Trial Systems",
             ),
             DOI: "10.5555/offvenue",
           },
@@ -389,11 +389,11 @@ it("recovers an empty ITS slice with exact proceedings aliases and preserves yea
   const result = await runInline(repo, {
     stream: "backfill",
     venueIds: [venue.id],
-    yearTo: 2025,
+    yearFrom:2000,yearTo: 2025,
     useLlm: false,
   });
   expect(requests[0]?.searchParams.get("filter")).toContain(
-    "from-pub-date:2015-01-01",
+    "from-pub-date:2000-01-01",
   );
   expect(result.inserted).toBe(1);
   expect(repo.listRadar()[0]).toMatchObject({

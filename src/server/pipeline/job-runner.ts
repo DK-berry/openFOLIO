@@ -1,11 +1,7 @@
+import { minYear } from "@/shared/backfill-range";
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
-import {
-  jobProgress,
-  type Job,
-  type JobProgress,
-  type JobTicket,
-} from "@/shared";
+import { jobProgress, type Job, type JobProgress, type JobTicket } from "@/shared";
 import { shanghaiDay, type Repository } from "../db";
 import { jobs, scholars } from "../db/schema";
 import { radarHooks } from "../connectors/registry";
@@ -81,8 +77,7 @@ export function evaluateRadarJobFailure(
       };
     }
     if (
-      (p.totalVenues >= 3 &&
-        p.failedVenues.length >= Math.ceil(p.totalVenues * 0.5)) ||
+      (p.totalVenues >= 3 && p.failedVenues.length >= Math.ceil(p.totalVenues * 0.5)) ||
       p.failedVenues.length === p.totalVenues
     ) {
       return {
@@ -121,10 +116,11 @@ function prepare(repo: Repository, request: Input, manual = false): Payload {
     venueIds: sortIds(request.venueIds),
     directionIds: sortIds(request.directionIds),
     since: request.since?.slice(0, 10),
+    missingOnly: request.missingOnly,
     year: request.year,
     mode: request.mode,
-    yearFrom: request.yearFrom,
-    yearTo: request.yearTo,
+    yearFrom: request.fromYear ?? request.yearFrom,
+    yearTo: request.toYear ?? request.yearTo,
     limit: request.limit,
     useLlm: request.useLlm,
     years: sortIds(request.years),
@@ -132,14 +128,15 @@ function prepare(repo: Repository, request: Input, manual = false): Payload {
     limitPerSlice: request.limitPerSlice ?? request.maxPerSlice,
     maxPerSlice: request.maxPerSlice,
   };
-  if (stream === "backfill" && !manual && !request.year) {
+  if (stream === "backfill" && !manual) {
     input.limitPerSlice ??= input.limit ?? 50;
     if (
+      !request.year &&
       request.years === undefined &&
-      request.yearFrom === undefined &&
-      request.yearTo === undefined
+      input.yearFrom === undefined &&
+      input.yearTo === undefined
     ) {
-      input.yearFrom = 2015;
+      input.yearFrom = minYear;
       input.yearTo = Number(asOf.slice(0, 4));
     }
     input.includeClassics ??= !input.venueIds?.length;
@@ -157,18 +154,14 @@ function prepare(repo: Repository, request: Input, manual = false): Payload {
   ];
   const venues = repo
     .listVenues()
-    .filter(
-      (v) => v.enabled && (!input.venueIds || input.venueIds.includes(v.id)),
-    )
+    .filter((v) => v.enabled && (!input.venueIds || input.venueIds.includes(v.id)))
     .sort(
-      (a, b) =>
-        priority.indexOf(a.connectorType) - priority.indexOf(b.connectorType),
+      (a, b) => priority.indexOf(a.connectorType) - priority.indexOf(b.connectorType),
     );
   const directions = repo
     .listDirections()
     .filter(
-      (d) =>
-        d.enabled && (!input.directionIds || input.directionIds.includes(d.id)),
+      (d) => d.enabled && (!input.directionIds || input.directionIds.includes(d.id)),
     );
   const followed =
     stream === "latest" &&
@@ -263,17 +256,19 @@ function enqueue(
       .select({ id: jobs.id, status: jobs.status })
       .from(jobs)
       .where(
-        and(
-          owned,
-          pending,
-          sql`json_extract(${jobs.payload},'$.key')=${payload.key}`,
-        ),
+        and(owned, pending, sql`json_extract(${jobs.payload},'$.key')=${payload.key}`),
       )
       .get();
-    if (!existing)
+    if (!existing) {
       tx.insert(jobs)
         .values({ id: payload.progress.jobId, kind: "fetch", payload })
         .run();
+      payload.plan.slices?.forEach((slice, seq) => {
+        tx.run(
+          sql`INSERT INTO backfill_slices(job_id,seq,venue_id,direction_id,year,provider,updated_at) VALUES(${payload.progress.jobId},${seq},${slice.venueIds?.[0] ?? null},${slice.directionId ?? null},${slice.yearFrom ?? slice.year ?? null},'auto',${now()})`,
+        );
+      });
+    }
     return {
       jobId: existing?.id ?? payload.progress.jobId,
       status: existing?.status ?? "pending",
@@ -289,11 +284,7 @@ export function enqueueRadarSync(
   request: QueueInput = {},
   trigger: Payload["trigger"] = "manual",
 ) {
-  return enqueue(
-    repo,
-    syncInput.omit({ candidates: true }).parse(request),
-    trigger,
-  );
+  return enqueue(repo, syncInput.omit({ candidates: true }).parse(request), trigger);
 }
 export function enqueueBackfill(repo: Repository, request: BackfillInput = {}) {
   return {
@@ -303,11 +294,7 @@ export function enqueueBackfill(repo: Repository, request: BackfillInput = {}) {
 }
 
 export function projectJob(row: Job): JobProgress | undefined {
-  if (
-    row.kind !== "fetch" ||
-    row.payload.v !== 3 ||
-    row.payload.scope !== "radar"
-  )
+  if (row.kind !== "fetch" || row.payload.v !== 3 || row.payload.scope !== "radar")
     return;
   const parsed = jobProgress.safeParse(row.payload.progress);
   if (!parsed.success) return;
@@ -387,8 +374,7 @@ export function cancelJob(repo: Repository, id: string) {
     },
     { behavior: "immediate" },
   );
-  if (result?.lastError === "已取消")
-    pumps.get(repo)?.controllers.get(id)?.abort();
+  if (result?.lastError === "已取消") pumps.get(repo)?.controllers.get(id)?.abort();
   return result;
 }
 
@@ -398,6 +384,7 @@ function claim(repo: Repository, stream: Stream) {
     byStream(stream),
     pending,
     lte(jobs.runAt, now()),
+    sql`NOT EXISTS(SELECT 1 FROM import_job_holds h WHERE h.job_id=${jobs.id} AND h.reviewed_at IS NULL)`,
   );
   if (!repo.db.select({ id: jobs.id }).from(jobs).where(eligible).get()) return;
   return repo.db.transaction(
@@ -410,9 +397,7 @@ function claim(repo: Repository, stream: Stream) {
         .all();
       if (
         rows.some(
-          (r) =>
-            r.status === "running" &&
-            String(r.payload.leaseUntil ?? "") > now(),
+          (r) => r.status === "running" && String(r.payload.leaseUntil ?? "") > now(),
         )
       )
         return;
@@ -468,8 +453,7 @@ function summary(data: Payload) {
     keptMedium: stats.keptMedium,
     keptLow: stats.keptLow,
     failedVenues: p.failedVenues,
-    scoringMode:
-      stats.scoring.llmScored > 0 ? ("llm" as const) : ("rules" as const),
+    scoringMode: stats.scoring.llmScored > 0 ? ("llm" as const) : ("rules" as const),
   };
 }
 function audit(data: Payload, manual: boolean) {
@@ -510,9 +494,7 @@ async function execute(
       eq(jobs.id, row.id),
       eq(jobs.status, "running"),
       eq(jobs.attempts, row.attempts),
-      inline
-        ? undefined
-        : sql`json_extract(${jobs.payload},'$.leaseUntil')>${now()}`,
+      inline ? undefined : sql`json_extract(${jobs.payload},'$.leaseUntil')>${now()}`,
     );
   function persist(tx: Transaction, final = false) {
     signal.throwIfAborted();
@@ -560,6 +542,28 @@ async function execute(
         (tx) => {
           signal.throwIfAborted();
           work(tx);
+          if (data.plan.slices && !inline) {
+            const { jobId } = p,
+              { index } = ctx.checkpoint;
+            const pageKey = JSON.stringify(ctx.checkpoint);
+            const seen = p.scanned - (data.committed?.progress.scanned ?? 0);
+            const added =
+              p.inserted +
+              p.updated -
+              (data.committed?.progress.inserted ?? 0) -
+              (data.committed?.progress.updated ?? 0);
+            const provider =
+              next.journal || ctx.checkpoint.journal ? "crossref" : "auto";
+            tx.run(
+              sql`INSERT OR IGNORE INTO backfill_slices(job_id,seq) VALUES(${jobId},${index})`,
+            );
+            tx.run(
+              sql`INSERT INTO backfill_page_receipts VALUES(${jobId},${index},${provider},${pageKey},${seen})`,
+            );
+            tx.run(
+              sql`UPDATE backfill_slices SET provider=${provider},page_no=page_no+1, cursor=${JSON.stringify(next)}, remaining=${next.remaining ?? null},scanned=scanned+${seen},matched=matched+${added},updated_at=${now()},status=${next.index > index ? "processed" : "running"} WHERE job_id=${jobId} AND seq=${index}`,
+            );
+          }
           ctx.checkpoint = data.checkpoint = next;
           data.committed = structuredClone({ progress: p, stats: data.stats });
           // The guarded update fences every page write, including its cursor.

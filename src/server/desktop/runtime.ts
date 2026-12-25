@@ -1,3 +1,4 @@
+import { modelRoutingConfig, type ModelEndpointRef } from "@/shared/model-routing";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -13,6 +14,11 @@ declare global {
         };
         persist: (id: string, key: BoundKey | null) => Promise<void>;
         connector: string;
+        native?: (
+          op: string,
+          args?: Record<string, unknown>,
+          progress?: (data: unknown) => void,
+        ) => Promise<unknown>;
       };
 }
 export const accounts = ["agy", "codex", "gemini", "claude"] as const;
@@ -26,12 +32,38 @@ export type Account = (typeof accounts)[number];
 function file(name: string) {
   return join(/*turbopackIgnore: true*/ process.env.FOLIO_DATA_DIR!, name);
 }
+export function desktopRouting() {
+  if (!globalThis.openfolio) return;
+  try {
+    return modelRoutingConfig.parse(
+      JSON.parse(readFileSync(file("desktop.json"), "utf8")),
+    );
+  } catch {
+    return;
+  }
+}
+export function selectionFor(ref: ModelEndpointRef): Selection {
+  return selection.parse({
+    mode: ref.channel.endsWith("_api") ? "api" : ref.channel,
+    model: ref.model,
+    effort: ref.effort,
+  });
+}
+export function hasLegacyDesktopSelection() {
+  if (!globalThis.openfolio) return false;
+  try {
+    const data = JSON.parse(readFileSync(file("desktop.json"), "utf8"));
+    return data?.mode !== undefined && selection.safeParse(data).success;
+  } catch {
+    return false;
+  }
+}
 export function selected(): Selection {
+  const routing = desktopRouting();
+  if (routing) return selectionFor(routing.deep);
   if (globalThis.openfolio) {
     try {
-      return selection.parse(
-        JSON.parse(readFileSync(file("desktop.json"), "utf8")),
-      );
+      return selection.parse(JSON.parse(readFileSync(file("desktop.json"), "utf8")));
     } catch {}
   }
   return selection.parse({ mode: "api" });
@@ -52,13 +84,13 @@ export function proxyState() {
     override,
   };
 }
-export function desktopModel() {
-  if(!globalThis.openfolio)return;
-  const choice = selected();
+export function desktopModel(choice = selected()) {
+  if (!globalThis.openfolio && choice.mode !== "ollama") return;
   if (choice.mode === "api") return;
   const ollama = choice.mode === "ollama";
   const model = choice.model || (ollama ? "llama3.2" : choice.mode);
   return {
+    selection: choice,
     provider:
       choice.mode === "agy" || choice.mode === "gemini"
         ? ("gemini" as const)

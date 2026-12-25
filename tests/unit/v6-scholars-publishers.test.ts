@@ -109,7 +109,7 @@ afterEach(() => {
 });
 
 it("applies 0004 once to fresh and populated 0003 databases without losing records", () => {
-  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(6);
+  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(9);
   expect(repo.db.all(sql`select * from daily_serendipity`)).toEqual([]);
   const file = join(directory, "upgrade.db");
   const client = new Database(file);
@@ -128,7 +128,7 @@ it("applies 0004 once to fresh and populated 0003 databases without losing recor
     try {
       expect(
         upgraded.db.all(sql`select * from __drizzle_migrations`),
-      ).toHaveLength(6);
+      ).toHaveLength(9);
       expect(
         upgraded.db.get(
           sql`select headline_zh, commentary_zh,news_kind,conference_tag from news_items`,

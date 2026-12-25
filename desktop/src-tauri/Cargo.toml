@@ -1,6 +1,6 @@
 [package]
 name = "openfolio"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 license = "MIT"
 authors = ["openFOLIO Team"]
@@ -9,12 +9,21 @@ description = "openFOLIO Desktop"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+signed-updates = ["dep:tauri-plugin-updater"]
+
 [dependencies]
+semver = "1"
+sha2 = "0.11"
+tauri-plugin-updater = { version = "2.14.1", optional = true }
 tauri = { version = "2", features = [] }
 serde_json = "1"
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
 getrandom = "0.4"
-reqwest = { version = "0.12", default-features = false, features = ["blocking"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls", "system-proxy"] }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 
 [profile.release]
 strip = true

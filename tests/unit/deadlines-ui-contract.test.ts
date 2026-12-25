@@ -80,7 +80,7 @@ describe("deadlines UI contract against real listDeadlines output", () => {
     expect(kddNext?.beijingDate).toBe("2027-01-19");
   });
 
-  it("formats CCF 7th edition & EdTech rank badges accurately from real data", () => {
+  it("formats CCF 7th edition & Other rank badges accurately from real data", () => {
     seedTestWorkspace(repo);
     const { items } = DeadlineListSchema.parse(
       listDeadlines(repo, { scope: "all" }, NOW),
@@ -88,7 +88,7 @@ describe("deadlines UI contract against real listDeadlines output", () => {
 
     const iclr = items.find((i) => i.id === "iclr-2027")!;
     const ijcai = items.find((i) => i.id === "ijcai-2027")!;
-    const aied = items.find((i) => i.id === "aied-2027")!;
+    const clim = {...ijcai,ccfNote:null,ccfRank:"N" as const,domainCore:true};
 
     expect(formatRankBadge(iclr)).toEqual({
       label: "CCF A",
@@ -100,10 +100,10 @@ describe("deadlines UI contract against real listDeadlines output", () => {
       tone: "ccf-b",
       title: "CCF 第七版（2026-03）",
     });
-    expect(formatRankBadge(aied)).toEqual({
-      label: "教育核心",
-      tone: "edtech",
-      title: "教育技术领域核心会议",
+    expect(formatRankBadge(clim)).toEqual({
+      label: "优先来源",
+      tone: "priority",
+      title: "用户优先来源",
     });
   });
 
@@ -168,20 +168,20 @@ describe("deadlines UI contract against real listDeadlines output", () => {
     );
     expect(awaitingOnly.map((i) => i.id)).toEqual(["iclr-2027"]);
 
-    // Filter by EdTech rank returns education core conferences
-    const edtechOnly = filterDeadlines(
-      sorted,
+    // Only explicit priorities qualify.
+    const priorityOnly = filterDeadlines(
+      [...sorted,{...sorted[0],domainCore:true}],
       {
         scope: "all",
         stage: "all",
-        rank: "edtech",
+        rank: "priority",
         category: "all",
         query: "",
       },
       NOW,
     );
-    expect(edtechOnly.length).toBeGreaterThan(0);
-    expect(edtechOnly.every((i) => i.domainCore)).toBe(true);
+    expect(priorityOnly.length).toBeGreaterThan(0);
+    expect(priorityOnly.every((i) => i.domainCore)).toBe(true);
 
     // Summary stats stay consistent across tracked vs all scopes
     const summaryAll = summarizeDeadlines(items, "all", NOW);

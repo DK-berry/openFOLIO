@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 it("migrates an empty database and a populated 0002 copy, preserving explicit direction clears", () => {
-  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(6);
+  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(9);
   const folder = mkdtempSync(join(tmpdir(), "folio-v5-"));
   try {
     const source = join(process.cwd(), "src/server/db/migrations");
@@ -88,7 +88,7 @@ it("migrates an empty database and a populated 0002 copy, preserving explicit di
 });
 
 const aclPage = `<strong><a class=align-middle href=/2025.acl-long.0/>Proceedings</a></strong>
-  <strong><a class=align-middle href=/2025.acl-long.1/><span class=acl-fixed-case>I</span>nformation Retrieval &amp; Education</a></strong><br>
+  <strong><a class=align-middle href=/2025.acl-long.1/><span class=acl-fixed-case>I</span>nformation Retrieval &amp; Climate</a></strong><br>
   <a href=/people/fixture-two/>Fixture Author Two</a> | <a href="/people/fixture-one/">Fixture Author One</a>
   <div class="card-body p-3 small acl-markup-paragraphs"><p>We analyze query relevance.</p></div>
   <strong><a href="/2025.workshop-long.3/">Object tracking</a></strong>`;
@@ -101,7 +101,7 @@ const icmlPage = `<div class="paper">
 it("reads official event and volume markup without mixing workshops or metadata", () => {
   expect(parseAclAnthology(aclPage, "ACL", 2025)).toMatchObject([
     {
-      title: "Information Retrieval & Education",
+      title: "Information Retrieval & Climate",
       authors: ["Fixture Author Two", "Fixture Author One"],
       abstract: "We analyze query relevance.",
       externalUrl: "https://aclanthology.org/2025.acl-long.1/",
@@ -138,8 +138,8 @@ const oaWork = (sourceId: string, title: string, number: number) => ({
 it("walks OpenAlex cursors for exactly one source, rejecting leaked sources", async () => {
   const venue = repo.addVenue(
     venueInput.parse({
-      abbr: "EDM",
-      fullName: "Educational Data Mining",
+      abbr: "ARCH",
+      fullName: "Open Archive",
       kind: "conference",
       connectorType: "openalex",
       connectorConfig: { sourceId: "S123" },
@@ -162,7 +162,7 @@ it("walks OpenAlex cursors for exactly one source, rejecting leaked sources", as
             ],
             meta: { next_cursor: "page2" },
           }
-        : { results: [oaWork("S123", "Learning analytics", 3)] },
+        : { results: [oaWork("S123", "Data analytics", 3)] },
     );
   });
   const page = await fetchOpenAlexVenueSweep(venue, {
@@ -173,7 +173,7 @@ it("walks OpenAlex cursors for exactly one source, rejecting leaked sources", as
   expect(page.scanned).toBe(3);
   expect(page.candidates.map((c) => c.title)).toEqual([
     "Information retrieval",
-    "Learning analytics",
+    "Data analytics",
   ]);
 });
 

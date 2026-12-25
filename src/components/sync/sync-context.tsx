@@ -12,12 +12,7 @@ import {
 } from "react";
 import { useSWRConfig } from "swr";
 import { z } from "zod";
-import {
-  apiError,
-  jobProgress,
-  jobTicket,
-  type JobProgress,
-} from "@/shared";
+import { apiError, jobProgress, jobTicket, type JobProgress } from "@/shared";
 import { useToast } from "../ui/feedback";
 
 const SESSION_JOB_KEY = "folio:active-sync-job-id";
@@ -26,7 +21,12 @@ const LATEST_STALL_MS = 40_000;
 const MAX_CONSECUTIVE_ERRORS = 3;
 const AUTO_DISMISS_MS = 6000;
 
+import { minYear, maxYear } from "@/shared/backfill-range";
 export type BackfillStartOptions = {
+  year?: number;
+  fromYear?: number;
+  toYear?: number;
+  missingOnly?: boolean;
   mode?: "exhaustive_venue_sweep" | "direction_slices" | "single_venue";
   yearFrom?: number;
   yearTo?: number;
@@ -263,8 +263,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
           const parsed = activeJobsSchema.safeParse(json);
           if (parsed.success && parsed.data.length > 0) {
             const preferred =
-              parsed.data.find((j) => isRunningStatus(j.status)) ??
-              parsed.data[0];
+              parsed.data.find((j) => isRunningStatus(j.status)) ?? parsed.data[0];
             if (preferred && !cancelled) {
               attachJob(preferred);
               return;
@@ -401,10 +400,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       const json: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const err = apiError.safeParse(json);
-        toast(
-          err.success ? err.data.error.message : "启动巡检失败，请稍后重试",
-          true,
-        );
+        toast(err.success ? err.data.error.message : "启动巡检失败，请稍后重试", true);
         return false;
       }
       const ticket = jobTicket.parse(json);
@@ -435,7 +431,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ yearFrom: 2015, yearTo: 2026 }),
+            body: JSON.stringify({ yearFrom: minYear, yearTo: maxYear() }),
           },
         );
         const json: unknown = await response.json().catch(() => null);
@@ -451,8 +447,8 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
         attachJob(makeInitialProgress(ticket.jobId, ticket.stream));
         toast(
           venueAbbr
-            ? `已启动「${venueAbbr}」2015–2026 补档`
-            : "已启动本刊 2015–2026 补档",
+            ? `已启动「${venueAbbr}」${minYear}–${maxYear()} 补档`
+            : `已启动本刊 ${minYear}–${maxYear()} 补档`,
         );
         return true;
       } catch {

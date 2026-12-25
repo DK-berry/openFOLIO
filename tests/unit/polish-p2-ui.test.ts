@@ -246,12 +246,12 @@ describe("PR-P2 UI Core Polish Unit Guards", () => {
         repo.db
           .insert(venues)
           .values({
-            id: "v-aied",
-            abbr: "AIED",
-            fullName: "Artificial Intelligence in Education",
+            id: "v-clim",
+            abbr: "CLIM",
+            fullName: "AI for Climate Simulation",
             kind: "conference",
             rankSystem: "other",
-            rankValue: "AIED 领域顶会",
+            rankValue: "CLIM 领域顶会",
             connectorType: "dblp",
             connectorConfig: {},
           })
@@ -271,8 +271,8 @@ describe("PR-P2 UI Core Polish Unit Guards", () => {
           title: `Information Retrieval Study ${idx}`,
           authors: [idx === 0 ? "Qi Liu" : "Research Author"],
           externalUrl: `https://example.org/small-${idx}`,
-          venueId: "v-aied",
-          venueTier: "AIED 领域顶会",
+          venueId: "v-clim",
+          venueTier: "CLIM 领域顶会",
           uniqueKey: `title:small-${idx}`,
           publishedAt: String(2015 + (idx % 12)),
           citationCount: idx * 25,
@@ -328,8 +328,8 @@ describe("PR-P2 UI Core Polish Unit Guards", () => {
           title: `Adaptive Assessment Benchmark ${idx}`,
           authors: ["Benchmark Author"],
           externalUrl: `https://example.org/large-${idx}`,
-          venueId: "v-aied",
-          venueTier: "AIED 领域顶会",
+          venueId: "v-clim",
+          venueTier: "CLIM 领域顶会",
           uniqueKey: `title:large-${idx}`,
           publishedAt: String(2015 + (idx % 12)),
           citationCount: idx % 120,
@@ -385,7 +385,7 @@ describe("PR-P2 UI Core Polish Unit Guards", () => {
           parsedFull.nodes?.find((node) => node.item.id === "small-000"),
         ).toMatchObject({
           hasFollowedAuthor: true,
-          item: { venueAbbr: "AIED", triageStatus: "saved" },
+          item: { venueAbbr: "CLIM", triageStatus: "saved" },
         });
       } finally {
         repo.close();

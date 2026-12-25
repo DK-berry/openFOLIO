@@ -1,3 +1,5 @@
+import type {Selection} from "../desktop/runtime";
+import type {ModelEndpointRef} from "@/shared/model-routing";
 import { selected } from "../desktop/runtime";
 import { complete } from "../desktop/accounts";
 import { stewardRefreshPayload } from "@/shared/steward-navigation";
@@ -119,7 +121,7 @@ const v3Tools = [
   definition(
     "start_backfill",
     "将指定年份或经典论文的历史回填加入队列。",
-    backfillInput.pick({ years: true, includeClassics: true }),
+    backfillInput.pick({year:true,fromYear:true,toYear:true,yearFrom:true,yearTo:true,missingOnly:true, years: true, includeClassics: true }),
   ),
 ];
 const deepSearchArgs = z.strictObject({
@@ -132,7 +134,7 @@ const compareArgs = z
     directionId: id.optional(),
   })
   .refine((args) => Boolean(args.paperIds) !== Boolean(args.directionId));
-const venueArgs = z.strictObject({ venue: label });
+const venueArgs=backfillInput.pick({year:true,fromYear:true,toYear:true,yearFrom:true,yearTo:true,missingOnly:true,years:true}).extend({venue:label});
 const noArgs = z.strictObject({});
 const researchTools = [
   definition(
@@ -194,7 +196,7 @@ const toolLabels: Record<string, string> = {
   get_academic_pulse: "学术早报",
   start_backfill: "历史回填",
 };
-const stewardToolDefinitions = [
+export const stewardToolDefinitions = [
   ...harnessDefinitions,
   ...researchTools,
   ...deleteDefinitions.map(([name, schema]) =>
@@ -352,13 +354,13 @@ type Database = Repository["db"];
 const pending = new WeakMap<Database, Map<string, Promise<unknown>>>();
 const insertionOrder = sql`rowid`;
 
-type ModelConfig = { apiKey: string; baseUrl: string; model: string };
+type ModelConfig = { selection?: Selection; effort?: Selection["effort"]; apiKey: string; baseUrl: string; model: string };
 
 export function configuredStewardModel(
   config = resolveAiConfig({ role: "chat" }),
 ): ModelConfig | null {
   const { apiKey, baseUrl, model } = config;
-  return apiKey ? { apiKey, baseUrl, model } : null;
+  return apiKey ? { apiKey, baseUrl, model,...(config.selection?{selection:config.selection}:{}),...(config.effort?{effort:config.effort}:{}) } : null;
 }
 
 const functionCall = z.object({
@@ -533,7 +535,7 @@ function coverageReport(repo: Repository) {
 }
 
 function backfillVenue(repo: Repository, input: unknown) {
-  const { venue } = venueArgs.parse(input);
+  const { venue,...range } = venueArgs.parse(input);
   const matches = repo
     .listVenues()
     .filter((v) =>
@@ -547,7 +549,7 @@ function backfillVenue(repo: Repository, input: unknown) {
     return toolFailure(target.abbr + " 已暂停，请先启用该来源");
   const ticket = enqueueBackfill(repo, {
     mode: "single_venue",
-    venueIds: [target.id],
+    venueIds: [target.id],...range,
   });
   return confirmed(
     target.abbr +
@@ -633,7 +635,7 @@ async function runV3Tool(
     return queueSync(repo, input);
   if (name === "start_backfill") {
     const args = backfillInput
-      .pick({ years: true, includeClassics: true })
+      .pick({year:true,fromYear:true,toYear:true,yearFrom:true,yearTo:true,missingOnly:true, years: true, includeClassics: true })
       .parse(input);
     const ticket = enqueueBackfill(repo, args);
     return confirmed(
@@ -836,11 +838,11 @@ async function readModelStream(
 
 // Official CLIs have no direct access to Folio. Parse any requested local
 // tool through the same schema, budget and confirmation loop as API turns.
-async function accountTurn(messages: Message[], remaining: number, model:string, signal:AbortSignal, preview?: (text:string)=>void) {
+async function accountTurn(choice:Selection,messages: Message[], remaining: number, model:string, signal:AbortSignal, preview?: (text:string)=>void) {
   const prompt = JSON.stringify({messages, tools:remaining ? stewardToolDefinitions : []})+
     "\nReply to the last message. To request a listed Folio function, return only JSON {\"folioTool\":\"name\",\"args\":{}}. Otherwise respond in plain text.";
   let prefix="";
-  const text=await complete(selected(),prompt,signal,delta=>{
+  const text=await complete(choice,prompt,signal,delta=>{
     prefix+=delta;
     if(!prefix.trimStart().startsWith("{"))preview?.(delta);
   });
@@ -854,7 +856,7 @@ async function accountTurn(messages: Message[], remaining: number, model:string,
 }
 
 async function runModel(
-  { apiKey, baseUrl, model }: ModelConfig,
+  { apiKey, baseUrl, model,selection,effort }: ModelConfig,
   request: typeof fetch,
   messages: Message[],
   runTool: RunTool,
@@ -872,7 +874,7 @@ async function runModel(
   let remaining = maxCalls;
   while (true) {
     const response = baseUrl.startsWith("https://cli.invalid/")
-      ? await accountTurn(messages, remaining, model, signal, preview?.text)
+      ? await accountTurn(selection??selected(),messages, remaining, model, signal, preview?.text)
       : await abortable(signal, () =>
       outboundFetch(endpoint, {
         method: "POST",
@@ -882,6 +884,7 @@ async function runModel(
         },
         body: JSON.stringify({
           model,
+          ...(effort&&new URL(endpoint).hostname==="api.openai.com"?{reasoning_effort:effort}:{}),
           messages,
           thinking,
           ...(preview && { stream: true }),
@@ -1373,7 +1376,7 @@ function enqueue<T>(
   return current;
 }
 
-function toolDisplayName(tool: string) {
+export function toolDisplayName(tool: string) {
   return harnessTools.get(tool)?.labelZh ??
     (Object.hasOwn(toolLabels, tool) ? toolLabels[tool] : "执行操作");
 }
@@ -1389,7 +1392,11 @@ function toolTraceItem(tool: string, output: ToolResult): ToolTraceItem {
 
 export class StewardTurnConflict extends Error {}
 
-type TurnOptions = {
+export type TurnOptions = {
+  channel?:ModelEndpointRef["channel"];
+  effort?:ModelEndpointRef["effort"];
+  authorize?:(name:string,args:unknown,signal:AbortSignal)=>Promise<boolean>;
+  onResult?:(name:string,result:unknown)=>void;
   paperContext?: PaperContext;
   provider?: AiModelProviderId;
   model?: string;
@@ -1453,6 +1460,8 @@ export function createSteward(
       enqueue(db, conversationId, () =>
         db.transaction((tx) => {
           tx.delete(stewardMessages).where(conversation).run();
+          // Event replay must observe the same deletion boundary as chat history.
+          tx.run(sql`DELETE FROM steward_runs WHERE conversation_id=${conversationId}`);
           // Retain only replay tombstones when the conversation is cleared.
           tx.update(stewardTurns)
             .set({ result: null, inputHash: "" })
@@ -1468,6 +1477,7 @@ export function createSteward(
         : timeout;
       return enqueue(db, conversationId, async () => {
         const config = resolveAiConfig({
+          channel:options.channel,effort:options.effort,
           provider: options.provider,
           model: options.model,
           role: "chat",
@@ -1542,7 +1552,7 @@ export function createSteward(
         if (claim.replay) {
           const modelInfo = claim.replay.assistantMessage.modelInfo;
           if (modelInfo) emit?.({ type: "meta", turnId, modelInfo });
-          return { ...claim.replay, uiActions: [] };
+          return { ...Object.fromEntries(Object.entries(claim.replay).filter(([k])=>!["steps","toolActivities","artifactIds"].includes(k))) as typeof claim.replay, uiActions: [] };
         }
         const { userMessage } = claim;
         let actualModel: string | null = null;
@@ -1614,6 +1624,8 @@ export function createSteward(
             let output: ToolResult;
             let stored: StewardMessage;
             try {
+              if(options.authorize&&!await options.authorize(name,toolInput,signal))throw new Error("操作未获授权");
+              signal.throwIfAborted();
               // The pipeline commits its own work after network I/O. Keep SQLite
               // transactions synchronous and persist the refresh result afterward.
               const tool = harnessTools.get(name);
@@ -1667,6 +1679,7 @@ export function createSteward(
               stored = trace(db, output);
             }
             const safeOutput = stored.toolResult as ToolResult;
+            options.onResult?.(name,safeOutput);
             toolCalls.push({ ...stored, toolResult: safeOutput });
             emit?.({
               type: "tool_done",

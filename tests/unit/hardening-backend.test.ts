@@ -593,7 +593,7 @@ it("advances the default Backfill and Insights year at Shanghai midnight", () =>
       name: "Adaptive learning",
       slug: "learning",
       color: "#446677",
-      keywords: ["education"],
+      keywords: ["climate"],
       rubricPrompt: "Evaluate empirical evidence",
       weight: 1,
     })
@@ -613,7 +613,7 @@ it("advances the default Backfill and Insights year at Shanghai midnight", () =>
   expect(getInsights(repo, { yearRange: "2027" }).summary.paperCount).toBe(1);
   expect(
     planSlices(
-      { mode: "direction_slices", yearFrom: 2026 },
+      { mode: "direction_slices", yearFrom: 2026,yearTo:2027 },
       [direction],
       "2027-01-01",
     ),
@@ -659,12 +659,12 @@ it("uses a compact Backfill timeline projection and installs the four additive i
       day: "2026-12-19",
       publicationDate: "2023-08-01",
       score: 83,
-      directionIds: ["education"],
+      directionIds: ["climate"],
       recommendReason: "Large note",
     })
     .run();
   const response = await timeline(
-    new Request(origin + "/?yearFrom=2023&yearTo=2023&directionId=education"),
+    new Request(origin + "/?yearFrom=2023&yearTo=2023&directionId=climate"),
   );
   expect(response.status).toBe(200);
   const result = await response.json();
@@ -672,7 +672,7 @@ it("uses a compact Backfill timeline projection and installs the four additive i
     {
       id: item.id,
       authors: ["First Author"],
-      matchedDirectionIds: ["education"],
+      matchedDirectionIds: ["climate"],
       entryScore: 83,
     },
   ]);

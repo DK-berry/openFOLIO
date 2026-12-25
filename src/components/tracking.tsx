@@ -175,7 +175,7 @@ export function formatCoverageScopeLabel(
     return `${only} 本轮扫描`;
   }
   if (uniqueYears.size === 0) {
-    return "2026 本轮扫描";
+    return "本年度扫描";
   }
   return "本轮扫描";
 }
@@ -219,7 +219,7 @@ function SourceFields({ entry }: { entry?: Venue }) {
           name="abbr"
           required
           defaultValue={entry?.abbr}
-          placeholder="例如：AIED、NeurIPS"
+          placeholder="例如：NeurIPS、AGU"
         />
       </label>
       <label>
@@ -643,14 +643,14 @@ const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   acl: "ACL Anthology",
   acl_anthology: "ACL Anthology",
   acl_anthology_scoped: "ACL Anthology",
-  edm: "IEDMS 论文集",
+  archive: "Archive 论文集",
   aaai_icwsm: "AAAI 论文集",
-  springer_its: "Springer 论文集",
+  springer_volume: "Springer 论文集",
   icdm_program: "ICDM 官方议程",
   official_schedule: "官方会期",
   pmlr: "PMLR",
   jmlr: "JMLR",
-  jedm: "JEDM OAI",
+  oaj: "OAI-PMH",
   cvf: "CVF",
   neurips: "NeurIPS",
   neurips_virtual: "NeurIPS 虚拟会场",

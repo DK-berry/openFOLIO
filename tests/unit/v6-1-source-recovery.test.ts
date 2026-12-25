@@ -8,9 +8,9 @@ import {
   jmlrVolumeForYear,
   parseAclAnthology,
   parseCvfProceedings,
-  parseJedmIssueArticles,
-  parseJedmOai,
-  parseJedmOaiPage,
+  parseOaiJournalIssueArticles,
+  parseOaiJournalOai,
+  parseOaiJournalOaiPage,
   parseJmlrVolume,
   parseNeuripsProceedings,
   proceedingsProvider,
@@ -55,7 +55,7 @@ const jmlrHtml = `<dl>
 <br>[<a href='/papers/v27/22-001.html'>abs</a>][<a target=_blank href='/papers/volume27/22-001/22-001.pdf'>pdf</a>][<a href="/papers/v27/22-001.bib">bib</a>]</dd>
 </dl>`;
 
-const jedmRecord = (
+const oajRecord = (
   title: string,
   date: string,
   id: string,
@@ -66,13 +66,13 @@ const jedmRecord = (
 <dc:creator xml:lang="en">Malmi, Lauri</dc:creator>
 <dc:description xml:lang="en">We present a method &amp; evaluate it.</dc:description>
 <dc:date>${date}</dc:date>
-<dc:identifier>https://jedm.educationaldatamining.org/index.php/JEDM/article/view/${id}</dc:identifier>
+<dc:identifier>https://series14.example.org/index.php/OAJ/article/view/${id}</dc:identifier>
 <dc:identifier>10.5281/zenodo.${id}</dc:identifier>
-<dc:relation>https://jedm.educationaldatamining.org/index.php/JEDM/article/view/${id}/pdf</dc:relation>
+<dc:relation>https://series14.example.org/index.php/OAJ/article/view/${id}/pdf</dc:relation>
 ${extra}
 </oai_dc:dc></metadata></record>`;
 
-const jedmXmlPage = (records: string, token?: string) =>
+const oajXmlPage = (records: string, token?: string) =>
   `<OAI-PMH><ListRecords>${records}${
     token
       ? `<resumptionToken completeListSize="3">${token}</resumptionToken>`
@@ -145,14 +145,14 @@ it("fetches JMLR official pages and keeps a missing volume unresolved", async ()
   expect(future.problems.join()).toContain("404");
 });
 
-it("parses JEDM OAI-PMH records with abstracts, dates, DOIs and filters by year", () => {
-  const xml = jedmXmlPage(
-    jedmRecord("Beacon-Based Method", "2024-09-01", "5") +
-      jedmRecord("Old Editorial", "2013-09-01", "6"),
+it("parses OAI-PMH records with abstracts, dates, DOIs and filters by year", () => {
+  const xml = oajXmlPage(
+    oajRecord("Beacon-Based Method", "2024-09-01", "5") +
+      oajRecord("Old Editorial", "2013-09-01", "6"),
     "next-token",
   );
-  expect(parseJedmOaiPage(xml, 2024, 2026).resumptionToken).toBe("next-token");
-  expect(parseJedmOai(xml, 2024, 2026)).toMatchObject([
+  expect(parseOaiJournalOaiPage(xml, 2024, 2026).resumptionToken).toBe("next-token");
+  expect(parseOaiJournalOai(xml, 2024, 2026)).toMatchObject([
     {
       title: "Beacon-Based Method",
       authors: ["Taherkhani, Ahmad", "Malmi, Lauri"],
@@ -161,36 +161,36 @@ it("parses JEDM OAI-PMH records with abstracts, dates, DOIs and filters by year"
       year: 2024,
       doi: "10.5281/zenodo.5",
       externalUrl:
-        "https://jedm.educationaldatamining.org/index.php/JEDM/article/view/5",
+        "https://series14.example.org/index.php/OAJ/article/view/5",
       oaPdfUrl:
-        "https://jedm.educationaldatamining.org/index.php/JEDM/article/view/5/pdf",
-      venueAbbr: "JEDM",
-      rawSource: "jedm",
+        "https://series14.example.org/index.php/OAJ/article/view/5/pdf",
+      venueAbbr: "OAJ",
+      rawSource: "oaj",
     },
   ]);
 });
 
-it("fetches JEDM OAI with bounded resumption tokens and falls back to issue archive", async () => {
+it("fetches OAI-PMH with bounded resumption tokens and falls back to issue archive", async () => {
   const calls: URL[] = [];
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input);
     calls.push(url);
     if (url.searchParams.get("resumptionToken") === "next-token") {
       return new Response(
-        jedmXmlPage(jedmRecord("Second Paper", "2026-03-01", "7")),
+        oajXmlPage(oajRecord("Second Paper", "2026-03-01", "7")),
       );
     }
     return new Response(
-      jedmXmlPage(jedmRecord("First Paper", "2026-01-01", "5"), "next-token"),
+      oajXmlPage(oajRecord("First Paper", "2026-01-01", "5"), "next-token"),
     );
   });
   const page = await fetchProceedings(
-    "JEDM",
+    "OAJ",
     2026,
     2026,
     new AbortController().signal,
   );
-  expect(page.provider).toBe("jedm");
+  expect(page.provider).toBe("oaj");
   expect(page.candidates.map((c) => c.title)).toEqual([
     "First Paper",
     "Second Paper",
@@ -205,21 +205,21 @@ it("fetches JEDM OAI with bounded resumption tokens and falls back to issue arch
   vi.stubGlobal("fetch", async (input: string) => {
     const href = String(input);
     archiveCalls.push(href);
-    if (href.includes("/oai?")) return new Response(jedmXmlPage(""));
+    if (href.includes("/oai?")) return new Response(oajXmlPage(""));
     if (href.includes("/issue/archive")) {
       return new Response(
-        `<a class="cover" href="https://jedm.educationaldatamining.org/index.php/JEDM/issue/view/48">issue</a>
+        `<a class="cover" href="https://series14.example.org/index.php/OAJ/issue/view/48">issue</a>
          <!-- Vol 18 No 2 (2026)<br> -->`,
       );
     }
     return new Response(
       `<div class="article-summary media"><h3 class="media-heading">
-       <a href="https://jedm.educationaldatamining.org/index.php/JEDM/article/view/960">Course Workload Models</a>
+       <a href="https://series14.example.org/index.php/OAJ/article/view/960">Course Workload Models</a>
        </h3><div class="authors">Conrad Borchers, Zachary A. Pardos</div></div>`,
     );
   });
   const fallback = await fetchProceedings(
-    "JEDM",
+    "OAJ",
     2026,
     2026,
     new AbortController().signal,
@@ -230,14 +230,14 @@ it("fetches JEDM OAI with bounded resumption tokens and falls back to issue arch
       title: "Course Workload Models",
       authors: ["Conrad Borchers", "Zachary A. Pardos"],
       year: 2026,
-      rawSource: "jedm",
+      rawSource: "oaj",
     },
   ]);
   expect(
-    parseJedmIssueArticles(
-      `<h3 class="media-heading"><a href="https://jedm.educationaldatamining.org/index.php/JEDM/article/view/1">One</a></h3><div class="authors">A, B</div>`,
+    parseOaiJournalIssueArticles(
+      `<h3 class="media-heading"><a href="https://series14.example.org/index.php/OAJ/article/view/1">One</a></h3><div class="authors">A, B</div>`,
       2026,
-      "https://jedm.educationaldatamining.org/index.php/JEDM/issue/view/1",
+      "https://series14.example.org/index.php/OAJ/issue/view/1",
     ),
   ).toHaveLength(1);
 });
@@ -398,7 +398,7 @@ it("supports TASLP dual ISSN including the 2025+ 2998-4173 identifier", async ()
         items: [
           {
             DOI: "10.5555/taslp.new",
-            title: ["Speech and Language Models for Learners"],
+            title: ["Speech and Language Models for Operators"],
             ISSN: ["2998-4173"],
             type: "journal-article",
             issued: { "date-parts": [[2026]] },
@@ -425,7 +425,7 @@ it("supports TASLP dual ISSN including the 2025+ 2998-4173 identifier", async ()
   expect(filter).toContain("issn:2998-4173");
   expect(page.candidates).toMatchObject([
     {
-      title: "Speech and Language Models for Learners",
+      title: "Speech and Language Models for Operators",
       doi: "10.5555/taslp.new",
     },
   ]);
@@ -494,10 +494,10 @@ it.each([
     "proceedings-article",
   ],
   [
-    "AIED",
+    "CLIM",
     "10.1007",
-    "Artificial Intelligence in Education",
-    "Artificial Intelligence in Education",
+    "AI for Climate Simulation",
+    "AI for Climate Simulation",
     "book-chapter",
   ],
   [
@@ -525,7 +525,7 @@ it.each([
           items: [
             {
               DOI: `${prefix}/paper.1`,
-              title: ["Information Retrieval for Students"],
+              title: ["Information Retrieval for Participants"],
               type,
               "container-title": [container],
               issued: { "date-parts": [[2026]] },
@@ -544,7 +544,7 @@ it.each([
     expect(rescue.searchParams.get("query.container-title")).toBe(query);
     expect(rescue.searchParams.get("query.bibliographic")).toBe(query);
     expect(page.candidates).toHaveLength(1);
-    expect(page.candidates[0]?.title).toBe("Information Retrieval for Students");
+    expect(page.candidates[0]?.title).toBe("Information Retrieval for Participants");
   },
 );
 
@@ -555,7 +555,7 @@ const oaWorkFixture = (sourceId: string, title: string, year: number) => ({
   publication_year: year,
   publication_date: `${year}-06-01`,
   cited_by_count: 12,
-  abstract_inverted_index: { Students: [0], master: [1], tracing: [2] },
+  abstract_inverted_index: { Participants: [0], master: [1], tracing: [2] },
   authorships: [{ author: { display_name: "Mei Lin" } }],
   primary_location: {
     source: { id: `https://openalex.org/${sourceId}` },
@@ -570,21 +570,21 @@ it("fetches exact OpenAlex source IDs with cursor pagination and no keyword sear
     if (url.searchParams.get("cursor") === "*") {
       return Response.json({
         results: [
-          oaWorkFixture("S4306418947", "Intelligent tutoring systems", 2025),
+          oaWorkFixture("S900010003", "Experimental design systems", 2025),
           oaWorkFixture("S999999", "Leaked other source", 2025),
         ],
         meta: { next_cursor: "page-2", count: 3 },
       });
     }
     return Response.json({
-      results: [oaWorkFixture("S4306418947", "Learner modeling", 2026)],
+      results: [oaWorkFixture("S900010003", "System modeling", 2026)],
       meta: { count: 3 },
     });
   });
-  const page = await fetchOpenAlexBySourceId("S4306418947", 2025, 2026);
+  const page = await fetchOpenAlexBySourceId("S900010003", 2025, 2026);
   expect(requests).toHaveLength(2);
   expect(requests[0]!.searchParams.get("filter")).toBe(
-    "primary_location.source.id:S4306418947,publication_year:2025-2026",
+    "primary_location.source.id:S900010003,publication_year:2025-2026",
   );
   expect(requests[0]!.searchParams.get("per-page")).toBe("200");
   expect(requests[0]!.searchParams.has("search")).toBe(false);
@@ -592,8 +592,8 @@ it("fetches exact OpenAlex source IDs with cursor pagination and no keyword sear
   expect(page.scanned).toBe(3);
   expect(page.partial).toBe(false);
   expect(page.candidates.map((c) => c.title)).toEqual([
-    "Intelligent tutoring systems",
-    "Learner modeling",
+    "Experimental design systems",
+    "System modeling",
   ]);
 });
 
@@ -607,10 +607,10 @@ it("retries transient OpenAlex 429 honoring Retry-After for source fetches", asy
           headers: { "Retry-After": "1" },
         })
       : Response.json({
-          results: [oaWorkFixture("S4306418947", "Recovered work", 2026)],
+          results: [oaWorkFixture("S900010003", "Recovered work", 2026)],
         });
   });
-  const page = await fetchOpenAlexBySourceId("S4306418947", 2026, 2026);
+  const page = await fetchOpenAlexBySourceId("S900010003", 2026, 2026);
   expect(calls).toBe(2);
   expect(page.candidates).toHaveLength(1);
   expect(page.partial).toBe(false);
@@ -621,22 +621,22 @@ it("stops exact OpenAlex source pagination at ten pages", async () => {
   vi.stubGlobal("fetch", async () => {
     calls++;
     return Response.json({
-      results: [oaWorkFixture("S4306418947", `Paper ${calls}`, 2026)],
+      results: [oaWorkFixture("S900010003", `Paper ${calls}`, 2026)],
       meta: { next_cursor: `cursor-${calls}` },
     });
   });
-  const page = await fetchOpenAlexBySourceId("S4306418947", 2026, 2026);
+  const page = await fetchOpenAlexBySourceId("S900010003", 2026, 2026);
   expect(calls).toBe(10);
   expect(page.partial).toBe(true);
   expect(page.scanned).toBe(10);
 });
 
 it("maps canonical venue aliases and normalizes Semantic Scholar bulk papers", () => {
-  expect(semanticScholarVenueQuery("AIED", "AIED")).toBe(
-    "Artificial Intelligence in Education",
+  expect(semanticScholarVenueQuery("CLIM", "CLIM")).toBe(
+    "AI for Climate Simulation",
   );
-  expect(semanticScholarVenueQuery("ITS", "ITS")).toBe(
-    "Intelligent Tutoring Systems",
+  expect(semanticScholarVenueQuery("BOOKX", "BOOKX")).toBe(
+    "Integrated Trial Systems",
   );
   expect(semanticScholarVenueQuery("ECML-PKDD", "x")).toBe("ECML/PKDD");
   expect(semanticScholarVenueQuery("UnknownVenue", "My Conference")).toBe(
@@ -647,10 +647,10 @@ it("maps canonical venue aliases and normalizes Semantic Scholar bulk papers", (
       data: [
         {
           paperId: "abc",
-          title: "Information Retrieval for Learners",
+          title: "Information Retrieval for Operators",
           abstract: "  A study  of query relevance. ",
           year: 2026,
-          venue: "Artificial Intelligence in Education",
+          venue: "AI for Climate Simulation",
           publicationDate: "2026-07-01",
           authors: [{ name: "Mei Lin" }, { name: "Alex Example" }],
           externalIds: { DOI: "10.5555/kt", ArXiv: "2601.12345" },
@@ -676,14 +676,14 @@ it("maps canonical venue aliases and normalizes Semantic Scholar bulk papers", (
         },
       ],
     },
-    "AIED",
-    "International Conference on Artificial Intelligence in Education",
+    "CLIM",
+    "Open Research Series 0",
     2025,
     2026,
   );
   expect(rows).toMatchObject([
     {
-      title: "Information Retrieval for Learners",
+      title: "Information Retrieval for Operators",
       authors: ["Mei Lin", "Alex Example"],
       abstract: "A study of query relevance.",
       year: 2026,
@@ -693,7 +693,7 @@ it("maps canonical venue aliases and normalizes Semantic Scholar bulk papers", (
       oaPdfUrl: "https://example.org/kt.pdf",
       citationCount: 12,
       externalUrl: "https://doi.org/10.5555/kt",
-      venueAbbr: "AIED",
+      venueAbbr: "CLIM",
       rawSource: "semantic_scholar",
     },
     {
@@ -745,8 +745,8 @@ it("fetches Semantic Scholar bulk venue pages with aliases, fields and API key",
     });
   });
   const page = await fetchSemanticScholarVenue(
-    "ITS",
-    "International Conference on Intelligent Tutoring Systems",
+    "BOOKX",
+    "Open Research Series 3",
     2025,
     2026,
   );
@@ -759,7 +759,7 @@ it("fetches Semantic Scholar bulk venue pages with aliases, fields and API key",
   expect(calls).toHaveLength(2);
   expect(calls[0]!.url.pathname).toBe("/graph/v1/paper/search/bulk");
   expect(calls[0]!.url.searchParams.get("venue")).toBe(
-    "Intelligent Tutoring Systems",
+    "Integrated Trial Systems",
   );
   expect(calls[0]!.url.searchParams.get("year")).toBe("2025-2026");
   expect(calls[0]!.url.searchParams.get("fields")).toBe(
@@ -786,7 +786,7 @@ it("handles Semantic Scholar 429 retry, persistent 429 and timeouts gracefully",
       ],
     });
   });
-  const retried = await fetchSemanticScholarVenue("AIED", "AIED", 2026, 2026);
+  const retried = await fetchSemanticScholarVenue("CLIM", "CLIM", 2026, 2026);
   expect(calls).toBe(2);
   expect(retried.error).toBeUndefined();
   expect(retried.candidates).toHaveLength(1);
@@ -796,7 +796,7 @@ it("handles Semantic Scholar 429 retry, persistent 429 and timeouts gracefully",
     calls++;
     return new Response("rate limited", { status: 429 });
   });
-  const limited = await fetchSemanticScholarVenue("AIED", "AIED", 2026, 2026);
+  const limited = await fetchSemanticScholarVenue("CLIM", "CLIM", 2026, 2026);
   expect(calls).toBe(2);
   expect(limited.candidates).toEqual([]);
   expect(limited.error).toBeInstanceOf(Error);
@@ -808,7 +808,7 @@ it("handles Semantic Scholar 429 retry, persistent 429 and timeouts gracefully",
       "TimeoutError",
     );
   });
-  const timedOut = await fetchSemanticScholarVenue("AIED", "AIED", 2026, 2026);
+  const timedOut = await fetchSemanticScholarVenue("CLIM", "CLIM", 2026, 2026);
   expect(timedOut.candidates).toEqual([]);
   expect(timedOut.error).toBeInstanceOf(Error);
   expect(timedOut.error?.message).toContain("超时");
@@ -816,7 +816,7 @@ it("handles Semantic Scholar 429 retry, persistent 429 and timeouts gracefully",
 
 it("rescues an OpenAlex venue through the exact source ID tier when Crossref is empty", async () => {
   seedPresetData(repo);
-  const venue = repo.listVenues().find((v) => v.abbr === "ITS")!;
+  const venue = repo.listVenues().find((v) => v.abbr === "BOOKX")!;
   const hosts: string[] = [];
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input);
@@ -824,8 +824,8 @@ it("rescues an OpenAlex venue through the exact source ID tier when Crossref is 
     if (url.hostname === "api.crossref.org")
       return Response.json({ message: { "total-results": 0, items: [] } });
     const work = oaWorkFixture(
-      "S4306418947",
-      "Information retrieval and graph analysis in intelligent tutoring systems",
+      "S900010003",
+      "Information retrieval and graph analysis in experimental design systems",
       2025,
     );
     return Response.json({ results: [work] });
@@ -843,7 +843,7 @@ it("rescues an OpenAlex venue through the exact source ID tier when Crossref is 
     {
       venueId: venue.id,
       title:
-        "Information retrieval and graph analysis in intelligent tutoring systems",
+        "Information retrieval and graph analysis in experimental design systems",
     },
   ]);
   const coverage = venueCoverageResponse.parse(venueReport(repo));
@@ -857,7 +857,7 @@ it("rescues an OpenAlex venue through the exact source ID tier when Crossref is 
 
 it("rescues a DBLP Anubis-blocked venue through Semantic Scholar Tier 4", async () => {
   seedPresetData(repo);
-  const venue = repo.listVenues().find((v) => v.abbr === "AIED")!;
+  const venue = repo.listVenues().find((v) => v.abbr === "CLIM")!;
   const hosts: string[] = [];
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input);
@@ -874,14 +874,14 @@ it("rescues a DBLP Anubis-blocked venue through Semantic Scholar Tier 4", async 
       return Response.json({
         data: [
           {
-            paperId: "aied-2026",
-            venue: "Artificial Intelligence in Education",
-            title: "Information retrieval for AI education",
+            paperId: "clim-2026",
+            venue: "AI for Climate Simulation",
+            title: "Information retrieval for AI climate",
             abstract: "We evaluate query relevance and graph analysis.",
             year: 2026,
             publicationDate: "2026-07-01",
             authors: [{ name: "Mei Lin" }],
-            externalIds: { DOI: "10.5555/aied.2026" },
+            externalIds: { DOI: "10.5555/clim.2026" },
             citationCount: 4,
           },
         ],
@@ -900,7 +900,7 @@ it("rescues a DBLP Anubis-blocked venue through Semantic Scholar Tier 4", async 
   expect(hosts).toContain("dblp.org");
   expect(hosts).toContain("api.semanticscholar.org");
   expect(repo.listRadar()).toMatchObject([
-    { venueId: venue.id, title: "Information retrieval for AI education" },
+    { venueId: venue.id, title: "Information retrieval for AI climate" },
   ]);
   const report = venueCoverageResponse.parse(venueReport(repo));
   expect(report.items.find((i) => i.venueId === venue.id)).toMatchObject({
@@ -954,7 +954,7 @@ it.each(["NAACL", "COLING"])(
     });
     expect(formatProviderDisplay("semantic_scholar")).toBe("Semantic Scholar");
     expect(formatProviderDisplay("jmlr")).toBe("JMLR");
-    expect(formatProviderDisplay("jedm")).toBe("JEDM OAI");
+    expect(formatProviderDisplay("oaj")).toBe("OAI-PMH");
     expect(formatProviderDisplay("cvf")).toBe("CVF");
     expect(formatProviderDisplay("neurips")).toBe("NeurIPS");
   },
@@ -987,19 +987,19 @@ it.each(["ACL", "EMNLP"])(
   },
 );
 
-it("sweeps the IEDMS archive when a stored EDM venue still points to the wrong index", async () => {
+it("sweeps the Archive archive when a stored ARCH venue still points to the wrong index", async () => {
   seedPresetData(repo);
-  const venue = repo.listVenues().find((row) => row.abbr === "EDM")!;
+  const venue = repo.listVenues().find((row) => row.abbr === "ARCH")!;
   repo.updateVenue(venue.id, {
     connectorType: "openalex",
-    connectorConfig: { sourceId: "S4306418235" },
+    connectorConfig: { sourceId: "S900000001" },
   });
-  const id = "2026.EDM.full-papers.85";
+  const id = "2026.ARCH.full-papers.85";
   const html = `<html><ul><li><a class="doi-link" href="https://doi.org/10.5281/zenodo.21039738">doi</a>
     <a class="title-link" href="./${id}/index.html">Information retrieval for query relevance</a>
     <div class="author-list"></div>Lin, Mei | Zhang, Li</li>
-    <li><a class="title-link" href="./2026.EDM.workshop-tutorial-abstracts.1/index.html">Information retrieval workshop</a></li>
-    <li><a class="title-link" href="https://ieeexplore.ieee.org/2026.EDM.full-papers.2/index.html">Electron Devices and Materials</a></li>
+    <li><a class="title-link" href="./2026.ARCH.workshop-tutorial-abstracts.1/index.html">Information retrieval workshop</a></li>
+    <li><a class="title-link" href="https://ieeexplore.ieee.org/2026.ARCH.full-papers.2/index.html">Electron Devices and Materials</a></li>
     </ul></html>`;
   const requests: string[] = [];
   vi.stubGlobal("fetch", async (input: string) => {
@@ -1013,7 +1013,7 @@ it("sweeps the IEDMS archive when a stored EDM venue still points to the wrong i
     yearTo: 2026,
     useLlm: false,
   });
-  expect(requests).toEqual(["educationaldatamining.org"]);
+  expect(requests).toEqual(["archive.example.org"]);
   expect(repo.listRadar()).toMatchObject([
     {
       title: "Information retrieval for query relevance",
@@ -1024,7 +1024,7 @@ it("sweeps the IEDMS archive when a stored EDM venue still points to the wrong i
     venueReport(repo).items.find((row) => row.venueId === venue.id),
   ).toMatchObject({
     status: "complete",
-    providerUsed: "edm",
+    providerUsed: "archive",
     totalScanned: 1,
   });
 });
@@ -1033,22 +1033,22 @@ it.each([false, true])(
   "requires independent journal DOI agreement (agree: %s)",
   async (agree) => {
     seedPresetData(repo);
-    const venue = repo.listVenues().find((row) => row.abbr === "IJAIED")!;
+    const venue = repo.listVenues().find((row) => row.abbr === "JCMX")!;
     vi.stubGlobal("fetch", async (input: string) => {
       const url = new URL(input);
       if (url.hostname === "api.crossref.org") {
         expect(url.searchParams.get("filter")).toContain(
-          "issn:1560-4292,issn:1560-4306",
+          "issn:0000-0000,issn:0000-0019",
         );
         return Response.json({
           message: {
             "total-results": 1,
             items: [
               {
-                DOI: "10.5555/ijaied",
+                DOI: "10.5555/ijclim",
                 title: ["Information retrieval for query relevance"],
                 type: "journal-article",
-                ISSN: ["1560-4306"],
+                ISSN: ["0000-0019"],
                 issued: { "date-parts": [[2026, 1, 1]] },
               },
             ],
@@ -1059,11 +1059,11 @@ it.each([false, true])(
         results: [
           {
             ...oaWorkFixture(
-              "S171267539",
+              "S900010011",
               "Graph analysis for query relevance",
               2026,
             ),
-            doi: agree ? "10.5555/ijaied" : "10.5555/other",
+            doi: agree ? "10.5555/ijclim" : "10.5555/other",
           },
         ],
         meta: { count: 1, next_cursor: null },
@@ -1249,11 +1249,11 @@ it("preserves results on a repeated OpenAlex cursor", async () => {
 it("retains S2 results with a missing continuation", async () => {
   vi.stubGlobal("fetch", async () =>
     Response.json({
-      data: [{ paperId: "1", title: "Research in education", year: 2026 }],
+      data: [{ paperId: "1", title: "Research in climate", year: 2026 }],
       total: 3,
     }),
   );
-  const page = await fetchSemanticScholarVenue("AIED", "AIED", 2026, 2026);
+  const page = await fetchSemanticScholarVenue("CLIM", "CLIM", 2026, 2026);
   expect(page.candidates).toHaveLength(1);
   expect(page.partial).toBe(true);
 });
@@ -1566,7 +1566,7 @@ it.each(["repeated", "cap", "401"])(
         token: kind === "repeated" ? "two" : String(calls),
       });
     });
-    const page = await fetchSemanticScholarVenue("AIED", "AIED", 2026, 2026);
+    const page = await fetchSemanticScholarVenue("CLIM", "CLIM", 2026, 2026);
     expect(page.partial).toBe(true);
     expect(page.candidates.length).toBeGreaterThan(0);
     expect(String(page.error)).toContain(

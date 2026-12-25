@@ -5,7 +5,6 @@ const aliases = new Map(
     nips: "neurips",
     sigkdd: "kdd",
     mm: "acmmm",
-    ls: "las",
     thewebconference: "www",
   }),
 );
@@ -24,22 +23,10 @@ const b = new Set(
     " ",
   ),
 );
-const education = new Set("aied edm lak las icls cscl its icalt".split(" "));
 
 export function calibrate(name: string, fallback: Series["ccfRank"] = "N") {
   const key = venueKey(name);
-  const domainCore = education.has(key);
-  const ccfRank = domainCore
-    ? "N"
-    : a.has(key)
-      ? "A"
-      : b.has(key)
-        ? "B"
-        : fallback;
-  const ccfNote = domainCore
-    ? "教育技术领域核心会议"
-    : a.has(key) || b.has(key)
-      ? "CCF 第七版（2026-03）"
-      : null;
-  return { ccfRank, ccfNote, domainCore };
+  const ccfRank = a.has(key) ? "A" : b.has(key) ? "B" : fallback;
+  const ccfNote = a.has(key) || b.has(key) ? "CCF 第七版（2026-03）" : null;
+  return { ccfRank, ccfNote, domainCore: false };
 }

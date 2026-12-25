@@ -94,6 +94,8 @@ export const backfillStatus = z.strictObject({
   classics: count,
   activeJob: jobProgress.nullable(),
   lastJob: jobProgress.nullable(),
+  minYear: count.optional(),maxYear: count.optional(),
+  yearCoverage:z.array(z.object({year:count,status:z.enum(["complete","partial","failed","unavailable","pending"]),paperCount:count,coveredVenues:count,totalVenues:count,unavailableVenues:count.optional(),totalScanned:count.optional(),matchedCount:count.optional(),lastError:z.string().nullable().optional()})).optional(),
   yearHistogram: z.record(z.string(), count).optional(),
   byDirection: z.record(z.string(), count).optional(),
   byVenueCount: count.optional(),

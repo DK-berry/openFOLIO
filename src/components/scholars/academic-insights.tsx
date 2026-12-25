@@ -35,7 +35,8 @@ const percentage = new Intl.NumberFormat("zh-CN", {
   style: "percent",
   maximumFractionDigits: 1,
 });
-const FIRST_YEAR = 2015;
+import {minYear} from "@/shared/backfill-range";
+const FIRST_YEAR = minYear;
 
 export type InsightsFilterState = {
   view: InsightsView;

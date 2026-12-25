@@ -20,24 +20,24 @@ import {
 import * as provider from "@/server/ai/provider";
 
 const experiment =
-  "We conducted two randomized experiments with 310 participants. We found that delayed retrieval practice improved retention even though learners predicted lower performance than after repeated reading. The result replicated across tasks.";
+  "We conducted two randomized experiments with 310 participants. We found that delayed visual recall improved retention even though operators predicted lower performance than after repeated reading. The result replicated across tasks.";
 
 it.each([
   "Agentic Large Language Models, a Survey",
   "A systematic review of causal inference",
-  "Taxonomy of human learning",
+  "Taxonomy of visual perception",
   "A tutorial on metacognition",
   "Opinion: the future of inference",
   "A benchmark for delayed rewards",
   "State-of-the-art review of cognitive load",
   "A scoping review of active inference",
   "Perspective on human concept learning",
-  "Cognitive load in image segmentation",
+  "Withdrawn paper on image segmentation",
   "A dataset for metacognition",
-  "Causal inference in cancer patients",
-  "Protein structure and active inference",
-  "Credit assignment in quantum optics",
-  "Molecular dynamics and causal discovery",
+  "A dataset for clinical trials",
+  "Retracted protein structure analysis",
+  "An editorial on quantum optics",
+  "An overview of molecular dynamics",
   "A systematic review of reinforcement learning",
 ])("rejects %s", (title) => {
   expect(gate({ title, abstract: experiment })).toMatchObject({
@@ -67,8 +67,8 @@ it("distinguishes comparisons to earlier work from reviews", () => {
 });
 
 it.each([
-  ["Retrieval practice in human learning", "认知科学与人类学习"],
-  ["Multidimensional IRT and latent traits", "心理测量与因果能力评估"],
+  ["Visual working memory", "认知科学与行为观测"],
+  ["Measurement of latent traits", "统计建模与因果识别"],
   ["Cognitive offloading in human-AI collaboration", "人机协作与认知卸载"],
   ["Causal representation learning with delayed rewards", "因果推理与强化学习"],
 ])("maps %s by evidence", (title, discipline) => {
@@ -123,7 +123,7 @@ it("invalidates today's cached survey, keeps archive readable and consumes the p
       day,
       title: "Agentic Large Language Models, a Survey",
       abstract: experiment,
-      discipline: "认知科学与人类学习",
+      discipline: "认知科学与行为观测",
       externalUrl: "https://example.org/survey",
       whyReadZh: "旧",
       crossDomainInsightZh: "旧",
@@ -168,7 +168,7 @@ it("invalidates today's cached survey, keeps archive readable and consumes the p
 
 it("uses concepts and venue when lexical evidence is ambiguous", () => {
   const abstract = experiment.replace(
-    "retrieval practice",
+    "visual recall",
     "independent practice",
   );
   expect(
@@ -178,7 +178,7 @@ it("uses concepts and venue when lexical evidence is ambiguous", () => {
       topics: ["Item response theory"],
       venue: "Psychometrika",
     })?.discipline,
-  ).toBe("心理测量与因果能力评估");
+  ).toBe("统计建模与因果识别");
 });
 
 it("preserves complete Chinese sentences and rejects a single unfinished thought", () => {
@@ -261,4 +261,8 @@ it("reads live interests for online rankings and offline experiments", async () 
     expect((await pickSerendipityCandidate(repo, "2026-11-10"))?.title).toBe(second!.title);
     expect(researchContext(repo).directions).toEqual([]);
   } finally { vi.unstubAllEnvs(); repo.close(); }
+});
+
+it.each(["Cognitive load in image segmentation","Causal inference in cancer patients","Protein structure and active inference","Credit assignment in quantum optics","Molecular dynamics and causal discovery"])("keeps original cross-domain evidence for %s",title=>{
+ expect(gate({title,abstract:experiment}).rejected).toBe(false);
 });

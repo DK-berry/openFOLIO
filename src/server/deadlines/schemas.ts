@@ -11,7 +11,7 @@ export const CategorySchema = z.enum([
   "DM",
   "NLP",
   "HCI",
-  "EdTech",
+  "Other",
   "CV",
   "Systems",
 ]);

@@ -1,0 +1,4 @@
+{
+  "bundle": {"createUpdaterArtifacts":true},
+  "plugins":{"updater":{"endpoints":["https://github.com/DK-berry/openFOLIO/releases/latest/download/latest.json"],"windows":{"installMode":"quiet"}}}
+}

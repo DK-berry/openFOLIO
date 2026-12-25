@@ -132,7 +132,7 @@ it("cuts over from DBLP 202 to a fresh Crossref budget, redacts failures and onl
   seedTestWorkspace(repo);
   const keep = repo
     .listVenues()
-    .filter((v) => ["AIED", "ICDM"].includes(v.abbr));
+    .filter((v) => ["CLIM", "ICDM"].includes(v.abbr));
   repo.db.update(venues).set({ enabled: false }).run();
   for (const v of keep)
     repo.db
@@ -146,7 +146,7 @@ it("cuts over from DBLP 202 to a fresh Crossref budget, redacts failures and onl
   const fallback = vi
     .spyOn(crossref, "fetchCrossrefVenueSweep")
     .mockImplementation(async (v) => {
-      if (v.abbr === "AIED") throw Error("timeout https://secret");
+      if (v.abbr === "CLIM") throw Error("timeout https://secret");
       return {
         candidates: [],
         scanned: 0,
@@ -164,7 +164,7 @@ it("cuts over from DBLP 202 to a fresh Crossref budget, redacts failures and onl
   expect(dailyState(repo, "releases")?.status).toBe("partial");
   const failed = releases
     .releaseStatus(repo)
-    .items.find((item) => item.id === "aied-2026")!;
+    .items.find((item) => item.id === "clim-2026")!;
   expect(failed).toMatchObject({ status: "error", errorStage: "fallback" });
   expect(failed.note).toMatch(/DBLP.*202.*Crossref.*超时/);
   expect(JSON.stringify([failed.note, log.mock.calls])).not.toContain("secret");
@@ -173,7 +173,7 @@ it("cuts over from DBLP 202 to a fresh Crossref budget, redacts failures and onl
   );
   fallback.mockClear();
   await runDeadlineTick(repo, now + retry);
-  expect(fallback.mock.calls.map(([v]) => v.abbr)).toEqual(["AIED"]);
+  expect(fallback.mock.calls.map(([v]) => v.abbr)).toEqual(["CLIM"]);
   await runDeadlineTick(repo, now + 2 * retry);
   await runDeadlineTick(repo, now + 3 * retry);
   expect(fallback).toHaveBeenCalledTimes(2);
@@ -182,22 +182,22 @@ it("cuts over from DBLP 202 to a fresh Crossref budget, redacts failures and onl
     nextRetryAt: null,
   });
   expect(
-    calendar.listDeadlines(repo, { id: "aied-2026" }, Date.parse("2027-08-01"))
+    calendar.listDeadlines(repo, { id: "clim-2026" }, Date.parse("2027-08-01"))
       .items[0].releaseWatch.status,
   ).toBe("error");
 });
 
 it("keeps an unconsumed journal window open across the 5/15 caps and drains it the next day", async () => {
   seedTestWorkspace(repo);
-  const venue = repo.listVenues().find((v) => v.abbr === "JCAL")!;
+  const venue = repo.listVenues().find((v) => v.abbr === "JCM")!;
   const id = "journal-" + venue.id;
   const primary = vi
     .spyOn(openAlexConnector, "fetchCandidates")
     .mockResolvedValue(
       Array.from({ length: 18 }, (_, i) => ({
-        title: "Information retrieval for students " + i,
+        title: "Information retrieval for participants " + i,
         abstract:
-          "We conducted randomized experiments with student responses on learning datasets to predict student performance and accuracy.",
+          "We conducted randomized experiments with participant responses on learning datasets to predict participant performance and accuracy.",
         uniqueKey: "title:paper" + i,
         authors: ["Alice"],
         rawSource: "openalex",
@@ -405,7 +405,7 @@ it("serves six validated modules without writes, network, lazy initialization or
   console.info("GET health (ms)", elapsed);
 });
 
-it.each(["JEDM", "EAIT", "TAC"])(
+it.each(["OAJ", "EMAT", "TAC"])(
   "recovers %s via a verified OpenAlex ISSN feed",
   async (abbr) => {
     seedTestWorkspace(repo);
@@ -418,7 +418,7 @@ it.each(["JEDM", "EAIT", "TAC"])(
       .spyOn(crossref, "fetchCrossrefVenueSweep")
       .mockRejectedValue(Error("HTTP 404"));
     const work = {
-      title: "Information retrieval for students",
+      title: "Information retrieval for participants",
       publication_date: "2026-12-21",
       publication_year: 2026,
       id: "https://openalex.org/W123",
@@ -445,7 +445,7 @@ it.each(["JEDM", "EAIT", "TAC"])(
       expect.stringContaining(issn),
       expect.anything(),
     );
-    expect(backup).toHaveBeenCalledTimes(abbr === "JEDM" ? 0 : 1);
+    expect(backup).toHaveBeenCalledTimes(abbr === "OAJ" ? 0 : 1);
   },
 );
 

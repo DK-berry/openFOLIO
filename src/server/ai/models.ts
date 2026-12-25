@@ -1,3 +1,4 @@
+import {modelRoutingConfig,type ModelRole,type ModelRoutingConfig} from "@/shared/model-routing";
 import "../desktop/runtime";
 import { outboundFetch, outboundUrl, publicUrl } from "../outbound";
 import {
@@ -22,7 +23,7 @@ export { modelDisplayName };
 
 export const AI_PROVIDER_IDS = ["deepseek", "openai", "gemini"] as const;
 export type AiProviderId = (typeof AI_PROVIDER_IDS)[number];
-export type AiRole = "chat" | "reader" | "scorer";
+export type AiRole = ModelRole;
 
 export interface AiProviderDefinition {
   id: AiProviderId;
@@ -80,6 +81,7 @@ const storedProviderSchema = z.object({
 });
 
 const storedConfigSchema = z.object({
+  routing:modelRoutingConfig.optional(),
   activeChatProvider: providerIdSchema.optional(),
   activeChatModel: z.string().optional(),
   activeReaderProvider: providerIdSchema.optional(),
@@ -90,6 +92,7 @@ const storedConfigSchema = z.object({
 type StoredProviderConfig = z.infer<typeof storedProviderSchema>;
 
 interface InternalModelsConfig {
+  routing?:ModelRoutingConfig;
   activeChatProvider?: AiProviderId;
   activeChatModel?: string;
   activeReaderProvider?: AiProviderId;
@@ -214,6 +217,7 @@ function readRawConfig(): InternalModelsConfig {
       if (Object.keys(clean).length > 0) providers[id] = clean;
     }
     return {
+      routing:parsed.data.routing,
       activeChatProvider: parsed.data.activeChatProvider,
       activeChatModel: parsed.data.activeChatModel?.trim() || undefined,
       activeReaderProvider: parsed.data.activeReaderProvider,
@@ -229,6 +233,7 @@ function writeSecuredConfig(config: InternalModelsConfig) {
   const file = getModelsConfigPath();
   mkdirSync(dirname(file), { recursive: true });
   const payload = {
+    routing:config.routing,
     activeChatProvider: config.activeChatProvider,
     activeChatModel: config.activeChatModel,
     activeReaderProvider: config.activeReaderProvider,
@@ -865,3 +870,6 @@ export async function testProviderConnection(
         : "连接失败，请检查 Base URL 或网络连接");
   }
 }
+
+export function webRouting(){return readRawConfig().routing}
+export function writeWebRouting(routing:ModelRoutingConfig){writeSecuredConfig({...readRawConfig(),routing});}

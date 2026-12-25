@@ -55,22 +55,22 @@ it("reads the AAAI main issue and catches missing identities", async () => {
 
 const itsChapter = (book: string, n: number) => `
   <li data-test="chapter">
-    <h4><a href="/chapter/${book}_${n}">Tutoring study ${n}</a></h4>
+    <h4><a href="/chapter/${book}_${n}">Simulation study ${n}</a></h4>
     <ul class="app-author-list"><li class="app-author-list__item">Sample Author Two, John Doe</li></ul>
   </li>`;
 
-it("reads both ITS volumes and their paginated chapters by conference year", async () => {
+it("reads both BOOKX volumes and their paginated chapters by conference year", async () => {
   const fetch = vi.fn(async (input: string) => {
     const url = new URL(input);
     const book = url.pathname.replace("/book/", "");
     const page = Number(url.searchParams.get("page") ?? 1);
-    if (page === 2 && book.endsWith("31660-8"))
+    if (page === 2 && book.endsWith("00002-8"))
       return new Response("", { status: 503 });
     const chapters = Array.from({ length: 18 }, (_, i) =>
       itsChapter(book, (page - 1) * 18 + i + 1),
     );
     return html(`
-      <p class="app-book-conference-proceedings">Conference proceedings info: ITS 2026.</p>
+      <p class="app-book-conference-proceedings">Conference proceedings info: BOOKX 2026.</p>
       <section data-title="Table of contents"><h2>Table of contents (36 papers)</h2>
       ${chapters.join("")}
       <li data-test="chapter"><h4>Back Matter</h4></li>
@@ -78,16 +78,16 @@ it("reads both ITS volumes and their paginated chapters by conference year", asy
       </section>`);
   });
   vi.stubGlobal("fetch", fetch);
-  const result = await fetchProceedings("ITS", 2026, 2026, signal());
+  const result = await fetchProceedings("BOOKX", 2026, 2026, signal());
   expect(result.candidates).toHaveLength(54);
   expect(result.candidates[0]).toMatchObject({
-    doi: "10.1007/978-3-032-31657-8_1",
-    venueAbbr: "ITS",
+    doi: "10.1007/978-0-000-00001-1_1",
+    venueAbbr: "BOOKX",
     year: 2026,
     publishedAt: "2026",
     authors: ["Sample Author Two", "John Doe"],
   });
-  expect(result.problems.join()).toContain("31660-8");
+  expect(result.problems.join()).toContain("00002-8");
 });
 
 it("keeps ICDM program entries partial and does not invent publication identifiers", async () => {

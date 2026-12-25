@@ -219,7 +219,7 @@ export function OnboardingModal({
               <input
                 aria-label="引导研究方向"
                 className={styles.topicInput}
-                placeholder="例如：人工智能教育 / AI in Education"
+                placeholder="例如：气候建模 / Climate modeling"
                 value={topic}
                 maxLength={400}
                 onChange={(e) => setTopic(e.target.value)}

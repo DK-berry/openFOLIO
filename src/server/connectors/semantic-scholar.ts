@@ -1,3 +1,4 @@
+import {sources as adapters} from "../connectors/source-capabilities";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isFrontMatter } from "../ai/scorer";
 import {
@@ -16,9 +17,6 @@ export const SEMANTIC_SCHOLAR_FIELDS =
 
 export const SEMANTIC_SCHOLAR_VENUE_ALIASES: Readonly<Record<string, string>> =
   {
-    AIED: "Artificial Intelligence in Education",
-    ITS: "Intelligent Tutoring Systems",
-    EDM: "Educational Data Mining",
     ICLR: "International Conference on Learning Representations",
     KDD: "Knowledge Discovery and Data Mining",
     RecSys: "ACM Conference on Recommender Systems",
@@ -36,9 +34,6 @@ export const SEMANTIC_SCHOLAR_VENUE_ALIASES: Readonly<Record<string, string>> =
       "North American Chapter of the Association for Computational Linguistics",
     COLING: "International Conference on Computational Linguistics",
     JMLR: "Journal of Machine Learning Research",
-    JEDM: "Journal of Educational Data Mining",
-    "L@S": "Learning at Scale",
-    LAK: "Learning Analytics and Knowledge",
     CHI: "Conference on Human Factors in Computing Systems",
     UIST: "User Interface Software and Technology",
     SIGIR: "Special Interest Group on Information Retrieval",
@@ -47,13 +42,10 @@ export const SEMANTIC_SCHOLAR_VENUE_ALIASES: Readonly<Record<string, string>> =
     WWW: "The Web Conference",
     "ACM MM": "ACM Multimedia",
     ICDE: "International Conference on Data Engineering",
-    ICALT: "International Conference on Advanced Learning Technologies",
     AAAI: "AAAI Conference on Artificial Intelligence",
     IJCAI: "International Joint Conference on Artificial Intelligence",
     IUI: "Intelligent User Interfaces",
     UMAP: "User Modeling Adaptation and Personalization",
-    ICLS: "International Conference of the Learning Sciences",
-    CSCL: "Computer-Supported Collaborative Learning",
   };
 
 const API_URL =
@@ -67,7 +59,7 @@ export function semanticScholarVenueQuery(
   venueAbbr: string,
   venueName?: string | null,
 ) {
-  const alias = SEMANTIC_SCHOLAR_VENUE_ALIASES[venueAbbr.trim()];
+  const alias = SEMANTIC_SCHOLAR_VENUE_ALIASES[venueAbbr.trim()]??adapters.aliases[venueAbbr.trim()];
   if (alias) return alias;
   const name = venueName?.trim();
   return name || venueAbbr.trim();

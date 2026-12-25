@@ -131,7 +131,7 @@ test.describe("Item 36: Deadlines & Release Radar Apple HIG UI + /triage arrival
             },
           };
         }
-        if (item.id === "icml-2027" || item.id === "aied-2027") {
+        if (item.id === "icml-2027" || item.id === "clim-2027") {
           return { ...item, isTracked: true };
         }
         return item;
@@ -283,7 +283,7 @@ test.describe("Item 36: Deadlines & Release Radar Apple HIG UI + /triage arrival
     await expect(page.locator('[data-deadline-card]')).toHaveCount(1);
     await expect(iclrCard).toBeVisible();
 
-    // Switch to all conferences & filter EdTech
+    // Switch to all conferences & filter Other
     await page
       .locator('[data-deadlines-scope-tabs="true"] [data-scope="all"]')
       .click();
@@ -293,11 +293,11 @@ test.describe("Item 36: Deadlines & Release Radar Apple HIG UI + /triage arrival
     await page
       .locator('[data-deadlines-stage-tabs="true"] [data-stage-filter="all"]')
       .click();
-    await page.locator('[data-deadlines-rank-select="true"]').selectOption("edtech");
-    await expect(page.locator('[data-deadline-card="aied-2027"]')).toBeVisible();
+    await page.locator('[data-deadlines-rank-select="true"]').selectOption("priority");
+    await expect(page.locator('[data-deadline-card="clim-2027"]')).toBeVisible();
     await expect(
-      page.locator('[data-rank-badge="aied-2027"]'),
-    ).toHaveText("教育核心");
+      page.locator('[data-rank-badge="clim-2027"]'),
+    ).toHaveText("优先来源");
 
     // Search with zero matches shows clean empty state with reset
     await page.locator('[data-deadlines-search="true"]').fill("no-such-conf-xyz");

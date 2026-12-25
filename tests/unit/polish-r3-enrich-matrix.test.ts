@@ -68,7 +68,7 @@ async function enrichPaper() {
     .insert(radarItems)
     .values({
       uniqueKey: "doi:10.1000/enrich",
-      title: "Trade-offs in assessing students' science explanations",
+      title: "Trade-offs in assessing participants' science explanations",
       externalUrl: "https://example.org/enrich",
       aiTldr: "论文关注科学解释",
     })
@@ -163,9 +163,9 @@ it("returns a fresh persisted translation when the original abstract changes", a
     .insert(radarItems)
     .values({
       uniqueKey: "doi:10.1000/translation",
-      title: "Study of feedback in the classroom",
+      title: "Study of feedback in the field study",
       externalUrl: "https://example.org/translation",
-      abstract: "We studied classroom feedback.",
+      abstract: "We studied field study feedback.",
     })
     .returning()
     .get();
@@ -243,14 +243,14 @@ it("reuses a matrix snapshot and updates it after paper and custom column writes
   updateMatrixRow(repo, paper.id, {
     directionId: direction.id,
     methodZh: "手动编辑的方法",
-    customValues: { Sample: "45 students" },
+    customValues: { Sample: "45 participants" },
   });
   const filtered = listMatrix(repo, direction.id);
   expect(filtered.rows).toMatchObject([
     { paperId: paper.id, methodZh: "手动编辑的方法" },
   ]);
   expect(filtered.customValues).toEqual({
-    [paper.id]: { Sample: "45 students" },
+    [paper.id]: { Sample: "45 participants" },
   });
   await extractMatrix(repo, { paperIds: [paper.id], customColumns: [] });
   expect(listMatrix(repo, direction.id)).toMatchObject({

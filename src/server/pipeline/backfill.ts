@@ -1,7 +1,16 @@
+import { offsetDay } from "./radar-sync";
+import { sources as adapters } from "../connectors/source-capabilities";
+import { contextProfile } from "@/server/ai/research-context";
+import {
+  yearFields,
+  validScope,
+  toLegacyScope,
+  minYear,
+} from "@/shared/backfill-range";
 import { setTimeout as sleep } from "node:timers/promises";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
-import { id, year, type Direction, type Venue } from "@/shared";
+import { id, type Direction, type Venue } from "@/shared";
 import { getAiConfig } from "../ai/provider";
 import { coarseFilter, scoreCandidates } from "../ai/scorer";
 import {
@@ -12,6 +21,7 @@ import {
   lookupOpenAlexAbstract,
 } from "../connectors/openalex";
 import {
+  fetchCrossrefJournalWorks,
   fetchCrossrefJournals,
   fetchCrossrefVenueSweep,
   fetchCrossrefConferences,
@@ -30,12 +40,12 @@ import {
 } from "../connectors/venue-scope";
 import { getConnector } from "../connectors/registry";
 import {
-  EDM_ABSTRACT_EVIDENCE_VERSION,
-  EDM_DETAIL_MAX_REQUESTS_PER_SLICE,
-  ERIC_MAX_REQUESTS_PER_SLICE,
-  enrichEdmAbstracts,
-  enrichEdmDetailAbstracts,
-} from "../connectors/eric";
+  ARCH_ABSTRACT_EVIDENCE_VERSION,
+  ARCH_DETAIL_MAX_REQUESTS_PER_SLICE,
+  INDEX_MAX_REQUESTS_PER_SLICE,
+  enrichArchiveAbstracts,
+  enrichArchiveDetailAbstracts,
+} from "../connectors/abstract-index";
 import { abortable, normalizedPaperCandidate } from "../connectors/types";
 import {
   radarEntries,
@@ -54,7 +64,6 @@ import {
 import {
   directionQuery,
   isBannedHostOrVenue,
-  offsetDay,
   processBatch,
   publicError,
   venueError,
@@ -66,10 +75,10 @@ import {
 
 const VENUE_CHUNK_SIZE = 15;
 const TOP_ENRICH_LIMIT = 12;
-// The exact OpenAlex source for the IEDMS EDM proceedings archive. The
+// The exact OpenAlex source for the Archive ARCH proceedings archive. The
 // official site returns 403 for several historical editions, where this
 // source index is the verified catalog fallback.
-const EDM_OPENALEX_SOURCE_ID = "S4306418235";
+const ARCH_OPENALEX_SOURCE_ID = adapters.archiveSource;
 const SWEEP_PAGE_LIMIT = 60;
 const SWEEP_PAUSE_MS = 80;
 
@@ -90,10 +99,7 @@ async function paceSweep(signal: AbortSignal) {
   if (wait > 0) await sleep(wait, undefined, { signal });
 }
 
-function annualSweepSlice(
-  venue: Venue,
-  year: number,
-): Slice {
+function annualSweepSlice(venue: Venue, year: number): Slice {
   return {
     connectorVenueId: venue.id,
     venueIds: [venue.id],
@@ -108,9 +114,7 @@ export const backfillInput = z.strictObject({
   mode: z
     .enum(["exhaustive_venue_sweep", "direction_slices", "single_venue"])
     .optional(),
-  yearFrom: year.optional(),
-  yearTo: year.optional(),
-  years: z.array(year).max(20).optional(),
+  ...yearFields,
   venueIds: z.array(id).optional(),
   directionIds: z.array(id).optional(),
   includeClassics: z.boolean().optional(),
@@ -118,10 +122,13 @@ export const backfillInput = z.strictObject({
   maxPerSlice: z.int().positive().max(1000).optional(),
   useLlm: z.boolean().optional(),
 });
-export const backfillRequest = backfillInput.refine(
-  (v) => v.mode !== "single_venue" || v.venueIds?.length === 1,
-  "单一来源补档须指定一个来源",
-);
+export const backfillRequest = backfillInput
+  .refine(
+    (v) => v.mode !== "single_venue" || v.venueIds?.length === 1,
+    "单一来源补档须指定一个来源",
+  )
+  .refine(validScope, "年份区间必须完整且按先后顺序")
+  .transform(toLegacyScope);
 export type BackfillInput = z.infer<typeof backfillInput>;
 
 function chunkArray<T>(items: T[], size: number): T[][] {
@@ -134,18 +141,16 @@ function chunkArray<T>(items: T[], size: number): T[][] {
 
 function openAlexSourceId(venue: Venue): string | null {
   if (venue.connectorType !== "openalex") return null;
-  if (venue.abbr === "EDM") return null;
+  if (venue.abbr === adapters.archiveKey) return null;
   const raw = venue.connectorConfig?.sourceId;
-  return typeof raw === "string" && /^S\d+$/i.test(raw)
-    ? raw.toUpperCase()
-    : null;
+  return typeof raw === "string" && /^S\d+$/i.test(raw) ? raw.toUpperCase() : null;
 }
 
 function venueOpenAlexSourceId(venue: Venue): string | null {
   const raw = venue.connectorConfig?.sourceId;
   if (typeof raw === "string" && /^S\d+$/i.test(raw.trim()))
     return raw.trim().toUpperCase();
-  if (venue.abbr === "EDM") return EDM_OPENALEX_SOURCE_ID;
+  if (venue.abbr === adapters.archiveKey) return ARCH_OPENALEX_SOURCE_ID;
   return null;
 }
 
@@ -154,8 +159,27 @@ export function planSlices(
   directions: Direction[],
   asOf: string,
   enabledVenues: Venue[] = [],
-) {
-  const maxYear = Number(offsetDay(asOf, -30).slice(0, 4));
+): Slice[] {
+  input = backfillRequest.parse(backfillInput.strip().parse(input));
+  if (
+    input.years?.length &&
+    (input.mode || input.venueIds?.length || !directions.length)
+  )
+    return [...new Set(input.years)].flatMap((year) =>
+      planSlices(
+        {
+          ...input,
+          years: undefined,
+          yearFrom: year,
+          yearTo: year,
+          includeClassics: false,
+        },
+        directions,
+        asOf,
+        enabledVenues,
+      ),
+    );
+  const maxYear = Number(asOf.slice(0, 4));
   const slices: Slice[] = [];
 
   // Preserve exact V3 slice planning when caller supplies explicit `years` without V4 range/venue scoping.
@@ -182,7 +206,7 @@ export function planSlices(
   // Use the Shanghai date captured for this job across all retries.
   const currentYear = Number(asOf.slice(0, 4));
   const rawFrom =
-    input.yearFrom ?? (input.years?.length ? Math.min(...input.years) : 2015);
+    input.yearFrom ?? (input.years?.length ? Math.min(...input.years) : minYear);
   const rawTo =
     input.yearTo ?? (input.years?.length ? Math.max(...input.years) : currentYear);
   const yFrom = Math.min(rawFrom, rawTo, currentYear);
@@ -191,18 +215,14 @@ export function planSlices(
   // at a time. Explicit direction_slices remains opt-in for topic queries.
   const mode =
     input.mode ??
-    (input.venueIds?.length === 1
-      ? "single_venue"
-      : "exhaustive_venue_sweep");
-  if (!directions.length) return [];
+    (input.venueIds?.length === 1 ? "single_venue" : "exhaustive_venue_sweep");
+  if (!directions.length && !enabledVenues.some((v) => v.connectorConfig.field))
+    return [];
 
   if (mode === "direction_slices") {
     const oaVenues = enabledVenues
       .map((venue) => ({ venue, sourceId: openAlexSourceId(venue) }))
-      .filter(
-        (entry): entry is { venue: Venue; sourceId: string } =>
-          !!entry.sourceId,
-      );
+      .filter((entry): entry is { venue: Venue; sourceId: string } => !!entry.sourceId);
     const otherVenues = input.venueIds?.length
       ? enabledVenues.filter((v) => !openAlexSourceId(v))
       : [];
@@ -263,10 +283,7 @@ export function planSlices(
     return slices;
   }
 
-  if (
-    (input.venueIds || input.mode === "single_venue") &&
-    !enabledVenues.length
-  )
+  if ((input.venueIds || input.mode === "single_venue") && !enabledVenues.length)
     return [];
 
   if (!enabledVenues.length) {
@@ -312,10 +329,7 @@ function attachVenueMetadata(
   return rows
     .filter(
       (row) =>
-        !isBannedHostOrVenue(
-          row.venueFullName ?? row.venueAbbr,
-          row.externalUrl,
-        ),
+        !isBannedHostOrVenue(row.venueFullName ?? row.venueAbbr, row.externalUrl),
     )
     .flatMap((row) => {
       const matched =
@@ -381,7 +395,7 @@ async function enrichTopBackfillItems(ctx: Execution) {
     const scored = await scoreCandidates(
       candidates,
       enabledDirections,
-      ctx.repo.profile(),
+      contextProfile(ctx.repo),
       true,
       { signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(30_000)]) },
     );
@@ -433,8 +447,7 @@ async function fetchVenue(
   let provider: string = venue.connectorType;
   const errors: string[] = [];
   const summary = () => [...new Set(errors)].join(" · ") || undefined;
-  const evidence =
-    yearFrom === yearTo && noEditionEvidence(venue.abbr, yearFrom);
+  const evidence = yearFrom === yearTo && noEditionEvidence(venue.abbr, yearFrom);
   if (evidence)
     return {
       provider: "official_schedule",
@@ -457,22 +470,19 @@ async function fetchVenue(
   };
   const sourceLabels: Record<string, string> = {
     jmlr: "JMLR",
-    jedm: "JEDM",
+    oaj: adapters.journalKey,
     cvf: "CVF",
-    edm: "EDM",
+    archive: adapters.archiveKey,
     neurips: "NeurIPS",
     aaai_icwsm: "AAAI ICWSM",
-    springer_its: "Springer ITS",
+    springer_volume: "Springer",
     icdm_program: "ICDM 官方议程",
     semantic_scholar: "Semantic Scholar",
   };
   const failure = (error: unknown, source = provider) => {
     signal.throwIfAborted();
     if (error instanceof OpenAlexQuotaError) state.quota = true;
-    if (
-      error instanceof Error &&
-      /^(Crossref|OpenAlex) 分页/.test(error.message)
-    ) {
+    if (error instanceof Error && /^(Crossref|OpenAlex) 分页/.test(error.message)) {
       errors.push(error.message);
       return;
     }
@@ -513,14 +523,7 @@ async function fetchVenue(
     if (yearFrom < 2026) otherRanges.push([yearFrom, 2025]);
     if (yearTo > 2026) otherRanges.push([2027, yearTo]);
     for (const [first, last] of otherRanges) {
-      const other = await fetchVenue(
-        venue,
-        first,
-        last,
-        directions,
-        state,
-        signal,
-      );
+      const other = await fetchVenue(venue, first, last, directions, state, signal);
       candidates.push(...other.candidates);
       scanned += other.scanned;
       if (other.error) errors.push(other.error);
@@ -551,22 +554,21 @@ async function fetchVenue(
           provider = "acl_anthology_scoped";
         return { provider, scanned, candidates, error: summary() };
       }
-      if (!page.problems.length)
-        errors.push("官方页未核实 " + page.missing.join(", "));
+      if (!page.problems.length) errors.push("官方页未核实 " + page.missing.join(", "));
     } catch (error) {
       failure(error);
     }
   }
 
-  if (venue.abbr === "EDM") {
-    // The official EDM archive returns HTTP 403 or has no index for several
+  if (venue.abbr === adapters.archiveKey) {
+    // The official ARCH archive returns HTTP 403 or has no index for several
     // historical editions (for example 2015–2017). Fall back to the exact
-    // IEDMS OpenAlex source so those years are not silently dropped.
-    const edmSourceId = venueOpenAlexSourceId(venue);
-    if (edmSourceId && !state.quota && !candidates.length) {
+    // Archive OpenAlex source so those years are not silently dropped.
+    const archiveSourceId = venueOpenAlexSourceId(venue);
+    if (archiveSourceId && !state.quota && !candidates.length) {
       try {
         const openAlexPage = await fetchOpenAlexBySourceId(
-          edmSourceId,
+          archiveSourceId,
           yearFrom,
           yearTo,
           signal,
@@ -576,11 +578,7 @@ async function fetchVenue(
         addFallback(openAlexPage.candidates, "openalex");
         if (openAlexPage.error) failure(openAlexPage.error, "openalex");
         else if (openAlexPage.partial) errors.push("OpenAlex 分页未完成");
-        if (
-          candidates.length &&
-          !openAlexPage.error &&
-          !openAlexPage.partial
-        ) {
+        if (candidates.length && !openAlexPage.error && !openAlexPage.partial) {
           return { provider: "openalex", scanned, candidates };
         }
       } catch (error) {
@@ -590,7 +588,7 @@ async function fetchVenue(
     return { provider, scanned, candidates, error: summary() };
   }
 
-  const compareJournal = ["TASLP", "IJAIED", "CHB"].includes(venue.abbr);
+  const compareJournal = adapters.compare.includes(venue.abbr);
   const crossrefDois = new Set<string>();
   const openAlexDois = new Set<string>();
   let openAlexExhausted = false;
@@ -603,10 +601,7 @@ async function fetchVenue(
     if (!sourceId || state.quota || openAlexDone) return;
     openAlexDone = true;
     const queries: [string, number, number][] = [[sourceId, yearFrom, yearTo]];
-    if (
-      venue.abbr === "TASLP" &&
-      ["S4210169297", "S5407042752"].includes(sourceId)
-    ) {
+    if (venue.abbr === "TASLP" && ["S4210169297", "S5407042752"].includes(sourceId)) {
       queries.length = 0;
       if (yearFrom < 2025)
         queries.push(["S4210169297", yearFrom, Math.min(yearTo, 2024)]);
@@ -705,8 +700,7 @@ async function fetchVenue(
   }
 
   if (!candidates.length || errors.length) await runOpenAlexTier();
-  if (candidates.length && !errors.length)
-    return { provider, scanned, candidates };
+  if (candidates.length && !errors.length) return { provider, scanned, candidates };
 
   // Tier 2.5 — configured connector fallback (DBLP / OpenReview / arXiv /
   // Hugging Face) for venues without an OpenAlex source.
@@ -715,8 +709,7 @@ async function fetchVenue(
   if (venue.connectorType !== "openalex" && !candidates.length) {
     provider = venue.connectorType;
     const connector = getConnector(venue.connectorType);
-    const limit =
-      provider === "arxiv" ? 500 : provider === "hf_papers" ? 100 : 1000;
+    const limit = provider === "arxiv" ? 500 : provider === "hf_papers" ? 100 : 1000;
     const problems: string[] = [];
     if (provider === "hf_papers" && yearFrom !== yearTo)
       problems.push("仅可读取近期论文");
@@ -755,8 +748,7 @@ async function fetchVenue(
       if (provider === "hf_papers") break;
     }
     errors.push(...problems);
-    if (candidates.length && !errors.length)
-      return { provider, scanned, candidates };
+    if (candidates.length && !errors.length) return { provider, scanned, candidates };
   }
 
   // Tier 4 — Semantic Scholar bulk venue API (graceful on 429/timeouts).
@@ -783,8 +775,7 @@ async function fetchVenue(
           failure(page.error, "semantic_scholar");
         }
       }
-      if (page.partial && !page.error)
-        errors.push("Semantic Scholar 分页未完成");
+      if (page.partial && !page.error) errors.push("Semantic Scholar 分页未完成");
     } catch (error) {
       failure(error, "semantic_scholar");
     }
@@ -817,7 +808,7 @@ async function enrichAbstracts(
         "pmlr",
         "crossref",
         "jmlr",
-        "jedm",
+        "oaj",
         "cvf",
         "neurips",
         "semantic_scholar",
@@ -937,6 +928,43 @@ function refreshVenueAggregate(tx: Transaction, venue: Venue) {
     .run();
 }
 
+// Single-ISSN catalog venues are paged independently. The job's fenced
+// transaction commits the page, receipt, cumulative evidence and next cursor.
+async function journalPage(ctx: Execution, venue: Venue, year: number, issn: string) {
+  const prior = ctx.checkpoint.journal;
+  const offset = prior?.offset ?? 0;
+  const page: Sweep = { provider: "crossref", candidates: [], scanned: 0 };
+  let rows = 100,
+    total: number | undefined,
+    cursor: string | undefined;
+  try {
+    page.candidates = await fetchCrossrefJournalWorks(issn, venue, {
+      fromDate: year + "-01-01",
+      untilDate: year + "-12-31",
+      signal: ctx.signal,
+      cursor: prior ? prior.cursor : "*",
+      offset,
+      rows,
+      onResize: (size) => {
+        rows = size;
+      },
+      onPage: (n, expected, next) => {
+        page.scanned = n;
+        total = expected;
+        cursor = next;
+      },
+    });
+  } catch {
+    ctx.signal.throwIfAborted();
+    page.error = "无法完成本页核对";
+  }
+  const scanned = offset + page.scanned;
+  const evidence = !!prior?.evidence || page.candidates.some((c) => c.year === year);
+  const more = total !== undefined ? scanned < total : page.scanned >= rows;
+  if (more && (!page.scanned || (!cursor && scanned >= 10000) || scanned > 1000000))
+    page.error = "分页未完成";
+  return { page, scanned, evidence, more: more && !page.error, cursor };
+}
 async function executeVenueSweep(
   ctx: Execution,
   venue: Venue,
@@ -949,10 +977,9 @@ async function executeVenueSweep(
 ) {
   const { progress, signal } = ctx;
   const next = { index: ctx.checkpoint.index + 1 };
-  const annualYear =
-    annual && yearFrom === yearTo ? yearFrom : undefined;
+  const annualYear = annual && yearFrom === yearTo ? yearFrom : undefined;
 
-  if (annualYear !== undefined && !forceRefresh) {
+  if (annualYear !== undefined && !forceRefresh && !ctx.checkpoint.journal) {
     // Reuse an already verified historical year (complete or documented
     // no-edition). Explicit current-year and single-venue refreshes bypass
     // this so new additions are actually checked.
@@ -966,13 +993,13 @@ async function executeVenueSweep(
         ),
       )
       .get();
-    // EDM rows produced before abstract enrichment are stale evidence and
+    // ARCH rows produced before abstract enrichment are stale evidence and
     // must be re-checked once instead of being skipped as complete.
     let reusable =
       isReusableYearCoverage(venue.abbr, existing ?? null) &&
-      (venue.abbr !== "EDM" ||
-        (existing?.evidenceVersion ?? 0) >= EDM_ABSTRACT_EVIDENCE_VERSION);
-    if (!existing && !reusable && venue.abbr !== "EDM") {
+      (venue.abbr !== adapters.archiveKey ||
+        (existing?.evidenceVersion ?? 0) >= ARCH_ABSTRACT_EVIDENCE_VERSION);
+    if (!existing && !reusable && venue.abbr !== adapters.archiveKey) {
       const annual = ctx.repo.db
         .select({ year: venueYearCoverage.year })
         .from(venueYearCoverage)
@@ -1005,39 +1032,68 @@ async function executeVenueSweep(
   }
 
   await paceSweep(signal);
-  const page = await fetchVenue(
-    venue,
-    yearFrom,
-    yearTo,
-    directions,
-    state,
-    signal,
-  );
+  const [issn] = venueIssns(venue);
+  const paged =
+    annualYear &&
+    issn &&
+    venue.kind === "journal" &&
+    venue.connectorConfig.issn === issn &&
+    !venue.connectorConfig.sourceId
+      ? await journalPage(ctx, venue, annualYear, issn)
+      : undefined;
+  const page =
+    paged?.page ??
+    (await fetchVenue(venue, yearFrom, yearTo, directions, state, signal));
   signal.throwIfAborted();
-  if (!page.unavailable && (!page.scanned || !page.candidates.length)) {
+  if (
+    !paged?.more &&
+    !paged?.evidence &&
+    !page.unavailable &&
+    (!page.scanned || !page.candidates.length)
+  ) {
     page.error ??= "未扫描到可验证的论文，覆盖情况未知";
   }
   const rows = page.unavailable
     ? []
     : attachVenueMetadata(page.candidates, new Map(), venue);
-  if (venue.abbr === "EDM" && rows.length) {
+  if (paged?.more) {
+    const journal = {
+      offset: paged.scanned,
+      cursor: paged.cursor,
+      evidence: paged.evidence,
+      matched: ctx.checkpoint.journal?.matched ?? 0,
+    };
+    progress.scanned += page.scanned;
+    await enrichAbstracts(rows, directions, state, signal);
+    await processBatch(ctx, rows, directions, {
+      useLlm: false,
+      strictWhitelist: true,
+      minScore: 45,
+      deadline: signal,
+      next: { index: ctx.checkpoint.index, journal },
+      onPublished: (_tx, n) => {
+        journal.matched += n;
+      },
+    });
+    return;
+  }
+  if (venue.abbr === adapters.archiveKey && rows.length) {
     const titleEvidenceSufficient = (row: Candidate) =>
-      (coarseFilter(row, directions)?.matches ?? []).some(
-        (match) => match.terms.some(term => term.length >= 5),
+      (coarseFilter(row, directions)?.matches ?? []).some((match) =>
+        match.terms.some((term) => term.length >= 5),
       );
-    const detailEnrichment = await enrichEdmDetailAbstracts(ctx.repo, rows, {
+    const detailEnrichment = await enrichArchiveDetailAbstracts(ctx.repo, rows, {
       signal,
-      maxRequests: EDM_DETAIL_MAX_REQUESTS_PER_SLICE,
+      maxRequests: ARCH_DETAIL_MAX_REQUESTS_PER_SLICE,
       shouldLookup: (row) => !titleEvidenceSufficient(row as Candidate),
     });
-    const enrichment = await enrichEdmAbstracts(ctx.repo, rows, {
+    const enrichment = await enrichArchiveAbstracts(ctx.repo, rows, {
       signal,
-      maxRequests: ERIC_MAX_REQUESTS_PER_SLICE,
+      maxRequests: INDEX_MAX_REQUESTS_PER_SLICE,
       shouldLookup: (row) => !titleEvidenceSufficient(row as Candidate),
     });
     const unresolved = rows.filter(
-      (row) =>
-        !row.abstract?.trim() && !titleEvidenceSufficient(row),
+      (row) => !row.abstract?.trim() && !titleEvidenceSufficient(row),
     ).length;
     if (unresolved > 0) {
       const detail =
@@ -1048,24 +1104,22 @@ async function executeVenueSweep(
             : enrichment.errors.length
               ? enrichment.errors[0]!
               : "未匹配公开元数据";
-      page.error = [
-        page.error,
-        `EDM 缺摘要待核 ${unresolved} 篇（${detail}）`,
-      ]
+      page.error = [page.error, `档案缺摘要待核 ${unresolved} 篇（${detail}）`]
         .filter(Boolean)
         .join(" · ");
     }
   }
   const observedYears = [
-    ...new Set(page.candidates.flatMap((c) => c.year ?? [])),
+    ...new Set([
+      ...(paged?.evidence ? [yearFrom] : []),
+      ...page.candidates.flatMap((c) => c.year ?? []),
+    ]),
   ].sort();
   const allYears = Array.from(
     { length: yearTo - yearFrom + 1 },
     (_, i) => yearFrom + i,
   ).filter((year) => !noEditionEvidence(venue.abbr, year));
-  const unverifiedYears = allYears.filter(
-    (year) => !observedYears.includes(year),
-  );
+  const unverifiedYears = allYears.filter((year) => !observedYears.includes(year));
   if (!page.unavailable && page.candidates.length && unverifiedYears.length)
     page.error = [page.error, "未核实年份 " + unverifiedYears.join(", ")]
       .filter(Boolean)
@@ -1073,7 +1127,7 @@ async function executeVenueSweep(
   const status = page.unavailable
     ? "unavailable"
     : page.error
-      ? page.scanned && page.candidates.length
+      ? paged?.evidence || (page.scanned && page.candidates.length)
         ? "partial"
         : "failed"
       : "complete";
@@ -1093,13 +1147,13 @@ async function executeVenueSweep(
         year: annualYear,
         status,
         yearsCovered,
-        totalScanned: page.scanned,
-        matchedCount,
+        totalScanned: paged?.scanned ?? page.scanned,
+        matchedCount: matchedCount + (ctx.checkpoint.journal?.matched ?? 0),
         providerUsed: page.provider,
         lastScannedAt: now,
         lastError: page.error?.slice(0, 500) ?? null,
         evidenceVersion:
-          venue.abbr === "EDM" ? EDM_ABSTRACT_EVIDENCE_VERSION : 1,
+          venue.abbr === adapters.archiveKey ? ARCH_ABSTRACT_EVIDENCE_VERSION : 1,
         updatedAt: now,
       } satisfies typeof venueYearCoverage.$inferInsert;
       tx.insert(venueYearCoverage)
@@ -1209,11 +1263,10 @@ function recovery(
     }
     const classic = slice.year === "classic";
     const year = typeof slice.year === "number" ? slice.year : undefined;
-    const fromDate = String(year ?? slice.yearFrom ?? 2015) + "-01-01";
-    const to = String(year ?? slice.yearTo ?? 2024) + "-12-31";
+    const fromDate = String(year ?? slice.yearFrom ?? minYear) + "-01-01";
+    const to = String(year ?? slice.yearTo ?? Number(ctx.asOf.slice(0, 4))) + "-12-31";
     const untilDate = to < until ? to : until;
-    const inSlice = (v: Venue) =>
-      !slice.venueIds || slice.venueIds.includes(v.id);
+    const inSlice = (v: Venue) => !slice.venueIds || slice.venueIds.includes(v.id);
     const scopedJournals = journals.filter(inSlice);
     const scopedConferences = conferences.filter(inSlice);
     const options = {
@@ -1250,12 +1303,7 @@ function recovery(
         cached(JSON.stringify([fromDate, untilDate, term]), () =>
           fetchCrossrefJournals(journals, { ...options, query: term }),
         );
-      if (
-        state.quota &&
-        slice.directionId &&
-        slice.yearFrom &&
-        journals.length
-      ) {
+      if (state.quota && slice.directionId && slice.yearFrom && journals.length) {
         for (const d of directions) searchJournals(queryFor(d.id));
       }
       if (scopedJournals.length) {
@@ -1264,9 +1312,7 @@ function recovery(
             ? searchJournals(query)
             : fetchCrossrefJournals(scopedJournals, { ...options, query })
           ).then((rows) =>
-            rows.filter((r) =>
-              scopedJournals.some((v) => v.abbr === r.venueAbbr),
-            ),
+            rows.filter((r) => scopedJournals.some((v) => v.abbr === r.venueAbbr)),
           ),
         );
       }
@@ -1277,13 +1323,9 @@ function recovery(
           !slice.connectorVenueId &&
           slice.directionId &&
           slice.yearFrom &&
-          scopedConferences.includes(
-            conferences.find((v) => openAlexSourceId(v))!,
-          )
+          scopedConferences.includes(conferences.find((v) => openAlexSourceId(v))!)
         ) {
-          scopedConferences.push(
-            ...conferences.filter((v) => !openAlexSourceId(v)),
-          );
+          scopedConferences.push(...conferences.filter((v) => !openAlexSourceId(v)));
         }
         const term = scopedConferences.length === 1 ? query : combined;
         tasks.push(
@@ -1341,9 +1383,7 @@ function recovery(
         candidates.push({ ...row, venueId: venue.id });
       }
     }
-    const unique = [
-      ...new Map(candidates.map((row) => [row.uniqueKey, row])).values(),
-    ];
+    const unique = [...new Map(candidates.map((row) => [row.uniqueKey, row])).values()];
     if (!slice.directionId || classic)
       unique.sort((a, b) =>
         slice.sort === "publication_date:desc"
@@ -1353,8 +1393,7 @@ function recovery(
     // A slice budget must not discard a verified match already fetched.
     const selected = unique.filter(
       (row, index) =>
-        index < remaining ||
-        (coarseFilter(row, target)?.matches[0]?.floor ?? 0) >= 75,
+        index < remaining || (coarseFilter(row, target)?.matches[0]?.floor ?? 0) >= 75,
     );
     return {
       candidates: selected,
@@ -1367,7 +1406,7 @@ function recovery(
 export async function executeBackfill(ctx: Execution, input: BackfillInput) {
   const { plan, progress: p, signal } = ctx;
   const slices = plan.slices!;
-  const until = offsetDay(ctx.asOf, -30);
+  const until = ctx.asOf;
   const allVenues = ctx.repo.listVenues();
   const venuesById = new Map(allVenues.map((v) => [v.id, v]));
   const venuesBySourceId = new Map<string, Venue>();
@@ -1393,11 +1432,9 @@ export async function executeBackfill(ctx: Execution, input: BackfillInput) {
   };
   const currentYear = Number(ctx.asOf.slice(0, 4));
   const singleVenueForce =
-    input.mode === "single_venue" ||
-    (!input.mode && input.venueIds?.length === 1);
+    input.mode === "single_venue" || (!input.mode && input.venueIds?.length === 1);
   const explicitCurrentYear =
-    input.yearFrom === currentYear &&
-    (input.yearTo ?? input.yearFrom) === currentYear;
+    input.yearFrom === currentYear && (input.yearTo ?? input.yearFrom) === currentYear;
   const recover = recovery(
     ctx,
     allVenues.filter((v) => v.enabled && plan.venueIds.includes(v.id)),
@@ -1435,7 +1472,7 @@ export async function executeBackfill(ctx: Execution, input: BackfillInput) {
           targetDirections,
           state,
           slice.annual === true || slice.yearFrom === slice.yearTo,
-          singleVenueForce || explicitCurrentYear,
+          !input.missingOnly && (singleVenueForce || explicitCurrentYear),
         );
       } else {
         p.failedVenues.push({
@@ -1453,13 +1490,9 @@ export async function executeBackfill(ctx: Execution, input: BackfillInput) {
 
     // V4 Deep Range Venue-Scoped Slice (`yearFrom..yearTo`)
     if (slice.yearFrom !== undefined && slice.yearTo !== undefined) {
-      const sliceSourceIds = slice.sourceIds?.length
-        ? slice.sourceIds
-        : plan.sourceIds;
+      const sliceSourceIds = slice.sourceIds?.length ? slice.sourceIds : plan.sourceIds;
       const singleVenue =
-        slice.venueIds?.length === 1
-          ? venuesById.get(slice.venueIds[0]!)
-          : undefined;
+        slice.venueIds?.length === 1 ? venuesById.get(slice.venueIds[0]!) : undefined;
       let page;
       try {
         if (slice.directionId && !direction?.enabled) {
@@ -1506,18 +1539,14 @@ export async function executeBackfill(ctx: Execution, input: BackfillInput) {
       p.scanned += page.scanned;
       const left = remaining - page.scanned;
       const more =
-        left > 0 &&
-        page.scanned > 0 &&
-        page.nextCursor &&
-        page.nextCursor !== cursor;
+        left > 0 && page.scanned > 0 && page.nextCursor && page.nextCursor !== cursor;
       const next = more
         ? { index, cursor: page.nextCursor, remaining: left }
         : { index: index + 1 };
       if (next.index !== index) p.completedVenues++;
       const enriched = attachVenueMetadata(
         page.candidates.filter(
-          (row) =>
-            !row.venueSourceId || sliceSourceIds.includes(row.venueSourceId),
+          (row) => !row.venueSourceId || sliceSourceIds.includes(row.venueSourceId),
         ),
         venuesBySourceId,
         singleVenue,
@@ -1544,7 +1573,7 @@ export async function executeBackfill(ctx: Execution, input: BackfillInput) {
         fetchOpenAlexBackfillSlice({
           query: slice.query ?? direction.name,
           year: sliceYear,
-          until,
+          until: sliceYear === "classic" ? offsetDay(ctx.asOf, -30) : until,
           limit: Math.min(50, remaining),
           cursor,
           sourceIds: scoped ? plan.sourceIds : undefined,
@@ -1570,10 +1599,7 @@ export async function executeBackfill(ctx: Execution, input: BackfillInput) {
     p.scanned += page.scanned;
     const left = remaining - page.scanned;
     const more =
-      left > 0 &&
-      page.scanned > 0 &&
-      page.nextCursor &&
-      page.nextCursor !== cursor;
+      left > 0 && page.scanned > 0 && page.nextCursor && page.nextCursor !== cursor;
     const exhaustedWithoutMatch =
       scoped &&
       sliceYear === "classic" &&
@@ -1598,8 +1624,7 @@ export async function executeBackfill(ctx: Execution, input: BackfillInput) {
       classic: sliceYear === "classic",
       useLlm: false,
       strictWhitelist:
-        !!page.crossref ||
-        (input.years === undefined && plan.venueIds.length > 0),
+        !!page.crossref || (input.years === undefined && plan.venueIds.length > 0),
       deadline: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
     });
     await new Promise<void>((resolve) => setImmediate(resolve));

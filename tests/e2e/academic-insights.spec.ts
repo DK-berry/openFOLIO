@@ -32,7 +32,7 @@ test.beforeAll(() => {
           {
             id: "design",
             slug: "design",
-            name: "教学设计",
+            name: "实验设计",
             color: "#0066cc",
             weight: 1,
             rubricPrompt: "",
@@ -43,9 +43,9 @@ test.beforeAll(() => {
       tx.insert(venues)
         .values([
           {
-            id: "edm-fixture",
-            abbr: "EDM",
-            fullName: "Educational Data Mining",
+            id: "archive-fixture",
+            abbr: "ARCH",
+            fullName: "Open Archive",
             kind: "conference",
             rankSystem: "ccf",
             rankValue: "A",
@@ -54,8 +54,8 @@ test.beforeAll(() => {
           },
           {
             id: "j-fixture",
-            abbr: "JLA",
-            fullName: "Journal of Learning Analytics",
+            abbr: "JDS",
+            fullName: "Open Research Series 13",
             kind: "journal",
             rankSystem: "jcr",
             rankValue: "Q1",
@@ -90,14 +90,14 @@ test.beforeAll(() => {
         {
           id: "e1",
           year: 2026,
-          venueId: "edm-fixture",
+          venueId: "archive-fixture",
           direction: "feedback",
           authors: ["José Rivera", "Lina Park"],
         },
         {
           id: "e2",
           year: 2025,
-          venueId: "edm-fixture",
+          venueId: "archive-fixture",
           direction: "design",
           authors: ["Lina Park", "Jose Rivera"],
         },
@@ -118,7 +118,7 @@ test.beforeAll(() => {
         {
           id: "bad",
           year: 2026,
-          venueId: "edm-fixture",
+          venueId: "archive-fixture",
           direction: "feedback",
           authors: ["Wrong Source"],
         },
@@ -219,22 +219,22 @@ for (const { width, height, colorScheme } of [
     const venueMatrix = page.getByRole("table", { name: "刊会 × 年份" });
     await expectColumnsAligned(venueMatrix);
     const archiveCell = venueMatrix.getByRole("link", {
-      name: "EDM · 2026：1 篇",
+      name: "ARCH · 2026：1 篇",
     });
     await expect(archiveCell).toHaveAttribute(
       "href",
-      "/backfill?year=2026&venue=edm-fixture",
+      "/backfill?year=2026&venue=archive-fixture",
     );
     // Zero-value heat cells are not clickable links
     await expect(
       venueMatrix.getByRole("link", { name: /：0 篇$/ }),
     ).toHaveCount(0);
-    await ranking.getByRole("button", { name: "EDM", exact: true }).click();
-    const venueDetail = page.getByRole("dialog", { name: "EDM", exact: true });
+    await ranking.getByRole("button", { name: "ARCH", exact: true }).click();
+    const venueDetail = page.getByRole("dialog", { name: "ARCH", exact: true });
     await expect(venueDetail).toContainText("Learning publication e1");
     await expect(
       venueDetail.getByRole("link", { name: "在历史补档中查看该刊会" }),
-    ).toHaveAttribute("href", "/backfill?venue=edm-fixture");
+    ).toHaveAttribute("href", "/backfill?venue=archive-fixture");
     await venueDetail.getByRole("button", { name: "关闭详情" }).click();
 
     const paperCount = page
@@ -256,10 +256,10 @@ for (const { width, height, colorScheme } of [
     await venueFilter.getByRole("button", { name: "期刊" }).click();
     await expect(paperCount).toHaveText("1");
     await expect(
-      ranking.getByRole("button", { name: "JLA", exact: true }),
+      ranking.getByRole("button", { name: "JDS", exact: true }),
     ).toBeVisible();
     await expect(
-      ranking.getByRole("button", { name: "EDM", exact: true }),
+      ranking.getByRole("button", { name: "ARCH", exact: true }),
     ).toHaveCount(0);
     await page.getByRole("combobox", { name: "年份范围" }).selectOption("all");
     await page.getByRole("combobox", { name: "研究方向" }).selectOption("");
@@ -290,10 +290,10 @@ for (const { width, height, colorScheme } of [
       await header.evaluate((element) => getComputedStyle(element).position),
     ).toBe("sticky");
     await expect(
-      matrix.getByRole("cell", { name: "José Rivera · EDM：2 篇" }),
+      matrix.getByRole("cell", { name: "José Rivera · ARCH：2 篇" }),
     ).toHaveText("2");
     await expect(
-      matrix.getByRole("cell", { name: "Ming Hao · EDM：0 篇" }),
+      matrix.getByRole("cell", { name: "Ming Hao · ARCH：0 篇" }),
     ).toHaveText("·");
     await matrix
       .getByRole("button", { name: "José Rivera", exact: true })
@@ -357,7 +357,7 @@ for (const { width, height, colorScheme } of [
     ).toBe(width);
     await page.getByRole("button", { name: "刊会统计", exact: true }).click();
     await archiveCell.click();
-    await expect(page).toHaveURL(/\/backfill\?year=2026&venue=edm-fixture$/);
+    await expect(page).toHaveURL(/\/backfill\?year=2026&venue=archive-fixture$/);
     expect(errors).toEqual([]);
   });
 }

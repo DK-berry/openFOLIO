@@ -210,9 +210,9 @@ describe("Pulse source recovery", () => {
             "https://blog.icml.cc/2026/awards",
           ),
         );
-      if (url === feed("google-education").url)
+      if (url === feed("science-news").url)
         return new Response(
-          rss("Google 为学校推出 AI 控件", "https://blog.google/education/ai"),
+          rss("Google 为学校推出 AI 控件", "https://blog.google/climate/ai"),
         );
       if (url === feed("hf-papers").url) return Response.json([]);
       if (
@@ -260,7 +260,7 @@ describe("Pulse source recovery", () => {
             newsKind: "conference",
           }),
           expect.objectContaining({
-            sourceKey: "google-education",
+            sourceKey: "science-news",
             newsKind: "official",
           }),
         ]),
@@ -386,13 +386,13 @@ describe("Radar's followed scholar affiliations", () => {
         .values([
           {
             openAlexId: "A1",
-            displayName: "Kenneth R. Koedinger",
+            displayName: "Robin Fields",
             affiliation: "Carnegie Mellon University",
             followedAt: publishedAt,
           },
           {
             openAlexId: "A2",
-            displayName: "Dragan Gašević",
+            displayName: "Dana Márquez",
             affiliation: "Monash University",
             followedAt: publishedAt,
           },
@@ -412,20 +412,20 @@ describe("Radar's followed scholar affiliations", () => {
         .run();
       const profiles = [
         {
-          name: "K. Koedinger",
+          name: "K. Fields",
           openAlexId: "https://openalex.org/a1",
           position: "first",
         },
-        { name: "  DRAGAN GAšević ", isCorresponding: true, affiliation: "  " },
+        { name: "  DANA MÁRQUEZ ", isCorresponding: true, affiliation: "  " },
         {
-          name: "Dragan Gašević",
+          name: "Dana Márquez",
           position: "last",
           affiliation: "Existing affiliation",
         },
         { name: "Alex Chen", position: "last" },
         { name: "Alex Chen", openAlexId: "A4", position: "last" },
-        { name: "Dragan Gašević", position: "middle" },
-        { name: "Kenneth Koedinger", position: "first" },
+        { name: "Dana Márquez", position: "middle" },
+        { name: "Kenneth Fields", position: "first" },
       ];
       const row = repo.addRadar(
         radarInput.parse({
@@ -482,7 +482,7 @@ describe("Radar's followed scholar affiliations", () => {
           },
           {
             openAlexId: "A101",
-            displayName: "Ryan S. Baker",
+            displayName: "Sam Rowan",
             affiliation: "University of Pennsylvania",
             followedAt: publishedAt,
           },
@@ -502,7 +502,7 @@ describe("Radar's followed scholar affiliations", () => {
           title: "Paper with empty profiles and followed first author",
           uniqueKey: "title:polish-empty-profiles-first",
           externalUrl: "https://example.org/paper-first",
-          authors: ["Ryan S. Baker", "Bob"],
+          authors: ["Sam Rowan", "Bob"],
           authorProfiles: [],
         }),
       );
@@ -545,7 +545,7 @@ describe("Radar's followed scholar affiliations", () => {
       ]);
       expect(byId.get(firstAuthor.id)).toEqual([
         {
-          name: "Ryan S. Baker",
+          name: "Sam Rowan",
           openAlexId: "A101",
           orcid: null,
           affiliation: "University of Pennsylvania",

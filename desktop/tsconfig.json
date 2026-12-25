@@ -8,5 +8,5 @@
     "module": "NodeNext",
     "types": ["node"]
   },
-  "include": ["*.mjs", "boot.cjs", "test/*.mjs"]
+  "include": ["*.mjs", "boot.cjs", "test/*.mjs", "scripts/*.mjs"]
 }

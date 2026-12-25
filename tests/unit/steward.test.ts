@@ -67,27 +67,27 @@ describe("Steward conversations", () => {
     expect((await steward.turn("确认删除 NeurIPS")).mutated).toBe(true);
     expect(repo.listVenues()).toEqual([]);
     expect(
-      (await steward.turn("添加方向 教育推理 关键词 reasoning、LLM")).mutated,
+      (await steward.turn("添加方向 气候推理 关键词 reasoning、LLM")).mutated,
     ).toBe(true);
     expect(repo.listDirections()).toMatchObject([
       { keywords: ["reasoning", "LLM"] },
     ]);
-    expect((await steward.turn("pause direction 教育推理")).mutated).toBe(true);
+    expect((await steward.turn("pause direction 气候推理")).mutated).toBe(true);
     expect(
       (await steward.turn("列出暂停的方向")).assistantMessage.content,
-    ).toContain("教育推理（暂停）");
-    expect((await steward.turn("启用方向 教育推理")).mutated).toBe(true);
-    expect((await steward.turn("confirm delete direction 教育推理")).mutated).toBe(
+    ).toContain("气候推理（暂停）");
+    expect((await steward.turn("启用方向 气候推理")).mutated).toBe(true);
+    expect((await steward.turn("confirm delete direction 气候推理")).mutated).toBe(
       true,
     );
     expect(repo.listDirections()).toEqual([]);
     expect(
-      (await steward.turn("更新科研画像：图分析\n教育中的大语言模型"))
+      (await steward.turn("更新科研画像：图分析\n气候中的大语言模型"))
         .mutated,
     ).toBe(true);
     expect(
       (await steward.turn("show research profile")).assistantMessage.content,
-    ).toContain("图分析\n教育中的大语言模型");
+    ).toContain("图分析\n气候中的大语言模型");
     expect(await steward.turn("安排每周巡检")).toMatchObject({
       toolCalls: [],
       mutated: false,
@@ -115,7 +115,7 @@ describe("Steward conversations", () => {
       let stored: Awaited<ReturnType<ReturnType<typeof createSteward>["turn"]>>;
       try {
         stored = await createSteward(writer.db, { model: null }).turn(
-          "add conference AIED",
+          "add conference CLIM",
         );
       } finally {
         writer.close();
@@ -130,7 +130,7 @@ describe("Steward conversations", () => {
         ]);
         await steward.clear();
         expect(steward.history().messages).toEqual([]);
-        expect(reader.listVenues()).toMatchObject([{ abbr: "AIED" }]);
+        expect(reader.listVenues()).toMatchObject([{ abbr: "CLIM" }]);
       } finally {
         reader.close();
       }
@@ -164,7 +164,7 @@ describe("Steward conversations", () => {
             call(
               "first",
               "upsert_venue",
-              '{"abbr":"AIED","kind":"conference"}',
+              '{"abbr":"CLIM","kind":"conference"}',
             ),
           ],
         }),
@@ -173,15 +173,15 @@ describe("Steward conversations", () => {
         completion({
           content: null,
           tool_calls: [
-            call("second", "add_venue_edition", '{"abbr":"AIED","year":2025}'),
+            call("second", "add_venue_edition", '{"abbr":"CLIM","year":2025}'),
           ],
         }),
       )
       .mockResolvedValueOnce(
-        completion({ content: "已添加 AIED 及其 2025 年份。" }),
+        completion({ content: "已添加 CLIM 及其 2025 年份。" }),
       );
     const steward = createSteward(repo.db, { model, request });
-    const result = await steward.turn("追踪 AIED 2025");
+    const result = await steward.turn("追踪 CLIM 2025");
     expect(steward.history().llmConfigured).toBe(true);
     expect(request).toHaveBeenCalledTimes(3);
     const [endpoint, initial] = request.mock.calls[0];
@@ -215,7 +215,7 @@ describe("Steward conversations", () => {
     );
     expect(result).toMatchObject({
       mutated: true,
-      assistantMessage: { content: "已添加 AIED 及其 2025 年份。" },
+      assistantMessage: { content: "已添加 CLIM 及其 2025 年份。" },
       toolCalls: [
         { toolName: "upsert_venue" },
         { toolName: "add_venue_edition" },
@@ -223,10 +223,10 @@ describe("Steward conversations", () => {
     });
     expect(steward.history().messages).toMatchObject([
       { role: "user" },
-      { role: "tool", toolInput: { abbr: "AIED" }, toolResult: { ok: true } },
+      { role: "tool", toolInput: { abbr: "CLIM" }, toolResult: { ok: true } },
       {
         role: "tool",
-        toolInput: { abbr: "AIED", year: 2025 },
+        toolInput: { abbr: "CLIM", year: 2025 },
         toolResult: { ok: true },
       },
       { role: "assistant" },
@@ -303,14 +303,14 @@ describe("Steward conversations", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
         completion({
-          tool_calls: [call("first", "upsert_venue", '{"abbr":"AIED"}')],
+          tool_calls: [call("first", "upsert_venue", '{"abbr":"CLIM"}')],
         }),
       )
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     const steward = createSteward(repo.db, { model, request });
-    const result = await steward.turn("添加 AIED");
+    const result = await steward.turn("添加 CLIM");
     expect(result.mutated).toBe(true);
-    expect(result.assistantMessage.content).toContain("已添加学术源 AIED");
+    expect(result.assistantMessage.content).toContain("已添加学术源 CLIM");
     expect(steward.history().messages).toHaveLength(3);
   });
 
@@ -318,7 +318,7 @@ describe("Steward conversations", () => {
     const focusedPaper = {
       id: "radar-ask-paper-1",
       title: "LLM-Guided Index Construction for Adaptive Feedback",
-      venue: "AIED",
+      venue: "CLIM",
       year: 2026,
       abstract:
         "We propose a dual-state index construction framework that separates index construction time from retrieval latency across repeated trials.",
@@ -344,7 +344,7 @@ describe("Steward conversations", () => {
     );
     expect(methodTurn.mutated).toBe(false);
     expect(methodTurn.assistantMessage.content).toContain(focusedPaper.title);
-    expect(methodTurn.assistantMessage.content).toContain("AIED · 2026");
+    expect(methodTurn.assistantMessage.content).toContain("CLIM · 2026");
     expect(methodTurn.assistantMessage.content).toContain(focusedPaper.aiTldr);
     expect(methodTurn.assistantMessage.content).toContain(
       focusedPaper.externalUrl,
@@ -369,7 +369,7 @@ describe("Steward conversations", () => {
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
       completion({
         content:
-          "这篇发表在 AIED 2026 的论文用 LLM 脚手架与潜在能力双状态分离机制解决质量评估问题，局限在于摘要未给出跨学科长周期样本规模。",
+          "这篇发表在 CLIM 2026 的论文用 LLM 脚手架与潜在能力双状态分离机制解决质量评估问题，局限在于摘要未给出跨学科长周期样本规模。",
       }),
     );
     const llmSteward = createSteward(repo.db, { model, request });
@@ -381,11 +381,11 @@ describe("Steward conversations", () => {
     const systemMessage = sentPayload.messages[0];
     expect(systemMessage.role).toBe("system");
     expect(systemMessage.content).toContain(focusedPaper.title);
-    expect(systemMessage.content).toContain("AIED · 2026");
+    expect(systemMessage.content).toContain("CLIM · 2026");
     expect(systemMessage.content).toContain(focusedPaper.abstract);
     expect(systemMessage.content).toContain(focusedPaper.aiTldr);
     expect(systemMessage.content).toContain(focusedPaper.aiTransferNote);
-    expect(llmTurn.assistantMessage.content).toContain("AIED 2026");
+    expect(llmTurn.assistantMessage.content).toContain("CLIM 2026");
     expect(llmTurn.assistantMessage.content).toContain("双状态分离机制");
   });
 });
@@ -401,8 +401,8 @@ describe("Steward tools", () => {
   it("lists exact papers and filters by status, minimum score, interest, and literal search", async () => {
     const venue = repo.addVenue(
       venueInput.parse({
-        abbr: "EDM",
-        fullName: "Educational Data Mining",
+        abbr: "ARCH",
+        fullName: "Open Archive",
         kind: "conference",
         connectorType: "dblp",
       }),
@@ -418,7 +418,7 @@ describe("Steward tools", () => {
       venueId: venue.id,
       publishedAt: "2025-03-21",
       matchedDirectionIds: [subject.id],
-      aiTldr: "一项教学研究。\n有两组。",
+      aiTldr: "一项实验研究。\n有两组。",
       aiTransferNote: "对照实验可借鉴。",
     });
     addCandidate("Assessment 100% Background", 98);
@@ -450,10 +450,10 @@ describe("Steward tools", () => {
           {
             id: match.id,
             title: match.title,
-            venueAbbr: "EDM",
+            venueAbbr: "ARCH",
             year: 2025,
             score: 90,
-            summary: "一项教学研究。 有两组。",
+            summary: "一项实验研究。 有两组。",
             transferNote: "对照实验可借鉴。",
             externalUrl: match.externalUrl,
           },
@@ -488,7 +488,7 @@ describe("Steward tools", () => {
   });
 
   it("searches saved papers by title, metadata, and reading status", async () => {
-    const relevant = addCandidate("Learner Assessment", 94);
+    const relevant = addCandidate("Operator Assessment", 94);
     expect(
       await executeStewardTool(repo.db, "triage_radar_items", {
         action: "save",
@@ -499,9 +499,9 @@ describe("Steward tools", () => {
       paperInput.parse({
         title: "Classroom Practice",
         uniqueKey: "doi:10.1234/archived",
-        abstract: "Examples for learner assessment",
+        abstract: "Examples for operator assessment",
         authors: ["Li"],
-        externalUrl: "https://example.org/classroom",
+        externalUrl: "https://example.org/field study",
       }),
     );
     repo.updatePaper(archived.id, { readStatus: "archived" });
@@ -518,7 +518,7 @@ describe("Steward tools", () => {
     });
     expect(
       await executeStewardTool(repo.db, "search_library_papers", {
-        query: "learner",
+        query: "operator",
         readStatus: "archived",
       }),
     ).toMatchObject({
@@ -603,7 +603,7 @@ describe("Steward tools", () => {
       executeStewardTool(repo.db, name, input);
     const first = repo.addVenue({
       abbr: "EIA",
-      fullName: "Education and Intelligence",
+      fullName: "Climate and Intelligence",
       kind: "journal",
       connectorType: "openalex",
       connectorConfig: { sourceId: "S123" },
@@ -669,19 +669,19 @@ describe("Steward tools", () => {
       executeStewardTool(repo.db, name, input);
     expect(
       apply("upsert_direction", {
-        name: "教育推理",
+        name: "气候推理",
         keywords: ["reasoning"],
         exclude: ["finance"],
       }),
     ).toMatchObject({
       ok: true,
       mutated: true,
-      data: { slug: "教育推理" },
+      data: { slug: "气候推理" },
     });
     expect(
       apply("upsert_direction", {
         name: "认知推理",
-        slug: "教育推理",
+        slug: "气候推理",
         weight: 2,
       }),
     ).toMatchObject({
@@ -698,7 +698,7 @@ describe("Steward tools", () => {
       ok: true,
       data: [{ name: "认知推理" }],
     });
-    expect(apply("delete_direction", { slug: "教育推理" })).toMatchObject({
+    expect(apply("delete_direction", { slug: "气候推理" })).toMatchObject({
       ok: true,
       mutated: true,
     });

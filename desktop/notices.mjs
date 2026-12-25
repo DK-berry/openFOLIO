@@ -40,7 +40,18 @@ function add(scope, name, version, license, dir, source, extra = []) {
 	);
 	// Preserve attribution above. Also provide standard texts for packages that
 	// omit license files and for optional binaries absent on this build host.
-	for (const id of license.replaceAll("/", " OR ").split(/[ ()]+/)) {
+	// Keep the complete SPDX expression and the upstream exception text.
+	// Only strip a WITH clause for lookup if its exact license file was indexed.
+	const lookup = license.replace(
+		/([\w.-]+) WITH ([\w.-]+)/g,
+		(_, base, exception) => {
+			const suffix = `LICENSE-${base}_WITH_${exception}`;
+			if (!files.some((file) => file === join(dir, suffix) && read(file)))
+				throw Error(`Missing SPDX exception for ${name}`);
+			return base;
+		},
+	);
+	for (const id of lookup.replaceAll("/", " OR ").split(/[ ()]+/)) {
 		if (!id || id === "AND" || id === "OR") continue;
 		if (!spdx[id]) throw Error(`Unknown SPDX license: ${id} for ${name}`);
 		references.add(index(spdx[id].licenseText));
@@ -64,6 +75,7 @@ const cargo = JSON.parse(
 		[
 			"metadata",
 			"--locked",
+			"--all-features",
 			"--filter-platform",
 			target,
 			"--format-version",

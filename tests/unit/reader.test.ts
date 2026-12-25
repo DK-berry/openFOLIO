@@ -860,7 +860,7 @@ it("runs the full vertical slice across import, pdf stream, brief, qa, highlight
   const importedJsonRes = await importPaper(
     jsonReq("http://localhost/api/papers/import", {
       identifier: "2602.12345",
-      title: "Process Reward Models for Learner Feedback",
+      title: "Process Reward Models for Operator Feedback",
       authors: ["Zhang Wei"],
       lookupRemote: false,
     }),
@@ -875,7 +875,7 @@ it("runs the full vertical slice across import, pdf stream, brief, qa, highlight
   const uploadForm = new FormData();
   uploadForm.append(
     "file",
-    new File([new Uint8Array(samplePdf)], "prm-learner.pdf", {
+    new File([new Uint8Array(samplePdf)], "prm-operator.pdf", {
       type: "application/pdf",
     }),
   );
@@ -989,7 +989,7 @@ it("runs the full vertical slice across import, pdf stream, brief, qa, highlight
   expect(mdRes.status).toBe(200);
   expect(mdRes.headers.get("content-type")).toContain("text/markdown");
   const mdBody = await mdRes.text();
-  expect(mdBody).toContain("Process Reward Models for Learner Feedback");
+  expect(mdBody).toContain("Process Reward Models for Operator Feedback");
   expect(mdBody).toContain("补充：需做跨域测试对照");
   expect(mdBody).toContain("质量评估需要延迟测试");
 

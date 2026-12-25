@@ -262,7 +262,7 @@
   color: var(--muted);
 }
 
-.rankBadge[data-tone="edtech"] {
+.rankBadge[data-tone="priority"] {
   background: var(--tint);
   color: var(--accent);
 }

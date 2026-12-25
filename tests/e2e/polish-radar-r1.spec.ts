@@ -110,7 +110,7 @@ test("backfill keeps its first page, card window and narrow layout bounded", asy
   await expect(active.getByText(fixtureDigest)).toBeInViewport();
   await expect(active.getByText(fixtureTransfer)).toBeInViewport();
   await expect(
-    active.getByText(/Study of "spaced practice" in learners’/),
+    active.getByText(/Study of "spaced practice" in operators’/),
   ).toBeVisible();
 
   await active.getByRole("button", { name: "展开完整摘要" }).click();

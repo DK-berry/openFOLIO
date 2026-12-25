@@ -1,7 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(windows)]
 mod job;
+mod library;
 mod proxy;
+mod update;
+use library::active_library;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use std::{
@@ -21,6 +25,7 @@ const KEYS: [&str; 4] = ["openai", "gemini", "deepseek", "backup"];
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 struct Engine {
     child: Child,
+    input: Arc<Mutex<std::process::ChildStdin>>,
     #[cfg(unix)]
     guard: Option<Child>,
     #[cfg(windows)]
@@ -78,22 +83,6 @@ fn credentials(test: bool) -> Value {
         }
     }
     map
-}
-fn active_library(root: &std::path::Path) -> Result<PathBuf> {
-    let id = match fs::read_to_string(root.join("active-library")) {
-        Ok(id) => id,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(root.to_owned()),
-        Err(e) => return Err(e.into()),
-    };
-    let suffix = id.strip_prefix("restored-").ok_or("Invalid library")?;
-    if suffix.len() != 36 || !suffix.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-') {
-        return Err("Invalid library".into());
-    }
-    let path = root.join(id);
-    if !path.symlink_metadata()?.is_dir() || !path.join("app.db").symlink_metadata()?.is_file() {
-        return Err("Missing restored library".into());
-    }
-    Ok(path)
 }
 fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> Result<Engine> {
     let root = app.path().resource_dir()?.join("engine");
@@ -160,7 +149,7 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
         cmd.creation_flags(0x08000000);
     }
     let mut child = cmd.spawn()?;
-    let mut input = child.stdin.take().unwrap();
+    let input = Arc::new(Mutex::new(child.stdin.take().unwrap()));
     let output = child.stdout.take().unwrap();
     #[cfg(windows)]
     let job = job::Tree::new(&child).inspect_err(|_| {
@@ -169,6 +158,7 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
     })?;
     let engine = Engine {
         child,
+        input: input.clone(),
         #[cfg(unix)]
         guard: None,
         #[cfg(windows)]
@@ -196,7 +186,7 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
     thread::spawn(move || {
         let keys = credentials(test);
         if writeln!(
-            input,
+            &mut *input.lock().unwrap(),
             "{}",
             json!({"OPENFOLIO_SESSION_TOKEN":token,"keys":keys})
         )
@@ -205,6 +195,7 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
             return;
         }
         drop(keys);
+        let updates = Arc::new(update::State::default());
         let mut startup = Some(token);
         let origin = format!("http://127.0.0.1:{port}");
         for line in BufReader::new(output)
@@ -246,10 +237,41 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
                         let _ = win.navigate(format!("{origin}/_launch").parse().unwrap());
                     }
                 }
+                Some(
+                    "choose_library" | "check_update" | "download_update" | "verify_update"
+                    | "cancel_update" | "install_update",
+                ) if msg["v"] == 2 && msg["seq"].is_u64() && raw.len() < 8192 => {
+                    let (updates, data, input, handle) =
+                        (updates.clone(), data.clone(), input.clone(), handle.clone());
+                    thread::spawn(move || {
+                        let send = |kind: &str, payload: Value| {
+                            let _ = writeln!(
+                                &mut *input.lock().unwrap(),
+                                "{}",
+                                json!({"v":2,"seq":msg["seq"],"kind":kind,"payload":payload})
+                            );
+                        };
+                        let result = if msg["op"] == "choose_library" {
+                            library::choose().map(|p| json!({"path":p}))
+                        } else {
+                            updates.execute(&handle, &data, &msg, |p| send("progress", p))
+                        };
+                        match result {
+                            Ok(v) => send("result", v),
+                            Err(_) => send("error", json!({"code":"NATIVE_OPERATION_FAILED"})),
+                        }
+                    });
+                }
                 Some("vault") => {
                     let ok =
                         !test && save_key(msg["id"].as_str().unwrap_or_default(), &msg["value"]);
-                    if writeln!(input, "{}", json!({"seq":msg["seq"],"ok":ok})).is_err() {
+                    if writeln!(
+                        &mut *input.lock().unwrap(),
+                        "{}",
+                        json!({"seq":msg["seq"],"ok":ok})
+                    )
+                    .is_err()
+                    {
                         break;
                     }
                 }
@@ -327,11 +349,28 @@ fn setup(app: &mut tauri::App, started: Instant) -> Result<()> {
 }
 fn main() {
     let started = Instant::now();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(feature = "signed-updates")]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    let app = builder
         .setup(move |app| setup(app, started))
         .build(tauri::generate_context!())
         .expect("Desktop initialization failed");
     app.run(|handle, event| {
+        if let RunEvent::Resumed = event {
+            if let Some(engine) = handle
+                .state::<Mutex<Option<Engine>>>()
+                .lock()
+                .unwrap()
+                .as_ref()
+            {
+                let _ = writeln!(
+                    &mut *engine.input.lock().unwrap(),
+                    "{}",
+                    json!({"v":2,"kind":"resumed"})
+                );
+            }
+        }
         if let RunEvent::Exit = event {
             handle
                 .state::<Mutex<Option<Engine>>>()
@@ -350,7 +389,12 @@ fn distinct_sessions() {
 #[test]
 fn disposable_vault_round_trip() {
     let id = random();
-    let entry = keyring::Entry::new("org.openfolio.desktop.test", &id).unwrap();
+    // An isolated HOME may deliberately lack a login keychain. CI exercises the OS by default.
+    let entry = if std::env::var("OPENFOLIO_TEST_ISOLATED_VAULT").as_deref() == Ok("1") {
+        keyring::Entry::new_with_credential(Box::<keyring::mock::MockCredential>::default())
+    } else {
+        keyring::Entry::new("org.openfolio.desktop.test", &id).unwrap()
+    };
     let value = random();
     entry.set_password(&value).unwrap();
     let restored = entry.get_password();

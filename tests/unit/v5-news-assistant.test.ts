@@ -85,7 +85,7 @@ it("checks all configured feeds, keeping fresh, relevant news from both regions 
       );
     if (source.key === "qbitai")
       return new Response(
-        rss(["AI 智能助教发布试用", "DeepSeek 更新模型权重", "GPU 运行框架移植完成", "OpenAI 发布语音工具", "机器学习会议公布会议议程"]),
+        rss(["AI 实验助理发布试用", "DeepSeek 更新模型权重", "GPU 运行框架移植完成", "OpenAI 发布语音工具", "机器学习会议公布会议议程"]),
       );
     return new Response(rss(["AI stale"], "old.org", "2026-07-01"));
   });
@@ -140,9 +140,9 @@ it("records all three actions, decays old signals, ranks preferences and resets 
     sourceUrl: "https://example.org/" + title,
     publishedAt: new Date().toISOString(),
   });
-  const candidates = [candidate("A EdTech 发布课堂评价工具"), candidate("B GPU 推理基准公布结果")];
+  const candidates = [candidate("A OpenAI 发布新一代推理模型"), candidate("B GPU 推理基准公布结果")];
   expect((await distillNews(candidates)).items[0].candidateId).toBe(
-    "A EdTech 发布课堂评价工具",
+    "A OpenAI 发布新一代推理模型",
   );
   for (const [action, weight, keywordWeight] of [
     ["click", 1, 0.8],
@@ -381,11 +381,11 @@ it("searches annotations and matrix text, compares papers, briefs news and enque
     .insert(paperMatrixRows)
     .values({ paperId: b.id, methodZh: "数据集丙" })
     .run();
-  const venues = ["C&E", "KDD"].map((abbr) =>
+  const venues = ["M&D", "KDD"].map((abbr) =>
     repo.addVenue(
       venueInput.parse({
         abbr,
-        fullName: abbr === "C&E" ? "Computers & Education" : "KDD",
+        fullName: abbr === "M&D" ? "Open Research Series 8" : "KDD",
         kind: "journal",
         connectorType: "openalex",
       }),
@@ -449,11 +449,8 @@ it("searches annotations and matrix text, compares papers, briefs news and enque
     coveredVenues: 1,
     missingVenues: 1,
   });
-  expect(coverage.items).toMatchObject([
-    { status: "pending" },
-    { status: "complete", yearsCovered: "2015-2026" },
-  ]);
-  await ask("回填 C&E", "backfill_venue");
+  expect(coverage.items).toEqual(expect.arrayContaining([expect.objectContaining({status:"pending"}),expect.objectContaining({status:"complete",yearsCovered:"2015-2026"})]));
+  await ask("回填 M&D", "backfill_venue");
   expect(
     repo.db
       .select()

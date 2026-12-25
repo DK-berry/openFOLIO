@@ -1,4 +1,9 @@
-import { backfillOverviewQuery, backfillTimelineOverview } from "@/shared/backfill-timeline";
+import { archiveYearsQuery } from "@/shared/backfill-range";
+import { archiveQuery } from "@/server/analytics/backfill-status";
+import {
+  backfillOverviewQuery,
+  backfillTimelineOverview,
+} from "@/shared/backfill-timeline";
 import { getBackfillTimelineOverview } from "@/server/analytics/backfill-timeline";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -12,6 +17,7 @@ const filters = z.object({
     .optional(),
   directionId: id.optional(),
   venueId: id.optional(),
+  years: archiveYearsQuery.optional(),
   yearFrom: z
     .string()
     .regex(/^\d{4}$/)
@@ -64,16 +70,17 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   if (url.searchParams.get("mode") === "overview")
     return respond(backfillTimelineOverview, (repo) =>
-      getBackfillTimelineOverview(repo, parse(backfillOverviewQuery, Object.fromEntries(url.searchParams))),
+      getBackfillTimelineOverview(
+        repo,
+        parse(backfillOverviewQuery, archiveQuery(request)),
+      ),
     );
   let next: TimelineRow | undefined;
   const response = await respond(backfillTimeline, ({ db }) => {
-    const { year, yearFrom, yearTo, directionId, venueId, cursor, limit } =
-      parse(filters, Object.fromEntries(url.searchParams));
+    const { year, years, yearFrom, yearTo, directionId, venueId, cursor, limit } =
+      parse(filters, archiveQuery(request));
     const pageSize = limit ?? (cursor ? 5000 : undefined);
-    const [score, previousDate, previousId] = cursor
-      ? decodeCursor(cursor)
-      : [];
+    const [score, previousDate, previousId] = cursor ? decodeCursor(cursor) : [];
     const date = sql`coalesce(nullif(e.publication_date, ''), i.published_at)`;
     const directionList = sql`coalesce(e.direction_ids_json, i.matched_direction_ids_json)`;
     const rows = db.all<TimelineRow>(sql`
@@ -93,6 +100,7 @@ export async function GET(request: Request) {
               ? sql`AND ${date} >= ${year} AND ${date} < ${year + "\uffff"}`
               : sql.empty()
         }
+        ${years ? sql`AND CAST(substr(${date},1,4) AS INTEGER) IN (SELECT value FROM json_each(${JSON.stringify(years)}))` : sql.empty()}
         ${yearFrom ? sql`AND ${date} >= ${yearFrom}` : sql.empty()}
         ${yearTo ? sql`AND ${date} < ${yearTo + "\uffff"}` : sql.empty()}
         ${
@@ -147,12 +155,8 @@ export async function GET(request: Request) {
       };
       if (pageSize) {
         bytes +=
-          Buffer.byteLength(JSON.stringify(projected)) +
-          Number(items.length > 0);
-        if (
-          items.length === pageSize ||
-          (items.length > 0 && bytes > maxPageBytes)
-        ) {
+          Buffer.byteLength(JSON.stringify(projected)) + Number(items.length > 0);
+        if (items.length === pageSize || (items.length > 0 && bytes > maxPageBytes)) {
           next = rows[items.length - 1];
           break;
         }

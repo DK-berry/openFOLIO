@@ -1,4 +1,12 @@
-import { desktopModel,selected } from "../desktop/runtime";
+import { type ModelEndpointRef, tier } from "@/shared/model-routing";
+import { webRouting } from "./models";
+import {
+  desktopModel,
+  selected,
+  desktopRouting,
+  selectionFor,
+  type Selection,
+} from "../desktop/runtime";
 import { complete } from "../desktop/accounts";
 import { outboundFetch, readBounded } from "../outbound";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -9,6 +17,8 @@ import { resolveModelRuntime, type AiProviderId, type AiRole } from "./models";
 export type { AiProviderId, AiRole };
 
 export interface ResolvedAiConfig {
+  selection?: Selection;
+  effort?: ModelEndpointRef["effort"];
   provider: AiProviderId;
   providerLabel: string;
   modelLabel: string;
@@ -22,11 +32,43 @@ export interface ResolvedAiConfig {
  * Falls back cleanly to `.env.private` when no local `data/ai-models.json` entry exists.
  */
 export function resolveAiConfig(override?: {
+  channel?: ModelEndpointRef["channel"];
+  effort?: ModelEndpointRef["effort"];
   provider?: string;
   model?: string;
   role?: AiRole;
 }): ResolvedAiConfig {
-  return (process.env.FOLIO_DISABLE_LLM !== "1" && desktopModel()) || resolveModelRuntime(override);
+  const role = override?.role ?? "chat";
+  if (process.env.FOLIO_DISABLE_LLM === "1")
+    return { ...resolveModelRuntime(override), apiKey: undefined };
+  const route = globalThis.openfolio ? desktopRouting() : webRouting();
+  const ref = override?.channel
+    ? {
+        channel: override.channel,
+        effort: override.effort,
+        model: override.model ?? "",
+      }
+    : override?.provider
+      ? undefined
+      : route?.[route.unified ? "deep" : tier(role)];
+  if (!ref)
+    return (!override?.provider && desktopModel()) || resolveModelRuntime(override);
+  const model = override?.model?.trim() || ref.model;
+  const effort = override?.effort ?? ref.effort;
+  const choice = selectionFor({ ...ref, model, effort });
+  if (choice.mode !== "api") {
+    const local = desktopModel(choice);
+    if (!local) throw new Error("此模型通道需要桌面应用");
+    return { ...local, effort };
+  }
+  return {
+    ...resolveModelRuntime({
+      role: tier(role) === "fast" ? "scorer" : role === "chat" ? "chat" : "reader",
+      provider: ref.channel.replace(/_api$/, ""),
+      model,
+    }),
+    effort,
+  };
 }
 
 export function getAiConfig() {
@@ -57,8 +99,7 @@ export class AiUpstreamError extends Error {
 export function aiFailureReason(error: unknown, signal: AbortSignal) {
   if (signal.aborted)
     return signal.reason?.name === "TimeoutError" ? "请求超时" : "已手动停止";
-  if (error instanceof Error && error.name === "TimeoutError")
-    return "请求超时";
+  if (error instanceof Error && error.name === "TimeoutError") return "请求超时";
   if (error instanceof AiUpstreamError) {
     if (error.status === 401) return "API Key 无效 (401)";
     if (error.status === 403) return "上游拒绝访问 (403)";
@@ -87,8 +128,7 @@ export async function* streamLines(
         buffer = buffer.slice(end + 1);
         yield line;
       }
-      if (buffer.length > 1_000_000)
-        throw new Error("AI stream line too large");
+      if (buffer.length > 1_000_000) throw new Error("AI stream line too large");
       if (done) {
         if (buffer) yield buffer;
         return;
@@ -130,10 +170,7 @@ function retryDelayMs(
   fast = false,
 ): number {
   if (fast) return 0;
-  const backoff = Math.min(
-    MAX_BACKOFF_MS,
-    BASE_BACKOFF_MS * 2 ** Math.max(0, attempt),
-  );
+  const backoff = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** Math.max(0, attempt));
   const immediate =
     retryAfterHeader && /^\d+(?:\.\d+)?$/.test(retryAfterHeader.trim())
       ? Number(retryAfterHeader.trim()) * 1000
@@ -189,10 +226,11 @@ async function postCompletion<T>(input: {
   messages.push({ role: "user", content: input.prompt });
   const body = JSON.stringify({
     model: config.model,
-    temperature: input.temperature ?? 0,
-    ...(input.responseFormat
-      ? { response_format: { type: "json_object" } }
+    ...(config.effort && config.provider === "openai" && !config.selection
+      ? { reasoning_effort: config.effort }
       : {}),
+    temperature: input.temperature ?? 0,
+    ...(input.responseFormat ? { response_format: { type: "json_object" } } : {}),
     ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
     messages,
   });
@@ -206,25 +244,36 @@ async function postCompletion<T>(input: {
   const retries = requestSignal ? 0 : MAX_RETRIES;
   for (let attempt = 0; attempt <= retries; attempt++) {
     const timeout = AbortSignal.timeout(input.timeoutMs ?? 30000);
-    const signal = requestSignal
-      ? AbortSignal.any([requestSignal, timeout])
-      : timeout;
-    if(config.baseUrl.startsWith("https://cli.invalid/")){
-      const answer=await complete(selected(), messages.map(m=>m.role+"\n"+m.content).join("\n\n"),signal);
-      return {data:input.parse(answer),tokens:0,provider:config.provider,model:config.model};
+    const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
+    if (config.baseUrl.startsWith("https://cli.invalid/")) {
+      const answer = await complete(
+        config.selection ?? selected(),
+        messages.map((m) => m.role + "\n" + m.content).join("\n\n"),
+        signal,
+      );
+      return {
+        data: input.parse(answer),
+        tokens: 0,
+        provider: config.provider,
+        model: config.model,
+      };
     }
     let response: Response;
     try {
       response = await abortable(signal, () =>
-        outboundFetch(url, {
-          method: "POST",
-          headers: {
-            authorization: "Bearer " + config.apiKey,
-            "content-type": "application/json",
+        outboundFetch(
+          url,
+          {
+            method: "POST",
+            headers: {
+              authorization: "Bearer " + config.apiKey,
+              "content-type": "application/json",
+            },
+            signal,
+            body,
           },
-          signal,
-          body,
-        }, { localModel: true }),
+          { localModel: true },
+        ),
       );
     } catch (error) {
       lastError = error;
@@ -239,11 +288,7 @@ async function postCompletion<T>(input: {
       const status = response.status;
       lastError = new Error("AI 请求失败 (" + status + ")");
       if (attempt < retries && (status === 429 || status >= 500)) {
-        const delay = retryDelayMs(
-          attempt,
-          response.headers.get("retry-after"),
-          fast,
-        );
+        const delay = retryDelayMs(attempt, response.headers.get("retry-after"), fast);
         try {
           await response.body?.cancel();
         } catch {
@@ -256,7 +301,9 @@ async function postCompletion<T>(input: {
       throw lastError;
     }
     const result = completion.parse(
-      JSON.parse((await readBounded(response.body, 8 * 1024 * 1024, signal)).toString("utf8")),
+      JSON.parse(
+        (await readBounded(response.body, 8 * 1024 * 1024, signal)).toString("utf8"),
+      ),
     );
     const tokens = result.usage?.total_tokens ?? 0;
     const parsed = input.parse(result.choices[0]!.message.content ?? "");
@@ -290,9 +337,7 @@ export async function chatJson<T>(options: {
     signal: options.signal,
     responseFormat: true,
     parse: (content) => {
-      const cleaned = content
-        .trim()
-        .replace(/^```(?:json)?([\s\S]*)```$/i, "$1");
+      const cleaned = content.trim().replace(/^```(?:json)?([\s\S]*)```$/i, "$1");
       return options.schema.parse(JSON.parse(cleaned));
     },
   });

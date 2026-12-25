@@ -1,5 +1,6 @@
-export const TIMELINE_MIN_YEAR = 2015;
-export const TIMELINE_MAX_YEAR = 2026;
+import { minYear, maxYear } from "@/shared/backfill-range";
+export const TIMELINE_MIN_YEAR = minYear;
+export const TIMELINE_MAX_YEAR = maxYear();
 export const TIMELINE_YEARS = Array.from(
   { length: TIMELINE_MAX_YEAR - TIMELINE_MIN_YEAR + 1 },
   (_, i) => TIMELINE_MIN_YEAR + i,
@@ -17,10 +18,8 @@ export const TIMELINE_PAD_LEFT = 58;
 export const TIMELINE_PAD_RIGHT = 38;
 export const TIMELINE_PAD_TOP = 64;
 export const TIMELINE_PAD_BOTTOM = 38;
-export const TIMELINE_PLOT_W =
-  TIMELINE_SVG_W - TIMELINE_PAD_LEFT - TIMELINE_PAD_RIGHT;
-export const TIMELINE_PLOT_H =
-  TIMELINE_SVG_H - TIMELINE_PAD_TOP - TIMELINE_PAD_BOTTOM;
+export const TIMELINE_PLOT_W = TIMELINE_SVG_W - TIMELINE_PAD_LEFT - TIMELINE_PAD_RIGHT;
+export const TIMELINE_PLOT_H = TIMELINE_SVG_H - TIMELINE_PAD_TOP - TIMELINE_PAD_BOTTOM;
 
 export type TimelineOverviewColumnStat = {
   key: number;
@@ -149,8 +148,7 @@ function unwrapTimelineEntry(entry: unknown): {
               year: rec.year as number,
               month: rec.month as number,
               priority:
-                typeof rec.priority === "number" &&
-                Number.isFinite(rec.priority)
+                typeof rec.priority === "number" && Number.isFinite(rec.priority)
                   ? rec.priority
                   : 0,
               hasFollowedAuthor: Boolean(rec.hasFollowedAuthor),
@@ -214,8 +212,7 @@ export function parseBackfillTimelinePayload<T>(
       ? source.totalItems
       : typeof source.total === "number" && Number.isFinite(source.total)
         ? source.total
-        : typeof source.totalCount === "number" &&
-            Number.isFinite(source.totalCount)
+        : typeof source.totalCount === "number" && Number.isFinite(source.totalCount)
           ? source.totalCount
           : null;
   const totalItems =
@@ -308,11 +305,7 @@ export function resolveTimelineAxisMode(
   yearFilter?: string,
   yearRange?: [number, number],
 ): TimelineAxisMode {
-  if (
-    yearRange &&
-    Number.isInteger(yearRange[0]) &&
-    yearRange[0] === yearRange[1]
-  ) {
+  if (yearRange && Number.isInteger(yearRange[0]) && yearRange[0] === yearRange[1]) {
     return {
       kind: "single_year",
       year: yearRange[0],
@@ -321,7 +314,7 @@ export function resolveTimelineAxisMode(
   }
   if (yearFilter && /^\d{4}$/.test(yearFilter.trim())) {
     const parsed = Number.parseInt(yearFilter.trim(), 10);
-    if (parsed >= 1900 && parsed <= 2100) {
+    if (parsed >= minYear && parsed <= maxYear()) {
       return {
         kind: "single_year",
         year: parsed,
@@ -331,7 +324,7 @@ export function resolveTimelineAxisMode(
   }
   return {
     kind: "multi_year",
-    years: TIMELINE_YEARS,
+    years: Array.from({ length: maxYear() - minYear + 1 }, (_, i) => minYear + i),
   };
 }
 
@@ -343,19 +336,19 @@ export function parseTimelineDate(item: {
   const raw = item.publicationDate ?? item.publishedAt ?? "";
   const m = raw.match(/^(\d{4})(?:-(\d{2}))?/);
   if (!m) {
-    const fallbackMonth = Math.min(12, Math.max(1, Math.floor(hashUnit(`${item.id}:m`) * 12) + 1));
+    const fallbackMonth = Math.min(
+      12,
+      Math.max(1, Math.floor(hashUnit(`${item.id}:m`) * 12) + 1),
+    );
     return {
-      year: TIMELINE_MAX_YEAR,
+      year: maxYear(),
       month: fallbackMonth,
       monthFrac: (fallbackMonth - 0.5) / 12,
       hasExplicitMonth: false,
     };
   }
   const parsedYear = Number.parseInt(m[1]!, 10);
-  const clampedYear = Math.max(
-    TIMELINE_MIN_YEAR,
-    Math.min(TIMELINE_MAX_YEAR, parsedYear),
-  );
+  const clampedYear = Math.max(TIMELINE_MIN_YEAR, Math.min(maxYear(), parsedYear));
   const parsedMonth = m[2] ? Number.parseInt(m[2], 10) : null;
   if (parsedMonth && parsedMonth >= 1 && parsedMonth <= 12) {
     return {
@@ -365,7 +358,10 @@ export function parseTimelineDate(item: {
       hasExplicitMonth: true,
     };
   }
-  const fallbackMonth = Math.min(12, Math.max(1, Math.floor(hashUnit(`${item.id}:m`) * 12) + 1));
+  const fallbackMonth = Math.min(
+    12,
+    Math.max(1, Math.floor(hashUnit(`${item.id}:m`) * 12) + 1),
+  );
   return {
     year: clampedYear,
     month: fallbackMonth,
@@ -384,8 +380,7 @@ export function columnIndexToX(index: number, totalColumns: number): number {
 
 export function citationsToTimelineY(citations: number): number {
   const clamped = Math.max(0, Math.min(TIMELINE_MAX_LOG_CITATIONS, citations));
-  const norm =
-    Math.log10(clamped + 1) / Math.log10(TIMELINE_MAX_LOG_CITATIONS + 1);
+  const norm = Math.log10(clamped + 1) / Math.log10(TIMELINE_MAX_LOG_CITATIONS + 1);
   return TIMELINE_PAD_TOP + (1 - norm) * TIMELINE_PLOT_H;
 }
 
@@ -393,15 +388,11 @@ export function computeTimelineNodeRadius(item: TimelineInputItem): number {
   const score = item.entryScore ?? item.aiScore ?? 60;
   const cites = item.citationCount ?? 0;
   const scoreBonus = Math.max(0, Math.min(1, (score - 40) / 60)) * 1.9;
-  const citeBonus =
-    (Math.log10(Math.min(cites, 2000) + 1) / Math.log10(2001)) * 2.9;
+  const citeBonus = (Math.log10(Math.min(cites, 2000) + 1) / Math.log10(2001)) * 2.9;
   return Number((3.6 + scoreBonus + citeBonus).toFixed(2));
 }
 
-function computePriority(
-  item: TimelineInputItem,
-  hasFollowedAuthor: boolean,
-): number {
+function computePriority(item: TimelineInputItem, hasFollowedAuthor: boolean): number {
   const score = item.entryScore ?? item.aiScore ?? 50;
   const cites = item.citationCount ?? 0;
   const citeWeight = Math.log10(Math.min(cites, 5000) + 1) * 18;
@@ -424,8 +415,7 @@ export function buildEvolutionTimelineLayout<T extends TimelineInputItem>({
   columnStats: TimelineColumnStat[];
   columnStep: number;
 } {
-  const keys =
-    axisMode.kind === "single_year" ? axisMode.months : axisMode.years;
+  const keys = axisMode.kind === "single_year" ? axisMode.months : axisMode.years;
   const keyToIndex = new Map<number, number>();
   keys.forEach((k, idx) => keyToIndex.set(k, idx));
   const columnStep =
@@ -444,8 +434,7 @@ export function buildEvolutionTimelineLayout<T extends TimelineInputItem>({
   const byBucket = new Map<number, BucketEntry[]>();
   for (const item of items) {
     const parsed = parseTimelineDate(item);
-    const bucketKey =
-      axisMode.kind === "single_year" ? parsed.month : parsed.year;
+    const bucketKey = axisMode.kind === "single_year" ? parsed.month : parsed.year;
     if (!keyToIndex.has(bucketKey)) continue;
     const citations = item.citationCount ?? 0;
     const hasFollowedAuthor = isFollowed(item);
@@ -530,8 +519,7 @@ export function buildEvolutionTimelineLayout<T extends TimelineInputItem>({
       let bestY = baseY;
 
       for (let attempt = 0; attempt < 26; attempt += 1) {
-        const angle =
-          attempt * 2.3999632 + hashUnit(`${item.id}:ang`) * Math.PI * 2;
+        const angle = attempt * 2.3999632 + hashUnit(`${item.id}:ang`) * Math.PI * 2;
         const dist = attempt === 0 ? 0 : Math.sqrt(attempt) * (r * 0.95 + 1.6);
         const dx = Math.max(
           -maxColHalfW,

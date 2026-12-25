@@ -6,11 +6,19 @@ import { CURATED_THRESHOLD } from "@/shared/radar-feed-contract";
 import { papers, radarEntries, radarItems, scholars } from "./schema";
 
 function scholarName(name: string) {
-  return name.normalize("NFKC").toLowerCase().replace(/\./g, "").replace(/\s+/g, " ").trim();
+  return name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\./g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function scholarOpenAlexId(id: string | null) {
-  const normalized = id?.trim().replace(/^https?:\/\/openalex\.org\//i, "").toUpperCase();
+  const normalized = id
+    ?.trim()
+    .replace(/^https?:\/\/openalex\.org\//i, "")
+    .toUpperCase();
   return normalized && /^A\d+$/.test(normalized) ? normalized : "";
 }
 
@@ -18,11 +26,15 @@ function radarAffiliationLookup(db: BetterSQLite3Database) {
   const byId = new Map<string, string>();
   const byName = new Map<string, string | null>();
   const openAlexIdByName = new Map<string, string | null>();
-  const rows = db.select({
-    id: scholars.openAlexId,
-    name: scholars.displayName,
-    affiliation: scholars.affiliation,
-  }).from(scholars).where(isNotNull(scholars.affiliation)).all();
+  const rows = db
+    .select({
+      id: scholars.openAlexId,
+      name: scholars.displayName,
+      affiliation: scholars.affiliation,
+    })
+    .from(scholars)
+    .where(isNotNull(scholars.affiliation))
+    .all();
   for (const row of rows) {
     const affiliation = row.affiliation?.trim();
     if (!affiliation) continue;
@@ -31,7 +43,10 @@ function radarAffiliationLookup(db: BetterSQLite3Database) {
     const name = scholarName(row.name);
     if (!name) continue;
     const previous = byName.get(name);
-    byName.set(name, previous === undefined || previous === affiliation ? affiliation : null);
+    byName.set(
+      name,
+      previous === undefined || previous === affiliation ? affiliation : null,
+    );
     const previousId = openAlexIdByName.get(name);
     const nextId = id || null;
     openAlexIdByName.set(
@@ -110,6 +125,7 @@ function withRadarAffiliations<
 export type RadarFeedFilters = {
   stream: "latest" | "backfill" | "all";
   year?: string;
+  years?: number[];
   yearFrom?: number;
   yearTo?: number;
   directionId?: string;
@@ -130,25 +146,17 @@ export function interleavesArchiveDirections(filters: RadarFeedFilters) {
     (!filters.status || filters.status === "new") &&
     !filters.directionId &&
     !filters.year &&
+    !filters.years &&
     !filters.yearFrom &&
     !filters.yearTo
   );
 }
 
 export function prioritizesFreshLatest(filters: RadarFeedFilters) {
-  return (
-    filters.stream === "latest" &&
-    (!filters.status || filters.status === "new")
-  );
+  return filters.stream === "latest" && (!filters.status || filters.status === "new");
 }
 
-type Position = [
-  rank: number,
-  score: number,
-  date: string,
-  day: string,
-  id: string,
-];
+type Position = [rank: number, score: number, date: string, day: string, id: string];
 type Affinities = [string, number][];
 type Continuation = { position: Position; affinities: Affinities };
 type RankedRow = {
@@ -164,14 +172,11 @@ const comma = sql`, `;
 const conjunction = sql` AND `;
 const statuses = sql`i.triage_status IN ('saved', 'dismissed')`;
 
-export function radarFeedSource(
-  filters: RadarFeedFilters,
-  latestSince: string,
-) {
-  const { stream, year, yearFrom, yearTo, venueId, directionId, status, q } =
+export function radarFeedSource(filters: RadarFeedFilters, latestSince: string) {
+  const { stream, year, years, yearFrom, yearTo, venueId, directionId, status, q } =
     filters;
   const archiveOverlay =
-    stream === "all" && Boolean(year || yearFrom || yearTo);
+    stream === "all" && Boolean(year || years || yearFrom || yearTo);
   const entry = stream !== "all" || archiveOverlay;
   const range =
     year && year !== "classic"
@@ -179,10 +184,11 @@ export function radarFeedSource(
       : [yearFrom?.toString(), yearTo ? `${yearTo}\uffff` : undefined];
   // The legacy all stream overlays matching archive metadata, but keeps the
   // original item ranking and uses legacy metadata outside the requested year.
-  const archiveConditions = [
-    sql`e.stream = 'backfill'`,
-    sql`e.radar_item_id = i.id`,
-  ];
+  const archiveConditions = [sql`e.stream = 'backfill'`, sql`e.radar_item_id = i.id`];
+  if (years)
+    archiveConditions.push(
+      sql`CAST(substr(e.publication_date,1,4) AS INTEGER) IN (SELECT value FROM json_each(${JSON.stringify(years)}))`,
+    );
   if (range[0]) archiveConditions.push(sql`e.publication_date >= ${range[0]}`);
   if (range[1]) archiveConditions.push(sql`e.publication_date < ${range[1]}`);
   const from = archiveOverlay
@@ -205,6 +211,10 @@ export function radarFeedSource(
   const effectiveDate = entry
     ? sql`coalesce(nullif(trim(e.publication_date), ''), trim(i.published_at))`
     : sql`trim(i.published_at)`;
+  if (years)
+    where.push(
+      sql`CAST(substr(${effectiveDate},1,4) AS INTEGER) IN (SELECT value FROM json_each(${JSON.stringify(years)}))`,
+    );
   if (year === "classic") where.push(entry ? sql`e.classic = 1` : sql`0`);
   if (range[0] || range[1]) {
     const inRange = (column: SQL) =>
@@ -233,9 +243,7 @@ export function radarFeedSource(
   }
   if (filters.minScore !== undefined) {
     const minimum = sql`${score} >= ${filters.minScore}`;
-    where.push(
-      filters.includeUnscored ? sql`(${minimum} OR ${unscored})` : minimum,
-    );
+    where.push(filters.includeUnscored ? sql`(${minimum} OR ${unscored})` : minimum);
   }
   if (q && filters.fields) {
     const columns = [
@@ -248,8 +256,7 @@ export function radarFeedSource(
     ];
     if (entry) columns.push(sql`e.recommend_reason`);
     const term = q.toLowerCase();
-    const contains = (column: SQL) =>
-      sql`instr(radar_lower(${column}), ${term}) > 0`;
+    const contains = (column: SQL) => sql`instr(radar_lower(${column}), ${term}) > 0`;
     const matches = [
       ...columns.map(contains),
       sql`EXISTS (SELECT 1 FROM json_each(i.authors_json) WHERE ${contains(sql`value`)})`,
@@ -299,10 +306,7 @@ export function createRadarFeed(
   }
 
   function getHistory(stream: RadarFeedFilters["stream"], latestSince: string) {
-    const { from, predicate, directions } = radarFeedSource(
-      { stream },
-      latestSince,
-    );
+    const { from, predicate, directions } = radarFeedSource({ stream }, latestSince);
     const history = sql`${from} WHERE ${predicate ? sql`${predicate} AND ${statuses}` : statuses}`;
     const tallies = db.all<{
       kind: string;
@@ -327,9 +331,10 @@ export function createRadarFeed(
       else tally.dismissed = n;
       counts.set(name, tally);
     }
-    const { saved: savedCount, dismissed: dismissedCount } = counts.get(
-      "total:",
-    ) ?? { saved: 0, dismissed: 0 };
+    const { saved: savedCount, dismissed: dismissedCount } = counts.get("total:") ?? {
+      saved: 0,
+      dismissed: 0,
+    };
     const personalized = savedCount + dismissedCount > 0;
     const affinities: Affinities = [];
     for (const [key, { saved, dismissed }] of counts) {
@@ -345,10 +350,7 @@ export function createRadarFeed(
     groupDirections = false,
     groupStatuses = false,
   ) {
-    const source = radarFeedSource(
-      filters,
-      shanghaiDay(Date.now() - 29 * 86400_000),
-    );
+    const source = radarFeedSource(filters, shanghaiDay(Date.now() - 29 * 86400_000));
     return db.transaction(() => ({
       total: db.get<{ n: number }>(
         sql`SELECT count(*) n FROM ${source.from} ${source.where}`,
@@ -374,11 +376,7 @@ export function createRadarFeed(
     }));
   }
 
-  function page(
-    filters: RadarFeedFilters,
-    limit?: number,
-    cursor?: Continuation,
-  ) {
+  function page(filters: RadarFeedFilters, limit?: number, cursor?: Continuation) {
     return db.transaction(() => {
       const latestSince = shanghaiDay(Date.now() - 29 * 86400_000);
       const {
@@ -398,10 +396,8 @@ export function createRadarFeed(
       client.function("radar_affinity", (rawDirections, venue) => {
         const ids = JSON.parse(String(rawDirections)) as string[];
         const signal = ids.length
-          ? ids.reduce(
-              (sum, id) => sum + (signals.get(`direction:${id}`) ?? 0),
-              0,
-            ) / ids.length
+          ? ids.reduce((sum, id) => sum + (signals.get(`direction:${id}`) ?? 0), 0) /
+            ids.length
           : 0;
         const venueSignal = venue ? (signals.get(`venue:${venue}`) ?? 0) : 0;
         return 6 * signal + 4 * venueSignal;
@@ -415,17 +411,14 @@ export function createRadarFeed(
           count(*) FILTER (WHERE ${unscored}) unscored FROM ${from} ${where}
       `)!;
       const curated = filters.curated && !filters.relevance;
-      const lowCount = curated
-        ? counts.total - counts.gems - counts.unscored
-        : 0;
+      const lowCount = curated ? counts.total - counts.gems - counts.unscored : 0;
       const eligible = curated
         ? counts.gems
           ? sql`${score} >= ${CURATED_THRESHOLD}`
           : unscored
         : undefined;
       const candidateScope = diversify
-        ? radarFeedSource({ ...filters, status: undefined }, latestSince)
-            .predicate
+        ? radarFeedSource({ ...filters, status: undefined }, latestSince).predicate
         : filtersPredicate;
       const conditions = [candidateScope, eligible].filter(
         (value) => value !== undefined,
@@ -454,9 +447,7 @@ export function createRadarFeed(
         : sql``;
       const byEntry = filters.stream !== "all";
       const personalize =
-        !diversify &&
-        signals.size > 0 &&
-        (!filters.status || filters.status === "new");
+        !diversify && signals.size > 0 && (!filters.status || filters.status === "new");
       const mixed = personalize && !filters.status;
       const freshRank = sql`
         coalesce(
@@ -513,9 +504,9 @@ export function createRadarFeed(
           SELECT id, item_id, entry_id, base rank, round base, date, day
           FROM rounds ${filters.status ? sql`WHERE status = ${filters.status}` : sql``}
         )`
-        // In the personalized feed, keep reviewed items in their original
-        // slots and only reorder pending items.
-        : mixed
+        : // In the personalized feed, keep reviewed items in their original
+          // slots and only reorder pending items.
+          mixed
           ? sql`
         , slots AS (
           SELECT *, row_number() OVER (ORDER BY ${slotOrder}) position,
@@ -532,7 +523,7 @@ export function createRadarFeed(
           FROM slots JOIN pending USING (status_slot) WHERE slots.status = 'new'
         )
       `
-        : sql`, ordered AS (SELECT * FROM candidates)`;
+          : sql`, ordered AS (SELECT * FROM candidates)`;
       const boundary =
         cursor &&
         sql.join(
@@ -551,10 +542,7 @@ export function createRadarFeed(
       const hasMore = limit !== undefined && rows.length > limit;
       if (hasMore) rows.pop();
       const items = new Map<string, RadarFeedItem>();
-      const savedPapers = new Map<
-        string,
-        NonNullable<RadarFeedItem["savedPaper"]>
-      >();
+      const savedPapers = new Map<string, NonNullable<RadarFeedItem["savedPaper"]>>();
       const entries = new Map<string, typeof radarEntries.$inferSelect>();
       // Hydrate only page IDs. Batch the legacy unbounded response to stay
       // within SQLite's parameter limit even on larger databases.
@@ -589,9 +577,7 @@ export function createRadarFeed(
             savedPapers.set(uniqueKey, savedPaper);
           }
         }
-        const ids = batch.flatMap((row) =>
-          row.entry_id ? [row.entry_id] : [],
-        );
+        const ids = batch.flatMap((row) => (row.entry_id ? [row.entry_id] : []));
         if (ids.length)
           for (const item of db
             .select()

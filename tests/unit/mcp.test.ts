@@ -120,7 +120,7 @@ it("completes the MCP initialize handshake, absorbs notifications and answers pi
     id: 1,
     result: {
       protocolVersion: "2025-06-18",
-      serverInfo: { name: "folio-mcp", version: "0.6.0" },
+      serverInfo: { name: "folio-mcp", version: "0.7.0" },
       capabilities: {
         tools: { listChanged: false },
         resources: { subscribe: false, listChanged: false },
@@ -186,6 +186,7 @@ it("backs all read/write tools with the temp SQLite repository", async ({
   const { repo, server, cleanup } = createTestServer();
   onTestFinished(cleanup);
 
+  repo.addVenue(venueInput.parse({abbr:"arXiv",kind:"preprint",fullName:"arXiv",connectorType:"arxiv",connectorConfig:{},enabled:false}));
   for (const abbr of ["Sample-A", "Sample-B"]) {
     repo.addVenue(venueInput.parse({
       abbr,
@@ -209,7 +210,7 @@ it("backs all read/write tools with the temp SQLite repository", async ({
   expect(profileData.profile.details.researchLines).toEqual([]);
 
   const venuesResult = await callTool(server, "folio_list_venues");
-  expect(venuesResult.structuredContent).toMatchObject({ count: 3 });
+  expect(venuesResult.structuredContent).toMatchObject({ count: 15 });
   const disabledVenues = await callTool(server, "folio_list_venues", {
     enabled: false,
   });
@@ -595,7 +596,7 @@ it("serves profile, triage, venues, directions and paper briefs/notes/highlights
     .run();
   repo.db
     .update(papers)
-    .set({ briefMd: "# 简报\n\n核心贡献", transferMd: "# 迁移\n\n教育迁移" })
+    .set({ briefMd: "# 简报\n\n核心贡献", transferMd: "# 迁移\n\n气候迁移" })
     .where(eq(papers.id, paperId))
     .run();
 
@@ -651,7 +652,7 @@ it("serves profile, triage, venues, directions and paper briefs/notes/highlights
     paper: {
       id: paperId,
       briefMd: "# 简报\n\n核心贡献",
-      transferMd: "# 迁移\n\n教育迁移",
+      transferMd: "# 迁移\n\n气候迁移",
     },
     notes: [{ title: "笔记一", markdown: "- 要点一" }],
     highlights: [{ page: 1, text: "高亮文本" }],
@@ -673,7 +674,7 @@ it("serves profile, triage, venues, directions and paper briefs/notes/highlights
 
   expect(
     JSON.parse((await readResource("folio://venues")).text) as unknown[],
-  ).toHaveLength(1);
+  ).toHaveLength(12);
   expect(
     JSON.parse((await readResource("folio://directions")).text) as unknown[],
   ).toHaveLength(1);
@@ -808,7 +809,7 @@ it("frames newline-delimited JSON-RPC messages across split UTF-8 chunks", () =>
     jsonrpc: "2.0",
     id: 1,
     method: "ping",
-    params: { text: "教育" },
+    params: { text: "气候" },
   })}\r\n`;
   const line2 = serializeJsonRpcMessage({ jsonrpc: "2.0", id: 2, result: {} });
   expect(line2.endsWith("\n")).toBe(true);
@@ -820,7 +821,7 @@ it("frames newline-delimited JSON-RPC messages across split UTF-8 chunks", () =>
   expect(JSON.parse(framed[0]!)).toMatchObject({
     id: 1,
     method: "ping",
-    params: { text: "教育" },
+    params: { text: "气候" },
   });
   const flushed = framer.flush();
   expect(flushed).toHaveLength(1);

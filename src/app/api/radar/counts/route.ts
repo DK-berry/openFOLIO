@@ -1,3 +1,4 @@
+import {archiveQuery} from "@/server/analytics/backfill-status";
 import { z } from "zod";
 import { parse, respond } from "@/server/http";
 import { radarCounts } from "@/shared/radar-feed-contract";
@@ -12,7 +13,7 @@ export function GET(request: Request) {
   return respond(radarCounts, (repo) => {
     const { groupDirections, groupStatuses, ...scope } = parse(
       filters,
-      Object.fromEntries(new URL(request.url).searchParams),
+      archiveQuery(request),
     );
     return repo.radarFeed.count(
       scope,

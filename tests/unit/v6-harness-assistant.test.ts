@@ -113,20 +113,20 @@ it("executes dependent LLM calls sequentially and delivers the literal citation"
   const item = repo.addRadar(
     radarInput.parse({
       uniqueKey: "title:feedback",
-      title: "Feedback in classrooms",
+      title: "Feedback in field studys",
       authors: ["Lin Q"],
       publishedAt: "2025-01-01",
       externalUrl: "https://example.org/feedback",
     }),
   );
   const direction = repo.addDirection(
-    directionInput.parse({ slug: "education", name: "教学" }),
+    directionInput.parse({ slug: "climate", name: "实验" }),
   );
   const { steward, request } = scripted(
     ["triage_paper", { radarItemId: item.id, action: "save" }],
     [
       "update_library_paper",
-      { titleQuery: "Feedback", status: "read", directionNames: ["教学"] },
+      { titleQuery: "Feedback", status: "read", directionNames: ["实验"] },
     ],
     ["export_paper_citation", { titleQuery: "Feedback", format: "bibtex" }],
   );
@@ -136,7 +136,7 @@ it("executes dependent LLM calls sequentially and delivers the literal citation"
     { radarItemId: item.id, readStatus: "read", directionIds: [direction.id] },
   ]);
   expect(turn.assistantMessage.content).toContain("@article{");
-  expect(turn.assistantMessage.content).toContain("Feedback in classrooms");
+  expect(turn.assistantMessage.content).toContain("Feedback in field studys");
   expect(turn.mutatedResources).toEqual(["radar", "papers"]);
   expect(
     turn.toolTrace.every(
@@ -147,7 +147,7 @@ it("executes dependent LLM calls sequentially and delivers the literal citation"
     JSON.parse(String(request.mock.calls[1][1]?.body)).messages.at(-1),
   ).toMatchObject({ role: "tool", content: expect.stringContaining(item.id) });
   const undo = await createSteward(repo).turn(
-    "撤销收藏《Feedback in classrooms》",
+    "撤销收藏《Feedback in field studys》",
   );
   expect(undo.mutated).toBe(false);
   expect(repo.listPapers()).toHaveLength(1);
@@ -456,7 +456,7 @@ it("exposes legacy-compatible venue, profile and direction updates to model call
     [
       "update_profile",
       {
-        bio: "教育",
+        bio: "气候",
         researchTracks: ["学习"],
         frameworks: ["认知"],
         preferences: ["实证"],
@@ -470,7 +470,7 @@ it("exposes legacy-compatible venue, profile and direction updates to model call
     { name: "Learning", weight: 2 },
   ]);
   expect(repo.profile()).toMatchObject({
-    markdown: "教育",
+    markdown: "气候",
     details: {
       researchLines: ["学习"],
       theories: ["认知"],

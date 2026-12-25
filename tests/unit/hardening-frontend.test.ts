@@ -169,7 +169,7 @@ describe("EvolutionTimeline lightweight endpoint with 404 fallback", () => {
             {
               id: "tl-1",
               title: "Compact Timeline Paper",
-              venueId: "v-aied",
+              venueId: "v-clim",
               publishedAt: "2024-06-01",
               citationCount: 88,
               aiScore: 91,

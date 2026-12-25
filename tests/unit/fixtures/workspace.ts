@@ -1,6 +1,6 @@
 import { directionInput, venueInput } from "@/shared";
 import { repository, type Repository } from "@/server/db";
-import venues from "@/server/seed/venue-catalog.json";
+import venues from "./connector-catalog.json";
 
 // Explicit test preferences keep integration coverage independent of onboarding.
 export function seedTestWorkspace(repo: Repository = repository()) {

@@ -126,11 +126,11 @@ export const NEWS_SOURCES = [
     url: "https://blog.google/innovation-and-ai/technology/ai/rss/",
   },
   {
-    key: "google-education",
-    name: "Google for Education",
+    key: "science-news",
+    name: "Science News",
     kind: "xml",
     newsKind: "official",
-    url: "https://blog.google/outreach-initiatives/education/rss/",
+    url: "https://www.sciencenews.org/feed",
   },
   {
     key: "hf-papers",

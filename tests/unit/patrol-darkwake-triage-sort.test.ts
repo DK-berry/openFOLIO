@@ -313,8 +313,8 @@ describe("Item 40-1: Patrol DarkWake preflight, majority failure protection & ea
   it("early-stops collect() via circuit breaker on consecutive network disconnect errors instead of timing out all venues", async () => {
     repo.addDirection(
       directionInput.parse({
-        name: "AIED",
-        slug: "aied",
+        name: "CLIM",
+        slug: "clim",
         keywords: ["information retrieval"],
       }),
     );
@@ -478,7 +478,7 @@ describe("Item 40-2: /triage fresh ingestion day first ordering & /backfill regr
       score: 91,
       directionId: dirA.id,
     });
-    // 4. Yesterday ingested (12-22) WITH arrivalTag (新期 · JCAL 2026), score 78
+    // 4. Yesterday ingested (12-22) WITH arrivalTag (新期 · JCM 2026), score 78
     insertPaper({
       id: "new-1222-arrival-s78",
       stream: "latest",
@@ -486,7 +486,7 @@ describe("Item 40-2: /triage fresh ingestion day first ordering & /backfill regr
       publishedAt: "2026-12-15",
       score: 78,
       directionId: dirA.id,
-      arrivalTag: "新期 · JCAL 2026",
+      arrivalTag: "新期 · JCM 2026",
     });
     // 5. UTC 12-22T16:30Z = Shanghai 12-23 00:30 (+8 hours crosses midnight!)
     insertPaper({
@@ -517,7 +517,7 @@ describe("Item 40-2: /triage fresh ingestion day first ordering & /backfill regr
       arrivalTag?: string;
     }>;
     expect(fullItems.map((item) => item.id)).toEqual(expectedOrder);
-    expect(fullItems[1]?.arrivalTag).toBe("新期 · JCAL 2026");
+    expect(fullItems[1]?.arrivalTag).toBe("新期 · JCM 2026");
 
     // Verify cursor pagination (limit=2) yields exact same order with zero duplicates or gaps
     const pagedIds: string[] = [];
@@ -637,7 +637,7 @@ describe("Item 40-3: OpenAlex API key injection, redaction, HTTP 401 fallback & 
 
     await expect(
       openAlexByIssn(
-        ["0360-1315"],
+        ["0360-0300"],
         "2026-12-01",
         "2026-12-23",
         new AbortController().signal,
@@ -714,10 +714,10 @@ describe("Item 40-3: OpenAlex API key injection, redaction, HTTP 401 fallback & 
     expect(warnSpy).toHaveBeenCalled();
   });
 
-  it("optimizes Crossref conference fallback with preferPrefix (AIED/ICDM/EMNLP), type filter, and 2-page zero-match early stop", async () => {
+  it("optimizes Crossref conference fallback with preferPrefix (CLIM/ICDM/EMNLP), type filter, and 2-page zero-match early stop", async () => {
     seedTestWorkspace(repo);
     for (const [abbr, expectedPrefix] of [
-      ["AIED", "10.1007"],
+      ["CLIM", "10.1007"],
       ["ICDM", "10.1109"],
       ["EMNLP", "10.18653"],
     ] as const) {

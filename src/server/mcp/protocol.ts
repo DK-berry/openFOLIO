@@ -118,7 +118,7 @@ export interface McpServerOptions {
 
 export const DEFAULT_SERVER_INFO: McpServerInfo = {
   name: "folio-mcp",
-  version: "0.6.0",
+  version: "0.7.0",
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

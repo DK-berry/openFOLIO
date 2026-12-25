@@ -1,3 +1,4 @@
+import {minYear,maxYear} from "@/shared/backfill-range";
 import {
   Archive,
   BookOpen,
@@ -22,7 +23,7 @@ export const primaryPages: NavItem[] = [
   { path: "/pulse", name: "学术热点", icon: Flame },
   { path: "/scholars", name: "学术洞察", icon: Network },
   { path: "/library", name: "我的文献", icon: BookOpen },
-  { path: "/backfill", name: "历史补档", icon: Archive, subtitle: "2015–2026" },
+  { path: "/backfill", name: "历史补档", icon: Archive, subtitle: minYear+"–"+maxYear() },
 ];
 
 export const settingsPages: NavItem[] = [

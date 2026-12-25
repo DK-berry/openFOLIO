@@ -346,6 +346,7 @@ export async function generatePaperBrief(input: {
   if (useLlm && hasParsedPdf && !llmDisabled && config.apiKey) {
     try {
       const { data, tokens } = await chatJson({
+      role:"reader",
         system: BRIEF_SYSTEM_PROMPT,
         model: config.strongModel,
         schema: llmBriefSchema,
@@ -470,6 +471,7 @@ export async function answerPaperQuestion(input: {
   if (useLlm && !llmDisabled && config.apiKey) {
     try {
       const { data, tokens } = await chatJson({
+      role:"reader",
         system: QA_SYSTEM_PROMPT,
         model: config.strongModel,
         schema: llmQaSchema,

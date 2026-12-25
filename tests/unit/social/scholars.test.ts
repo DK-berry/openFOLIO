@@ -364,7 +364,7 @@ it("does not pollute scholars table on search or unsaved detail inspection, pers
         results: [
           {
             id: "https://openalex.org/W999",
-            display_name: "Self-Regulated Learning Analytics",
+            display_name: "Self-Regulated Data Analytics",
             publication_date: "2026-02-14",
             authorships: [{ author: { id: "https://openalex.org/A5010000099" } }],
           },
@@ -395,7 +395,7 @@ it("does not pollute scholars table on search or unsaved detail inspection, pers
     followedAt: null,
   });
   expect(liveDetail?.works).toHaveLength(1);
-  expect(liveDetail?.works[0]?.title).toBe("Self-Regulated Learning Analytics");
+  expect(liveDetail?.works[0]?.title).toBe("Self-Regulated Data Analytics");
   expect(repo.db.select().from(scholars).all()).toHaveLength(0);
 
   // Following one candidate persists ONLY that scholar into the scholars table.

@@ -3,7 +3,7 @@ import { openRepository } from "@/server/db";
 import { seedPresetData } from "@/server/db/seed";
 import { scholars } from "@/server/db/schema";
 
-it("opens a clean workspace and inserts only disabled examples on request", () => {
+it("opens a clean workspace and inserts balanced discovery examples on request", () => {
   const repo = openRepository(":memory:");
   try {
     expect(repo.listPapers()).toEqual([]);
@@ -15,7 +15,7 @@ it("opens a clean workspace and inserts only disabled examples on request", () =
 
     expect(seedPresetData(repo)).toEqual({
       ok: true,
-      venuesInserted: 1,
+      venuesInserted: 12,
       venuesSkipped: 0,
       directionsInserted: 1,
       directionsSkipped: 0,
@@ -23,7 +23,7 @@ it("opens a clean workspace and inserts only disabled examples on request", () =
     });
     const [source] = repo.listVenues();
     const [direction] = repo.listDirections();
-    expect(source).toMatchObject({ abbr: "arXiv", enabled: false });
+    expect(source).toMatchObject({ enabled: true });
     expect(direction).toMatchObject({ slug: "reproducible-research", enabled: false });
     expect(repo.listPapers()).toEqual([]);
     expect(repo.db.select().from(scholars).all()).toEqual([]);
@@ -32,7 +32,7 @@ it("opens a clean workspace and inserts only disabled examples on request", () =
     repo.updateDirection(direction.id, { keywords: ["replication"] });
     expect(seedPresetData(repo)).toMatchObject({
       venuesInserted: 0,
-      venuesSkipped: 1,
+      venuesSkipped: 12,
       directionsInserted: 0,
       directionsSkipped: 1,
     });
@@ -43,14 +43,14 @@ it("opens a clean workspace and inserts only disabled examples on request", () =
   }
 });
 
-it("offers the complete venue catalog on request without enabling or overriding sources", () => {
+it("offers the complete venue catalog on request without overriding sources", () => {
   const repo = openRepository(":memory:");
   try {
-    expect(seedPresetData(repo, true).venuesInserted).toBe(83);
-    expect(repo.listVenues().every(v => !v.enabled)).toBe(true);
+    expect(seedPresetData(repo, true).venuesInserted).toBe(84);
+    expect(repo.listVenues().filter(v => v.enabled)).toHaveLength(12);
     const target = repo.listVenues().find(v => v.abbr === "ICLR")!;
     repo.updateVenue(target.id, { enabled: true });
-    expect(seedPresetData(repo, true).venuesSkipped).toBe(83);
+    expect(seedPresetData(repo, true).venuesSkipped).toBe(84);
     expect(repo.getVenue(target.id)?.enabled).toBe(true);
   } finally {
     repo.close();

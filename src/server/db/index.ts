@@ -191,7 +191,7 @@ function migrateDeadlines(client: Database.Database) {
   }).immediate();
 }
 
-export function openRepository(filename: string) {
+export function openRepository(filename: string, options:{bare?:boolean}={}) {
   if (filename !== ":memory:")
     mkdirSync(dirname(filename), { recursive: true });
   const client = new Database(filename);
@@ -219,8 +219,8 @@ export function openRepository(filename: string) {
     migratePaperImportance(client);
     migratePaperCollections(client);
     migrateDeadlines(client);
-    reconcilePresetScholars(db);
-    db.insert(researchProfile)
+    if(!options.bare)reconcilePresetScholars(db);
+    if(!options.bare)db.insert(researchProfile)
       .values({ id: "local" })
       .onConflictDoNothing()
       .run();
@@ -230,6 +230,7 @@ export function openRepository(filename: string) {
   }
   return {
     db,
+    client,
     publicationIdentities: () => client.prepare<[], {
       uniqueKey: string; doi: string | null; arxivId: string | null; title: string;
     }>(`

@@ -382,7 +382,7 @@ function resolveItemKind(item: V6NewsItem): NewsKind {
     return "community";
   }
   if (
-    /best paper|icml|neurips|iclr|acl|cvpr|aaai|chi|aied|lak/i.test(
+    /best paper|icml|neurips|iclr|acl|cvpr|aaai|chi|clim|langx/i.test(
       item.headlineZh,
     )
   ) {

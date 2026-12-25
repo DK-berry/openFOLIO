@@ -1,3 +1,4 @@
+import {sources as adapters} from "../connectors/source-capabilities";
 import { z } from "zod";
 import {
   normalizedPaperCandidate,
@@ -25,7 +26,7 @@ const dblpConfigSchema = z.object({
     .trim()
     .min(1, "DBLP venueKey 不能为空")
     .refine((value) => VENUE_KEY_PATTERN.test(value), {
-      message: "DBLP venueKey 必须形如 conf/aied 或 journals/tlt",
+      message: "DBLP venueKey 必须形如 conf/kdd 或 journals/tods",
     }),
   timeoutMs: z.number().int().min(100).max(30_000).optional(),
 });
@@ -263,9 +264,9 @@ function mapHit(info: Record<string, unknown>): NormalizedPaperCandidate | undef
         `https://dblp.org/rec/${key.replace(/^\/+/, "").replace(/\.html$/i, "")}.html`,
       )
     : undefined;
-  const educationalDataMining = key?.startsWith("conf/edm/");
+  const archiveSeries = !!adapters.archiveDblp&&key?.startsWith(adapters.archiveDblp);
   const externalUrl =
-    (educationalDataMining ? dblpUrl : eeUrl) ??
+    (archiveSeries ? dblpUrl : eeUrl) ??
     dblpUrl ??
     validHttpUrl(`https://dblp.org/search?q=${encodeURIComponent(title)}`);
   if (!externalUrl) return undefined;
@@ -283,7 +284,7 @@ function mapHit(info: Record<string, unknown>): NormalizedPaperCandidate | undef
       authors,
       externalUrl,
       rawSource: "dblp",
-      ...(educationalDataMining ? { venueAbbr: "EDM" } : {}),
+      ...(archiveSeries ? { venueAbbr: adapters.archiveKey } : {}),
       ...(publishedAt ? { publishedAt } : {}),
       ...(year !== undefined ? { year } : {}),
       ...(doi ? { doi } : {}),

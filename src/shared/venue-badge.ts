@@ -5,9 +5,9 @@ function escapeRegExp(value: string): string {
 /**
  * Strips a redundant leading venue abbreviation prefix from a tier/rank badge
  * when rendered beside the venue abbreviation itself:
- *   formatVenueTierLabel("LAK 领域顶会", "LAK") -> "领域顶会"
- *   formatVenueTierLabel("AIED 领域顶会", "AIED") -> "领域顶会"
- *   formatVenueTierLabel("JLA 领域顶刊", "JLA · 2026") -> "领域顶刊"
+ *   formatVenueTierLabel("ICML 领域顶会", "ICML") -> "领域顶会"
+ *   formatVenueTierLabel("CLIM 领域顶会", "CLIM") -> "领域顶会"
+ *   formatVenueTierLabel("JDS 领域顶刊", "JDS · 2026") -> "领域顶刊"
  *   formatVenueTierLabel("CCF-A", "AAAI") -> "CCF-A"
  */
 export function formatVenueTierLabel(

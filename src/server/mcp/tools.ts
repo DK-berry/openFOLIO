@@ -1,5 +1,5 @@
 import { writePaperNote } from "../db/note-write";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import {
   connectorType as connectorTypeSchema,
@@ -15,8 +15,9 @@ import {
 } from "@/shared";
 import { backfillStatus, pulseResponse } from "@/shared/v3";
 import { storedPaper as paperSchema, storedRadarItem as radarItemSchema } from "../db/publication-links";
-import { radarEntries } from "../db/schema";
-import { backfillJobs } from "../pipeline/job-runner";
+
+import {getBackfillStatus} from "../analytics/backfill-status";
+import {writeScope} from "@/shared/backfill-range";
 import { readPulse } from "../pulse";
 import { listScholars, scholarFilters } from "../social";
 import { normalizeArxivId, normalizeDoi } from "../connectors/dedupe";
@@ -536,23 +537,10 @@ export function createFolioTools(repo: Repository): McpTool[] {
     {
       name: "folio_backfill_status",
       description: "查询历史回填进度、年份分布和经典论文数量。",
-      inputSchema: inputJsonSchema(getProfileInput),
+      inputSchema: inputJsonSchema(writeScope),
       execute(raw) {
-        parseInput(getProfileInput, raw, "folio_backfill_status");
-        const year = sql`substr(${radarEntries.publicationDate},1,4)`;
-        const { total, classics, ...byYear } = repo.db
-          .select({
-            total: sql<number>`count(*)`,
-            classics: sql<number>`count(*) filter(where ${radarEntries.classic})`,
-            "2026": sql<number>`count(*) filter(where ${year}='2026')`,
-            "2025": sql<number>`count(*) filter(where ${year}='2025')`,
-            "2024": sql<number>`count(*) filter(where ${year}='2024')`,
-            pre2024: sql<number>`count(*) filter(where ${year}<'2024')`,
-          })
-          .from(radarEntries)
-          .where(eq(radarEntries.stream, "backfill"))
-          .get()!;
-        return backfillStatus.parse({ total, classics, byYear, ...backfillJobs(repo) });
+        const range=parseInput(writeScope,raw,"folio_backfill_status");
+        return backfillStatus.parse(getBackfillStatus(repo,Object.fromEntries(Object.entries(range).map(([k,v])=>[k,String(v)]))));
       },
     },
   ];

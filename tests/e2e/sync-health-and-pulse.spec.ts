@@ -146,7 +146,7 @@ test.describe("Item 39: Sync Health Card, /pulse Auto-Sync & Freshness, /venues 
           summary: "1 个放榜目标失败，3 篇待推送",
           issues: [
             {
-              target: "AIED",
+              target: "CLIM",
               stage: "primary",
               message: "DBLP 人机校验",
             },
@@ -232,7 +232,7 @@ test.describe("Item 39: Sync Health Card, /pulse Auto-Sync & Freshness, /venues 
     ).toContainText("reddit-ml");
     await expect(
       syncCard.locator('[data-sync-issues="deadlines"]'),
-    ).toContainText("AIED · 主源查询 · DBLP 人机校验");
+    ).toContainText("CLIM · 主源查询 · DBLP 人机校验");
     await expect(
       syncCard.locator('[data-sync-times="patrol"]'),
     ).toContainText("自动");
@@ -362,7 +362,7 @@ test.describe("Item 39: Sync Health Card, /pulse Auto-Sync & Freshness, /venues 
             day,
             title: "Sparse Retrieval Graphs for Adaptive Indexing",
             authors: ["Lin Wei", "Sarah Chen"],
-            venue: "AIED",
+            venue: "CLIM",
             year: 2026,
             discipline: "信息检索",
             externalUrl: "https://example.org/serendipity-1",
@@ -512,7 +512,7 @@ test.describe("Item 39: Sync Health Card, /pulse Auto-Sync & Freshness, /venues 
             },
           };
         }
-        if (item.id === "aied-2027") {
+        if (item.id === "clim-2027") {
           return {
             ...item,
             isTracked: true,
@@ -559,10 +559,10 @@ test.describe("Item 39: Sync Health Card, /pulse Auto-Sync & Freshness, /venues 
       iclrCard.locator('[data-release-note="iclr-2027"]'),
     ).toContainText("备源 Crossref 查询超时");
 
-    const aiedCard = page.locator('[data-deadline-card="aied-2027"]');
-    await expect(aiedCard).toBeVisible();
+    const climCard = page.locator('[data-deadline-card="clim-2027"]');
+    await expect(climCard).toBeVisible();
     await expect(
-      aiedCard.locator('[data-release-deferred="aied-2027"]'),
+      climCard.locator('[data-release-deferred="clim-2027"]'),
     ).toHaveText("另有 4 篇高相关待下轮自动推送");
 
     for (const vp of VIEWPORTS_AND_THEMES) {

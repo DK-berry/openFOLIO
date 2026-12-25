@@ -115,8 +115,8 @@ it("calibrates CCF independently of stale provider ranks and includes domain mee
     "ACL",
   ])
     expect(calibrate(k, "B").ccfRank).toBe("A");
-  for (const k of ["AIED", "EDM", "LAK", "L@S", "ICLS"])
-    expect(calibrate(k, "A")).toMatchObject({ ccfRank: "N", domainCore: true });
+  for (const k of ["CLIM", "ARCH", "LANGX", "R@S", "LIFEX"])
+    expect(calibrate(k, "A")).toMatchObject({ ccfRank: "A", domainCore: false });
 });
 it("lists offline deadlines, dynamic tracked scope, window boundaries and API stats", async () => {
   expect(listDeadlines(repo, { scope: "tracked" }).items).toHaveLength(0);
@@ -180,9 +180,9 @@ it("coalesces daily and manual syncs, caches YAML, persists changes and refuses 
 const paper = (status: string, index = 1) => ({
   id: "forum" + index,
   status,
-  title: "Information retrieval for students " + index,
+  title: "Information retrieval for participants " + index,
   abstract:
-    "We conducted randomized experiments with student responses on learning datasets to predict student performance and accuracy.",
+    "We conducted randomized experiments with participant responses on learning datasets to predict participant performance and accuracy.",
   author: "Alice; Bob",
 });
 function mirror(rows: unknown[]) {

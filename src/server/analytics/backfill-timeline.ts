@@ -1,7 +1,12 @@
 import { sql } from "drizzle-orm";
-import { type BackfillOverviewQuery, type BackfillTimelineOverview } from "@/shared/backfill-timeline";
 import {
-  buildEvolutionTimelineLayout, resolveTimelineAxisMode, type TimelineInputItem,
+  type BackfillOverviewQuery,
+  type BackfillTimelineOverview,
+} from "@/shared/backfill-timeline";
+import {
+  buildEvolutionTimelineLayout,
+  resolveTimelineAxisMode,
+  type TimelineInputItem,
 } from "@/components/backfill/evolution-timeline-layout";
 import type { Repository } from "@/server/db";
 
@@ -15,7 +20,8 @@ function foldAuthorName(name: string): string {
     .trim();
 }
 
-const openAlexKey = (value: string) => value.replace(/^https?:\/\/openalex\.org\//i, "").trim();
+const openAlexKey = (value: string) =>
+  value.replace(/^https?:\/\/openalex\.org\//i, "").trim();
 
 type FollowedScholar = {
   id: string;
@@ -26,7 +32,10 @@ type FollowedScholar = {
 
 function followedAuthorLookup(scholars: FollowedScholar[]) {
   const names = new Set<string>();
-  const bySurname = new Map<string, { first: string; middle?: string; keys: string[] }[]>();
+  const bySurname = new Map<
+    string,
+    { first: string; middle?: string; keys: string[] }[]
+  >();
   for (const scholar of scholars) {
     const name = foldAuthorName(scholar.displayName);
     names.add(name);
@@ -54,8 +63,12 @@ function followedAuthorLookup(scholars: FollowedScholar[]) {
       if (first && surname && !match.exact) {
         // Keep the same nickname and initials rules as the full timeline.
         for (const scholar of bySurname.get(surname) ?? []) {
-          const prefix = first.startsWith(scholar.first) || scholar.first.startsWith(first);
-          if (first === scholar.first || (prefix && first.length >= 3 && scholar.first.length >= 3)) {
+          const prefix =
+            first.startsWith(scholar.first) || scholar.first.startsWith(first);
+          if (
+            first === scholar.first ||
+            (prefix && first.length >= 3 && scholar.first.length >= 3)
+          ) {
             match.exact = true;
             break;
           }
@@ -70,8 +83,14 @@ function followedAuthorLookup(scholars: FollowedScholar[]) {
       }
       cache.set(raw, match);
     }
-    return match.exact || (!!match.possible.length && !!scholarIds &&
-      (JSON.parse(scholarIds) as string[]).some((id) => match.possible.includes(openAlexKey(id))));
+    return (
+      match.exact ||
+      (!!match.possible.length &&
+        !!scholarIds &&
+        (JSON.parse(scholarIds) as string[]).some((id) =>
+          match.possible.includes(openAlexKey(id)),
+        ))
+    );
   };
 }
 
@@ -102,7 +121,7 @@ type NodeDetail = {
 
 export function getBackfillTimelineOverview(
   { db }: Repository,
-  { year, yearFrom, yearTo, venueId, directionId }: BackfillOverviewQuery,
+  { year, years, yearFrom, yearTo, venueId, directionId }: BackfillOverviewQuery,
 ): BackfillTimelineOverview {
   return db.transaction((tx) => {
     const followed = tx.all<FollowedScholar>(sql`
@@ -118,8 +137,14 @@ export function getBackfillTimelineOverview(
         ${followed.length ? sql`json_extract(i.authors_json, '$[0]')` : sql`NULL`} AS firstAuthor
       FROM radar_entries e JOIN radar_items i ON i.id = e.radar_item_id
       WHERE e.stream = 'backfill'
-        ${year === "classic" ? sql`AND e.classic = 1` :
-          year ? sql`AND ${date} >= ${year} AND ${date} < ${year + "\uffff"}` : sql.empty()}
+        ${
+          year === "classic"
+            ? sql`AND e.classic = 1`
+            : year
+              ? sql`AND ${date} >= ${year} AND ${date} < ${year + "\uffff"}`
+              : sql.empty()
+        }
+        ${years ? sql`AND CAST(substr(${date},1,4) AS INTEGER) IN (SELECT value FROM json_each(${JSON.stringify(years)}))` : sql.empty()}
         ${yearFrom ? sql`AND ${date} >= ${yearFrom}` : sql.empty()}
         ${yearTo ? sql`AND ${date} < ${yearTo + "\uffff"}` : sql.empty()}
         ${venueId ? sql`AND i.venue_id = ${venueId}` : sql.empty()}
@@ -154,14 +179,20 @@ export function getBackfillTimelineOverview(
         directionCounts.set(id, (directionCounts.get(id) ?? 0) + count);
     }
 
-    const axisMode = resolveTimelineAxisMode(year,
-      yearFrom && yearTo ? [Number(yearFrom), Number(yearTo)] : undefined);
+    const axisMode =
+      years && years.length > 1
+        ? { kind: "multi_year" as const, years }
+        : resolveTimelineAxisMode(
+            years ? String(years[0]) : year,
+            yearFrom && yearTo ? [Number(yearFrom), Number(yearTo)] : undefined,
+          );
     const { plottedNodes, columnStats } = buildEvolutionTimelineLayout({
       items,
       axisMode,
       isFollowed: ({ row }) => isFollowedAuthor(row.firstAuthor, row.scholarIds),
     });
-    const details = plottedNodes.length ? tx.all<NodeDetail>(sql`
+    const details = plottedNodes.length
+      ? tx.all<NodeDetail>(sql`
       SELECT i.id, i.title, json_extract(i.authors_json, '$[0]') AS firstAuthor,
         i.venue_id AS venueId, v.abbr AS venueAbbr, i.published_at AS publishedAt,
         i.ai_score AS aiScore, i.venue_tier AS venueTier, e.scholar_ids_json AS scholarIds,
@@ -169,36 +200,50 @@ export function getBackfillTimelineOverview(
       FROM radar_items i
       JOIN radar_entries e ON e.radar_item_id = i.id AND e.stream = 'backfill'
       LEFT JOIN venues v ON v.id = i.venue_id
-      WHERE i.id IN (${sql.join(plottedNodes.map(({ item }) => sql`${item.id}`), sql`, `)})
-    `) : [];
+      WHERE i.id IN (${sql.join(
+        plottedNodes.map(({ item }) => sql`${item.id}`),
+        sql`, `,
+      )})
+    `)
+      : [];
     const byId = new Map(details.map((detail) => [detail.id, detail]));
     return {
       mode: "overview",
       axisMode,
       columnStats,
       directionCounts: Object.fromEntries(directionCounts),
-      nodes: plottedNodes.map(({ item, x, y, r, year, month, priority, hasFollowedAuthor }) => {
-        const { firstAuthor, externalUrl, venueTier, scholarIds, ...detail } = byId.get(item.id)!;
-        const { date, citationCount, entryScore, triageStatus, classic } = item.row;
-        return {
-          x, y, r, year, month, priority, hasFollowedAuthor,
-          item: {
-            ...detail,
-            authors: firstAuthor ? [firstAuthor] : [],
-            citationCount,
-            triageStatus,
-            matchedDirectionIds: item.matchedDirectionIds,
-            ...(date && date !== detail.publishedAt && { publicationDate: date }),
-            ...(entryScore !== detail.aiScore && { entryScore }),
-            ...(classic && { classic: true as const }),
-            ...(externalUrl && { externalUrl }),
-            ...(venueTier && { venueTier }),
-            ...(scholarIds && scholarIds !== "[]" && {
-              matchedScholarIds: JSON.parse(scholarIds) as string[],
-            }),
-          },
-        };
-      }),
+      nodes: plottedNodes.map(
+        ({ item, x, y, r, year, month, priority, hasFollowedAuthor }) => {
+          const { firstAuthor, externalUrl, venueTier, scholarIds, ...detail } =
+            byId.get(item.id)!;
+          const { date, citationCount, entryScore, triageStatus, classic } = item.row;
+          return {
+            x,
+            y,
+            r,
+            year,
+            month,
+            priority,
+            hasFollowedAuthor,
+            item: {
+              ...detail,
+              authors: firstAuthor ? [firstAuthor] : [],
+              citationCount,
+              triageStatus,
+              matchedDirectionIds: item.matchedDirectionIds,
+              ...(date && date !== detail.publishedAt && { publicationDate: date }),
+              ...(entryScore !== detail.aiScore && { entryScore }),
+              ...(classic && { classic: true as const }),
+              ...(externalUrl && { externalUrl }),
+              ...(venueTier && { venueTier }),
+              ...(scholarIds &&
+                scholarIds !== "[]" && {
+                  matchedScholarIds: JSON.parse(scholarIds) as string[],
+                }),
+            },
+          };
+        },
+      ),
     };
   });
 }

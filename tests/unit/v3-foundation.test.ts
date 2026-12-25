@@ -44,11 +44,11 @@ const direction = directionInput.parse({
 });
 const paper = {
   uniqueKey: "doi:10.1010/testing",
-  title: "Information retrieval for learners",
+  title: "Information retrieval for operators",
   authors: ["Ada"],
   externalUrl: "https://example.org/paper",
   publishedAt: today,
-  abstract: "A randomized experiment compared student performance.",
+  abstract: "A randomized experiment compared participant performance.",
 };
 const work = {
   display_name: paper.title,
@@ -111,7 +111,7 @@ afterEach(() => {
 });
 
 it("migrates an empty DB and a populated copy of 0000 without changing FTS, saved links or text highlights", () => {
-  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(6);
+  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(9);
   const source = join(process.cwd(), "src/server/db/migrations");
   mkdirSync(join(folder, "meta"));
   const journal = JSON.parse(
@@ -149,7 +149,7 @@ it("migrates an empty DB and a populated copy of 0000 without changing FTS, save
     expect(upgraded.db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
     expect(
       upgraded.db.all(sql`select * from __drizzle_migrations`),
-    ).toHaveLength(6);
+    ).toHaveLength(9);
   } finally {
     upgraded.close();
   }
@@ -421,7 +421,7 @@ it("scores followed-scholar works, filters off-topic papers from latest feed, an
         uniqueKey: "title:edu-scholar-work",
         title: "Information retrieval with adaptive feedback",
         abstract:
-          "An empirical classroom study analyzing how student learning outcomes improve with feedback.",
+          "An empirical field study study analyzing how participant learning outcomes improve with feedback.",
         rawSource: "openalex",
         scholarIds: ["s"],
       },
@@ -474,7 +474,7 @@ it("deduplicates by normalized title before scoring and merges followed scholarI
         title:
           "A Multimodal Dataset of Academic Writing Under Generative AI: Information Retrieval Study",
         abstract:
-          "A randomized controlled experiment evaluates information retrieval on student writing.",
+          "A randomized controlled experiment evaluates information retrieval on participant writing.",
         rawSource: "openalex",
         scholarIds: ["s2"],
       },
@@ -490,7 +490,7 @@ it("deduplicates by normalized title before scoring and merges followed scholarI
             "A Multimodal Dataset of Academic Writing Under Generative AI — Information Retrieval Study",
           publication_date: today,
           abstract:
-            "A randomized controlled experiment evaluates information retrieval on student writing.",
+            "A randomized controlled experiment evaluates information retrieval on participant writing.",
           primary_location: {
             landing_page_url: "https://arxiv.org/abs/2604.00001",
           },

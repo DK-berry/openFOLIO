@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { id, radarItem, radarStream, searchQuery } from "@/shared";
 
-const yearNumber = z.coerce.number().int().min(1000).max(9998).optional();
+import { archiveYear, archiveYearsQuery } from "@/shared/backfill-range";
+const yearNumber = z.coerce.number().pipe(archiveYear).optional();
 const enabled = z
   .literal("1")
   .transform(() => true)
@@ -13,6 +14,7 @@ export const feedFilters = searchQuery.extend({
     .string()
     .regex(/^(?:classic|\d{4})$/)
     .optional(),
+  years: archiveYearsQuery.optional(),
   yearFrom: yearNumber,
   yearTo: yearNumber,
   directionId: id.optional(),

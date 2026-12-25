@@ -1,3 +1,6 @@
+import { sources as adapters } from "../connectors/source-capabilities";
+import { contextProfile } from "@/server/ai/research-context";
+import { archiveYear } from "@/shared/backfill-range";
 import {
   getOpenAlexApiKey,
   getOpenAlexMailto,
@@ -22,7 +25,6 @@ import {
   id,
   httpUrl,
   job,
-  year,
   venueFailure,
   type ConnectorType,
   type Direction,
@@ -31,11 +33,7 @@ import {
 } from "@/shared";
 import { repository, type Repository } from "../db";
 import { radarItems, radarEntries, scholars, venues } from "../db/schema";
-import {
-  computeUniqueKey,
-  normalizeDoi,
-  normalizeTitle,
-} from "../connectors/dedupe";
+import { computeUniqueKey, normalizeDoi, normalizeTitle } from "../connectors/dedupe";
 import { hasVerifiedVenueScope } from "../connectors/venue-scope";
 import {
   abortable,
@@ -43,11 +41,7 @@ import {
   type SourceConnector,
   type NormalizedPaperCandidate,
 } from "../connectors/types";
-import {
-  getConnector,
-  radarHooks,
-  type ScholarWork,
-} from "../connectors/registry";
+import { getConnector, radarHooks, type ScholarWork } from "../connectors/registry";
 import { coarseFilter, scoreCandidates } from "../ai/scorer";
 
 const candidate = normalizedPaperCandidate.extend({
@@ -60,7 +54,7 @@ export const syncInput = z.strictObject({
   stream: z.enum(["latest", "backfill"]).optional(),
   directionIds: z.array(id).optional(),
   venueIds: z.array(id).optional(),
-  year: year.optional(),
+  year: archiveYear.optional(),
   since: date.optional(),
   limit: z.int().positive().max(1000).optional(),
   candidates: z.array(candidate).max(1000).optional(),
@@ -86,14 +80,13 @@ export type Registry = {
   getConnector: (type: ConnectorType) => SourceConnector;
 };
 
-export type Transaction = Parameters<
-  Parameters<Repository["db"]["transaction"]>[0]
->[0];
+export type Transaction = Parameters<Parameters<Repository["db"]["transaction"]>[0]>[0];
 export type Checkpoint = {
   index: number;
   cursor?: string;
   remaining?: number;
   fallback?: boolean;
+  journal?: { offset: number; matched: number; cursor?: string; evidence: boolean };
 };
 export type Slice = {
   directionId?: string;
@@ -163,8 +156,7 @@ export function isNetworkDisconnectError(error: unknown, depth = 0): boolean {
   if (!error || depth > 3) return false;
   if (error instanceof OpenAlexQuotaError) return false;
   if (error instanceof Error) {
-    if (error.name === "TimeoutError" || error.name === "AbortError")
-      return true;
+    if (error.name === "TimeoutError" || error.name === "AbortError") return true;
     const code = (error as Error & { code?: unknown }).code;
     if (typeof code === "string" && NETWORK_ERROR_CODES.has(code)) return true;
     if (
@@ -189,15 +181,10 @@ export { isBannedHostOrVenue } from "../connectors/crossref";
 export function isWhitelistedCandidate(
   row: Candidate,
   enabledVenues: Array<
-    Pick<
-      Venue,
-      "id" | "abbr" | "fullName" | "connectorType" | "connectorConfig"
-    >
+    Pick<Venue, "id" | "abbr" | "fullName" | "connectorType" | "connectorConfig">
   >,
 ): boolean {
-  if (
-    isBannedHostOrVenue(row.venueFullName ?? row.venueAbbr, row.externalUrl)
-  ) {
+  if (isBannedHostOrVenue(row.venueFullName ?? row.venueAbbr, row.externalUrl)) {
     return false;
   }
   const explicitVenue = enabledVenues.find((v) => row.venueId === v.id);
@@ -225,10 +212,7 @@ export function isWhitelistedCandidate(
     for (const v of enabledVenues) {
       const abbr = v.abbr.trim().toLowerCase();
       const full = v.fullName.trim().toLowerCase();
-      if (
-        candidateVenueNames.includes(abbr) ||
-        candidateVenueNames.includes(full)
-      ) {
+      if (candidateVenueNames.includes(abbr) || candidateVenueNames.includes(full)) {
         return hasVerifiedVenueScope(row, v.abbr);
       }
     }
@@ -238,32 +222,43 @@ export function isWhitelistedCandidate(
 }
 
 export function offsetDay(day: string, days: number) {
-  return new Date(Date.parse(day) + days * 86400_000)
-    .toISOString()
-    .slice(0, 10);
+  return new Date(Date.parse(day) + days * 86400_000).toISOString().slice(0, 10);
 }
 
-export function venueError(provider:string,error: unknown,year?:number) {
+export function venueError(provider: string, error: unknown, year?: number) {
   if (error instanceof OpenAlexQuotaError) return error.message;
-  const message=publicError(error);
-  if(provider==="dblp" && /captcha|bot|人机|校验|429|403|限流/i.test(message)) return "DBLP 触发人机校验限流，稍后可单刊重试";
-  if(provider==="openreview" && /40[13]|429|限制|forbidden|access/i.test(message))return "OpenReview "+(year??"")+" 返回访问限制";
+  const message = publicError(error);
+  if (provider === "dblp" && /captcha|bot|人机|校验|429|403|限流/i.test(message))
+    return "DBLP 触发人机校验限流，稍后可单刊重试";
+  if (provider === "openreview" && /40[13]|429|限制|forbidden|access/i.test(message))
+    return "OpenReview " + (year ?? "") + " 返回访问限制";
   if (provider === "openalex" && /\b401\b/.test(message)) {
     return getOpenAlexApiKey()
       ? "OpenAlex API Key 无效或额度受限(401)，已切备源"
       : "OpenAlex 共享额度受限(401)，建议配置免费 OPENALEX_API_KEY，已切备源";
   }
-  const source=({crossref:"Crossref",openalex:"OpenAlex",dblp:"DBLP",openreview:"OpenReview",pmlr:"PMLR",acl_anthology:"ACL Anthology"} as Record<string,string>)[provider]??provider;
-  if(/超时|timed? ?out/i.test(message))return source+" 检索超时，可单刊重试";
-  if(/429|限流/.test(message))return source+" 请求受限，稍后可单刊重试";
-  const status=message.match(/\b[45]\d\d\b/)?.[0];
-  return source+" 检索失败"+(status?"（HTTP "+status+"）":"")+"，可单刊重试";
+  const source =
+    (
+      {
+        crossref: "Crossref",
+        openalex: "OpenAlex",
+        dblp: "DBLP",
+        openreview: "OpenReview",
+        pmlr: "PMLR",
+        acl_anthology: "ACL Anthology",
+      } as Record<string, string>
+    )[provider] ?? provider;
+  if (/超时|timed? ?out/i.test(message)) return source + " 检索超时，可单刊重试";
+  if (/429|限流/.test(message)) return source + " 请求受限，稍后可单刊重试";
+  const status = message.match(/\b[45]\d\d\b/)?.[0];
+  return (
+    source + " 检索失败" + (status ? "（HTTP " + status + "）" : "") + "，可单刊重试"
+  );
 }
 
 export function publicError(error: unknown) {
   if (!(error instanceof Error)) return "采集失败";
-  if (error.name === "TimeoutError" || error.name === "AbortError")
-    return "请求超时";
+  if (error.name === "TimeoutError" || error.name === "AbortError") return "请求超时";
   return error.message
     .replace(/([?&]api_key=)[^&\s]+/gi, "$1***")
     .replace(/Bearer\s+\S+/gi, "Bearer ***")
@@ -363,9 +358,7 @@ export async function openAlexByIssn(
       (!biblio ||
         !(
           /^cscw\d*$/i.test(biblio.issue) ||
-          ["10:2", "10:6", "9:2", "9:7"].includes(
-            biblio.volume + ":" + biblio.issue,
-          )
+          ["10:2", "10:6", "9:2", "9:7"].includes(biblio.volume + ":" + biblio.issue)
         ))
     )
       return [];
@@ -402,14 +395,14 @@ async function collect(
   const sources = plan.venueIds.map((id) => {
     const venue = repo.getVenue(id);
     if (
-      venue?.abbr === "EDM" &&
+      venue?.abbr === adapters.archiveKey &&
       venue.connectorType === "openalex" &&
-      venue.connectorConfig.sourceId === "S4306418235"
+      venue.connectorConfig.sourceId === adapters.archiveSource
     )
       return {
         ...venue,
         connectorType: "dblp" as const,
-        connectorConfig: { venueKey: "conf/edm" },
+        connectorConfig: { venueKey: "conf/archive" },
       };
     if (
       venue?.abbr === "TASLP" &&
@@ -429,8 +422,7 @@ async function collect(
   const batches = new Map<string, Venue[]>();
   // Keep journals together for ISSN-scoped recovery. Dispatch the first
   // member of each batch before the others so workers do useful I/O in parallel.
-  const priority = (v?: Venue) =>
-    v?.kind === "journal" ? 0 : 1;
+  const priority = (v?: Venue) => (v?.kind === "journal" ? 0 : 1);
   for (const v of [...sources].sort((a, b) => priority(a) - priority(b))) {
     if (
       !v?.enabled ||
@@ -550,10 +542,7 @@ async function collect(
         if (followed) {
           const fetchWorks = radarHooks().fetchFollowedScholarWorks;
           if (!fetchWorks) throw new Error("关注学者采集器未注册");
-          const deadline = AbortSignal.any([
-            signal,
-            AbortSignal.timeout(10_000),
-          ]);
+          const deadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
           const works = await abortable(deadline, () =>
             fetchWorks(repo, { since: since!, until: asOf }, deadline),
           );
@@ -575,17 +564,13 @@ async function collect(
         }
         if (!venue?.enabled) throw new Error("来源已移除或停用");
         const connector = registry.getConnector(venue.connectorType);
-        const targeted =
-          connector.type === "arxiv" ||
-          connector.type === "openalex";
+        const targeted = connector.type === "arxiv" || connector.type === "openalex";
         const query =
           targeted &&
           directionQuery(
             directions,
             connector.type === "arxiv",
-            connector.type === "openalex" && p.stream === "latest"
-              ? index
-              : undefined,
+            connector.type === "openalex" && p.stream === "latest" ? index : undefined,
           );
         const deadline =
           connector.type === "openalex"
@@ -598,34 +583,39 @@ async function collect(
           config: venue.connectorConfig,
           year:
             input.year ??
-            (venue.abbr === "EDM" && since
+            (venue.abbr === adapters.archiveKey && since
               ? Number(asOf.slice(0, 4))
               : undefined),
           limit,
           ...(query && { query }),
-          ...(since &&
-            !["dblp", "openreview"].includes(connector.type) && { since }),
+          ...(since && !["dblp", "openreview"].includes(connector.type) && { since }),
           ...(["openalex", "arxiv", "hf_papers"].includes(connector.type) && {
             onScanned,
           }),
           ...(connector.type === "hf_papers" && {
-            matches: (row: NormalizedPaperCandidate) =>
-              !!coarseFilter(row, directions),
+            matches: (row: NormalizedPaperCandidate) => !!coarseFilter(row, directions),
           }),
         };
         const group = batches.get(venue.id);
         let rows: NormalizedPaperCandidate[];
         let verifiedCscw = false;
-        if (connector === openAlexConnector && (venue.connectorConfig.byTitle || (venue.connectorConfig.issn && !venue.connectorConfig.sourceId))) {
-          const page=await fetchCrossrefVenueSweep(venue,{
-            fromDate:input.year ? input.year+"-01-01" : (since ?? offsetDay(asOf,-30)),
-            untilDate:input.year ? input.year+"-12-31" : asOf,
-            signal:deadline,maxPages:2
+        if (
+          connector === openAlexConnector &&
+          (venue.connectorConfig.byTitle ||
+            (venue.connectorConfig.issn && !venue.connectorConfig.sourceId))
+        ) {
+          const page = await fetchCrossrefVenueSweep(venue, {
+            fromDate: input.year
+              ? input.year + "-01-01"
+              : (since ?? offsetDay(asOf, -30)),
+            untilDate: input.year ? input.year + "-12-31" : asOf,
+            signal: deadline,
+            maxPages: 2,
           });
-          if(page.partial && !page.candidates.length) throw page.error;
-          rows=page.candidates;
+          if (page.partial && !page.candidates.length) throw page.error;
+          rows = page.candidates;
           onScanned(page.scanned);
-          if(page.partial)p.partial=true;
+          if (page.partial) p.partial = true;
         } else if (venue.abbr === "CSCW" && connector === openAlexConnector) {
           try {
             const page = await fetchCrossrefVenueSweep(venue, {
@@ -643,9 +633,7 @@ async function collect(
           } catch {
             rows = await openAlexByIssn(
               [PACMHCI_ISSN],
-              input.year
-                ? input.year + "-01-01"
-                : (since ?? offsetDay(asOf, -30)),
+              input.year ? input.year + "-01-01" : (since ?? offsetDay(asOf, -30)),
               input.year ? input.year + "-12-31" : asOf,
               AbortSignal.any([signal, AbortSignal.timeout(8000)]),
               true,
@@ -666,9 +654,7 @@ async function collect(
           if (rows[0]?.rawSource === "crossref") onScanned(rows.length);
         } else {
           try {
-            rows = await abortable(deadline, () =>
-              connector.fetchCandidates(request),
-            );
+            rows = await abortable(deadline, () => connector.fetchCandidates(request));
             if (
               connector.type === "openalex" &&
               p.stream === "backfill" &&
@@ -716,9 +702,9 @@ async function collect(
               .filter(
                 (row) =>
                   verifiedCscw ||
-                  (venue.abbr === "EDM" &&
+                  (venue.abbr === adapters.archiveKey &&
                     row.rawSource === "crossref" &&
-                    row.venueAbbr === "EDM") ||
+                    row.venueAbbr === adapters.archiveKey) ||
                   hasVerifiedVenueScope(row, venue.abbr),
               )
               .slice(0, limit),
@@ -729,15 +715,11 @@ async function collect(
             venueAbbr: venue.abbr,
             venueFullName: row.venueFullName ?? venue.fullName,
             venueTier: row.venueTier ?? venue.rankValue ?? undefined,
-            rawSource:
-              row.rawSource === "crossref" ? "crossref" : connector.type,
+            rawSource: row.rawSource === "crossref" ? "crossref" : connector.type,
           }))
           .filter(
             (row) =>
-              !isBannedHostOrVenue(
-                row.venueFullName ?? row.venueAbbr,
-                row.externalUrl,
-              ),
+              !isBannedHostOrVenue(row.venueFullName ?? row.venueAbbr, row.externalUrl),
           );
       } catch (error) {
         ctx.signal.throwIfAborted();
@@ -776,9 +758,7 @@ async function collect(
       }
     }
   }
-  await Promise.all(
-    Array.from({ length: Math.min(4, sources.length) }, worker),
-  );
+  await Promise.all(Array.from({ length: Math.min(4, sources.length) }, worker));
   return results.flat();
 }
 
@@ -805,24 +785,20 @@ function mergeCandidates(previous: Candidate, row: Candidate): Candidate {
       : (previous.doi ?? row.doi);
   const preferRowKey =
     (rowPubDoi && !prevPubDoi) ||
-    (previous.uniqueKey.startsWith("title:") &&
-      !row.uniqueKey.startsWith("title:"));
+    (previous.uniqueKey.startsWith("title:") && !row.uniqueKey.startsWith("title:"));
   const abstract =
     (row.abstract?.trim().length ?? 0) > (previous.abstract?.trim().length ?? 0)
       ? row.abstract
       : (previous.abstract ?? row.abstract);
   const authors =
-    row.authors.length > previous.authors.length
-      ? row.authors
-      : previous.authors;
+    row.authors.length > previous.authors.length ? row.authors : previous.authors;
   const profileRichness = (list?: Candidate["authorProfiles"]) =>
     (list ?? []).reduce(
       (sum, a) => sum + 1 + (a.openAlexId ? 2 : 0) + (a.affiliation ? 1 : 0),
       0,
     );
   const authorProfiles =
-    profileRichness(row.authorProfiles) >
-    profileRichness(previous.authorProfiles)
+    profileRichness(row.authorProfiles) > profileRichness(previous.authorProfiles)
       ? row.authorProfiles
       : (previous.authorProfiles ?? row.authorProfiles);
   const citationCount =
@@ -900,11 +876,7 @@ function deduplicateCandidates(rows: Candidate[]): Candidate[] {
       isPublisherDoi(row.doi) &&
       normalizeDoi(existingByTitle.doi) !== normalizeDoi(row.doi);
 
-    if (
-      existingByTitle &&
-      !bothManualWithoutScholar &&
-      !distinctPublisherDois
-    ) {
+    if (existingByTitle && !bothManualWithoutScholar && !distinctPublisherDois) {
       replaceInList(existingByTitle, mergeCandidates(existingByTitle, row));
       continue;
     }
@@ -917,12 +889,15 @@ function deduplicateCandidates(rows: Candidate[]): Candidate[] {
   return list;
 }
 
-function diversify(items: Ranked[]) {
+function diversify(items: Ranked[], fields?: Map<string, string>) {
   const groups = new Map<string, Ranked[]>();
   for (const item of items.sort((a, b) => b.score.aiScore - a.score.aiScore)) {
     const key = item.candidate.scholarIds?.length
       ? "scholars"
-      : (item.score.matchedDirectionIds[0] ?? "other");
+      : (item.score.matchedDirectionIds[0] ??
+        fields?.get(item.candidate.venueId ?? "") ??
+        fields?.get(item.candidate.venueAbbr ?? "") ??
+        "other");
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(item);
   }
@@ -957,6 +932,7 @@ function publish(
   classic: boolean,
   curated: boolean,
   minScore?: number,
+  balanced = false,
 ) {
   const { progress: p, asOf, stats } = ctx;
   const latest = p.stream === "latest";
@@ -1005,8 +981,7 @@ function publish(
   if (
     taclId &&
     items.some(
-      ({ candidate }) =>
-        candidate.venueId === taclId || candidate.venueAbbr === "TACL",
+      ({ candidate }) => candidate.venueId === taclId || candidate.venueAbbr === "TACL",
     )
   ) {
     for (const row of tx
@@ -1015,8 +990,7 @@ function publish(
       .where(eq(radarItems.venueId, taclId))
       .all()) {
       const title = normalizeTitle(row.title);
-      if (title && (!taclByTitle.has(title) || row.doi))
-        taclByTitle.set(title, row);
+      if (title && (!taclByTitle.has(title) || row.doi)) taclByTitle.set(title, row);
     }
   }
   let slots = curated
@@ -1024,9 +998,7 @@ function publish(
       tx
         .select({ n: sql<number>`count(*)` })
         .from(radarEntries)
-        .where(
-          and(eq(radarEntries.stream, "latest"), eq(radarEntries.day, asOf)),
-        )
+        .where(and(eq(radarEntries.stream, "latest"), eq(radarEntries.day, asOf)))
         .get()!.n
     : Infinity;
   for (const { candidate: c, score } of items) {
@@ -1041,12 +1013,15 @@ function publish(
     const scholarQualified =
       scholarIds.length > 0 &&
       (score.matchedDirectionIds.length > 0 || score.aiScore >= 55);
-    if (!scholarQualified && !score.matchedDirectionIds.length) continue;
+    if (!balanced && !scholarQualified && !score.matchedDirectionIds.length) continue;
     const boostedScore = scholarQualified
       ? Math.min(95, score.aiScore + 8)
       : score.aiScore;
     if (minScore !== undefined && boostedScore < minScore) continue;
-    if (curated && (slots <= 0 || (!scholarQualified && boostedScore < 80)))
+    if (
+      curated &&
+      (slots <= 0 || (!scholarQualified && boostedScore < (balanced ? 45 : 80)))
+    )
       continue;
     const effectiveScore: Score = { ...score, aiScore: boostedScore };
     let existing = tx
@@ -1059,9 +1034,7 @@ function publish(
       const byTitle = taclByTitle.get(normalizeTitle(c.title));
       if (
         byTitle &&
-        (!byTitle.doi ||
-          !c.doi ||
-          normalizeDoi(byTitle.doi) === normalizeDoi(c.doi))
+        (!byTitle.doi || !c.doi || normalizeDoi(byTitle.doi) === normalizeDoi(c.doi))
       ) {
         existing = byTitle;
       }
@@ -1101,13 +1074,10 @@ function publish(
       (c.venueFullName
         ? venueByName.get(c.venueFullName.trim().toLowerCase())
         : undefined) ??
-      (c.venueAbbr
-        ? venueByName.get(c.venueAbbr.trim().toLowerCase())
-        : undefined);
+      (c.venueAbbr ? venueByName.get(c.venueAbbr.trim().toLowerCase()) : undefined);
     const resolvedVenueId = c.venueId ?? matchedVenue?.id;
     const resolvedVenueAbbr = matchedVenue?.abbr ?? c.venueAbbr;
-    const resolvedVenueFullName =
-      matchedVenue?.fullName ?? c.venueFullName ?? null;
+    const resolvedVenueFullName = matchedVenue?.fullName ?? c.venueFullName ?? null;
     const resolvedVenueTier = matchedVenue?.rankValue ?? c.venueTier ?? null;
     const {
       uniqueKey,
@@ -1141,11 +1111,7 @@ function publish(
     };
     const itemId =
       existing?.id ??
-      tx
-        .insert(radarItems)
-        .values(values)
-        .returning({ id: radarItems.id })
-        .get().id;
+      tx.insert(radarItems).values(values).returning({ id: radarItems.id }).get().id;
     if (!existing && curated) {
       const norm = normalizeTitle(title);
       const inserted = tx
@@ -1178,11 +1144,8 @@ function publish(
         externalUrl: httpUrl.safeParse(existing.externalUrl).success
           ? undefined
           : externalUrl,
-        oaPdfUrl: httpUrl.safeParse(existing.oaPdfUrl).success
-          ? undefined
-          : oaPdfUrl,
-        citationCount:
-          existing.citationCount == null ? citationCount : undefined,
+        oaPdfUrl: httpUrl.safeParse(existing.oaPdfUrl).success ? undefined : oaPdfUrl,
+        citationCount: existing.citationCount == null ? citationCount : undefined,
         venueId: existing.venueId ? undefined : resolvedVenueId,
         authorProfiles:
           (!existing.authorProfiles || existing.authorProfiles.length === 0) &&
@@ -1192,9 +1155,7 @@ function publish(
         venueFullName: existing.venueFullName
           ? undefined
           : (resolvedVenueFullName ?? undefined),
-        venueTier: existing.venueTier
-          ? undefined
-          : (resolvedVenueTier ?? undefined),
+        venueTier: existing.venueTier ? undefined : (resolvedVenueTier ?? undefined),
       };
       if (latest) {
         const { uniqueKey: _ignoredKey, ...updateValues } = values;
@@ -1213,14 +1174,10 @@ function publish(
           .where(eq(radarItems.id, itemId))
           .run();
       } else if (Object.values(enrich).some((v) => v != null)) {
-        tx.update(radarItems)
-          .set(enrich)
-          .where(eq(radarItems.id, itemId))
-          .run();
+        tx.update(radarItems).set(enrich).where(eq(radarItems.id, itemId)).run();
       }
     }
-    const publicationDate =
-      publishedAt?.slice(0, 10) ?? c.year?.toString() ?? null;
+    const publicationDate = publishedAt?.slice(0, 10) ?? c.year?.toString() ?? null;
     const ids = [
       ...new Set([
         ...(prior?.directionIds ?? []),
@@ -1237,6 +1194,7 @@ function publish(
           ? "领域经典必读"
           : (publicationDate?.slice(0, 4) ?? "历史") + " 补档") +
           (citationCount != null ? `（引用 ${citationCount}）` : ""),
+      balanced && "跨学科发现",
       scholarIds.length > 0 && "关注学者新作",
       match && `命中「${match.name}」`,
       !c.abstract?.trim() && effectiveScore.aiScore < 65 && "证据不足待核（缺摘要）",
@@ -1253,17 +1211,13 @@ function publish(
       score: latest
         ? effectiveScore.aiScore
         : Math.max(effectiveScore.aiScore, prior?.score ?? 0),
-      recommendReason:
-        prior?.classic && !classic ? prior.recommendReason : reason,
+      recommendReason: prior?.classic && !classic ? prior.recommendReason : reason,
       directionIds: ids,
       scholarIds,
       classic: isClassic,
     };
     if (prior) {
-      tx.update(radarEntries)
-        .set(entry)
-        .where(eq(radarEntries.id, prior.id))
-        .run();
+      tx.update(radarEntries).set(entry).where(eq(radarEntries.id, prior.id)).run();
       p.updated++;
     } else {
       tx.insert(radarEntries).values(entry).run();
@@ -1297,10 +1251,23 @@ export async function processBatch(
   const enabledVenues = options.strictWhitelist
     ? ctx.repo.listVenues().filter((v) => v.enabled)
     : [];
+  const balanced =
+    !directions.length &&
+    enabledVenues.length > 0 &&
+    Boolean(
+      ctx.repo.client
+        .prepare("SELECT 1 FROM workspace_state WHERE discovery_mode='balanced'")
+        .get(),
+    );
+  const fields = new Map<string, string>();
+  if (balanced)
+    for (const venue of enabledVenues) {
+      const field = String(venue.connectorConfig.field ?? "other");
+      fields.set(venue.id, field);
+      fields.set(venue.abbr, field);
+    }
   const allowedRows = rows.filter((row) => {
-    if (
-      isBannedHostOrVenue(row.venueFullName ?? row.venueAbbr, row.externalUrl)
-    )
+    if (isBannedHostOrVenue(row.venueFullName ?? row.venueAbbr, row.externalUrl))
       return false;
     if (
       options.strictWhitelist &&
@@ -1319,7 +1286,7 @@ export async function processBatch(
   const result = await scoreCandidates(
     deduped,
     directions,
-    ctx.repo.profile(),
+    contextProfile(ctx.repo),
     options.useLlm,
     {
       signal: options.deadline,
@@ -1328,14 +1295,12 @@ export async function processBatch(
         ctx.report();
       },
     },
+    { balanced },
   );
   ctx.signal.throwIfAborted();
   const items: Ranked[] = [...result.items];
   p.scored = before + items.length;
-  p.filtered = Math.max(
-    0,
-    p.scanned - stats.overLimit - p.duplicates - p.scored,
-  );
+  p.filtered = Math.max(0, p.scanned - stats.overLimit - p.duplicates - p.scored);
   stats.scoring.model = result.stats.model;
   stats.scoring.tokens += result.stats.tokens;
   stats.scoring.llmScored += result.stats.llmScored;
@@ -1344,8 +1309,7 @@ export async function processBatch(
   if (
     options.deadline.aborted ||
     result.stats.failedBatches ||
-    (result.stats.model &&
-      result.stats.llmScored < Math.min(20, result.items.length))
+    (result.stats.model && result.stats.llmScored < Math.min(20, result.items.length))
   )
     p.partial = true;
   ctx.report("commit");
@@ -1354,11 +1318,12 @@ export async function processBatch(
     publish(
       tx,
       ctx,
-      options.curated ? diversify(items) : items,
+      options.curated ? diversify(items, fields) : items,
       directions,
       !!options.classic,
       !!options.curated,
       options.minScore,
+      balanced,
     );
     options.onPublished?.(tx, p.inserted + p.updated - before);
   }, options.next);

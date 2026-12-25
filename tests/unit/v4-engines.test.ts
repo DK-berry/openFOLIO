@@ -296,12 +296,12 @@ it("validates and persists manual scholar link edits via PATCH /api/scholars/[op
 
 it("builds weighted co-authorship edges and sharedWorks locally, then rebuilds on POST /api/scholars/graph", async () => {
   const baker = insertScholar("A1101", "Example Author One");
-  const koedinger = insertScholar("A1102", "Example Author Two");
+  const fields = insertScholar("A1102", "Example Author Two");
   const liu = insertScholar("A1103", "Example Author 15");
   const venue = repo.addVenue(
     venueInput.parse({
-      abbr: "LAK",
-      fullName: "Learning Analytics and Knowledge",
+      abbr: "LANGX",
+      fullName: "Language and Knowledge",
       kind: "conference",
       connectorType: "openalex",
     }),
@@ -315,7 +315,7 @@ it("builds weighted co-authorship edges and sharedWorks locally, then rebuilds o
       publishedAt: "2025-06-01",
       externalUrl: "https://example.org/joint1",
       venueId: venue.id,
-      venueFullName: "LAK",
+      venueFullName: "LANGX",
       authorProfiles: [
         {
           name: "Example Author One",
@@ -355,7 +355,7 @@ it("builds weighted co-authorship edges and sharedWorks locally, then rebuilds o
   const firstEdge = graph.edges.find(
     (edge) =>
       [edge.sourceScholarId, edge.targetScholarId].includes(baker.id) &&
-      [edge.sourceScholarId, edge.targetScholarId].includes(koedinger.id),
+      [edge.sourceScholarId, edge.targetScholarId].includes(fields.id),
   )!;
   expect(firstEdge.sourceScholarId < firstEdge.targetScholarId).toBe(true);
   expect(firstEdge.weight).toBe(1);
@@ -364,12 +364,12 @@ it("builds weighted co-authorship edges and sharedWorks locally, then rebuilds o
       title: "Joint Information Retrieval",
       year: 2025,
       doi: "10.1000/joint1",
-      venue: "LAK",
+      venue: "LANGX",
     },
   ]);
   const secondEdge = graph.edges.find(
     (edge) =>
-      [edge.sourceScholarId, edge.targetScholarId].includes(koedinger.id) &&
+      [edge.sourceScholarId, edge.targetScholarId].includes(fields.id) &&
       [edge.sourceScholarId, edge.targetScholarId].includes(liu.id),
   )!;
   expect(secondEdge.sharedWorks).toMatchObject([
@@ -410,7 +410,7 @@ it("builds weighted co-authorship edges and sharedWorks locally, then rebuilds o
   const updatedEdge = after.edges.find(
     (edge) =>
       [edge.sourceScholarId, edge.targetScholarId].includes(baker.id) &&
-      [edge.sourceScholarId, edge.targetScholarId].includes(koedinger.id),
+      [edge.sourceScholarId, edge.targetScholarId].includes(fields.id),
   )!;
   expect(updatedEdge.weight).toBe(2);
   expect(updatedEdge.sharedWorks).toHaveLength(2);
@@ -437,7 +437,7 @@ it("discovers remote co-authorships via OpenAlex works when includeRemote is ena
           doi: "https://doi.org/10.1000/remote",
           publication_year: 2025,
           primary_location: {
-            source: { display_name: "Computers & Education" },
+            source: { display_name: "Open Research Series 8" },
           },
           authorships: [
             {
@@ -481,7 +481,7 @@ it("discovers remote co-authorships via OpenAlex works when includeRemote is ena
       title: "Remote Joint Paper",
       year: 2025,
       doi: "10.1000/remote",
-      venue: "Computers & Education",
+      venue: "Open Research Series 8",
     },
   ]);
 });
@@ -665,7 +665,7 @@ function installNewsFetch(options: {
   ]);
   const verge = `<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Verge</title>
 <entry><title>Anthropic releases Claude coding benchmark</title><link rel="alternate" href="https://www.theverge.com/ai/claude-bench"/><published>${iso(5)}</published><summary>Anthropic announced new tooling.</summary></entry>
-<entry><title>Universities adopt AI tutoring tools across first-year courses</title><link rel="alternate" href="https://www.theverge.com/ai/universities-tutoring"/><published>${iso(6)}</published><summary>Several universities are piloting AI tutoring in classrooms.</summary></entry>
+<entry><title>Universities adopt AI simulation tools across first-year courses</title><link rel="alternate" href="https://www.theverge.com/ai/universities-simulation"/><published>${iso(6)}</published><summary>Several universities are piloting AI simulation in field studys.</summary></entry>
 </feed>`;
   const google = rss([
     {
@@ -681,9 +681,9 @@ function installNewsFetch(options: {
       hoursAgo: 8,
     },
     {
-      title: "AI education startup raises funding for classroom assessment",
+      title: "AI climate startup raises funding for field study assessment",
       link: "https://news.google.com/rss/articles/edu-funding",
-      description: "The startup builds classroom assessment tools.",
+      description: "The startup builds field study assessment tools.",
       hoursAgo: 9,
     },
     {
@@ -957,8 +957,8 @@ it("auto-refreshes GET /api/news when the day is empty and LLM is enabled, then 
 it("extracts, edits and exports the AI-era research matrix in Markdown and LaTeX", async () => {
   const venue = repo.addVenue(
     venueInput.parse({
-      abbr: "C&E",
-      fullName: "Computers & Education",
+      abbr: "M&D",
+      fullName: "Open Research Series 8",
       kind: "journal",
       connectorType: "openalex",
     }),
@@ -1067,7 +1067,7 @@ it("extracts, edits and exports the AI-era research matrix in Markdown and LaTeX
     title: "Information Retrieval & Assessment in Real Classrooms",
     authors: ["Wei Chen", "Sample Author Two"],
     year: 2025,
-    venue: "C&E",
+    venue: "M&D",
   });
 
   const markdownRes = await exportMatrixRoute(
@@ -1157,7 +1157,7 @@ it("synthesizes evidence-grounded related work with verified citations and revie
   const direction = repo.addDirection(
     directionInput.parse({
       slug: "synthesis-direction",
-      name: "学习过程理解",
+      name: "观测过程理解",
       keywords: ["information retrieval", "graph analysis"],
     }),
   );

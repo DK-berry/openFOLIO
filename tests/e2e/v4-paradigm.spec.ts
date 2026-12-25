@@ -24,8 +24,8 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
       hIndex: 39,
       worksCount: 165,
       citedByCount: 6820,
-      topics: ["Information Retrieval", "AI in Education", "Automated Feedback"],
-      group: "ai_edu",
+      topics: ["Information Retrieval", "Climate Modeling", "Automated Feedback"],
+      group: "primary",
       followedAt: NOW,
       lastSyncedAt: NOW,
       homepageUrl: "https://people.umass.edu/andrewlan/",
@@ -45,8 +45,8 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
       hIndex: 12,
       worksCount: 28,
       citedByCount: 620,
-      topics: ["LLM Tutoring", "Math Feedback"],
-      group: "ai_edu",
+      topics: ["LLM Simulation", "Math Feedback"],
+      group: "primary",
       followedAt: null,
       lastSyncedAt: null,
       homepageUrl: null,
@@ -59,18 +59,18 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
     {
       id: "sch-baker",
       openAlexId: "A5033333333",
-      displayName: "Ryan S. Baker",
+      displayName: "Sam Rowan",
       displayNameZh: "瑞安·贝克",
       orcid: "0000-0002-3051-3232",
       affiliation: "University of Pennsylvania",
       hIndex: 80,
       worksCount: 558,
       citedByCount: 32478,
-      topics: ["Educational Data Mining", "Learning Analytics"],
-      group: "ai_edu",
+      topics: ["Open Archive", "Data Analytics"],
+      group: "primary",
       followedAt: NOW,
       lastSyncedAt: NOW,
-      homepageUrl: "https://learninganalytics.upenn.edu/ryanbaker/",
+      homepageUrl: "https://labs.example.org/ryanbaker/",
       googleScholarUrl: null,
       dblpUrl: null,
       linksCheckedAt: NOW,
@@ -95,10 +95,10 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
         },
         {
           title:
-            "Exploring Information Retrieval in Tutor-Student Dialogues using LLMs",
+            "Exploring Information Retrieval in Human-System Dialogues using LLMs",
           year: 2025,
           doi: "10.1145/3706468.3706490",
-          venue: "LAK",
+          venue: "LANGX",
         },
       ],
       updatedAt: NOW,
@@ -213,7 +213,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
         : i % 4 === 1
           ? "模型与架构"
           : i % 4 === 2
-            ? "AI 与教育"
+            ? "跨学科研究"
             : "大厂与产业",
     headlineZh: `第 ${i + 1} 条 AI 圈重磅动态：顶会评审机制与推理模型架构迎来新进展`,
     summaryZh: `一句话背景补充 ${i + 1}，聚焦研究范式与行业落地影响。`,
@@ -253,13 +253,13 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
     const venue = await (
       await request.post("/api/venues", {
         data: {
-          abbr: "LAK",
-          fullName: "International Learning Analytics and Knowledge Conference",
+          abbr: "LANGX",
+          fullName: "International Language and Knowledge Conference",
           kind: "conference",
           rankSystem: "other",
           rankValue: "领域会议",
           connectorType: "openalex",
-          homeUrl: "https://www.solaresearch.org/events/lak/",
+          homeUrl: "https://series2.example.org/",
         },
       })
     ).json();
@@ -283,8 +283,8 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
           uniqueKey: "doi:10.1145/v4-e2e-1",
           doi: "10.1145/v4-e2e-1",
           title:
-            "Exploring Information Retrieval in Tutor-Student Dialogues using Large Language Models",
-          authors: ["Alexander Scarlatos", "Ryan S. Baker", "Andrew Lan"],
+            "Exploring Information Retrieval in Human-System Dialogues using Large Language Models",
+          authors: ["Alexander Scarlatos", "Sam Rowan", "Andrew Lan"],
           authorProfiles: [
             {
               name: "Alexander Scarlatos",
@@ -294,7 +294,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
               isCorresponding: false,
             },
             {
-              name: "Ryan S. Baker",
+              name: "Sam Rowan",
               openAlexId: "A5033333333",
               affiliation: "University of Pennsylvania",
               position: "middle",
@@ -309,14 +309,14 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
             },
           ],
           venueFullName:
-            "International Learning Analytics and Knowledge Conference",
+            "International Language and Knowledge Conference",
           venueTier: "领域会议",
           publishedAt: "2025-03-10",
           citationCount: 124,
           abstract:
             "Dialogue-based information retrieval generates rich linguistic traces beyond binary correctness. We introduce a dialogue-aware information retrieval framework that jointly models query terms, index depth, and relevance feedback across multi-turn search sessions.",
-          externalUrl: "https://example.org/v4-lak-1",
-          oaPdfUrl: "https://example.org/v4-lak-1.pdf",
+          externalUrl: "https://example.org/v4-langx-1",
+          oaPdfUrl: "https://example.org/v4-langx-1.pdf",
           aiScore: 94,
           aiTldr:
             "将多轮师生对话语义融入信息检索，突破传统仅看对错标签的局限",
@@ -355,8 +355,8 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
           publishedAt: "2026-01-18",
           citationCount: 18,
           abstract:
-            "We propose a sparse prior for interpretable graph analysis models in low-resource classroom environments.",
-          externalUrl: "https://example.org/v4-lak-2",
+            "We propose a sparse prior for interpretable graph analysis models in low-resource field study environments.",
+          externalUrl: "https://example.org/v4-langx-2",
           aiScore: 86,
           aiTldr: null,
           aiTransferNote: null,
@@ -384,7 +384,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
           },
         ],
         abstract:
-          "Information retrieval — modeling student knowledge over time — is a foundational problem in computer-aided education. We introduce Deep Information Retrieval using recurrent neural networks.",
+          "Information retrieval — modeling participant knowledge over time — is a foundational problem in computer-aided climate. We introduce Deep Information Retrieval using recurrent neural networks.",
         publishedAt: "2015-12-07",
         publicationDate: "2015-12-07",
         doi: "10.5555/dkt-2015-timeline",
@@ -408,10 +408,10 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
       },
       {
         ...p1,
-        id: "bf-lak-2025",
+        id: "bf-langx-2025",
         publicationDate: "2025-03-10",
         entryScore: 94,
-        venueAbbr: "LAK",
+        venueAbbr: "LANGX",
         triageStatus: "new",
         matchedScholarIds: ["A5011111111"],
       },
@@ -473,7 +473,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
 
     // Card Anatomy checks on Slide 1
     const slide1 = page.locator('[data-active-slide="true"]');
-    await expect(slide1.locator('[data-venue-bar="true"]')).toContainText("LAK");
+    await expect(slide1.locator('[data-venue-bar="true"]')).toContainText("LANGX");
     await expect(slide1.locator('[data-venue-bar="true"]')).toContainText("领域会议");
     await expect(slide1.locator('[data-venue-bar="true"]')).toContainText("引用 124");
     await expect(slide1.locator('[data-venue-bar="true"]')).toContainText("信息检索 (IR)");
@@ -612,7 +612,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
               title: p1.title,
               authors: p1.authors,
               year: 2025,
-              venue: "LAK",
+              venue: "LANGX",
               citationCount: 124,
               doi: p1.doi,
               url: p1.externalUrl,
@@ -637,10 +637,10 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
                 "Comparing Retrieval Latency and Ranking Quality in Search Systems",
               authors: ["Andrew Lan", "Alexander Scarlatos"],
               year: 2026,
-              venue: "AIED",
+              venue: "CLIM",
               citationCount: 19,
-              doi: "10.1007/aied-2026-demo",
-              url: "https://example.org/aied-2026-demo",
+              doi: "10.1007/clim-2026-demo",
+              url: "https://example.org/clim-2026-demo",
               inFolioPaperId: null,
             },
           ],
@@ -710,7 +710,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
       timeline.locator('[data-timeline-node="bf-dkt-2015"]'),
     ).toBeVisible();
     await expect(
-      timeline.locator('[data-timeline-node="bf-lak-2025"]'),
+      timeline.locator('[data-timeline-node="bf-langx-2025"]'),
     ).toBeVisible();
 
     // Click node -> opens bottom preview card with 展开摘要 / 收藏入库 / 查看原文
@@ -722,7 +722,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
     await expect(preview.getByRole("button", { name: "收藏入库" })).toBeVisible();
     await expect(preview.getByRole("link", { name: "查看原文" })).toBeVisible();
     await preview.getByRole("button", { name: "展开摘要" }).click();
-    await expect(preview).toContainText("foundational problem in computer-aided education");
+    await expect(preview).toContainText("foundational problem in computer-aided climate");
     await expect(page.locator("kbd")).toHaveCount(0);
 
     await page.screenshot({
@@ -742,7 +742,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
       "立即巡检一次",
     );
     await expect(
-      page.getByRole("button", { name: "补档 LAK" }),
+      page.getByRole("button", { name: "补档 LANGX" }),
     ).toBeVisible();
 
     await page.screenshot({

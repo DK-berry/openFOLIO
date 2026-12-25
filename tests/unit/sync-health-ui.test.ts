@@ -222,7 +222,7 @@ describe("Item 39 SyncHealth UI contract (real aggregateSyncHealth -> SyncHealth
         releases: null,
         watches: [
           {
-            id: "AIED",
+            id: "CLIM",
             watch: {
               status: "error",
               errorStage: "primary",
@@ -274,9 +274,9 @@ describe("Item 39 SyncHealth UI contract (real aggregateSyncHealth -> SyncHealth
 
     const deadlinesMod = parsedError.modules.find((m) => m.id === "deadlines")!;
     expect(deadlinesMod.status).toBe("degraded");
-    expect(deadlinesMod.issues.some((i) => i.target === "AIED" && i.stage === "primary")).toBe(true);
+    expect(deadlinesMod.issues.some((i) => i.target === "CLIM" && i.stage === "primary")).toBe(true);
     expect(formatSyncIssueLine(deadlinesMod.issues[0]!)).toBe(
-      "AIED · 主源查询 · 公开论文检查失败",
+      "CLIM · 主源查询 · 公开论文检查失败",
     );
 
     const downloadsMod = parsedError.modules.find((m) => m.id === "downloads")!;

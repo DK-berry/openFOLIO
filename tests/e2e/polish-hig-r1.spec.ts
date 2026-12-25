@@ -35,7 +35,7 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
       radarItemId: null,
       uniqueKey: "doi:10.1145/1234567.8901234",
       title: "Comparing Ranking Accuracy and Query Latency in Information Retrieval",
-      authors: ["Dragan Gašević", "Kenneth R. Koedinger", "Ryan S. Baker"],
+      authors: ["Dana Márquez", "Robin Fields", "Sam Rowan"],
       abstract:
         "We study multilingual document retrieval in &quot;AI-assisted&quot; search systems. " +
         "Prior approaches often conflate query expansion gains with improved ranking. " +
@@ -218,10 +218,10 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
       {
         id: "sc-1",
         openAlexId: "A5011111111",
-        displayName: "Dragan Gašević",
+        displayName: "Dana Márquez",
         displayNameZh: null,
         affiliation: "Monash University",
-        bio: "Learning analytics & AI in education",
+        bio: "Data analytics & AI in climate",
         homepageUrl: "https://dragangasevic.com",
         googleScholarUrl: "https://scholar.google.com/citations?user=dg",
         orcid: "0000-0001-9265-1908",
@@ -230,8 +230,8 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
         hIndex: 82,
         worksCount: 410,
         citedByCount: 38000,
-        topics: ["Learning Analytics", "Self-Regulated Learning"],
-        group: "ai_edu",
+        topics: ["Data Analytics", "Adaptive Control"],
+        group: "primary",
         followedAt: "2026-12-01T00:00:00.000Z",
         lastSyncedAt: null,
         linksCheckedAt: null,
@@ -242,7 +242,7 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
       {
         id: "sc-2",
         openAlexId: "A5022222222",
-        displayName: "Ryan S. Baker",
+        displayName: "Sam Rowan",
         displayNameZh: null,
         affiliation: "University of Pennsylvania",
         bio: "",
@@ -254,8 +254,8 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
         hIndex: 88,
         worksCount: 450,
         citedByCount: 42000,
-        topics: ["Educational Data Mining", "Information Retrieval"],
-        group: "ai_edu",
+        topics: ["Open Archive", "Information Retrieval"],
+        group: "primary",
         followedAt: "2026-12-01T00:00:00.000Z",
         lastSyncedAt: null,
         linksCheckedAt: null,
@@ -266,11 +266,11 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
       {
         id: "sc-3",
         openAlexId: "A5033333333",
-        displayName: "Kenneth R. Koedinger",
+        displayName: "Robin Fields",
         displayNameZh: null,
         affiliation: "Carnegie Mellon University",
         bio: "",
-        homepageUrl: "https://pact.cs.cmu.edu/koedinger.html",
+        homepageUrl: "https://research.example.org/fields.html",
         googleScholarUrl: null,
         orcid: null,
         githubUrl: null,
@@ -278,8 +278,8 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
         hIndex: 102,
         worksCount: 520,
         citedByCount: 59000,
-        topics: ["Cognitive Tutors", "Intelligent Tutoring Systems"],
-        group: "ai_edu",
+        topics: ["Cognitive Tutors", "Integrated Trial Systems"],
+        group: "primary",
         followedAt: "2026-12-01T00:00:00.000Z",
         lastSyncedAt: null,
         linksCheckedAt: null,
@@ -302,8 +302,8 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
         hIndex: 25 + i,
         worksCount: 60 + i,
         citedByCount: 1500 + i * 200,
-        topics: ["AIED"],
-        group: "ai_edu",
+        topics: ["CLIM"],
+        group: "primary",
         followedAt: null,
         lastSyncedAt: null,
         linksCheckedAt: null,
@@ -321,8 +321,8 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
         weight: 4,
         sharedWorks: [
           {
-            title: "Co-authored Learning Analytics Benchmark",
-            venue: "LAK",
+            title: "Co-authored Data Analytics Benchmark",
+            venue: "LANGX",
             year: 2025,
             doi: "10.1145/99999",
           },
@@ -359,8 +359,8 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
           scholar: mockScholars[0],
           works: [
             {
-              title: "Self-Regulated Learning in Generative AI Classrooms",
-              venue: "LAK",
+              title: "Adaptive Control in Generative AI Classrooms",
+              venue: "LANGX",
               year: 2026,
               citedByCount: 24,
               inLibrary: false,
@@ -416,13 +416,13 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
     await page.locator('[data-graph-node="A5011111111"]').click();
     const drawer = page.locator('[data-scholar-drawer="true"]');
     await expect(drawer).toBeVisible();
-    await expect(drawer).toContainText("Dragan Gašević");
+    await expect(drawer).toContainText("Dana Márquez");
     await expect(drawer).toContainText("Monash University");
     // No duplicate ORCID link
     await expect(drawer.getByRole("link", { name: /ORCID/ })).toHaveCount(1);
     // Recent works load right after
     await expect(drawer).toContainText(
-      "Self-Regulated Learning in Generative AI Classrooms",
+      "Adaptive Control in Generative AI Classrooms",
     );
 
     expect(consoleErrors).toEqual([]);
@@ -590,13 +590,13 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
       },
       {
         id: "bf-2024-jan",
-        uniqueKey: "doi:10.1007/aied-2024-jan",
+        uniqueKey: "doi:10.1007/clim-2024-jan",
         venueId: null,
         editionId: null,
-        venueFullName: "Artificial Intelligence in Education",
-        venueAbbr: "AIED",
+        venueFullName: "AI for Climate Simulation",
+        venueAbbr: "CLIM",
         venueTier: "AI+Ed",
-        title: "Adaptive Tutoring in January 2024",
+        title: "Adaptive Simulation in January 2024",
         authors: ["Alice"],
         authorProfiles: [
           {
@@ -608,16 +608,16 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
             isCorresponding: false,
           },
         ],
-        abstract: "Adaptive tutoring",
+        abstract: "Adaptive simulation",
         publishedAt: "2024-01-15",
         publicationDate: "2024-01-15",
-        doi: "10.1007/aied-2024-jan",
+        doi: "10.1007/clim-2024-jan",
         arxivId: null,
-        externalUrl: "https://example.com/aied-2024-jan",
+        externalUrl: "https://example.com/clim-2024-jan",
         oaPdfUrl: null,
         aiScore: 86,
         entryScore: 86,
-        aiTldr: "Adaptive tutoring",
+        aiTldr: "Adaptive simulation",
         aiTransferNote: null,
         matchedDirectionIds: [],
         matchedScholarIds: [],
@@ -628,11 +628,11 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
       },
       {
         id: "bf-2024-nov",
-        uniqueKey: "doi:10.5281/edm-2024-nov",
+        uniqueKey: "doi:10.5281/archive-2024-nov",
         venueId: null,
         editionId: null,
-        venueFullName: "Educational Data Mining",
-        venueAbbr: "EDM",
+        venueFullName: "Open Archive",
+        venueAbbr: "ARCH",
         venueTier: "AI+Ed",
         title: "Diagnostic Modeling in November 2024",
         authors: ["Bob"],
@@ -649,9 +649,9 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
         abstract: "Diagnostic modeling",
         publishedAt: "2024-11-20",
         publicationDate: "2024-11-20",
-        doi: "10.5281/edm-2024-nov",
+        doi: "10.5281/archive-2024-nov",
         arxivId: null,
-        externalUrl: "https://example.com/edm-2024-nov",
+        externalUrl: "https://example.com/archive-2024-nov",
         oaPdfUrl: null,
         aiScore: 88,
         entryScore: 88,

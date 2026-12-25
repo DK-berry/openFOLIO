@@ -102,7 +102,7 @@ afterEach(() => {
 });
 
 it("migrates both a fresh DB and a populated 0001 DB cleanly while preserving all V3 data and adding V4 tables/columns", () => {
-  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(6);
+  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(9);
 
   // Prepare a 0001-only DB copy with populated radar_items, papers, highlights, scholars
   const source = join(process.cwd(), "src/server/db/migrations");
@@ -144,7 +144,7 @@ it("migrates both a fresh DB and a populated 0001 DB cleanly while preserving al
   try {
     expect(
       upgraded.db.all(sql`select * from __drizzle_migrations`),
-    ).toHaveLength(6);
+    ).toHaveLength(9);
     expect(upgraded.db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
 
     const migratedRadar = radarItem.parse(upgraded.getRadar("r1"));
@@ -176,7 +176,7 @@ it("migrates both a fresh DB and a populated 0001 DB cleanly while preserving al
         targetScholarId: "s2",
         weight: 3,
         sharedWorks: [
-          { title: "Joint IR Study", year: 2025, doi: "10.1000/joint", venue: "LAK" },
+          { title: "Joint IR Study", year: 2025, doi: "10.1000/joint", venue: "LANGX" },
         ],
       })
       .returning()
@@ -198,16 +198,16 @@ it("migrates both a fresh DB and a populated 0001 DB cleanly while preserving al
       .insert(newsItems)
       .values({
         day: today,
-        category: "AI+教育",
-        headlineZh: "教育大模型新评测基准发布",
-        summaryZh: "覆盖中小学与高校真实课堂场景。",
-        sourceName: "EdTech Digest",
+        category: "跨学科研究",
+        headlineZh: "气候大模型新评测基准发布",
+        summaryZh: "覆盖中小学与高校实地调查场景。",
+        sourceName: "Other Digest",
         sourceUrl: "https://example.org/news/1",
         rank: 1,
       })
       .returning()
       .get();
-    expect(newsItem.parse(news)).toMatchObject({ rank: 1, category: "AI+教育" });
+    expect(newsItem.parse(news)).toMatchObject({ rank: 1, category: "跨学科研究" });
 
     const row = upgraded.db
       .insert(paperMatrixRows)
@@ -318,12 +318,12 @@ it("extracts first/middle/last author positions, corresponding flag, openAlexId,
           publication_year: Number(today.slice(0, 4)),
           cited_by_count: 15,
           abstract:
-            "A randomized controlled experiment studies information retrieval across university learners.",
+            "A randomized controlled experiment studies information retrieval across university operators.",
           primary_location: {
             landing_page_url: "https://www.sciencedirect.com/science/article/1",
             source: {
-              id: "https://openalex.org/S4210172634",
-              display_name: "Computers & Education",
+              id: "https://openalex.org/S900010008",
+              display_name: "Open Research Series 8",
             },
           },
           authorships: [
@@ -343,13 +343,13 @@ it("extracts first/middle/last author positions, corresponding flag, openAlexId,
   );
 
   const candidates = await openAlexConnector.fetchCandidates({
-    config: { sourceId: "S4210172634" },
+    config: { sourceId: "S900010008" },
     limit: 5,
   });
   expect(candidates).toHaveLength(1);
   expect(candidates[0]).toMatchObject({
-    venueFullName: "Computers & Education",
-    venueSourceId: "S4210172634",
+    venueFullName: "Open Research Series 8",
+    venueSourceId: "S900010008",
     authorProfiles: [
       {
         name: "Sample Author One",
@@ -686,10 +686,10 @@ it("enriches a radar card on demand via POST /api/radar/[id]/enrich and caps exc
     [
       {
         uniqueKey: "title:excluded-scholar",
-        title: "Cryptocurrency mining in student dorms",
+        title: "Cryptocurrency mining in participant dorms",
         authors: ["Ada"],
         externalUrl: "https://example.org/crypto",
-        abstract: "We analyze cryptocurrency wallets used by students.",
+        abstract: "We analyze cryptocurrency wallets used by participants.",
         rawSource: "openalex",
         scholarIds: ["s1"],
       },

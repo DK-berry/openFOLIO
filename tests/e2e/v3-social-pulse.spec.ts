@@ -7,7 +7,7 @@ function mockScholarsList() {
     {
       id: "sch-baker",
       openAlexId: "A5088695714",
-      displayName: "Ryan S. Baker",
+      displayName: "Sam Rowan",
       displayNameZh: "瑞安·贝克",
       orcid: "https://orcid.org/0000-0002-3051-3232",
       affiliation: "University of Pennsylvania",
@@ -15,14 +15,14 @@ function mockScholarsList() {
       worksCount: 558,
       citedByCount: 32478,
       topics: [
-        "Educational Data Mining",
-        "Learning Analytics",
-        "Intelligent Tutoring Systems",
+        "Open Archive",
+        "Data Analytics",
+        "Integrated Trial Systems",
       ],
-      group: "ai_edu",
+      group: "primary",
       followedAt: NOW,
       lastSyncedAt: NOW,
-      homepageUrl: "https://learninganalytics.upenn.edu/ryanbaker/",
+      homepageUrl: "https://labs.example.org/ryanbaker/",
       googleScholarUrl: "https://scholar.google.com/citations?user=baker",
       dblpUrl: null,
       linksCheckedAt: NOW,
@@ -41,10 +41,10 @@ function mockScholarsList() {
       citedByCount: 20344,
       topics: [
         "Deep Information Retrieval",
-        "AI for Education",
-        "Learning Analytics",
+        "AI for Climate",
+        "Data Analytics",
       ],
-      group: "ai_edu",
+      group: "primary",
       followedAt: null,
       lastSyncedAt: null,
       homepageUrl: null,
@@ -89,7 +89,7 @@ function mockNewsPayload() {
       {
         id: "news-1",
         day,
-        category: "AI 与教育",
+        category: "跨学科研究",
         headlineZh:
           "跨机构团队联合发布开放式检索评测方案，强调跨领域迁移测试。",
         summaryZh:
@@ -150,7 +150,7 @@ async function installSocialPulseMocks(page: Page) {
                 title: "Information Retrieval Across Open-Ended Classrooms",
                 year: 2025,
                 doi: "10.1145/example-shared-1",
-                venue: "LAK",
+                venue: "LANGX",
               },
             ],
             updatedAt: NOW,
@@ -177,8 +177,8 @@ async function installSocialPulseMocks(page: Page) {
         matchedWork: s.openAlexId === "A5088695714",
         representativeWorks: [
           {
-            title: "Educational Data Mining and Learning Analytics",
-            url: "https://example.org/edm-book",
+            title: "Open Archive and Data Analytics",
+            url: "https://example.org/archive-book",
           },
         ],
       }));
@@ -245,7 +245,7 @@ async function installSocialPulseMocks(page: Page) {
           {
             title:
               "Longitudinal Ranking Stability After Index Updates in Multilingual Search",
-            venue: "LAK",
+            venue: "LANGX",
             year: 2026,
             publishedAt: "2026-12-13",
             citedByCount: 18,
@@ -422,7 +422,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
     const direction = await (
       await request.post("/api/directions", {
         data: {
-          slug: "learner-modeling-v3",
+          slug: "operator-modeling-v3",
           name: "检索性能建模",
           keywords: ["information retrieval", "causal modeling"],
         },
@@ -439,7 +439,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
           title:
             "Measurement of Retrieval Quality Across Collections",
           authors: [
-            "Ryan S. Baker",
+            "Sam Rowan",
             "Wei Chen",
             "Mei Lin",
             "Hana Sato",
@@ -447,7 +447,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
           ],
           authorProfiles: [
             {
-              name: "Ryan S. Baker",
+              name: "Sam Rowan",
               openAlexId: "A5088695714",
               affiliation: "University of Pennsylvania",
               position: "first",
@@ -469,7 +469,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
           publishedAt: "2026-12-10",
           citationCount: 42,
           abstract:
-            "We propose a causal latent comparison framework that separates AI-assisted classroom accuracy from durable independent problem-solving competence.",
+            "We propose a causal latent comparison framework that separates AI-assisted field study accuracy from durable independent problem-solving competence.",
           externalUrl: "https://example.org/v3-paper-1",
           oaPdfUrl: "https://example.org/v3-paper-1.pdf",
           aiScore: 92,
@@ -556,7 +556,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
     );
     await expect(page.locator('[data-news-card="true"]')).toHaveCount(3);
 
-    await page.getByRole("combobox", { name: "热点分类筛选" }).selectOption("AI 与教育");
+    await page.getByRole("combobox", { name: "热点分类筛选" }).selectOption("跨学科研究");
     await expect(page.locator('[data-news-card="true"]')).toHaveCount(1);
     await page.getByRole("button", { name: /全部/ }).click();
     await expect(page.locator('[data-news-card="true"]')).toHaveCount(3);
@@ -585,7 +585,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
 
     await page.getByRole("button", { name: "学者列表", exact: true }).click();
     await expect(page.locator('[data-scholars-grid="true"]')).toContainText(
-      "Ryan S. Baker",
+      "Sam Rowan",
     );
     await expect(page.locator('[data-scholars-grid="true"]')).toContainText(
       "Chris Piech",

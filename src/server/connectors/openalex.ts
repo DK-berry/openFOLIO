@@ -1,3 +1,4 @@
+import {maxYear} from "@/shared/backfill-range";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import type { AuthorProfile, Venue } from "@/shared/domain";
@@ -588,7 +589,7 @@ export async function fetchOpenAlexBackfillSlice(input: {
   const url = new URL("/works", API_BASE);
   const filters =
     input.year === "classic"
-      ? ["publication_year:<2025", "cited_by_count:>49"]
+      ? ["publication_year:<"+(maxYear()-1), "cited_by_count:>49"]
       : [`publication_year:${input.year}`];
   filters.push(`to_publication_date:${input.until}`);
   if (input.sourceIds?.length)
@@ -611,7 +612,7 @@ export async function fetchOpenAlexBackfillSlice(input: {
     if (item.publishedAt && item.publishedAt > input.until) continue;
     if (
       input.year === "classic"
-        ? item.year >= 2025 || (item.citationCount ?? 0) < 50
+        ? item.year >= maxYear()-1 || (item.citationCount ?? 0) < 50
         : item.year !== input.year
     )
       continue;
@@ -743,7 +744,7 @@ export async function fetchOpenAlexVenueSweep(
 /**
  * Fetch every work indexed under one exact OpenAlex source ID without fuzzy
  * keyword search. Useful when proceedings/Crossref lookups miss a venue whose
- * OpenAlex source is verified (e.g. ITS S4306418947).
+ * OpenAlex source is verified by the source registry.
  */
 export async function fetchOpenAlexBySourceId(
   sourceId: string,

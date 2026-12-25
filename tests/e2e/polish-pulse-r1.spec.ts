@@ -84,7 +84,7 @@ test.beforeAll(() => {
         fact,
         "别急着为「GPU」鼓掌，通稿讲愿景，落地还要看成本、复现与真实留存。",
       );
-      add(today, "荷兰高校合作发布智能助教实验", 4);
+      add(today, "荷兰高校合作发布实验助理实验", 4);
       add(today, "Claude 开始测试跨语言语音接口", 5);
       add(
         today,

@@ -1,0 +1,401 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { customRule, observationTemplate, rulePatch } from "@/shared/research-tasks";
+import {
+  getPatrolConfig,
+  getPatrolStatus,
+  dailyState,
+  triggerPatrol,
+  updatePatrolConfig,
+  runScheduledPatrolTick,
+  runDeadlineTick,
+} from "../pipeline/scheduler";
+import {
+  getNewsSchedule,
+  updateNewsSchedule,
+  runNewsTick,
+  runSerendipityTick,
+} from "../news/scheduler";
+import { shanghaiDay, type Repository } from "../db";
+import { createTask } from "./tasks";
+import { createArtifact } from "../synthesis/artifacts";
+import { body, endpoint, getId, InvalidInput, type Context } from "../v7-http";
+
+type Condition = z.infer<typeof observationTemplate>;
+type Rule = {
+  id: string;
+  kind: string;
+  enabled: boolean;
+  times: string[];
+  weekday?: number;
+  condition?: Condition;
+};
+export function rules(repo: Repository) {
+  const patrol = getPatrolConfig(repo),
+    news = getNewsSchedule(repo);
+  const items: Rule[] = [
+    { id: "patrol", kind: "patrol", enabled: patrol.enabled, times: patrol.times },
+    {
+      id: "news_schedule",
+      kind: "news_schedule",
+      enabled: news.enabled,
+      times: news.slots,
+    },
+    {
+      id: "release_watch",
+      kind: "release_watch",
+      enabled: patrol.enabled,
+      times: patrol.times,
+    },
+    {
+      id: "weekly_digest",
+      kind: "weekly_digest",
+      enabled: false,
+      times: ["17:00"],
+      weekday: 5,
+    },
+  ];
+  const saved = repo.client.prepare("SELECT * FROM research_automations").all() as {
+    id: string;
+    kind: string;
+    enabled: number;
+    schedule_json: string;
+    condition_json: string;
+  }[];
+  for (const row of saved) {
+    const item = {
+      id: row.id,
+      kind: row.kind,
+      enabled: !!row.enabled,
+      ...JSON.parse(row.schedule_json),
+      condition: JSON.parse(row.condition_json),
+    };
+    const idx = items.findIndex((v) => v.id === row.id);
+    if (idx < 0) items.push(item);
+    else items[idx] = item;
+  }
+  return items;
+}
+function persist(repo: Repository, r: Rule) {
+  repo.client
+    .prepare(
+      `INSERT INTO research_automations(id,kind,enabled,schedule_json,condition_json,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,schedule_json=excluded.schedule_json,revision=revision+1,updated_at=excluded.updated_at`,
+    )
+    .run(
+      r.id,
+      r.kind,
+      Number(r.enabled),
+      JSON.stringify({ times: r.times, weekday: r.weekday }),
+      JSON.stringify(r.condition ?? null),
+      new Date().toISOString(),
+    );
+}
+export function overview(repo: Repository) {
+  const last = repo.client.prepare(
+    "SELECT started_at AS at,summary,status,lease_until AS lease FROM automation_runs WHERE rule_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1",
+  );
+  const patrol = getPatrolStatus(repo),
+    releases = dailyState(repo, "releases");
+  return rules(repo).map((r) => {
+    const run = last.get(r.id) as
+      | { at: string; summary: string; status: string; lease: number }
+      | undefined;
+    const since =
+      r.id === "patrol"
+        ? patrol.lastPatrolAt
+        : r.id === "news_schedule"
+          ? getNewsSchedule(repo).lastSlotRunAt
+          : r.id === "release_watch"
+            ? releases?.lastAttemptAt
+            : null;
+    const nativeSummary =
+      r.id === "patrol"
+        ? patrol.lastSummary
+        : r.id === "news_schedule" && since
+          ? "已执行热点更新"
+          : r.id === "release_watch" && releases
+            ? {
+                running: "放榜核对中",
+                succeeded: "放榜核对完成",
+                partial: "放榜核对部分完成",
+                error: "放榜核对失败",
+                idle: null,
+              }[releases.status]
+            : null;
+    const nativeBusy =
+      r.id === "patrol"
+        ? !!patrol.activeJob
+        : r.id === "release_watch" &&
+          releases?.status === "running" &&
+          Date.parse(releases.leaseUntil ?? "") > Date.now();
+    const lastRunAt = [since ?? "", run?.at ?? ""].sort().at(-1) || null;
+    return {
+      ...r,
+      scheduleText:
+        (r.weekday != null ? "每周" + "日一二三四五六"[r.weekday] : "每天") +
+        " " +
+        r.times.join("、"),
+      lastRunAt,
+      lastSummary:
+        since && since >= (run?.at ?? "") ? nativeSummary : (run?.summary ?? null),
+      running: nativeBusy || (run?.status === "running" && run.lease > Date.now()),
+    };
+  });
+}
+export const list = () => endpoint((repo) => ({ items: overview(repo) }));
+export const create = (r: Request) =>
+  endpoint(async (repo) => {
+    const v = await body(r, customRule);
+    if (
+      v.condition.kind === "direction_score" &&
+      !repo.getDirection(v.condition.directionId)
+    )
+      throw new InvalidInput("研究方向不存在");
+    const rule = {
+      id: randomUUID(),
+      kind: v.condition.kind,
+      condition: v.condition,
+      enabled: v.enabled,
+      ...v.schedule,
+    };
+    persist(repo, rule);
+    return overview(repo).find((i) => i.id === rule.id);
+  }, 201);
+export const update = (r: Request, c: Context) =>
+  endpoint(async (repo) => {
+    const id = await getId(c),
+      v = await body(r, rulePatch);
+    const existing = rules(repo).find((item) => item.id === id);
+    if (!existing) return;
+    const times = [...new Set(v.times ?? v.slots ?? existing.times)].sort(),
+      enabled = v.enabled ?? existing.enabled;
+    if (
+      (times.length > 6 && id !== "news_schedule") ||
+      (v.weekday != null && id !== "weekly_digest" && !existing.condition)
+    )
+      throw new InvalidInput("调度时间无效");
+    if (id === "patrol") updatePatrolConfig(repo, { times, enabled });
+    else if (id === "news_schedule")
+      updateNewsSchedule(repo, { slots: times, enabled });
+    else
+      persist(repo, {
+        ...existing,
+        enabled,
+        times,
+        weekday: v.weekday ?? existing.weekday,
+      });
+    return overview(repo).find((i) => i.id === id);
+  });
+function observe(repo: Repository, rule: Rule, now: number) {
+  const db = repo.client,
+    condition = observationTemplate.parse(rule.condition);
+  const filter =
+    condition.kind === "direction_score"
+      ? "e.score>=? AND EXISTS(SELECT 1 FROM json_each(e.direction_ids_json) WHERE value=?)"
+      : "EXISTS(SELECT 1 FROM json_each(e.scholar_ids_json) j JOIN scholars s ON j.value=s.id WHERE s.followed_at IS NOT NULL AND (? IS NULL OR s.id=?))";
+  const args =
+    condition.kind === "direction_score"
+      ? [condition.minScore, condition.directionId]
+      : [condition.scholarId ?? null, condition.scholarId ?? null];
+  const items = db
+    .prepare(
+      `SELECT i.id,i.title,p.id AS paperId FROM radar_entries e JOIN radar_items i ON i.id=e.radar_item_id LEFT JOIN papers p ON p.radar_item_id=i.id WHERE e.stream='latest' AND e.day>=? AND i.triage_status!='dismissed' AND ` +
+        filter +
+        " ORDER BY e.score DESC LIMIT 100",
+    )
+    .all(shanghaiDay(now - 7 * 86400000), ...args) as {
+    id: string;
+    title: string;
+    paperId: string | null;
+  }[];
+  return db
+    .transaction(() => {
+      let count = 0;
+      for (const item of items) {
+        if (
+          !db
+            .prepare("INSERT OR IGNORE INTO automation_receipts VALUES(?,?,'1','task')")
+            .run(rule.id, item.id).changes
+        )
+          continue;
+        if (
+          item.paperId &&
+          db
+            .prepare("SELECT 1 FROM research_tasks WHERE paper_id=? AND status='open'")
+            .get(item.paperId)
+        )
+          continue;
+        createTask(repo, {
+          kind: "reading",
+          paperId: item.paperId,
+          title: item.title.slice(0, 300),
+          note: "来自观察规则 · " + item.id,
+        });
+        count++;
+      }
+      return { summary: "新增 " + count + " 条阅读待办" };
+    })
+    .immediate();
+}
+function digest(repo: Repository, id: string, now: number) {
+  const papers = repo.client
+    .prepare(
+      "SELECT id,title,brief_md AS brief FROM papers WHERE created_at>=? AND created_at<=? ORDER BY importance DESC,created_at DESC LIMIT 20",
+    )
+    .all(new Date(now - 7 * 86400000).toISOString(), new Date(now).toISOString()) as {
+    id: string;
+    title: string;
+    brief: string | null;
+  }[];
+  const summary = "过去七天精选 " + papers.length + " 篇收藏文献";
+  const artifact = createArtifact(
+    repo,
+    {
+      kind: "weekly_digest",
+      title: shanghaiDay(now) + " · 研究周报",
+      summary,
+      markdown:
+        summary +
+        "\n\n" +
+        papers
+          .map((p) => "### " + p.title + "\n\n" + (p.brief?.slice(0, 1500) ?? "待精读"))
+          .join("\n\n"),
+      paperIds: papers.map((p) => p.id),
+    },
+    { automationRunId: id },
+  );
+  return { artifactId: artifact.id, summary };
+}
+export async function executeRule(
+  repo: Repository,
+  rule: Rule,
+  slot?: string,
+  now = Date.now(),
+) {
+  const db = repo.client,
+    id = randomUUID(),
+    at = new Date(now).toISOString();
+  const claim = db
+    .transaction(() => {
+      db.prepare(
+        "UPDATE automation_runs SET status='interrupted',ended_at=? WHERE status='running' AND lease_until<=?",
+      ).run(at, now);
+      if (
+        db
+          .prepare("SELECT 1 FROM automation_runs WHERE rule_id=? AND status='running'")
+          .get(rule.id)
+      )
+        return false;
+      return !!db
+        .prepare(
+          "INSERT OR IGNORE INTO automation_runs(id,rule_id,slot_key,trigger,status,started_at,lease_until) VALUES(?,?,?,?,'running',?,?)",
+        )
+        .run(
+          id,
+          rule.id,
+          slot ?? id,
+          slot ? "scheduled" : "manual",
+          at,
+          now + 15 * 60000,
+        ).changes;
+    })
+    .immediate();
+  if (!claim) return;
+  let result: { summary: string; jobId?: string; artifactId?: string };
+  try {
+    if (rule.id === "patrol")
+      result = { jobId: triggerPatrol(repo, now).jobId, summary: "已加入巡检队列" };
+    else if (rule.id === "news_schedule") {
+      const news = await (await import("../news")).refreshNewsBatch(repo);
+      result = { summary: "已整理 " + news.response.items.length + " 条动态" };
+    } else if (rule.id === "release_watch") {
+      const data = await (await import("../deadlines/release-watcher")).checkReleases(
+        repo,
+        { trigger: "manual" },
+        now,
+      );
+      result = { summary: "检查了 " + (data?.items.length ?? 0) + " 个放榜节点" };
+    } else if (rule.id === "weekly_digest") result = digest(repo, id, now);
+    else result = observe(repo, rule, now);
+    db.prepare(
+      "UPDATE automation_runs SET status='succeeded',ended_at=?,summary=?,job_id=?,artifact_id=? WHERE id=?",
+    ).run(
+      new Date().toISOString(),
+      result.summary,
+      result.jobId ?? null,
+      result.artifactId ?? null,
+      id,
+    );
+    return { ok: true, ...result };
+  } catch {
+    db.prepare(
+      "UPDATE automation_runs SET status='failed',ended_at=?,summary='本次观察未完成' WHERE id=?",
+    ).run(new Date().toISOString(), id);
+    throw new InvalidInput("本次观察未完成", undefined, 503);
+  }
+}
+export const run = (_: Request, c: Context) =>
+  endpoint(async (repo) => {
+    const id = await getId(c),
+      rule = rules(repo).find((v) => v.id === id);
+    if (!rule) return;
+    const result = await executeRule(repo, rule);
+    if (!result) throw new InvalidInput("规则正在执行", undefined, 409);
+    return result;
+  });
+export async function automationTick(repo: Repository, now = Date.now()) {
+  if (
+    !repo.isOpen() ||
+    repo.client.prepare("SELECT 1 FROM workspace_state WHERE jobs_paused=1").get()
+  )
+    return;
+  const current = rules(repo),
+    clock = new Date(now + 8 * 3600000);
+  const release = current.find((r) => r.id === "release_watch");
+  // Delegate to existing slot ledgers. All wake paths use this same entry point.
+  const tasks: Promise<unknown>[] = [
+    runScheduledPatrolTick(repo, now),
+    runDeadlineTick(repo, now, { release }),
+    runNewsTick(repo, now),
+    runSerendipityTick(repo, now),
+  ];
+  for (const rule of current) {
+    if (
+      !rule.enabled ||
+      (!rule.condition && rule.kind !== "weekly_digest") ||
+      (rule.weekday !== undefined && rule.weekday !== clock.getUTCDay())
+    )
+      continue;
+    const due = rule.times.findLast((t) => t <= clock.toISOString().slice(11, 16));
+    if (due) tasks.push(executeRule(repo, rule, shanghaiDay(now) + "-" + due, now));
+  }
+  const settled = await Promise.allSettled(tasks);
+  if (settled.some((t) => t.status === "rejected")) console.warn("部分观察规则未完成");
+}
+const runtime = globalThis as typeof globalThis & {
+  folioAutomationClocks?: WeakSet<Repository>;
+};
+export function startAutomations(repo: Repository) {
+  const clocks = (runtime.folioAutomationClocks ??= new WeakSet());
+  if (clocks.has(repo)) return;
+  clocks.add(repo);
+  let busy = false;
+  const tick = () => {
+    if (!repo.isOpen()) {
+      clearInterval(timer);
+      process.off("openfolio-resumed", tick);
+      clocks.delete(repo);
+      return;
+    }
+    if (busy) return;
+    busy = true;
+    void automationTick(repo)
+      .catch(() => console.warn("调度暂时不可用"))
+      .finally(() => {
+        busy = false;
+      });
+  };
+  const timer = setInterval(tick, 60000).unref();
+  process.on("openfolio-resumed", tick);
+  tick();
+}

@@ -16,11 +16,9 @@ const benchmarkAbstract =
   /\b(?:benchmark suite|leaderboard|data ?set paper|a benchmark for|(?:introduce|propose|release|present)\w* (?:\w+ ){0,5}(?:data ?set|benchmark))\b/i;
 const newTheory =
   /\b(?:introduce|develop|propose|derive|present)\w* (?:\w+ ){0,4}(?:theory|(?:causal|cognitive|psychometric|counterfactual) (?:\w+ ){0,2}(?:model|mechanism|estimator|framework))\b/i;
-const offDomain =
-  /\b(?:(?:semantic|image|instance|panoptic|video) segmentation|object detection|image (?:classification|denoising|restoration|super resolution)|deeplab|computer vision|convolutional neural networks?|scene parsing|saliency|pixel level|visual question answering|video understanding|hardware accelerators?|chip design|fpga|verilog|vlsi|asic|clinical trials?|clinical diagnosis|medical diagnosis|patients?|biological systems?|biomarkers?|pharmacokinetics|magnetic resonance imaging|mri|solar cells?|superconductivity|fluid dynamics|galaxies|black holes?|tumou?rs?|cancer|biomedical|medical imaging|protein\w*|genom\w*|dna|rna|gene expression|molecular|chemical|quantum|photonic\w*|astrophysic\w*|particle physics|catalysts?)\b/i;
-
+const excluded = /\b(?:retracted|withdrawn|expression of concern)\b|已撤回/i;
 export function isExcludedCrossDomainPaper(text: string) {
-  return offDomain.test(text.replace(/[-‐‑–—]/g, " "));
+  return excluded.test(text.replace(/[-‐‑–—]/g, " "));
 }
 
 export function classifyPaperOriginalityGate(paper: Evidence) {
@@ -38,7 +36,7 @@ export function classifyPaperOriginalityGate(paper: Evidence) {
     return reject("综述或文献整理");
   if (opinion.test(text)) return reject("观点、社论或更正");
   if (Array.from(abstract).length < 180) return reject("摘要不足 180 字符");
-  if (isExcludedCrossDomainPaper(text)) return reject("领域过近或无关");
+  if (isExcludedCrossDomainPaper(text)) return reject("存在撤回或可靠性警示");
   if (
     (benchmarkTitle.test(title) || benchmarkAbstract.test(abstract)) &&
     !newTheory.test(abstract)
@@ -49,25 +47,25 @@ export function classifyPaperOriginalityGate(paper: Evidence) {
 
 export const SERENDIPITY_DISCIPLINES = [
   {
-    name: "认知科学与人类学习",
+    name: "认知科学与行为观测",
     queries: [
-      "retrieval practice",
-      "human concept learning",
+      "working memory",
+      "decision under risk",
       "metacognition",
       "cognitive load",
       "skill transfer",
       "active inference",
     ],
     pattern:
-      /\b(?:retrieval practice|human (?:concept )?learning|skill transfer|metacognit\w+|cognitive load|working memory|self[- ]regulation|active inference|delayed recall)\b/i,
+      /\b(?:visual perception|decision under risk|skill transfer|metacognit\w+|cognitive load|working memory|self[- ]regulation|active inference|delayed recall)\b/i,
     venue:
       /psychological science|cognitive psychology|psychological review|cognitive science/i,
     bridge: "比较短期与长期观测结果。",
   },
   {
-    name: "心理测量与因果能力评估",
+    name: "统计建模与因果识别",
     queries: [
-      "multidimensional IRT",
+      "factor analysis",
       "latent variable identification",
       "causal identifiability",
       "longitudinal measurement",
@@ -75,7 +73,7 @@ export const SERENDIPITY_DISCIPLINES = [
     ],
     pattern:
       /\b(?:psychometric\w*|item response|m?irt|latent (?:traits?|abilit\w+|factor\w*)|measurement invariance|longitudinal measurement|causal identifiability|counterfactual evaluation)\b/i,
-    venue: /psychometrika|educational measurement/i,
+    venue: /psychometrika|statistical measurement/i,
     bridge: "检验模型能否分别识别潜在变量。",
   },
   {
@@ -134,18 +132,14 @@ export const SERENDIPITY_DISCIPLINES = [
     venue: /\b(?:icml|neurips|iclr|siam)\b/i,
     bridge: "保持初值与样本顺序一致，比较到达目标误差的迭代次数。",
   },
+  {name:"医学与生命科学",queries:["protein structure", "mRNA", "vaccine", "clinical trial", "gene expression"],pattern:/\b(?:protein structure|mRNA|vaccine|clinical trial|gene expression)\b/i,venue:/cell|lancet|medicine/i,bridge:"界定干预前后的观测窗口，复核独立样本的结果。"},
+  {name:"物理与自然综合",queries:["gravitational waves", "black hole", "higgs boson", "particle physics", "optics"],pattern:/\b(?:gravitational waves?|black hole|higgs boson|particle physics|optics)\b/i,venue:/physical review|physics letters/i,bridge:"对比独立仪器的观测，检验信号是否可重复。"},
+  {name:"工程与材料",queries:["carbon films", "graphene", "perovskite", "solar cells", "composite materials"],pattern:/\b(?:carbon films?|graphene|perovskite|solar cells?|composite materials)\b/i,venue:/advanced materials|materials science/i,bridge:"固定样品组成，逐项改变工艺参数并记录性能变化。"},
+  {name:"环境与地球系统",queries:["precipitation", "climate change", "ocean circulation", "atmospheric dynamics"],pattern:/\b(?:precipitation|climate change|ocean circulation|atmospheric dynamics)\b/i,venue:/geophys|climate/i,bridge:"对齐观测站和模拟数据的时间尺度，逐区域核验趋势。"},
+  {name:"经济与社会科学",queries:["scientific participation", "open access", "social mobility", "market design", "income inequality"],pattern:/\b(?:scientific participation|open access|social mobility|market design|income inequality)\b/i,venue:/econometrica|economic review/i,bridge:"分组观察制度变化前后参与人数与收益分布。"},
 ] as const;
 
 export type SerendipityDiscipline = (typeof SERENDIPITY_DISCIPLINES)[number];
-
-function supportsHumanLearning(text: string) {
-  return (
-    !/\b(?:llms?|language models?|agentic|transformers?)\b/i.test(text) ||
-    /\b(?:participants?|human subjects?|students?|learners?|children|adults?)\b/i.test(
-      text,
-    )
-  );
-}
 
 export function matchesSerendipityDiscipline(discipline: string, text: string) {
   const field = SERENDIPITY_DISCIPLINES.find(
@@ -154,8 +148,7 @@ export function matchesSerendipityDiscipline(discipline: string, text: string) {
   return (
     !!field &&
     !isExcludedCrossDomainPaper(text) &&
-    field.pattern.test(text) &&
-    (field !== SERENDIPITY_DISCIPLINES[0] || supportsHumanLearning(text))
+    field.pattern.test(text)
   );
 }
 
@@ -171,7 +164,7 @@ const empirical =
 export function assessOriginality(paper: Evidence) {
   if (classifyPaperOriginalityGate(paper).rejected) return null;
   const abstract = paper.abstract ?? "";
-  const text = [paper.title, abstract].join(" ");
+
   const fields = SERENDIPITY_DISCIPLINES.map((field) => {
     const title = field.pattern.test(paper.title);
     const body = field.pattern.test(abstract);
@@ -182,9 +175,8 @@ export function assessOriginality(paper: Evidence) {
     return { field, weight, title, body, topic, venue };
   })
     .filter(
-      ({ field, title, body, topic, venue }) =>
-        (title || body || (topic && venue)) &&
-        (field !== SERENDIPITY_DISCIPLINES[0] || supportsHumanLearning(text)),
+      ({ title, body, topic, venue }) =>
+        (title || body || (topic && venue)),
     )
     .sort((a, b) => b.weight - a.weight);
   const match = fields[0];

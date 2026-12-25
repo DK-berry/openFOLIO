@@ -102,7 +102,7 @@ export function Recommend({
           required
           minLength={2}
           maxLength={400}
-          placeholder="例如：人工智能教育 / AI in Education"
+          placeholder="例如：气候建模 / Climate modeling"
           value={topic}
           onChange={(e) => setTopic(e.target.value)}
         />

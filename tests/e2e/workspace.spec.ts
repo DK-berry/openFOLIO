@@ -119,18 +119,18 @@ test("all workspace routes load cleanly with zero shortcuts and default-closed a
 test("create, pause and confirm removal of a source", async ({ page }) => {
   await page.goto("/venues");
   await page.getByRole("button", { name: "添加会议/期刊" }).click();
-  await page.getByLabel("简称").fill("AIED");
+  await page.getByLabel("简称").fill("CLIM");
   await page
     .getByLabel("完整名称")
-    .fill("Artificial Intelligence in Education");
+    .fill("AI for Climate Simulation");
   await page.getByRole("button", { name: "保存" }).click();
-  const toggle = page.getByRole("switch", { name: "追踪 AIED" });
+  const toggle = page.getByRole("switch", { name: "追踪 CLIM" });
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await page.reload();
   await expect(toggle).not.toBeChecked();
-  await page.getByLabel("删除 AIED").click();
+  await page.getByLabel("删除 CLIM").click();
   await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
   await expect(page.getByText("还没有关注的会议/期刊")).toBeVisible();
 });
@@ -145,7 +145,7 @@ test("click save transfers a real radar item into the library", async ({
   try {
     const result = await request.post("/api/radar", {
       data: {
-        title: "Reasoning in Education",
+        title: "Reasoning in Climate",
         uniqueKey: "doi:10.1234/paper",
         externalUrl: "https://example.org/one",
         authors: ["John Smith"],
@@ -167,7 +167,7 @@ test("click save transfers a real radar item into the library", async ({
     await expect(
       activeSlide.getByRole("heading", {
         level: 2,
-        name: "Reasoning in Education",
+        name: "Reasoning in Climate",
       }),
     ).toBeVisible();
 
@@ -187,7 +187,7 @@ test("click save transfers a real radar item into the library", async ({
     ).toBeVisible();
 
     await page.getByRole("link", { name: "我的文献" }).click();
-    await expect(page.getByText("Reasoning in Education")).toBeVisible();
+    await expect(page.getByText("Reasoning in Climate")).toBeVisible();
     await page.getByLabel("搜索论文").fill("unknown");
     await expect(page.getByText("没有符合条件的论文")).toBeVisible();
   } finally {
@@ -219,14 +219,14 @@ test("phone layout in dark mode can open navigation and save profile with tag ch
     .getByRole("navigation", { name: "工作台" })
     .getByRole("link", { name: "偏好与设置" })
     .click();
-  await page.getByLabel("研究简介").fill("Learning analytics");
+  await page.getByLabel("研究简介").fill("Data analytics");
   await page.getByLabel("研究主线").fill("Index Construction");
   await page.getByLabel("研究主线").press("Enter");
   await expect(page.getByText("Index Construction")).toBeVisible();
   await page.getByRole("button", { name: "保存画像" }).click();
   await expect(page.getByText("科研画像已保存")).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("研究简介")).toHaveValue("Learning analytics");
+  await expect(page.getByLabel("研究简介")).toHaveValue("Data analytics");
   await expect(page.getByText("Index Construction")).toBeVisible();
 });
 
@@ -235,14 +235,14 @@ test("directions preserve exclusion terms and keywords across edits", async ({
 }) => {
   await page.goto("/directions");
   await page.getByRole("button", { name: "添加研究兴趣" }).click();
-  await page.getByLabel("方向名称").fill("教育");
+  await page.getByLabel("方向名称").fill("气候");
   await page.getByLabel("关注关键词（用逗号分隔）").fill("reasoning，agent");
   await page.getByLabel("不想看的内容 / 排除词（用逗号分隔）").fill("finance");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByText("reasoning")).toBeVisible();
   await expect(page.getByText("agent")).toBeVisible();
   await page.reload();
-  await page.getByLabel("编辑 教育").click();
+  await page.getByLabel("编辑 气候").click();
   await expect(
     page.getByLabel("不想看的内容 / 排除词（用逗号分隔）"),
   ).toHaveValue("finance");
@@ -280,8 +280,8 @@ test("theme switching, venues conference vs journal split, and Conference+Year b
 
     const journalRes = await request.post("/api/venues", {
       data: {
-        abbr: "BJET",
-        fullName: "British Journal of Educational Technology",
+        abbr: "BEX",
+        fullName: "Open Research Series 9",
         kind: "journal",
         rankSystem: "jcr",
         rankValue: "JCR Q1",
@@ -374,7 +374,7 @@ test("theme switching, venues conference vs journal split, and Conference+Year b
     ).toContainText("AAAI");
     await expect(
       page.locator('[data-venue-type-section="journal"]'),
-    ).toContainText("BJET");
+    ).toContainText("BEX");
 
     // Clicking "学术会议" hides journals; clicking "学术期刊" hides conferences
     const typeTabs = page.locator('[data-venue-type-tabs="true"]');

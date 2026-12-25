@@ -52,7 +52,7 @@ const direction = {
 const paper = {
   publishedAt: new Date().toISOString().slice(0, 10),
   title: "Information Retrieval",
-  abstract: "A learner assessment",
+  abstract: "A operator assessment",
   authors: ["Liu"],
   uniqueKey: "doi:10.1000/tracing",
   doi: "10.1000/tracing",
@@ -112,8 +112,8 @@ it("ranks matches deterministically offline without generated copy", async () =>
       {
         ...paper,
         uniqueKey: "title:kt-test",
-        title: "Information Retrieval for University Students",
-        abstract: "We model learner knowledge state for university students.",
+        title: "Information Retrieval for Research Teams",
+        abstract: "We model operator knowledge state for research teams.",
       },
       {
         ...paper,
@@ -137,7 +137,7 @@ it("ranks matches deterministically offline without generated copy", async () =>
 const score = {
   aiScore: 94,
   aiTldr: "追踪索引的更新状态。",
-  aiTransferNote: "可用于诊断学习过程。",
+  aiTransferNote: "可用于诊断观测过程。",
   matchedDirectionIds: ["replication"],
 };
 
@@ -189,7 +189,7 @@ it("keeps usable assessments in three-paper batches when one row is malformed", 
         taskFit: 45,
         methodEvidence: 31,
         verifiableTransfer: -1,
-        evidence: "A learner‐assessment...",
+        evidence: "A operator‐assessment...",
         confidence: 0.8,
       },
     },
@@ -215,7 +215,7 @@ it("keeps usable assessments in three-paper batches when one row is malformed", 
   const rows = Array.from({ length: 4 }, (_, index) => ({
     ...paper,
     title: `Information Retrieval ${index}`,
-    abstract: index === 3 ? "" : "A learner-assessment",
+    abstract: index === 3 ? "" : "A operator-assessment",
   }));
   const { items, stats } = await scoreCandidates(rows, [direction], undefined);
   expect(stats).toMatchObject({ llmScored: 3, failedBatches: 0, tokens: 86 });
@@ -250,7 +250,7 @@ it.each(["network", "json"])(
     const rows = Array.from({ length: 3 }, (_, index) => ({
       ...paper,
       title: `Information Retrieval ${index}`,
-      abstract: "A learner assessment",
+      abstract: "A operator assessment",
     }));
     let calls = 0;
     const fetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
@@ -311,12 +311,12 @@ it("rounds float and numeric-string dimension scores instead of rejecting them",
     {
       ...paper,
       title: "Information Retrieval Float",
-      abstract: "A learner assessment",
+      abstract: "A operator assessment",
     },
     {
       ...paper,
       title: "Information Retrieval String",
-      abstract: "A learner assessment",
+      abstract: "A operator assessment",
     },
   ];
   const { items, stats } = await scoreCandidates(rows, [direction], undefined);
@@ -403,7 +403,7 @@ it("batches profile and rubric with the fast model and falls back for unusable a
       { index: 0, ...score },
     ]),
   );
-  const profile = { ...repository().profile()!, markdown: "长期学习过程" };
+  const profile = { ...repository().profile()!, markdown: "长期观测过程" };
   const result = await scoreCandidates(
     [paper, noise, { ...paper, title: "Second" }],
     [direction],
@@ -464,7 +464,7 @@ it("scores sequential three-paper batches and encodes punchy story cards", async
         findingZh: "实验显示索引状态可预测后续检索表现",
         transferZh:
           batchIndex === 0
-            ? "可用于诊断学习过程并验证预测准确率"
+            ? "可用于诊断观测过程并验证预测准确率"
             : "与当前研究无直接关联",
       };
       return reply(
@@ -479,7 +479,7 @@ it("scores sequential three-paper batches and encodes punchy story cards", async
             taskFit: 30,
             methodEvidence: 25,
             verifiableTransfer: 10,
-            evidence: "A learner assessment",
+            evidence: "A operator assessment",
           },
           aiScore: 65,
         })),
@@ -490,7 +490,7 @@ it("scores sequential three-paper batches and encodes punchy story cards", async
   const rows = Array.from({ length: 8 }, (_, index) => ({
     ...paper,
     title: `Information Retrieval ${index}`,
-    abstract: "A learner assessment with evidence",
+    abstract: "A operator assessment with evidence",
   }));
   const { items, stats } = await scoreCandidates(rows, [direction], undefined);
   expect(fetch).toHaveBeenCalledTimes(3);
@@ -510,7 +510,7 @@ it("scores sequential three-paper batches and encodes punchy story cards", async
       findingZh: "实验显示索引状态可预测后续检索表现",
       transferZh:
         batchIndex === 0
-          ? "可用于诊断学习过程并验证预测准确率"
+          ? "可用于诊断观测过程并验证预测准确率"
           : "与当前研究无直接关联",
     };
     expect(items[index]!.score).toEqual({
@@ -606,18 +606,18 @@ it("accepts practical DeepSeek story cards and keeps direction and abstract scor
     {
       ...paper,
       title: "Information Retrieval A",
-      abstract: "A learner assessment",
+      abstract: "A operator assessment",
     },
     {
       ...paper,
       title: "Information Retrieval B",
-      abstract: "A learner assessment",
+      abstract: "A operator assessment",
     },
     { ...paper, title: "Information Retrieval C", abstract: "" },
     {
       ...paper,
       title: "Information Retrieval D",
-      abstract: "A learner assessment",
+      abstract: "A operator assessment",
     },
   ];
   const { items, stats } = await scoreCandidates(rows, [direction], undefined);
@@ -722,7 +722,7 @@ it("sanitizes story text and rejects empty, boilerplate or non-Chinese cards", a
     headlineZh: `${longHeadline}\n续行？`,
     methodZh: "第一行\n第二行？",
     findingZh: "GPT-4.5 组提升 0.05。排序精度无显著差异。",
-    transferZh: "可用于诊断学习过程。",
+    transferZh: "可用于诊断观测过程。",
     matchedDirectionIds: ["replication"],
     dimensions: {
       taskFit: 30,
@@ -754,7 +754,7 @@ it("sanitizes story text and rejects empty, boilerplate or non-Chinese cards", a
   const rows = Array.from({ length: 4 }, (_, index) => ({
     ...paper,
     title: `Information Retrieval ${index}`,
-    abstract: "A learner assessment",
+    abstract: "A operator assessment",
   }));
   const { items, stats } = await scoreCandidates(rows, [direction], undefined);
   expect(stats).toMatchObject({ llmScored: 1, failedBatches: 1 });
@@ -762,7 +762,7 @@ it("sanitizes story text and rejects empty, boilerplate or non-Chinese cards", a
   expect(headline).toBe(headlineLead + "…");
   expect(method).toBe("做法：第一行 第二行？");
   expect(finding).toBe("发现：GPT-4.5 组提升 0.05。排序精度无显著差异。");
-  expect(items[0]!.score.aiTransferNote).toBe("可用于诊断学习过程。");
+  expect(items[0]!.score.aiTransferNote).toBe("可用于诊断观测过程。");
   for (const index of [1, 2, 3]) {
     expect(items[index]!.score).toEqual({
       ...(
@@ -912,6 +912,7 @@ it("fetches enabled sources with a per-source limit and audits partial failures"
         enabled,
       }),
     );
+  vi.stubGlobal("fetch",async()=>{throw new Error("offline")});
   const good = makeVenue("A");
   const bad = makeVenue("B");
   makeVenue("C", false);
@@ -967,7 +968,7 @@ it.each(["network", "json", "empty"])(
     const rows = Array.from({ length: 12 }, (_, index) => ({
       ...paper,
       title: `Information Retrieval ${index}`,
-      abstract: "learner assessment " + "a".repeat(2500),
+      abstract: "operator assessment " + "a".repeat(2500),
     }));
     const fetch = vi.fn(
       async (_input: string | URL | Request, init?: RequestInit) => {
@@ -1005,7 +1006,7 @@ it.each(["network", "json", "empty"])(
                       taskFit: 40,
                       methodEvidence: 33,
                       verifiableTransfer: 19,
-                      evidence: "learner assessment",
+                      evidence: "operator assessment",
                     },
                   })),
                 }),
@@ -1111,7 +1112,7 @@ it("personalizes new feed ranking from saved and dismissed direction and venue h
         title: `Personalization ${title}`,
         authors: [],
         externalUrl: `https://example.org/${key}`,
-        abstract: "A learner assessment",
+        abstract: "A operator assessment",
         publishedAt: "2026-01-01",
         aiScore,
         aiTldr: "追踪文档的索引状态。",

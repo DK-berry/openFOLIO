@@ -2,7 +2,7 @@ import { decodeHtmlEntities } from "@/shared/html-entities";
 import { z } from "zod";
 import type { AuthorProfile } from "@/shared";
 import { scholarOpenAlexId } from "@/shared/v6";
-import { shanghaiDay, type Repository } from "@/server/db";
+import { type Repository } from "@/server/db";
 import {
   directions,
   papers,
@@ -12,21 +12,41 @@ import {
   venues,
 } from "@/server/db/schema";
 
-const FIRST_YEAR = 2015;
-const currentYear = () => Number(shanghaiDay().slice(0, 4));
+import {
+  archiveYear,
+  archiveYearsQuery,
+  validScope,
+  minYear as FIRST_YEAR,
+  maxYear as currentYear,
+} from "@/shared/backfill-range";
 
-export const insightsQuery = z.object({
-  yearRange: z
-    .union([
-      z.enum(["all", "recent3", "pre2024"]),
-      z.string().regex(/^\d{4}$/).refine((value) => Number(value) >= FIRST_YEAR && Number(value) <= currentYear()),
-    ])
-    .default("all"),
-  directionId: z.string().trim().min(1).max(256).optional(),
-  venueType: z.enum(["all", "conference", "journal"]).default("all"),
-  scholarScope: z.enum(["all", "followed"]).default("all"),
-  q: z.string().trim().max(512).default(""),
-});
+export const insightsQuery = z
+  .object({
+    years: archiveYearsQuery.optional(),
+    yearFrom: z.coerce.number().pipe(archiveYear).optional(),
+    yearTo: z.coerce.number().pipe(archiveYear).optional(),
+    yearRange: z
+      .union([
+        z.enum(["all", "recent3", "pre2024"]),
+        z
+          .string()
+          .regex(/^\d{4}$/)
+          .refine(
+            (value) => Number(value) >= FIRST_YEAR && Number(value) <= currentYear(),
+          ),
+      ])
+      .default("all"),
+    directionId: z.string().trim().min(1).max(256).optional(),
+    venueType: z.enum(["all", "conference", "journal"]).default("all"),
+    scholarScope: z.enum(["all", "followed"]).default("all"),
+    q: z.string().trim().max(512).default(""),
+  })
+  .refine(
+    (q) =>
+      validScope(q) &&
+      ((q.yearFrom === undefined && !q.years) || q.yearRange === "all"),
+    "年份条件冲突",
+  );
 
 type Query = z.output<typeof insightsQuery>;
 type Venue = {
@@ -120,7 +140,10 @@ function displayAuthorName(value: string) {
 
 function normalizeAuthor(value: string) {
   return normalize(displayAuthorName(value))
-    .replace(/\b(?:[a-z]\.\s*){2,}/g, (initials) => initials.replace(/[^a-z]/g, "") + " ")
+    .replace(
+      /\b(?:[a-z]\.\s*){2,}/g,
+      (initials) => initials.replace(/[^a-z]/g, "") + " ",
+    )
     .replace(/['".]/g, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .replace(/\b(?:[a-z]\s+)+[a-z]\b/g, (initials) => initials.replace(/\s/g, ""))
@@ -128,7 +151,14 @@ function normalizeAuthor(value: string) {
 }
 
 function cleanAffiliation(value: string | null) {
-  return value && (decodeHtmlEntities(value).replace(/\s+/g, " ").replace(/[,\s]+$/, "").trim() || null);
+  return (
+    value &&
+    (decodeHtmlEntities(value)
+      .replace(/\s+/g, " ")
+      .replace(/[,\s]+$/, "")
+      .trim() ||
+      null)
+  );
 }
 
 function openAlex(value: string | null) {
@@ -240,14 +270,17 @@ function authorRegistry(registered: (typeof scholars.$inferSelect)[]) {
     const key = normalizeAuthor(name);
     const explicitId = openAlex(profile?.openAlexId ?? null);
     const candidates = names.get(key);
-    const sole =
-      candidates?.size === 1 ? candidates.values().next().value : undefined;
+    const sole = candidates?.size === 1 ? candidates.values().next().value : undefined;
     const registered = Array.from(candidates ?? []).filter(
       (candidate) => candidate.scholarKey && candidate.openAlexId,
     );
     const followed = registered.filter((candidate) => candidate.isFollowed);
-    const preferred = followed.length === 1 ? followed[0] :
-      registered.length === 1 ? registered[0] : undefined;
+    const preferred =
+      followed.length === 1
+        ? followed[0]
+        : registered.length === 1
+          ? registered[0]
+          : undefined;
     const id = explicitId ?? `name:${key}`;
     const identity =
       (explicitId ? identities.get(explicitId) : preferred) ??
@@ -267,17 +300,14 @@ function authorRegistry(registered: (typeof scholars.$inferSelect)[]) {
       namesWithProfiles.get(name)!.push(profile);
     }
     const authors = new Map<string, Authorship>();
-    const orderedNames = names.length
-      ? names
-      : profiles.map((profile) => profile.name);
+    const orderedNames = names.length ? names : profiles.map((profile) => profile.name);
     for (const [index, name] of orderedNames.entries()) {
       if (!name.trim()) continue;
       const profile = namesWithProfiles.get(normalizeAuthor(name))?.shift();
       const identity = resolve(name, profile);
       const existing = authors.get(identity.id);
       const first = index === 0 || profile?.position === "first";
-      const last =
-        index === orderedNames.length - 1 || profile?.position === "last";
+      const last = index === orderedNames.length - 1 || profile?.position === "last";
       authors.set(identity.id, {
         identity,
         first: first || Boolean(existing?.first),
@@ -287,9 +317,7 @@ function authorRegistry(registered: (typeof scholars.$inferSelect)[]) {
     return Array.from(authors.values());
   }
   const followed = () =>
-    Array.from(new Set(identities.values())).filter(
-      (author) => author.isFollowed,
-    );
+    Array.from(new Set(identities.values())).filter((author) => author.isFollowed);
   const matches = (author: Identity, q: string) =>
     normalize(author.affiliation ?? "").includes(q) ||
     Array.from(searchNames.get(author) ?? []).some((name) => name.includes(q));
@@ -304,9 +332,7 @@ function readSnapshot(repo: Repository) {
     for (const row of tx.select().from(venues).all()) {
       if (row.kind !== "conference" && row.kind !== "journal") continue;
       const tier =
-        row.rankSystem === "ccf" &&
-        row.rankValue &&
-        !/^CCF\b/i.test(row.rankValue)
+        row.rankSystem === "ccf" && row.rankValue && !/^CCF\b/i.test(row.rankValue)
           ? `CCF ${row.rankValue}`
           : row.rankValue;
       const venue = {
@@ -327,10 +353,7 @@ function readSnapshot(repo: Repository) {
         .all()
         .map((row) => [row.id, row.name]),
     );
-    const entries = new Map<
-      string,
-      { directionIds: Set<string>; date: string }
-    >();
+    const entries = new Map<string, { directionIds: Set<string>; date: string }>();
     for (const row of tx
       .select({
         radarItemId: radarEntries.radarItemId,
@@ -390,9 +413,7 @@ function readSnapshot(repo: Repository) {
     const radarById = new Map(radar.map((item) => [item.id, item]));
     const radarByKey = new Map(radar.map((item) => [item.uniqueKey, item]));
     const radarByDoi = new Map(
-      radar.flatMap((item) =>
-        item.doi ? [[normalize(item.doi), item] as const] : [],
-      ),
+      radar.flatMap((item) => (item.doi ? [[normalize(item.doi), item] as const] : [])),
     );
     const savedByRadar = new Map<string, (typeof saved)[number]>();
     const standalone = saved.filter((paper) => {
@@ -482,9 +503,15 @@ function aggregate(
 ): Insights {
   const lastYear = currentYear();
   const recentYear = lastYear - 2;
-  const years = Array.from({ length: lastYear - FIRST_YEAR + 1 }, (_, i) => FIRST_YEAR + i).filter(
+  const years = Array.from(
+    { length: lastYear - FIRST_YEAR + 1 },
+    (_, i) => FIRST_YEAR + i,
+  ).filter(
     (year) =>
-      query.yearRange === "all" ||
+      (query.yearRange === "all" &&
+        (!query.years || query.years.includes(year)) &&
+        year >= (query.yearFrom ?? FIRST_YEAR) &&
+        year <= (query.yearTo ?? lastYear)) ||
       (query.yearRange === "recent3" && year >= recentYear) ||
       (query.yearRange === "pre2024" && year < 2024) ||
       String(year) === query.yearRange,
@@ -495,8 +522,7 @@ function aggregate(
   const q = normalize(query.q);
   const authorMatch = new Map<Identity, boolean>();
   const matchesAuthor = (author: Identity) => {
-    if (!authorMatch.has(author))
-      authorMatch.set(author, registry.matches(author, q));
+    if (!authorMatch.has(author)) authorMatch.set(author, registry.matches(author, q));
     return authorMatch.get(author);
   };
   function authorTotals(identity: Identity) {
@@ -522,10 +548,7 @@ function aggregate(
     )
       continue;
     const venueMatches =
-      !q ||
-      Boolean(
-        venue && normalize(`${venue.abbr} ${venue.fullName}`).includes(q),
-      );
+      !q || Boolean(venue && normalize(`${venue.abbr} ${venue.fullName}`).includes(q));
     const activeAuthors = venueMatches
       ? work.authors
       : work.authors.filter(({ identity }) => matchesAuthor(identity));
@@ -546,8 +569,7 @@ function aggregate(
       totals.count++;
       increment(totals.years, year);
       for (const id of work.directionIds) increment(totals.directions, id);
-      for (const { identity } of work.authors)
-        increment(totals.authors, identity);
+      for (const { identity } of work.authors) increment(totals.authors, identity);
       if (totals.papers.length < 5)
         totals.papers.push({
           id: work.id,
@@ -626,29 +648,27 @@ function aggregate(
         papers,
       }),
     ),
-    scholars: visibleAuthors.map(
-      ({ identity, count, first, last, venues, years }) => ({
-        ...identity,
-        totalCount: count,
-        firstAuthorCount: first,
-        lastAuthorCount: last,
-        venueCount: venues.size,
-        activeFrom: years.size ? Math.min(...years.keys()) : null,
-        activeTo: years.size ? Math.max(...years.keys()) : null,
-        byYear: Object.fromEntries(years),
-        byVenue: rank(
-          venues,
-          ([, count]) => count,
-          ([venue]) => venue.abbr,
-        ).map(([venue, count]) => ({
-          venueId: venue.venueId,
-          venueAbbr: venue.abbr,
-          venueName: venue.fullName,
-          venueType: venue.type,
-          count,
-        })),
-      }),
-    ),
+    scholars: visibleAuthors.map(({ identity, count, first, last, venues, years }) => ({
+      ...identity,
+      totalCount: count,
+      firstAuthorCount: first,
+      lastAuthorCount: last,
+      venueCount: venues.size,
+      activeFrom: years.size ? Math.min(...years.keys()) : null,
+      activeTo: years.size ? Math.max(...years.keys()) : null,
+      byYear: Object.fromEntries(years),
+      byVenue: rank(
+        venues,
+        ([, count]) => count,
+        ([venue]) => venue.abbr,
+      ).map(([venue, count]) => ({
+        venueId: venue.venueId,
+        venueAbbr: venue.abbr,
+        venueName: venue.fullName,
+        venueType: venue.type,
+        count,
+      })),
+    })),
     venueYearMatrix: {
       years,
       rows: venueRanking.slice(0, 16).map(({ venue, years: counts }) => ({

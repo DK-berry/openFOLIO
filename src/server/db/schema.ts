@@ -520,7 +520,7 @@ export const venueYearCoverage = sqliteTable(
     providerUsed: text(),
     lastScannedAt: text(),
     lastError: text(),
-    // Version of the scan rules that produced this row. EDM rows older than
+    // Version of the scan rules that produced this row. ARCH rows older than
     // abstract enrichment must be re-checked instead of blindly reused.
     evidenceVersion: integer().notNull().default(0),
     updatedAt: text().notNull().$defaultFn(now).$onUpdate(now),

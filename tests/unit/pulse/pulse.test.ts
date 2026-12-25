@@ -205,7 +205,7 @@ it("accepts empty refresh bodies and rejects impossible calendar dates", async (
   ).toBeGreaterThan(0);
 });
 
-it("queries recent AI research repos without topic:education and filters tutorial mega-lists", async () => {
+it("queries recent AI research repos without topic:climate and filters tutorial mega-lists", async () => {
   const githubUrls: URL[] = [];
   vi.stubGlobal(
     "fetch",
@@ -278,7 +278,7 @@ it("queries recent AI research repos without topic:education and filters tutoria
   const result = await refreshPulse(repo, { day, useLlm: false });
   expect(githubUrls).toHaveLength(1);
   const q = githubUrls[0]!.searchParams.get("q")!;
-  expect(q).not.toContain("topic:education");
+  expect(q).not.toContain("topic:climate");
   expect(q).toContain("topic:llm");
   expect(q).toContain("topic:ai-agents");
   expect(q).toContain("created:>=");

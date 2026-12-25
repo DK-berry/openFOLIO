@@ -488,14 +488,16 @@ export function dailyNetworkDeferred(repo: Repository) {
 export async function runDeadlineTick(
   repo: Repository,
   now = Date.now(),
-  options?: { preflight?: NetworkPreflightProbe; forcePreflight?: boolean },
+  options?: { preflight?: NetworkPreflightProbe; forcePreflight?: boolean; release?:Pick<PatrolConfig,'enabled'|'times'> },
 ) {
   const { day, hhmm } = shanghaiParts(now);
   const config = getPatrolConfig(repo);
-  if (!config.enabled || !config.times.some((time) => time <= hhmm)) return;
+  const release=options?.release??config;
+  const deadlines=config.enabled&&config.times.some(t=>t<=hhmm);
+  const releases=release.enabled&&release.times.some(t=>t<=hhmm);
   const due =
-    isDailyTaskDue(repo, "deadlines", now) ||
-    isDailyTaskDue(repo, "releases", now);
+    (deadlines&&isDailyTaskDue(repo, "deadlines", now)) ||
+    (releases&&isDailyTaskDue(repo, "releases", now));
   if (!due) return;
 
   const deferred = dailyNetworkDeferred(repo);
@@ -518,11 +520,11 @@ export async function runDeadlineTick(
   }
 
   await Promise.all([
-    runDailyTask(repo, "deadlines", now, async (retry) => {
+    deadlines&&runDailyTask(repo, "deadlines", now, async (retry) => {
       const { syncDeadlines } = await import("../deadlines");
       return (await syncDeadlines(repo, { day, retry })).failed.length;
     }),
-    runDailyTask(repo, "releases", now, async (retry) => {
+    releases&&runDailyTask(repo, "releases", now, async (retry) => {
       const { checkReleases } = await import("../deadlines/release-watcher");
       const result = await checkReleases(repo, { retry, trigger: "auto" }, now);
       return (

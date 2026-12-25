@@ -110,7 +110,7 @@ const openAlexMatched = {
     cognitive: [5],
     structure: [6],
     for: [7],
-    "learners.": [8],
+    "operators.": [8],
   },
   authorships: [{ author: { display_name: "Ada Lovelace" } }],
   primary_location: { landing_page_url: "https://example.org/openalex-kt" },
@@ -119,7 +119,7 @@ const openAlexMatched = {
 
 const openAlexNoise = {
   id: "https://openalex.org/W6002",
-  display_name: "泛化的校园信息化平台介绍",
+  display_name: "泛化的设备管理平台介绍",
   doi: "https://doi.org/10.5555/openalex.noise",
   publication_date: "2026-03-11",
   publication_year: 2026,
@@ -145,9 +145,9 @@ const dblpPayload = {
             author: [{ text: "Li Wei" }, { text: "Zhang Min" }],
           },
           year: "2026",
-          venue: "AIED",
+          venue: "CLIM",
           ee: "https://doi.org/10.5555/dblp.2026",
-          key: "conf/aied/Li2026",
+          key: "conf/clim/Li2026",
         },
       },
     },
@@ -186,7 +186,7 @@ const arxivFeed = `<?xml version="1.0" encoding="UTF-8"?>
       </title>
       <summary>
         We study AI intervention and counterfactual evaluation
-        in education.
+        in climate.
       </summary>
       <author><name>Alex Example</name></author>
       <link href="http://arxiv.org/abs/2602.00001v1" rel="alternate" type="text/html" />
@@ -203,7 +203,7 @@ const hfPayload = [
         "Document Retrieval Process Assessment with Evidence-Centered Design",
       authors: [{ name: "Min Zhang" }],
       summary:
-        "We design simulation-based assessment with xAPI process evidence.",
+        "We design simulation-based assessment with response process evidence.",
       publishedAt: "2026-02-20T00:00:00.000Z",
     },
   },
@@ -233,7 +233,7 @@ it("wires real registry connectors through POST /api/radar/sync into radar_items
   for (const type of listConnectorTypes()) {
     expect(getConnector(type).type).toBe(type);
   }
-  const abbrs = ["NeurIPS", "AIED", "ICLR", "arXiv", "HF Papers"];
+  const abbrs = ["NeurIPS", "CLIM", "ICLR", "arXiv", "HF Papers"];
   const selected = abbrs.map((abbr) => {
     const venue = byAbbr.get(abbr);
     expect(venue, abbr).toBeDefined();
@@ -319,7 +319,7 @@ it("wires real registry connectors through POST /api/radar/sync into radar_items
     "from_publication_date",
   );
   const dblpUrl = requested.find((url) => url.hostname === "dblp.org")!;
-  expect(dblpUrl.searchParams.get("q")).toContain("streamid:conf/aied:");
+  expect(dblpUrl.searchParams.get("q")).toContain("streamid:conf/clim:");
   expect(dblpUrl.searchParams.get("q")).toContain("year:2026:");
   const openReviewUrl = requested.find(
     (url) => url.hostname === "api2.openreview.net",
@@ -342,7 +342,7 @@ it("wires real registry connectors through POST /api/radar/sync into radar_items
   const byTitle = new Map(radar.map((item) => [item.title, item]));
   const expected = [
     ["NeurIPS", "Information Retrieval with Graph Analysis"],
-    ["AIED", "Index Construction in Document Retrieval"],
+    ["CLIM", "Index Construction in Document Retrieval"],
     ["ICLR", "Process Reward Model for Agentic Reinforcement Learning"],
     [
       "arXiv",
@@ -358,7 +358,7 @@ it("wires real registry connectors through POST /api/radar/sync into radar_items
     expect(item, title).toBeDefined();
     expect(item!.venueId).toBe(byAbbr.get(abbr)!.id);
   }
-  expect(byTitle.has("泛化的校园信息化平台介绍")).toBe(false);
+  expect(byTitle.has("泛化的设备管理平台介绍")).toBe(false);
   expect(
     byTitle.get("Information Retrieval with Graph Analysis"),
   ).toMatchObject({
@@ -430,7 +430,7 @@ it("re-syncs through the real registry with LLM scoring, upserts and preserves t
   const assessment = {
     aiScore: 97,
     aiTldr: "追踪文档的索引状态与图分析。",
-    aiTransferNote: "可用于诊断学习过程并生成检索索引。",
+    aiTransferNote: "可用于诊断观测过程并生成检索索引。",
     matchedDirectionIds: [cognitive.id],
   };
   let modelCall: { url: URL; body: string } | undefined;
@@ -531,7 +531,7 @@ it("records a failed real connector venue without aborting healthy sources", asy
   vi.stubEnv("AI_API_KEY", "");
   vi.stubEnv("DEEPSEEK_API_KEY", "");
   const { repo, byAbbr } = selectedVenueIds();
-  const aied = byAbbr.get("AIED")!;
+  const clim = byAbbr.get("CLIM")!;
   const arxiv = byAbbr.get("arXiv")!;
   const fetchMock = mockFetch((url) => {
     if (url.hostname === "dblp.org") {
@@ -551,7 +551,7 @@ it("records a failed real connector venue without aborting healthy sources", asy
 
   const response = await syncRoute(
     syncRequest({
-      venueIds: [aied.id, arxiv.id],
+      venueIds: [clim.id, arxiv.id],
       year: 2026,
       limit: 5,
       useLlm: false,
@@ -567,7 +567,7 @@ it("records a failed real connector venue without aborting healthy sources", asy
     job: {
       status: "succeeded",
       lastError: null,
-      payload: { failedVenueIds: [aied.id] },
+      payload: { failedVenueIds: [clim.id] },
     },
   });
   expect(
@@ -584,9 +584,9 @@ it("records a failed real connector venue without aborting healthy sources", asy
   ).toBeDefined();
 });
 
-it("keeps recent closed C&E articles, accounts for frontmatter, stale and zero-match rows, and supports backfills", async () => {
+it("keeps recent closed M&D articles, accounts for frontmatter, stale and zero-match rows, and supports backfills", async () => {
   const { repo, byAbbr } = selectedVenueIds();
-  const venueIds = [byAbbr.get("C&E")!.id];
+  const venueIds = [byAbbr.get("M&D")!.id];
   const today = new Date().toISOString().slice(0, 10);
   const article = {
     display_name: "Sequencing query expansions in search",

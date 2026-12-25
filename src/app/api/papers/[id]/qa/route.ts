@@ -1,3 +1,4 @@
+import {contextProfile} from "@/server/ai/research-context";
 import { z } from "zod";
 import { body, getId, respond, type Context } from "@/server/http";
 import { readParsedDocument } from "@/server/pipeline/pdf";
@@ -20,7 +21,7 @@ export function POST(request: Request, context: Context) {
     return answerPaperQuestion({
       paper,
       parsed,
-      profile: repo.profile(),
+      profile: contextProfile(repo),
       question: input.question,
       selectedText: input.selectedText,
       selectedPage: input.selectedPage,

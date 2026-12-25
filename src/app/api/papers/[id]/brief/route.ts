@@ -1,3 +1,4 @@
+import {contextProfile} from "@/server/ai/research-context";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getId, optionalJson, respond, type Context } from "@/server/http";
@@ -61,7 +62,7 @@ export function POST(request: Request, context: Context) {
     const result = await generatePaperBrief({
       paper: existing,
       parsed,
-      profile: repo.profile(),
+      profile: contextProfile(repo),
       useLlm: options.useLlm,
     });
 

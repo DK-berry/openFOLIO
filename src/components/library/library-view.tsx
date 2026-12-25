@@ -156,7 +156,6 @@ export function venueLabelFallbackOf(item: Paper): string | null {
   if (/aclanthology\.org/.test(url)) return "ACL Anthology";
   if (/proceedings\.mlr\.press/.test(url)) return "PMLR";
   if (/openreview\.net/.test(url)) return "OpenReview";
-  if (/educationaldatamining\.org/.test(url)) return "EDM";
   if (/ojs\.aaai\.org|aaai\.org/.test(url)) return "AAAI";
   return null;
 }

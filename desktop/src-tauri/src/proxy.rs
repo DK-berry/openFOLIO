@@ -111,6 +111,14 @@ pub fn apply(cmd: &mut Command, data: &Path) {
     }
     cmd.env("NO_PROXY", "127.0.0.1,localhost,::1");
 }
+pub fn effective(data: &Path) -> Option<String> {
+    let user = fs::read_to_string(data.join("proxy.txt")).unwrap_or_default();
+    if user.trim() == "direct" {
+        return Some(String::new());
+    }
+    normalize(&user).or_else(system)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

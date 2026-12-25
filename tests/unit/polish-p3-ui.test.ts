@@ -41,11 +41,11 @@ describe("PR-P3 Academic Insights & Scholar Graph polish", () => {
     expect(isHeatCellInteractive(1)).toBe(true);
     expect(isHeatCellInteractive(42)).toBe(true);
 
-    expect(backfillHref("edm", 2026)).toBe("/backfill?year=2026&venue=edm");
-    expect(backfillHref("edm", 2026, "kt")).toBe(
-      "/backfill?year=2026&venue=edm&direction=kt",
+    expect(backfillHref("archive", 2026)).toBe("/backfill?year=2026&venue=archive");
+    expect(backfillHref("archive", 2026, "kt")).toBe(
+      "/backfill?year=2026&venue=archive&direction=kt",
     );
-    expect(backfillHref("edm")).toBe("/backfill?venue=edm");
+    expect(backfillHref("archive")).toBe("/backfill?venue=archive");
   });
 
   it("omits default query params and shares the SWR key across venues and default scholars view", () => {
@@ -128,9 +128,9 @@ describe("PR-P3 Academic Insights & Scholar Graph polish", () => {
 
   it("derives year options and recent years dynamically from API data without hardcoding 2026", () => {
     const axis = deriveYearAxis([2015, 2020, 2027], "all");
-    expect(axis.allLabel).toBe("2015–2027");
+    expect(axis.allLabel).toBe("2000–2027");
     expect(axis.options[0]).toBe("2027");
-    expect(axis.options.at(-1)).toBe("2015");
+    expect(axis.options.at(-1)).toBe("2000");
     expect(resolveRecentYears([2015, 2025, 2027])).toEqual([2025, 2026, 2027]);
   });
 
@@ -189,7 +189,7 @@ describe("PR-P3 Academic Insights & Scholar Graph polish", () => {
   });
 
   it("uses normal offsets and intrusion penalties so edge weight badges have 0.0px overlap with scholar names on tight edges", () => {
-    // Reproduce RL—DG short curved edge where Dragan Gašević's label sits directly across the curve
+    // Reproduce RL—DG short curved edge where Dana Márquez's label sits directly across the curve
     const dgPos = { x: 702, y: 185 };
     const rlPos = { x: 580, y: 268 };
     const mx = (rlPos.x + dgPos.x) / 2;
@@ -249,13 +249,13 @@ describe("PR-P3 Academic Insights & Scholar Graph polish", () => {
 
     // Full multi-node co-authorship cluster: every edge badge has 0.0px overlap with every label pill
     const clusterNodes = [
-      { id: "dg", openAlexId: "A1", displayName: "Dragan Gašević", group: "ai_edu", followedAt: "2026-01-01", citedByCount: 28000 },
-      { id: "rl", openAlexId: "A2", displayName: "Rose Luckin", group: "ai_edu", followedAt: "2026-01-01", citedByCount: 15000 },
-      { id: "rb", openAlexId: "A3", displayName: "Ryan S. Baker", group: "ai_edu", followedAt: "2026-01-01", citedByCount: 32000 },
-      { id: "gs", openAlexId: "A4", displayName: "George Siemens", group: "ai_edu", followedAt: "2026-01-01", citedByCount: 40000 },
-      { id: "sk", openAlexId: "A5", displayName: "Srecko Joksimovic", group: "ai_edu", followedAt: null, citedByCount: 6000 },
-      { id: "ql", openAlexId: "A6", displayName: "Qi Liu", group: "ai_edu", followedAt: "2026-01-01", citedByCount: 22000 },
-      { id: "ec", openAlexId: "A7", displayName: "Enhong Chen", group: "ai_edu", followedAt: "2026-01-01", citedByCount: 25000 },
+      { id: "dg", openAlexId: "A1", displayName: "Dana Márquez", group: "primary", followedAt: "2026-01-01", citedByCount: 28000 },
+      { id: "rl", openAlexId: "A2", displayName: "Robin Gray", group: "primary", followedAt: "2026-01-01", citedByCount: 15000 },
+      { id: "rb", openAlexId: "A3", displayName: "Sam Rowan", group: "primary", followedAt: "2026-01-01", citedByCount: 32000 },
+      { id: "gs", openAlexId: "A4", displayName: "Jordan Blake", group: "primary", followedAt: "2026-01-01", citedByCount: 40000 },
+      { id: "sk", openAlexId: "A5", displayName: "Srecko Joksimovic", group: "primary", followedAt: null, citedByCount: 6000 },
+      { id: "ql", openAlexId: "A6", displayName: "Qi Liu", group: "primary", followedAt: "2026-01-01", citedByCount: 22000 },
+      { id: "ec", openAlexId: "A7", displayName: "Enhong Chen", group: "primary", followedAt: "2026-01-01", citedByCount: 25000 },
     ];
     const clusterEdges = [
       { source: "dg", target: "rl", weight: 4 },
@@ -336,16 +336,16 @@ describe("PR-P3 Academic Insights & Scholar Graph polish", () => {
   });
 
   it("strips duplicate venue abbreviation prefixes in insights and triage tier badges", () => {
-    expect(formatVenueTierLabel("LAK 领域顶会", "LAK")).toBe("领域顶会");
-    expect(formatVenueTierLabel("AIED 领域顶会", "AIED")).toBe("领域顶会");
-    expect(formatVenueTierLabel("EDM 领域顶会", "EDM")).toBe("领域顶会");
-    expect(formatVenueTierLabel("ICLS 领域顶会", "ICLS")).toBe("领域顶会");
-    expect(formatVenueTierLabel("JLA 领域顶刊", "JLA")).toBe("领域顶刊");
-    expect(formatVenueTierLabel("JLA 领域顶刊", "JLA · 2026")).toBe("领域顶刊");
+    expect(formatVenueTierLabel("LANGX 领域顶会", "LANGX")).toBe("领域顶会");
+    expect(formatVenueTierLabel("CLIM 领域顶会", "CLIM")).toBe("领域顶会");
+    expect(formatVenueTierLabel("ARCH 领域顶会", "ARCH")).toBe("领域顶会");
+    expect(formatVenueTierLabel("LIFEX 领域顶会", "LIFEX")).toBe("领域顶会");
+    expect(formatVenueTierLabel("JDS 领域顶刊", "JDS")).toBe("领域顶刊");
+    expect(formatVenueTierLabel("JDS 领域顶刊", "JDS · 2026")).toBe("领域顶刊");
     expect(formatVenueTierLabel("CCF-A", "AAAI")).toBe("CCF-A");
-    expect(formatVenueTierLabel("JCR Q1", "BJET")).toBe("JCR Q1");
+    expect(formatVenueTierLabel("JCR Q1", "BEX")).toBe("JCR Q1");
     expect(formatVenueTierLabel("arXiv", "arXiv")).toBeNull();
-    expect(formatVenueTierLabel(null, "LAK")).toBeNull();
+    expect(formatVenueTierLabel(null, "LANGX")).toBeNull();
   });
 });
 
@@ -396,17 +396,17 @@ describe("PR-P3 Venues copy & badge deduplication", () => {
   it("deduplicates venue abbreviation prefixes and redundant top-venue badges", () => {
     expect(
       resolveVenueBadges({
-        abbr: "AIED",
+        abbr: "CLIM",
         kind: "conference",
-        rankValue: "AIED 领域顶会",
+        rankValue: "CLIM 领域顶会",
       }),
     ).toEqual({ kindLabel: "领域顶会", isTop: true, rankLabel: null });
 
     expect(
       resolveVenueBadges({
-        abbr: "LAK",
+        abbr: "LANGX",
         kind: "conference",
-        rankValue: "LAK 领域顶会",
+        rankValue: "LANGX 领域顶会",
       }),
     ).toEqual({ kindLabel: "领域顶会", isTop: true, rankLabel: null });
 
@@ -420,7 +420,7 @@ describe("PR-P3 Venues copy & badge deduplication", () => {
 
     expect(
       resolveVenueBadges({
-        abbr: "BJET",
+        abbr: "BEX",
         kind: "journal",
         rankValue: "JCR Q1",
       }),
@@ -436,9 +436,9 @@ describe("PR-P3 Venues copy & badge deduplication", () => {
     ).toBe("2026 本轮扫描");
 
     const badge = formatCoverageBadge({
-      venueId: "aied",
-      venueAbbr: "AIED",
-      venueName: "Artificial Intelligence in Education",
+      venueId: "clim",
+      venueAbbr: "CLIM",
+      venueName: "AI for Climate Simulation",
       tier: "领域顶会",
       enabled: true,
       status: "complete",

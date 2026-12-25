@@ -39,8 +39,8 @@ afterEach(() => {
 it("routes Steward aliases to their current pages and aggregates both refresh fields", async () => {
   expect(stewardHref("settings", { tab: "models", unsupported: "1" })).toBe("/settings#models");
   expect(stewardHref("library", { tab: "synthesis" })).toBe("/library");
-  expect(stewardHref("backfill", { year: "2026", venue: "AIED", jobId: "queued" }))
-    .toBe("/backfill?year=2026&venue=AIED");
+  expect(stewardHref("backfill", { year: "2026", venue: "CLIM", jobId: "queued" }))
+    .toBe("/backfill?year=2026&venue=CLIM");
   const steward = createSteward(repo);
   const turn = await steward.turn("切换到深色主题，然后打开论文雷达，然后编辑科研画像");
   expect(turn.uiActions).toEqual([
@@ -62,10 +62,10 @@ it("uses complete sentence or clause boundaries for long model copy", () => {
   expect(cleanSerendipityAbstract(longAbstract)).toBe(first + "…");
   expect(cleanSerendipityAbstract(first + " " + "a".repeat(1800))).toHaveLength(first.length + 1801);
   expect(matchesSerendipityDiscipline(
-    "认知科学与人类学习", "A survey of attention, memory and reasoning in large language models",
+    "认知科学与行为观测", "A survey of attention, memory and reasoning in large language models",
   )).toBe(false);
   expect(matchesSerendipityDiscipline(
-    "认知科学与人类学习", "Working memory and self-regulation in human learning",
+    "认知科学与行为观测", "Working memory and self-regulation in visual perception",
   )).toBe(true);
 });
 
@@ -87,22 +87,22 @@ it("applies user-defined exclusions to ambiguous technical terms", () => {
     }, [direction])?.matches[0]?.strength ?? 0).toBeLessThan(65);
   }
   const valid = coarseFilter({
-    uniqueKey: "title:education", title: "Adaptive learning for classroom tutoring", authors: [],
-    venueAbbr: "AIED", abstract: "We report experimental results for student learning outcomes.",
-    externalUrl: "https://example.org/education", rawSource: "openalex",
+    uniqueKey: "title:climate", title: "Adaptive learning for field study simulation", authors: [],
+    venueAbbr: "CLIM", abstract: "We report experimental results for participant learning outcomes.",
+    externalUrl: "https://example.org/climate", rawSource: "openalex",
   }, [direction]);
   expect(valid?.matches[0]?.strength).toBeGreaterThanOrEqual(80);
 });
 
 it("cleans academic entities and inline math while retaining historical proceedings keys", () => {
-  const sourceTitle = "AI ‐Supported S$^3$GNN: From $Q$-Values to student– AI";
-  expect(cleanAcademicTitle(sourceTitle)).toBe("AI‐Supported S³GNN: From Q-Values to student–AI");
+  const sourceTitle = "AI ‐Supported S$^3$GNN: From $Q$-Values to participant– AI";
+  expect(cleanAcademicTitle(sourceTitle)).toBe("AI‐Supported S³GNN: From Q-Values to participant–AI");
   expect(cleanAcademicAbstract(String.raw`<jats:p>ABSTRACT: \( K \) yields $0.017$ with \eta \rightarrow 0. &#X2014; Further results.</jats:p>`))
     .toBe("K yields 0.017 with η → 0. — Further results.");
   const html = `<p id="2026.acl-long.1"><strong><a href="/2026.acl-long.1/">${sourceTitle}</a></strong><a href="/people/a/">Alex Li</a></p>`;
   const [row] = parseAclAnthology(html, "ACL", 2026);
   expect(row).toMatchObject({
-    title: "AI‐Supported S³GNN: From Q-Values to student–AI",
+    title: "AI‐Supported S³GNN: From Q-Values to participant–AI",
     uniqueKey: computeUniqueKey({ title: sourceTitle }),
   });
 });
@@ -137,7 +137,7 @@ it("merges author spelling variants and assigns name-only works to the followed 
   for (const [index, [author, openAlexId]] of ([
     ["Qi Liu", "A5100453156"], ["Qi Liu", "A5146676370"], ["Qi Liu", null],
     ["Enhong Chen", null], ["Chen, Enhong", null], ["Gwo‐Jen Hwang", null],
-    ["Gwo-Jen Hwang", null], ["Baker, Ryan S.", null], ["Ryan S. Baker", null],
+    ["Gwo-Jen Hwang", null], ["Rowan, Sam", null], ["Sam Rowan", null],
     ["Sidney K. D’Mello", null], ["Sidney K. D'Mello", null],
     ["René F. Kizilcec", null], ["Rene F. Kizilcec", null],
   ] as const).entries()) {
@@ -162,14 +162,14 @@ it("merges author spelling variants and assigns name-only works to the followed 
     expect.objectContaining({ id: "A5555555555", totalCount: 0 }),
   ]));
   expect(getInsights(repo).scholars).toEqual(expect.arrayContaining(
-    ["Gwo-Jen Hwang", "Ryan S. Baker", "Sidney K. D'Mello", "René F. Kizilcec"].map((name) =>
+    ["Gwo-Jen Hwang", "Sam Rowan", "Sidney K. D'Mello", "René F. Kizilcec"].map((name) =>
       expect.objectContaining({ name, totalCount: 2 })),
   ));
 });
 
 it("computes exact overview buckets and legend totals with the same representatives as the full response", async () => {
   repo.db.insert(venues).values({
-    id: "venue", abbr: "AIED", fullName: "Artificial Intelligence in Education",
+    id: "venue", abbr: "CLIM", fullName: "AI for Climate Simulation",
     kind: "conference", rankSystem: "other", connectorType: "dblp", connectorConfig: {},
   }).run();
   repo.db.insert(scholars).values({
@@ -178,7 +178,7 @@ it("computes exact overview buckets and legend totals with the same representati
   const count = 9802;
   const seed = Array.from({ length: count }, (_, index) => ({
     id: "timeline-" + String(index).padStart(5, "0"),
-    title: `A representative study of classroom assessment and adaptive education ${index}`,
+    title: `A representative study of field study assessment and adaptive climate ${index}`,
     authors: [index === 0 ? "Q. Liu" : "Research Author"],
     externalUrl: "https://example.org/articles/timeline-" + index,
     venueId: "venue", uniqueKey: "title:timeline-" + index,
@@ -208,7 +208,7 @@ it("computes exact overview buckets and legend totals with the same representati
   expect(overview.directionCounts).toEqual({ a: count, b: count / 2 });
   expect(overview.columnStats.reduce((acc, bucket) => acc + bucket.total, 0)).toBe(count);
   expect(overview.nodes).toHaveLength(340);
-  expect(overview.nodes.every(({ item }) => item.venueAbbr === "AIED")).toBe(true);
+  expect(overview.nodes.every(({ item }) => item.venueAbbr === "CLIM")).toBe(true);
   expect(overview.nodes.find(({ item }) => item.id === "timeline-00000")?.hasFollowedAuthor).toBe(true);
   const oracle = buildEvolutionTimelineLayout({
     items: full.items as typeof overview.nodes[number]["item"][],

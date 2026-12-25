@@ -114,8 +114,8 @@ test("default TikTok-style swipe feed, story anatomy, actions, responsive QA, an
     const venue = await (
       await request.post("/api/venues", {
         data: {
-          abbr: "C&E",
-          fullName: "Computers & Education",
+          abbr: "M&D",
+          fullName: "Open Research Series 8",
           kind: "journal",
           rankSystem: "cas",
           rankValue: "中科院一区",
@@ -205,8 +205,8 @@ test("default TikTok-style swipe feed, story anatomy, actions, responsive QA, an
 
     // Verify V4 scholarly paper card anatomy on Slide 1 (Original English Title as primary hero)
     const activeSlide = page.locator('[data-active-slide="true"]');
-    await expect(activeSlide).toContainText("C&E");
-    await expect(activeSlide.locator('[data-venue-badge="true"]').locator("..")).toHaveAttribute("title", "Computers & Education");
+    await expect(activeSlide).toContainText("M&D");
+    await expect(activeSlide.locator('[data-venue-badge="true"]').locator("..")).toHaveAttribute("title", "Open Research Series 8");
     await expect(activeSlide).toContainText("中科院一区");
     await expect(activeSlide).toContainText("2026-03-14");
     await expect(activeSlide).toContainText("测量与复现性");
@@ -296,7 +296,7 @@ test("default TikTok-style swipe feed, story anatomy, actions, responsive QA, an
     expect(askedDetail).toMatchObject({
       id: paper1.id,
       title: paper1.title,
-      venue: "C&E",
+      venue: "M&D",
       year: "2026",
       externalUrl: paper1.externalUrl,
     });

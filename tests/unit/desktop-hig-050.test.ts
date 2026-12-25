@@ -20,7 +20,7 @@ function walkFiles(dir: string): string[] {
   return out;
 }
 
-describe("0.6.0 desktop HIG & terminology invariants", () => {
+describe("0.7.0 desktop HIG & terminology invariants", () => {
   it("orders official account channels with Google Antigravity and OpenAI Codex first", () => {
     expect(ORDERED_ACCOUNTS.map((a) => a.id)).toEqual([
       "agy",

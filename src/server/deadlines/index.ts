@@ -24,7 +24,6 @@ import {
 import { RankSchema } from "./schemas";
 
 function category(key: string): Series["category"] {
-  if (calibrate(key).domainCore) return "EdTech";
   if (
     [
       "kdd",
@@ -47,7 +46,7 @@ function category(key: string): Series["category"] {
     ["sosp", "osdi", "atc", "nsdi", "asplos", "isca", "eurosys"].includes(key)
   )
     return "Systems";
-  return "AI";
+  return ["aaai","ijcai","iclr","icml","neurips"].includes(key) ? "AI" : "Other";
 }
 
 const curated = [

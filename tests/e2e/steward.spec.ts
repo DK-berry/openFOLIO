@@ -214,10 +214,10 @@ test("folio:ask-paper opens openFOLIO 助手 with focused paper banner and answe
   const paperDetail = {
     id: "ask-paper-e2e-1",
     title: "Runtime Trace Analysis for Multilingual Retrieval",
-    venue: "AIED",
+    venue: "CLIM",
     year: 2026,
     abstract:
-      "We evaluate a dual-channel causal tracing model that separates AI-assisted solutions from independent student transfer.",
+      "We evaluate a dual-channel causal tracing model that separates AI-assisted solutions from independent participant transfer.",
     aiTldr: "利用运行日志比较索引更新前后的跨语种检索效果。",
     aiTransferNote: "可直接迁移到数据集的跨域复现评估。",
     externalUrl: "https://arxiv.org/abs/2604.09876",
@@ -238,7 +238,7 @@ test("folio:ask-paper opens openFOLIO 助手 with focused paper banner and answe
     const banner = page.getByRole("region", { name: "正在讨论这篇论文" });
     await expect(banner).toBeVisible();
     await expect(banner).toContainText(paperDetail.title);
-    await expect(banner).toContainText("AIED · 2026");
+    await expect(banner).toContainText("CLIM · 2026");
 
     const starterMethod = banner.getByRole("button", {
       name: "这篇的核心方法和最大局限是什么？",

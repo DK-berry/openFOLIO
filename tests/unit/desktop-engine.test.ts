@@ -17,20 +17,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("desktop tracking", () => {
-  it("keeps the two Computers & Education journals distinct and collapses punctuation aliases", () => {
-    const rows = candidates("AI in Education", [
-      {
-        title: "Computers & Education: Artificial Intelligence",
-        kind: "journal",
-        abbr: "CAEAI",
-      },
-    ]);
-    expect(rows.length).toBeGreaterThanOrEqual(15);
-    expect(rows.length).toBeLessThanOrEqual(25);
-    expect(rows.filter((r) => r.abbr.startsWith("C&E"))).toHaveLength(2);
-    expect(rows.map((r) => r.kind)).toContain("conference");
-    expect(candidates("机器学习", []).length).toBeGreaterThanOrEqual(15);
-  });
+  it("normalizes punctuation and preserves distinct cross-disciplinary matches",()=>{
+ const rows=candidates("unmatched",[{title:"The Lancet",abbr:"Lancet",kind:"journal"},{title:"The-Lancet",abbr:"L",kind:"journal"},{title:"Synthetic Computing Conference",abbr:"SCC",kind:"conference"}]);
+ expect(rows.filter(r=>r.abbr==="Lancet")).toHaveLength(1);
+ expect(rows.map(r=>r.kind)).toContain("conference");
+ expect(rows.length).toBeLessThanOrEqual(25);
+ expect(candidates("unmatched",[])).toHaveLength(12);
+ expect(candidates("临床医学",[]).some(r=>r.abbr==="Lancet")).toBe(true);
+ });
   it("rejects bad check digits and passes explicitly added ISSNs to Crossref", () => {
     expect(validIssn("2666-920X")).toBe(true);
     expect(validIssn("2666-9209")).toBe(false);
@@ -53,7 +47,7 @@ describe("desktop tracking", () => {
       throw Error("offline");
     });
     const events: object[] = [];
-    await recommend("人工智能教育", new AbortController().signal, (msg) =>
+    await recommend("unmatched", new AbortController().signal, (msg) =>
       events.push(msg),
     );
     expect(peak).toBeGreaterThan(1);
@@ -63,16 +57,11 @@ describe("desktop tracking", () => {
     expect(events[2]).toMatchObject({ step: 3, checked: 0 });
     expect(events.at(-1)).toMatchObject({
       step: 4,
-      checked: 20,
-      verified: 20,
-      rows: expect.arrayContaining([
-        expect.objectContaining({ abbr: "IJAIED", issn: "1560-4292" }),
-        expect.objectContaining({ abbr: "C&E: AI", issn: "2666-920X" }),
-        expect.objectContaining({
-          abbr: "EDM",
-          preset: expect.objectContaining({ connectorType: "dblp" }),
-        }),
-      ]),
+      checked:12,verified:12,rows:expect.arrayContaining([
+ expect.objectContaining({abbr:"CSUR",issn:"0360-0300"}),
+ expect.objectContaining({abbr:"Lancet",issn:"0140-6736"}),
+ expect.objectContaining({abbr:"PRL",preset:expect.objectContaining({connectorType:"openalex"})}),
+ ]),
     });
   });
   it("rejects model arguments outside the fixed CLI grammar", () => {

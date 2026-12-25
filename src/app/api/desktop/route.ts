@@ -17,7 +17,7 @@ import {
   complete,
 } from "@/server/desktop/accounts";
 
-const DESKTOP_VERSION = "0.6.0";
+const DESKTOP_VERSION = "0.7.0";
 
 function compareSemver(a: string, b: string): number {
   const pa = a.replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
     const v = body.data;
     switch (v.action) {
       case "save":
-        save("desktop.json", JSON.stringify(v.selection));
+        (await import("@/server/ai/routing")).saveLegacySelection(v.selection);
         return reply(true);
       case "pair":
         return reply(true, { code: process.env.PORT + "." + native.connector });

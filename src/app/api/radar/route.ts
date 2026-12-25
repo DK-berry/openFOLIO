@@ -1,3 +1,4 @@
+import {archiveQuery} from "@/server/analytics/backfill-status";
 import { createHash } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { ArrivalTagSchema } from "@/server/deadlines/schemas";
@@ -50,7 +51,7 @@ export function GET(request: Request) {
   return respond(taggedList, (repo) => {
     const { cursor, limit, arrivalTag, ...scope } = parse(
       filters,
-      Object.fromEntries(new URL(request.url).searchParams),
+      archiveQuery(request),
     );
     const pageSize =
       limit ?? (cursor || scope.relevance ? RADAR_PAGE_SIZE : undefined);

@@ -61,7 +61,7 @@ function addPaper(
       publishedAt: "2024-09-14",
       doi: `10.5555/${key}`,
       externalUrl: `https://example.org/${key}`,
-      metadata: { venueAbbr: "LAK" },
+      metadata: { venueAbbr: "LANGX" },
     }),
   );
 }
@@ -255,7 +255,7 @@ it("exports selected papers in order with distinct BibTeX keys and a Markdown ci
   expect(content).toContain("title = {{Learning with \\{Feedback\\}}}");
   expect(content).toContain("author = {Ada Lovelace and Grace Hopper}");
   expect(content).toContain("year = {2024}");
-  expect(content).toContain("journal = {LAK}");
+  expect(content).toContain("journal = {LANGX}");
   expect(content).toContain("doi = {10.5555/cites-a}");
   expect(content.match(/^@article/gm)).toHaveLength(2);
   const markdown = await exportCitations(

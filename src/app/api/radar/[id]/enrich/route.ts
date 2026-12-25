@@ -1,3 +1,4 @@
+import {contextProfile} from "@/server/ai/research-context";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getId, parse, respond, type Context } from "@/server/http";
@@ -44,7 +45,7 @@ export function POST(_request: Request, context: Context) {
     const enriched = await enrichSingleCandidate(
       candidate,
       repo.listDirections(),
-      repo.profile(),
+      contextProfile(repo),
     );
 
     const updated = repo.db

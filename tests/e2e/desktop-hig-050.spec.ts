@@ -18,7 +18,7 @@ const MOCK_AGY_MODELS = [
 
 const MOCK_DESKTOP_STATE = {
   desktop: true,
-  app: { version: "0.6.0", build: "fixture" },
+  app: { version: "0.7.0", build: "fixture" },
   selection: { mode: "agy", model: "gemini-4-neon-low", effort: "low" },
   accounts: [
     {
@@ -61,18 +61,18 @@ const MOCK_DESKTOP_STATE = {
 function build25Venues() {
   const verifiedCore = [
     {
-      abbr: "IJAIED",
+      abbr: "JCMX",
       title:
-        "International Journal of Artificial Intelligence in Education",
+        "Open Research Series 11",
       kind: "journal" as const,
-      issn: "1560-4292",
-      sourceId: "S171267539",
+      issn: "0000-0000",
+      sourceId: "S900010011",
       verified: true,
       evidence: "OpenAlex",
     },
     {
-      abbr: "C&E: AI",
-      title: "Computers and Education: Artificial Intelligence",
+      abbr: "M&D: AI",
+      title: "Open Research Series 12",
       kind: "journal" as const,
       issn: "2666-920X",
       sourceId: "S4210220389",
@@ -80,11 +80,11 @@ function build25Venues() {
       evidence: "OpenAlex",
     },
     {
-      abbr: "C&E",
-      title: "Computers & Education",
+      abbr: "M&D",
+      title: "Open Research Series 8",
       kind: "journal" as const,
-      issn: "0360-1315",
-      sourceId: "S4210172634",
+      issn: "0360-0300",
+      sourceId: "S900010008",
       verified: true,
       evidence: "OpenAlex",
     },
@@ -187,9 +187,9 @@ async function installDesktopMocks(page: Page, options?: { slowRecommend?: boole
         body: JSON.stringify({
           ok: true,
           elapsedMs: 180,
-          current: "0.6.0",
+          current: "0.7.0",
           available: false,
-          message: "当前为私有预览版 v0.6.0，暂无公开正式版发布。",
+          message: "当前为私有预览版 v0.7.0，暂无公开正式版发布。",
         }),
       });
       return;
@@ -254,7 +254,7 @@ async function capture(page: Page, name: string) {
   await page.screenshot({ path: join(SCREENSHOT_DIR, `${name}.png`) });
 }
 
-test.describe("openFOLIO 0.6.0 Desktop HIG & P0 UX Verification", () => {
+test.describe("openFOLIO 0.7.0 Desktop HIG & P0 UX Verification", () => {
   test.use({ deviceScaleFactor: 2 });
 
   test("Onboarding Step 1-3: dual-mode AI, live timer, 3-step SSE progress, 25-venue scroll & unlocked switches at 1140x780 and 820x580", async ({
@@ -279,7 +279,7 @@ test.describe("openFOLIO 0.6.0 Desktop HIG & P0 UX Verification", () => {
     await expect(modal).toContainText(
       "仅追踪公开发表的论文标题与摘要目录，绝不自动付费下载 PDF",
     );
-    await modal.getByRole("button", { name: /人工智能教育/ }).click();
+    await modal.getByRole("button", { name: /气候建模/ }).click();
     await capture(page, "01-onboarding-step1-1140");
     await modal.locator("[data-onboarding-next='1']").click();
 
@@ -408,12 +408,12 @@ test.describe("openFOLIO 0.6.0 Desktop HIG & P0 UX Verification", () => {
     await request.post("/api/papers", {
       data: {
         title:
-          "Adaptive Pedagogical Reasoning in Large Language Models for STEM Tutoring",
+          "Adaptive Pedagogical Reasoning in Large Language Models for STEM Simulation",
         authors: ["Lin Wei", "Sarah Chen", "Alex Rivera"],
         abstract:
-          "We investigate adaptive scaffolding strategies for LLM-based tutoring systems across undergraduate mathematics and computer science courses.",
+          "We investigate adaptive scaffolding strategies for LLM-based simulation systems across undergraduate mathematics and computer science courses.",
         publishedAt: "2026-03-15",
-        venue: "IJAIED",
+        venue: "JCMX",
         importance: 3,
       },
     });
@@ -431,7 +431,7 @@ test.describe("openFOLIO 0.6.0 Desktop HIG & P0 UX Verification", () => {
           contentType: "application/json",
           body: JSON.stringify({
             day: dayParam,
-            discipline: "认知科学 × 教育技术",
+            discipline: "认知科学 × 实验技术",
             title:
               "Metacognitive Friction Improves Long-Term Transfer Beyond Immediate Accuracy",
             authors: ["M. Lindholm", "K. Patel"],
@@ -474,10 +474,10 @@ test.describe("openFOLIO 0.6.0 Desktop HIG & P0 UX Verification", () => {
               id: "news-1",
               day: dayParam,
               category: "学术圈热议",
-              headlineZh: "AAAI 2026 教育人工智能研讨会公布最新开放评测基准",
+              headlineZh: "AAAI 2026 气候人工智能研讨会公布最新开放评测基准",
               summaryZh:
-                "覆盖多轮教学对话与错误诊断两大核心维度，支持本地可复现评测。",
-              commentaryZh: "有助于统一智能教学系统的横向对照实验口径。",
+                "覆盖多轮实验对话与错误诊断两大核心维度，支持本地可复现评测。",
+              commentaryZh: "有助于统一智能实验系统的横向对照实验口径。",
               newsKind: "conference",
               conferenceTag: "AAAI",
               sourceName: "AAAI Blog",
@@ -532,7 +532,7 @@ test.describe("openFOLIO 0.6.0 Desktop HIG & P0 UX Verification", () => {
         if (route.name === "pulse") {
           const serendipity = page.locator("[data-serendipity-card]");
           await expect(serendipity).toBeVisible();
-          const newsHeading = page.getByText("AAAI 2026 教育人工智能研讨会公布最新开放评测基准");
+          const newsHeading = page.getByText("AAAI 2026 气候人工智能研讨会公布最新开放评测基准");
           await expect(newsHeading).toBeVisible();
           const sBox = await serendipity.boundingBox();
           const nBox = await newsHeading.boundingBox();

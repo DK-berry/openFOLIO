@@ -1,5 +1,317 @@
 [
   {
+    "abbr": "CSUR",
+    "fullName": "ACM Computing Surveys",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0360-0300",
+      "field": "computing"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0360-0300"
+  },
+  {
+    "abbr": "Lancet",
+    "fullName": "The Lancet",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0140-6736",
+      "field": "medicine"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0140-6736"
+  },
+  {
+    "abbr": "PRL",
+    "fullName": "Physical Review Letters",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0031-9007",
+      "field": "physics"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0031-9007"
+  },
+  {
+    "abbr": "Proc IEEE",
+    "fullName": "Proceedings of the IEEE",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0018-9219",
+      "field": "engineering"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0018-9219"
+  },
+  {
+    "abbr": "AER",
+    "fullName": "American Economic Review",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0002-8282",
+      "field": "society"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0002-8282"
+  },
+  {
+    "abbr": "Ann Stat",
+    "fullName": "The Annals of Statistics",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0090-5364",
+      "field": "environment"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0090-5364"
+  },
+  {
+    "abbr": "AIJ",
+    "fullName": "Artificial Intelligence",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0004-3702",
+      "field": "computing"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0004-3702"
+  },
+  {
+    "abbr": "Cell",
+    "fullName": "Cell",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0092-8674",
+      "field": "medicine"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0092-8674"
+  },
+  {
+    "abbr": "Science",
+    "fullName": "Science",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0036-8075",
+      "field": "physics"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0036-8075"
+  },
+  {
+    "abbr": "J Mater Sci",
+    "fullName": "Journal of Materials Science",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0022-2461",
+      "field": "engineering"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0022-2461"
+  },
+  {
+    "abbr": "ASR",
+    "fullName": "American Sociological Review",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0003-1224",
+      "field": "society"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0003-1224"
+  },
+  {
+    "abbr": "ES&T",
+    "fullName": "Environmental Science & Technology",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0013-936X",
+      "field": "environment"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0013-936X"
+  },
+  {
+    "abbr": "MLJ",
+    "fullName": "Machine Learning",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0885-6125",
+      "field": "computing"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0885-6125"
+  },
+  {
+    "abbr": "J Neurosci",
+    "fullName": "Journal of Neuroscience",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0270-6474",
+      "field": "medicine"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0270-6474"
+  },
+  {
+    "abbr": "Nat Commun",
+    "fullName": "Nature Communications",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "2041-1723",
+      "field": "physics"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/2041-1723"
+  },
+  {
+    "abbr": "Appl Energy",
+    "fullName": "Applied Energy",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0306-2619",
+      "field": "engineering"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0306-2619"
+  },
+  {
+    "abbr": "QJE",
+    "fullName": "The Quarterly Journal of Economics",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0033-5533",
+      "field": "society"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0033-5533"
+  },
+  {
+    "abbr": "Ann Math",
+    "fullName": "Annals of Mathematics",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0003-486X",
+      "field": "environment"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0003-486X"
+  },
+  {
+    "abbr": "TOG",
+    "fullName": "ACM Transactions on Graphics",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0730-0301",
+      "field": "computing"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0730-0301"
+  },
+  {
+    "abbr": "AJE",
+    "fullName": "American Journal of Epidemiology",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0002-9262",
+      "field": "medicine"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0002-9262"
+  },
+  {
+    "abbr": "ApJ",
+    "fullName": "The Astrophysical Journal",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0004-637X",
+      "field": "physics"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0004-637X"
+  },
+  {
+    "abbr": "Automatica",
+    "fullName": "Automatica",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0005-1098",
+      "field": "engineering"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0005-1098"
+  },
+  {
+    "abbr": "APSR",
+    "fullName": "American Political Science Review",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "0003-0554",
+      "field": "society"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/0003-0554"
+  },
+  {
+    "abbr": "Nat Clim Change",
+    "fullName": "Nature Climate Change",
+    "kind": "journal",
+    "rankSystem": "other",
+    "rankValue": "未评级",
+    "connectorType": "openalex",
+    "connectorConfig": {
+      "issn": "1758-678X",
+      "field": "environment"
+    },
+    "homeUrl": "https://portal.issn.org/resource/ISSN/1758-678X"
+  },
+  {
     "abbr": "NeurIPS",
     "fullName": "Conference on Neural Information Processing Systems",
     "kind": "conference",
@@ -328,264 +640,12 @@
     "fullName": "ACM Conference on User Modeling, Adaptation and Personalization",
     "kind": "conference",
     "rankSystem": "other",
-    "rankValue": "领域核心会议（非 CCF）",
+    "rankValue": "未评级",
     "connectorType": "openalex",
     "connectorConfig": {
       "sourceId": "S7407087750"
     },
     "homeUrl": "https://www.um.org/"
-  },
-  {
-    "abbr": "AIED",
-    "fullName": "International Conference on Artificial Intelligence in Education",
-    "kind": "conference",
-    "rankSystem": "other",
-    "rankValue": "AIED 领域顶会",
-    "connectorType": "dblp",
-    "connectorConfig": {
-      "venueKey": "conf/aied"
-    },
-    "homeUrl": "https://iaied.org/"
-  },
-  {
-    "abbr": "EDM",
-    "fullName": "International Conference on Educational Data Mining",
-    "kind": "conference",
-    "rankSystem": "other",
-    "rankValue": "EDM 领域顶会",
-    "connectorType": "dblp",
-    "connectorConfig": {
-      "venueKey": "conf/edm"
-    },
-    "homeUrl": "https://educationaldatamining.org/conferences/"
-  },
-  {
-    "abbr": "LAK",
-    "fullName": "International Conference on Learning Analytics and Knowledge",
-    "kind": "conference",
-    "rankSystem": "other",
-    "rankValue": "LAK 领域顶会",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S7407086742"
-    },
-    "homeUrl": "https://www.solaresearch.org/events/lak/"
-  },
-  {
-    "abbr": "ITS",
-    "fullName": "International Conference on Intelligent Tutoring Systems",
-    "kind": "conference",
-    "rankSystem": "other",
-    "rankValue": "ITS 领域传统会议",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S4306418947"
-    },
-    "homeUrl": "https://iis-international.org/"
-  },
-  {
-    "abbr": "L@S",
-    "fullName": "ACM Conference on Learning @ Scale",
-    "kind": "conference",
-    "rankSystem": "other",
-    "rankValue": "L@S 领域顶会",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S7407087266"
-    },
-    "homeUrl": "https://learningatscale.hosting.acm.org/"
-  },
-  {
-    "abbr": "ICLS",
-    "fullName": "International Conference of the Learning Sciences",
-    "kind": "conference",
-    "rankSystem": "other",
-    "rankValue": "ICLS 领域顶会",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S4404674679"
-    },
-    "homeUrl": "https://www.isls.org/"
-  },
-  {
-    "abbr": "CSCL",
-    "fullName": "International Conference on Computer-Supported Collaborative Learning",
-    "kind": "conference",
-    "rankSystem": "other",
-    "rankValue": "CSCL 领域顶会",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S4210204758"
-    },
-    "homeUrl": "https://www.isls.org/"
-  },
-  {
-    "abbr": "ICALT",
-    "fullName": "IEEE International Conference on Advanced Learning Technologies",
-    "kind": "conference",
-    "rankSystem": "other",
-    "rankValue": "ICALT 领域核心会议",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S4363608377"
-    },
-    "homeUrl": "https://icalt.ieee-tsc.org/"
-  },
-  {
-    "abbr": "C&E",
-    "fullName": "Computers & Education",
-    "kind": "journal",
-    "rankSystem": "cas",
-    "rankValue": "CAS Q1 Top",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S4210172634"
-    },
-    "homeUrl": "https://www.sciencedirect.com/journal/computers-and-education"
-  },
-  {
-    "abbr": "BJET",
-    "fullName": "British Journal of Educational Technology",
-    "kind": "journal",
-    "rankSystem": "cas",
-    "rankValue": "CAS Q1",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S110346167"
-    },
-    "homeUrl": "https://bera-journals.onlinelibrary.wiley.com/journal/14678535"
-  },
-  {
-    "abbr": "TLT",
-    "fullName": "IEEE Transactions on Learning Technologies",
-    "kind": "journal",
-    "rankSystem": "jcr",
-    "rankValue": "JCR Q1",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S130363450"
-    },
-    "homeUrl": "https://www.computer.org/csdl/journal/lt"
-  },
-  {
-    "abbr": "IJAIED",
-    "fullName": "International Journal of Artificial Intelligence in Education",
-    "kind": "journal",
-    "rankSystem": "jcr",
-    "rankValue": "JCR Q1",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S171267539"
-    },
-    "homeUrl": "https://link.springer.com/journal/40593"
-  },
-  {
-    "abbr": "C&E: AI",
-    "fullName": "Computers and Education: Artificial Intelligence",
-    "kind": "journal",
-    "rankSystem": "jcr",
-    "rankValue": "JCR Q1",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S4210183364"
-    },
-    "homeUrl": "https://www.sciencedirect.com/journal/computers-and-education-artificial-intelligence"
-  },
-  {
-    "abbr": "JLA",
-    "fullName": "Journal of Learning Analytics",
-    "kind": "journal",
-    "rankSystem": "other",
-    "rankValue": "JLA 领域顶刊",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S2764890288"
-    },
-    "homeUrl": "https://learning-analytics.info/"
-  },
-  {
-    "abbr": "JEDM",
-    "fullName": "Journal of Educational Data Mining",
-    "kind": "journal",
-    "rankSystem": "other",
-    "rankValue": "JEDM 领域顶刊",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S7407065558"
-    },
-    "homeUrl": "https://jedm.educationaldatamining.org/"
-  },
-  {
-    "abbr": "JCAL",
-    "fullName": "Journal of Computer Assisted Learning",
-    "kind": "journal",
-    "rankSystem": "jcr",
-    "rankValue": "JCR Q1",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S5743915"
-    },
-    "homeUrl": "https://onlinelibrary.wiley.com/journal/13652729"
-  },
-  {
-    "abbr": "L&I",
-    "fullName": "Learning and Instruction",
-    "kind": "journal",
-    "rankSystem": "cas",
-    "rankValue": "CAS Q1 Top",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S78398831"
-    },
-    "homeUrl": "https://www.sciencedirect.com/journal/learning-and-instruction"
-  },
-  {
-    "abbr": "ETR&D",
-    "fullName": "Educational Technology Research and Development",
-    "kind": "journal",
-    "rankSystem": "jcr",
-    "rankValue": "JCR Q1",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S114840262"
-    },
-    "homeUrl": "https://link.springer.com/journal/11423"
-  },
-  {
-    "abbr": "EAIT",
-    "fullName": "Education and Information Technologies",
-    "kind": "journal",
-    "rankSystem": "jcr",
-    "rankValue": "JCR Q1",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S166722454"
-    },
-    "homeUrl": "https://link.springer.com/journal/10639"
-  },
-  {
-    "abbr": "ILE",
-    "fullName": "Interactive Learning Environments",
-    "kind": "journal",
-    "rankSystem": "jcr",
-    "rankValue": "JCR Q1",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S90466346"
-    },
-    "homeUrl": "https://www.tandfonline.com/journals/nile20"
-  },
-  {
-    "abbr": "CHB",
-    "fullName": "Computers in Human Behavior",
-    "kind": "journal",
-    "rankSystem": "cas",
-    "rankValue": "CAS Q1 Top",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S204030396"
-    },
-    "homeUrl": "https://www.sciencedirect.com/journal/computers-in-human-behavior"
   },
   {
     "abbr": "TPAMI",
@@ -598,18 +658,6 @@
       "sourceId": "S199944782"
     },
     "homeUrl": "https://www.computer.org/csdl/journal/tp"
-  },
-  {
-    "abbr": "AIJ",
-    "fullName": "Artificial Intelligence",
-    "kind": "journal",
-    "rankSystem": "ccf",
-    "rankValue": "CCF-A",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S196139623"
-    },
-    "homeUrl": "https://www.sciencedirect.com/journal/artificial-intelligence"
   },
   {
     "abbr": "JMLR",
@@ -886,18 +934,6 @@
       "sourceId": "S2729999759"
     },
     "homeUrl": "https://direct.mit.edu/tacl"
-  },
-  {
-    "abbr": "MLJ",
-    "fullName": "Machine Learning",
-    "kind": "journal",
-    "rankSystem": "ccf",
-    "rankValue": "CCF-B",
-    "connectorType": "openalex",
-    "connectorConfig": {
-      "sourceId": "S62148650"
-    },
-    "homeUrl": "https://link.springer.com/journal/10994"
   },
   {
     "abbr": "Neural Networks",

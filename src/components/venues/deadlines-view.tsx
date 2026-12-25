@@ -51,7 +51,7 @@ const RANK_OPTIONS: ReadonlyArray<[DeadlineRankFilter, string]> = [
   ["all", "全部等级"],
   ["A", "CCF A"],
   ["B", "CCF B"],
-  ["edtech", "教育核心"],
+  ["priority", "优先来源"],
 ];
 
 export function DeadlinesView({

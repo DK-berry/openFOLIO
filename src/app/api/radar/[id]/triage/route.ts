@@ -1,16 +1,20 @@
+import { rememberFeedback } from "@/server/ai/memory";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { body, getId, respond, type Context } from "@/server/http";
 import { harvestAuthorsOnPaperSaved } from "@/server/social/enrich";
 import { refreshScholarGraphInBackground } from "@/server/social/graph";
 import { storedPaper, storedRadarItem } from "@/server/db/publication-links";
-import { highlights, notes, paperCollectionItems, papers, radarItems } from "@/server/db/schema";
+import {
+  highlights,
+  notes,
+  paperCollectionItems,
+  papers,
+  radarItems,
+} from "@/server/db/schema";
 import { radarHooks } from "@/server/connectors/registry";
 import { elsevierDoi } from "@/shared/elsevier-doi";
-import {
-  deriveOaPdfUrl,
-  downloadAndParsePaperPdf,
-} from "@/server/pipeline/pdf";
+import { deriveOaPdfUrl, downloadAndParsePaperPdf } from "@/server/pipeline/pdf";
 import {
   harvestedScholar,
   paperImportance,
@@ -30,13 +34,7 @@ const status = {
 } as const;
 const input = z
   .strictObject({
-    action: z.enum([
-      "save",
-      "save_and_queue_pdf",
-      "dismiss",
-      "snooze",
-      "restore",
-    ]),
+    action: z.enum(["save", "save_and_queue_pdf", "dismiss", "snooze", "restore"]),
     undoPaperId: id.optional(),
     importance: paperImportance.optional(),
   })
@@ -72,13 +70,13 @@ export function POST(request: Request, context: Context) {
             paper.updatedAt !== paper.createdAt ||
             paper.readStatus !== "unread" ||
             paper.pdfStatus !== "none" ||
-            tx.select().from(paperCollectionItems).where(eq(paperCollectionItems.paperId, paper.id)).get() ||
-            tx.select().from(notes).where(eq(notes.paperId, paper.id)).get() ||
             tx
               .select()
-              .from(highlights)
-              .where(eq(highlights.paperId, paper.id))
-              .get()
+              .from(paperCollectionItems)
+              .where(eq(paperCollectionItems.paperId, paper.id))
+              .get() ||
+            tx.select().from(notes).where(eq(notes.paperId, paper.id)).get() ||
+            tx.select().from(highlights).where(eq(highlights.paperId, paper.id)).get()
           )
             return;
           tx.delete(papers).where(eq(papers.id, paper.id)).run();
@@ -167,6 +165,17 @@ export function POST(request: Request, context: Context) {
           .where(eq(radarItems.id, radarItemId))
           .returning()
           .get();
+        rememberFeedback(
+          repo,
+          "triage:" + radarItemId,
+          item.matchedDirectionIds,
+          triageStatus === "saved"
+            ? "direction"
+            : triageStatus === "dismissed"
+              ? "dislike"
+              : null,
+          "triage_feedback",
+        );
         return {
           ok: true as const,
           item,
@@ -193,13 +202,8 @@ export function POST(request: Request, context: Context) {
     if (result && (triageStatus === "saved" || undoPaperId)) {
       refreshScholarGraphInBackground(repo);
     }
-    const baseResult =
-      result && addedScholars ? { ...result, addedScholars } : result;
-    if (
-      !paper ||
-      action !== "save_and_queue_pdf" ||
-      paper.pdfStatus === "ready"
-    )
+    const baseResult = result && addedScholars ? { ...result, addedScholars } : result;
+    if (!paper || action !== "save_and_queue_pdf" || paper.pdfStatus === "ready")
       return baseResult;
 
     // Commit the library entry before doing network I/O. Concurrent requests

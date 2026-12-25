@@ -1,11 +1,12 @@
 {
   "name": "openfolio-desktop",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "lint": "biome check test icons.mjs notices.mjs engine-files.mjs build.mjs boot.cjs",
+    "build:signed": "node scripts/build-signed.mjs",
+    "lint": "biome check scripts test icons.mjs notices.mjs engine-files.mjs build.mjs boot.cjs",
     "tauri": "tauri",
     "test": "node test/engine.mjs",
     "typecheck": "tsc -p tsconfig.json",

@@ -36,7 +36,7 @@ export type DeadlineStageFilter =
   | "upcoming"
   | "awaiting_public_list"
   | "synced";
-export type DeadlineRankFilter = "all" | "A" | "B" | "edtech";
+export type DeadlineRankFilter = "all" | "A" | "B" | "priority";
 export type DeadlineCategoryFilter = "all" | DeadlineCategory;
 
 export type DeadlineFilters = {
@@ -81,7 +81,7 @@ export const CATEGORY_LABELS: Record<DeadlineCategory, string> = {
   DM: "数据挖掘",
   NLP: "自然语言",
   HCI: "人机交互",
-  EdTech: "AI + 教育",
+  Other: "其他",
   CV: "计算机视觉",
   Systems: "系统方向",
 };
@@ -320,14 +320,14 @@ export function formatRankBadge(
   item: Pick<ConferenceDeadlineItem, "ccfRank" | "domainCore" | "ccfNote">,
 ): {
   label: string;
-  tone: "ccf-a" | "ccf-b" | "edtech" | "neutral";
+  tone: "ccf-a" | "ccf-b" | "priority" | "neutral";
   title: string | null;
 } | null {
   if (item.domainCore) {
     return {
-      label: "教育核心",
-      tone: "edtech",
-      title: item.ccfNote ?? "教育技术领域核心会议",
+      label: "优先来源",
+      tone: "priority",
+      title: item.ccfNote ?? "用户优先来源",
     };
   }
   if (item.ccfRank === "A") {
@@ -545,7 +545,7 @@ export function filterDeadlines(
       return false;
     }
 
-    if (filters.rank === "edtech" && !item.domainCore) return false;
+    if (filters.rank === "priority" && !item.domainCore) return false;
     if (
       (filters.rank === "A" || filters.rank === "B") &&
       (item.domainCore || item.ccfRank !== filters.rank)

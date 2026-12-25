@@ -198,6 +198,7 @@ export async function buildBrief(
       .filter((d) => d.enabled)
       .map(({ id, name, weight }) => ({ id, name, weight }));
     const response = await chatJson({
+      role:"news",
       system,
       prompt: JSON.stringify({
         day,

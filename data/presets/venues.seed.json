@@ -1,15 +1,172 @@
 {
   "venues": [
     {
-      "abbr": "arXiv",
-      "fullName": "arXiv",
-      "kind": "preprint",
+      "abbr": "CSUR",
+      "fullName": "ACM Computing Surveys",
+      "kind": "journal",
       "rankSystem": "other",
-      "rankValue": "预印本",
-      "connectorType": "arxiv",
-      "connectorConfig": {},
-      "homeUrl": "https://arxiv.org/",
-      "enabledByDefault": false
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0360-0300",
+        "field": "computing"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0360-0300",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "Lancet",
+      "fullName": "The Lancet",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0140-6736",
+        "field": "medicine"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0140-6736",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "PRL",
+      "fullName": "Physical Review Letters",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0031-9007",
+        "field": "physics"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0031-9007",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "Proc IEEE",
+      "fullName": "Proceedings of the IEEE",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0018-9219",
+        "field": "engineering"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0018-9219",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "AER",
+      "fullName": "American Economic Review",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0002-8282",
+        "field": "society"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0002-8282",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "Ann Stat",
+      "fullName": "The Annals of Statistics",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0090-5364",
+        "field": "environment"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0090-5364",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "AIJ",
+      "fullName": "Artificial Intelligence",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0004-3702",
+        "field": "computing"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0004-3702",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "Cell",
+      "fullName": "Cell",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0092-8674",
+        "field": "medicine"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0092-8674",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "Science",
+      "fullName": "Science",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0036-8075",
+        "field": "physics"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0036-8075",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "J Mater Sci",
+      "fullName": "Journal of Materials Science",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0022-2461",
+        "field": "engineering"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0022-2461",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "ASR",
+      "fullName": "American Sociological Review",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0003-1224",
+        "field": "society"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0003-1224",
+      "enabledByDefault": true
+    },
+    {
+      "abbr": "ES&T",
+      "fullName": "Environmental Science & Technology",
+      "kind": "journal",
+      "rankSystem": "other",
+      "rankValue": "未评级",
+      "connectorType": "openalex",
+      "connectorConfig": {
+        "issn": "0013-936X",
+        "field": "environment"
+      },
+      "homeUrl": "https://portal.issn.org/resource/ISSN/0013-936X",
+      "enabledByDefault": true
     }
   ]
 }

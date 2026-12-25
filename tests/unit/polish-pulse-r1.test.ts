@@ -323,7 +323,7 @@ it("counts the same capped, deduplicated briefing that archive readers see", asy
     "算力中心披露用电统计",
     "DeepMind 升级图像生成技术",
     "Mistral 公开训练数据卡",
-    "智能助教完成课堂测评",
+    "实验助理完成现场测评",
     "推理模型支持离线调用",
     "Anthropic 发布内容审核接口",
     "Qwen 增加上下文缓存",

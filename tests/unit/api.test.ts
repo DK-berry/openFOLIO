@@ -19,8 +19,8 @@ function request(body: unknown, method = "POST") {
   });
 }
 const sample = {
-  abbr: "AIED",
-  fullName: "Artificial Intelligence in Education",
+  abbr: "CLIM",
+  fullName: "AI for Climate Simulation",
   kind: "conference",
   connectorType: "dblp",
 };
@@ -40,7 +40,7 @@ it("rejects unknown fields and reports duplicate and missing sources", async () 
     await (await getVenue(new Request("http://localhost"), context)).json(),
   ).toEqual(saved);
   const updated = await PATCH(request({ enabled: false }, "PATCH"), context);
-  expect(await updated.json()).toMatchObject({ abbr: "AIED", enabled: false });
+  expect(await updated.json()).toMatchObject({ abbr: "CLIM", enabled: false });
   expect(
     (
       await DELETE(

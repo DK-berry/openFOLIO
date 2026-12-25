@@ -1,3 +1,4 @@
+import {sources as adapters} from "../connectors/source-capabilities";
 import { cleanAcademicTitle, cleanAcademicAbstract } from "@/shared/abstract-structure";
 import { z } from "zod";
 import { coarseFilter } from "../ai/scorer";
@@ -13,12 +14,12 @@ import {
 const acl = "https://aclanthology.org/";
 const pmlr = "https://proceedings.mlr.press/";
 const jmlr = "https://jmlr.org/";
-const jedm = "https://jedm.educationaldatamining.org/index.php/JEDM/";
-const jedmOai = jedm + "oai";
-const jedmArchive = jedm + "issue/archive";
+const oaj = adapters.journalUrl;
+const oajOai = oaj + "oai";
+const oajArchive = oaj + "issue/archive";
 const cvf = "https://openaccess.thecvf.com/";
 const neurips = "https://proceedings.neurips.cc/";
-const edm = "https://educationaldatamining.org/";
+const archive = adapters.archiveUrl;
 const entities: Record<string, string> = {
   amp: "&",
   lt: "<",
@@ -229,7 +230,7 @@ export function parseAnthologyVolume(
   return { rows, partial: !!rejected || !/<\/modsCollection>\s*$/i.test(xml) };
 }
 
-export function parseEdmProceedings(html: string, year: number, url: string) {
+export function parseArchiveProceedings(html: string, year: number, url: string) {
   const rows: CandidatePaper[] = [];
   const push = (
     title: string,
@@ -244,15 +245,15 @@ export function parseEdmProceedings(html: string, year: number, url: string) {
       doi,
       year,
       publishedAt: String(year),
-      venueAbbr: "EDM",
+      venueAbbr: adapters.archiveKey,
       uniqueKey: computeUniqueKey({ title, doi }),
       externalUrl,
-      rawSource: "edm",
+      rawSource: "archive",
     }).data;
     if (candidate) rows.push(candidate);
   };
   if (year === 2018) {
-    // Historical EDM 2018 page lists PDF links followed by <i>/<em> authors.
+    // Historical ARCH 2018 page lists PDF links followed by <i>/<em> authors.
     for (const match of html.matchAll(
       /<a\b[^>]*href=["']([^"']+?\.pdf)["'][^>]*>([\s\S]*?)<\/a>\s*<br\s*\/?>\s*<(?:i|em)>([\s\S]*?)<\/(?:i|em)>/gi,
     )) {
@@ -298,13 +299,13 @@ export function parseEdmProceedings(html: string, year: number, url: string) {
   }
   if (year === 2020 || year === 2021) {
     // 2020–2021 use <h3> track sections and <td> cells with <b>/<strong>
-    // titles; JEDM journal articles are excluded.
+    // titles; OAJ journal articles are excluded.
     let excluded = false;
     for (const chunk of html.split(/(?=<h3\b[^>]*>)/i)) {
       const heading = chunk.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i);
       if (heading) {
         const label = plain(heading[1] ?? "").toLowerCase();
-        excluded = /\bjedm\b/.test(label);
+        excluded = !!adapters.journalKey&&label.includes(adapters.journalKey.toLowerCase());
       }
       if (excluded) continue;
       for (const cellMatch of chunk.matchAll(
@@ -332,7 +333,7 @@ export function parseEdmProceedings(html: string, year: number, url: string) {
   }
 
   const articleId = new RegExp(
-    `^${year}\\.EDM[.-](?:full-papers|long-papers|short-papers|posters?[\\w-]*|demos?[\\w-]*|doctoral-consortium[\\w-]*|industry[\\w-]*)\\.\\d+$`,
+    `^${year}\\.${adapters.archiveKey}[.-](?:full-papers|long-papers|short-papers|posters?[\\w-]*|demos?[\\w-]*|doctoral-consortium[\\w-]*|industry[\\w-]*)\\.\\d+$`,
     "i",
   );
   for (const [block] of html.matchAll(/<li\b[^>]*>[\s\S]*?<\/li>/gi)) {
@@ -344,7 +345,7 @@ export function parseEdmProceedings(html: string, year: number, url: string) {
     const id = landing && landing.pathname.split("/").at(-2);
     if (
       !landing ||
-      landing.origin !== new URL(edm).origin ||
+      landing.origin !== new URL(archive).origin ||
       !id ||
       !articleId.test(id)
     )
@@ -503,7 +504,7 @@ function xmlTagValues(xml: string, tag: string) {
   return [...xml.matchAll(pattern)].map((match) => match[1] ?? "");
 }
 
-function parseJedmRecord(
+function parseOaiJournalRecord(
   xml: string,
   yearFrom?: number,
   yearTo?: number,
@@ -543,7 +544,7 @@ function parseJedmRecord(
       doi = candidateDoi;
     }
     if (/^https?:\/\//i.test(value)) {
-      const resolved = resolveUrl(value, jedm);
+      const resolved = resolveUrl(value, oaj);
       if (!resolved) continue;
       if (/\/pdf(?:[?#]|$)|\.pdf(?:[?#]|$)|download/i.test(resolved)) {
         pdf ??= resolved;
@@ -565,26 +566,26 @@ function parseJedmRecord(
     ...(descriptions[0] ? { abstract: descriptions[0] } : {}),
     year,
     publishedAt,
-    venueAbbr: "JEDM",
-    venueFullName: "Journal of Educational Data Mining",
+    venueAbbr: adapters.journalKey,
+    venueFullName: adapters.journalName,
     uniqueKey: computeUniqueKey({ doi, title }),
     externalUrl,
     ...(doi ? { doi } : {}),
     ...(pdf ? { oaPdfUrl: pdf } : {}),
-    rawSource: "jedm",
+    rawSource: "oaj",
   }).data;
   return item;
 }
 
-export function parseJedmOai(
+export function parseOaiJournalOai(
   xml: string,
   yearFrom?: number,
   yearTo?: number,
 ) {
-  return parseJedmOaiPage(xml, yearFrom, yearTo).rows;
+  return parseOaiJournalOaiPage(xml, yearFrom, yearTo).rows;
 }
 
-export function parseJedmOaiPage(
+export function parseOaiJournalOaiPage(
   xml: string,
   yearFrom?: number,
   yearTo?: number,
@@ -593,7 +594,7 @@ export function parseJedmOaiPage(
   for (const match of xml.matchAll(
     /<record\b[^>]*>([\s\S]*?)<\/record>/gi,
   )) {
-    const item = parseJedmRecord(match[1] ?? "", yearFrom, yearTo);
+    const item = parseOaiJournalRecord(match[1] ?? "", yearFrom, yearTo);
     if (item) rows.push(item);
   }
   const tokenMatch = xml.match(
@@ -603,7 +604,7 @@ export function parseJedmOaiPage(
   return { rows, resumptionToken };
 }
 
-export function parseJedmArchiveIssues(
+export function parseOaiJournalArchiveIssues(
   html: string,
   yearFrom: number,
   yearTo: number,
@@ -614,7 +615,7 @@ export function parseJedmArchiveIssues(
     /<a\b([^>]*href=["'][^"']*issue\/view\/\d+[^"']*["'][^>]*)>([\s\S]*?)<\/a>/gi,
   )) {
     const href = hrefFrom(match[1] ?? "");
-    const url = href ? resolveUrl(href, jedmArchive) : undefined;
+    const url = href ? resolveUrl(href, oajArchive) : undefined;
     if (!url || seen.has(url)) continue;
     const start = match.index ?? 0;
     const contextStart = Math.max(0, start - 200);
@@ -634,7 +635,7 @@ export function parseJedmArchiveIssues(
   return issues;
 }
 
-export function parseJedmIssueArticles(
+export function parseOaiJournalIssueArticles(
   html: string,
   year: number,
   url: string,
@@ -695,12 +696,12 @@ export function parseJedmIssueArticles(
       ...(abstract ? { abstract } : {}),
       year,
       publishedAt: String(year),
-      venueAbbr: "JEDM",
-      venueFullName: "Journal of Educational Data Mining",
+      venueAbbr: adapters.journalKey,
+      venueFullName: adapters.journalName,
       uniqueKey: computeUniqueKey({ title }),
       externalUrl,
       ...(pdf ? { oaPdfUrl: pdf } : {}),
-      rawSource: "jedm",
+      rawSource: "oaj",
     }).data;
     if (item) rows.push(item);
   }
@@ -947,14 +948,14 @@ export function proceedingsProvider(abbr: string) {
   if (Object.hasOwn(legacyCodes, abbr)) return "acl_anthology";
   if (abbr === "ICML" || abbr === "COLT") return "pmlr";
   if (abbr === "JMLR") return "jmlr";
-  if (abbr === "JEDM") return "jedm";
+  if (abbr && abbr === adapters.journalKey) return "oaj";
   if (abbr === "CVPR") return "cvf";
   if (abbr === "NeurIPS") return "neurips";
-  if (abbr === "EDM") return "edm";
+  if (abbr && abbr === adapters.archiveKey) return "archive";
 }
 
 const icwsmIssue = "https://ojs.aaai.org/index.php/ICWSM/issue/view/735";
-const itsVolumes = ["978-3-032-31657-8", "978-3-032-31660-8"];
+const volumeIsbns = adapters.volumeIsbns;
 const springer = "https://link.springer.com";
 
 function paperRowsByDoi(
@@ -1037,7 +1038,7 @@ async function readIcwsm(signal: AbortSignal) {
   };
 }
 
-async function readItsVolume(isbn: string, signal: AbortSignal) {
+async function readBookVolume(isbn: string, signal: AbortSignal) {
   const book = springer + "/book/10.1007/" + isbn;
   const rows: CandidatePaper[] = [];
   let next: string | undefined = book;
@@ -1053,7 +1054,7 @@ async function readItsVolume(isbn: string, signal: AbortSignal) {
       const toc = html.match(
         /<section data-title="Table of contents">([\s\S]*?)<\/section>/i,
       )?.[1];
-      if (!toc || !/\bITS 2026\b/.test(plain(edition))) break;
+      if (!toc || !plain(edition).includes(adapters.bookKey+" 2026")) break;
       for (const block of toc.split(/<li data-test="chapter">/i).slice(1)) {
         const link = block.match(/<h4\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/i);
         const href = link && hrefFrom(link[1]!);
@@ -1076,10 +1077,10 @@ async function readItsVolume(isbn: string, signal: AbortSignal) {
           doi,
           year: 2026,
           publishedAt: "2026",
-          venueAbbr: "ITS",
+          venueAbbr: adapters.bookKey,
           uniqueKey: computeUniqueKey({ doi, title }),
           externalUrl: url.href,
-          rawSource: "springer_its",
+          rawSource: "springer_volume",
         }).data;
         if (row) rows.push(row);
       }
@@ -1110,7 +1111,7 @@ async function readItsVolume(isbn: string, signal: AbortSignal) {
 
 async function readIts(signal: AbortSignal) {
   const volumes = await Promise.allSettled(
-    itsVolumes.map((isbn) => readItsVolume(isbn, signal)),
+    volumeIsbns.map((isbn) => readBookVolume(isbn, signal)),
   );
   signal.throwIfAborted();
   return {
@@ -1120,7 +1121,7 @@ async function readIts(signal: AbortSignal) {
     problems: volumes.flatMap((result, index) =>
       result.status === "fulfilled" && result.value.complete
         ? []
-        : ["ITS 2026 Springer 卷 " + itsVolumes[index] + " 目录未核齐"],
+        : ["Springer 卷 " + volumeIsbns[index] + " 目录未核齐"],
     ),
   };
 }
@@ -1201,16 +1202,16 @@ async function readIndex(url: string, parent: AbortSignal) {
   return readText(url, parent, { timeoutMs: 90_000, label: "Proceedings" });
 }
 
-async function fetchJedmArchive(
+async function fetchOaiJournalArchive(
   yearFrom: number,
   yearTo: number,
   parent: AbortSignal,
 ) {
-  const html = await readText(jedmArchive, parent, {
+  const html = await readText(oajArchive, parent, {
     timeoutMs: 15_000,
-    label: "JEDM",
+    label: adapters.journalKey,
   });
-  const issues = parseJedmArchiveIssues(html, yearFrom, yearTo);
+  const issues = parseOaiJournalArchiveIssues(html, yearFrom, yearTo);
   let partial = issues.length > 8;
   const rows: CandidatePaper[] = [];
   for (const issue of issues.slice(0, 8)) {
@@ -1218,9 +1219,9 @@ async function fetchJedmArchive(
     try {
       const page = await readText(issue.url, parent, {
         timeoutMs: 10_000,
-        label: "JEDM",
+        label: adapters.journalKey,
       });
-      const articles = parseJedmIssueArticles(page, issue.year, issue.url);
+      const articles = parseOaiJournalIssueArticles(page, issue.year, issue.url);
       if (!articles.length) partial = true;
       rows.push(...articles);
     } catch (error) {
@@ -1230,11 +1231,11 @@ async function fetchJedmArchive(
   }
   return {
     rows,
-    error: partial ? new Error("JEDM 期刊目录未读完") : undefined,
+    error: partial ? new Error("开放期刊目录未读完") : undefined,
   };
 }
 
-async function fetchJedmRecords(
+async function fetchOaiJournalRecords(
   yearFrom: number,
   yearTo: number,
   parent: AbortSignal,
@@ -1244,7 +1245,7 @@ async function fetchJedmRecords(
   let oaiError: unknown;
   const seenTokens = new Set<string>();
   for (let page = 0; page < 5; page++) {
-    const url = new URL(jedmOai);
+    const url = new URL(oajOai);
     url.searchParams.set("verb", "ListRecords");
     if (token) {
       url.searchParams.set("resumptionToken", token);
@@ -1257,13 +1258,13 @@ async function fetchJedmRecords(
       const xml = await readText(url.href, parent, {
         timeoutMs: 15_000,
         accept: "application/xml, text/xml, */*",
-        label: "JEDM",
+        label: adapters.journalKey,
       });
-      const parsed = parseJedmOaiPage(xml, yearFrom, yearTo);
+      const parsed = parseOaiJournalOaiPage(xml, yearFrom, yearTo);
       rows.push(...parsed.rows);
       token = parsed.resumptionToken;
       if (!token) break;
-      if (seenTokens.has(token)) throw new Error("JEDM 分页游标重复");
+      if (seenTokens.has(token)) throw new Error("开放期刊分页游标重复");
       seenTokens.add(token);
     } catch (error) {
       if (parent.aborted) throw error;
@@ -1274,10 +1275,10 @@ async function fetchJedmRecords(
   if (rows.length)
     return {
       rows,
-      error: oaiError ?? (token ? new Error("JEDM 分页达到上限") : undefined),
+      error: oaiError ?? (token ? new Error("开放期刊分页达到上限") : undefined),
     };
   try {
-    const archiveRows = await fetchJedmArchive(yearFrom, yearTo, parent);
+    const archiveRows = await fetchOaiJournalArchive(yearFrom, yearTo, parent);
     if (archiveRows.rows.length) return archiveRows;
   } catch (error) {
     if (parent.aborted) throw error;
@@ -1309,7 +1310,7 @@ export async function fetchProceedings(
   if (edition) {
     const page = await (edition === "aaai_icwsm"
       ? readIcwsm(signal)
-      : edition === "springer_its"
+      : edition === "springer_volume"
         ? readIts(signal)
         : readIcdmProgram(signal));
     if (edition !== "icdm_program")
@@ -1380,12 +1381,12 @@ export async function fetchProceedings(
         problems.push(`${abbr} ${year} 官方页未读完`);
       return parseAclAnthology(html, abbr, year);
     }
-    if (provider === "edm") {
-      const url = edm + `edm${year}/proceedings/`;
+    if (provider === "archive") {
+      const url = archive + `archive${year}/proceedings/`;
       const html = await readIndex(url, signal);
       if (!/<\/html>\s*$/i.test(html))
-        problems.push(`EDM ${year} 官方页未读完`);
-      return parseEdmProceedings(html, year, url);
+        problems.push(`档案 ${year} 官方页未读完`);
+      return parseArchiveProceedings(html, year, url);
     }
     if (provider === "pmlr") {
       const url = volumes?.get(year);
@@ -1414,15 +1415,15 @@ export async function fetchProceedings(
       : [];
   };
 
-  if (provider === "jedm") {
-    const page = await fetchJedmRecords(yearFrom, yearTo, signal);
+  if (provider === "oaj") {
+    const page = await fetchOaiJournalRecords(yearFrom, yearTo, signal);
     candidates.push(...page.rows);
     if (!candidates.length && page.error) throw page.error;
     if (page.error)
       problems.push(
-        page.error instanceof Error && page.error.message.startsWith("JEDM ")
+        page.error instanceof Error && page.error.message.startsWith("开放期刊")
           ? page.error.message
-          : "JEDM 分页未完成",
+          : "开放期刊分页未完成",
       );
     const covered = new Set(candidates.map((row) => row.year));
     missing.push(...years.filter((year) => !covered.has(year)));

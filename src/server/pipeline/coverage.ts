@@ -1,3 +1,4 @@
+import { sources as adapters } from "../connectors/source-capabilities";
 import { eq } from "drizzle-orm";
 import {
   venueCoverage,
@@ -7,15 +8,11 @@ import {
 } from "@/server/db/schema";
 import type { Repository } from "@/server/db";
 import { venueCoverageResponse } from "@/shared";
-import { EDM_ABSTRACT_EVIDENCE_VERSION } from "../connectors/eric";
+import { ARCH_ABSTRACT_EVIDENCE_VERSION } from "../connectors/abstract-index";
 import { editionProceedingsProvider } from "../connectors/venue-scope";
 
 export type CoverageStatus =
-  | "pending"
-  | "complete"
-  | "partial"
-  | "failed"
-  | "unavailable";
+  "pending" | "complete" | "partial" | "failed" | "unavailable";
 
 type CoverageFields = {
   status: CoverageStatus;
@@ -30,8 +27,7 @@ type CoverageFields = {
 
 export type VenueYearCoverageRow = typeof venueYearCoverage.$inferSelect;
 export type VenueCoverageEvidence =
-  | typeof venueCoverage.$inferSelect
-  | typeof venueCoverageLegacy.$inferSelect;
+  typeof venueCoverage.$inferSelect | typeof venueCoverageLegacy.$inferSelect;
 
 /** Parse the comma/range encoded years ledger (for example "2015-2026,2025"). */
 export function parseYearsCovered(value: string) {
@@ -62,15 +58,9 @@ export function formatYearsCovered(years: number[]) {
   const parts: string[] = [];
   for (let index = 0; index < sorted.length; ) {
     let end = index;
-    while (
-      end + 1 < sorted.length &&
-      sorted[end + 1] === sorted[end]! + 1
-    )
-      end++;
+    while (end + 1 < sorted.length && sorted[end + 1] === sorted[end]! + 1) end++;
     parts.push(
-      index === end
-        ? String(sorted[index])
-        : `${sorted[index]}-${sorted[end]}`,
+      index === end ? String(sorted[index]) : `${sorted[index]}-${sorted[end]}`,
     );
     index = end + 1;
   }
@@ -91,27 +81,22 @@ function auditCoverageFields(abbr: string, row: CoverageFields): CoverageFields 
       yearsCovered: "",
       lastError: "历史扫描为零，覆盖情况未知，请重新补档",
     };
-  if (row.status === "complete" && row.lastError)
-    return { ...row, status: "partial" };
+  if (row.status === "complete" && row.lastError) return { ...row, status: "partial" };
   if (row.status === "complete") {
     const requiredProviders: Readonly<Record<string, readonly string[]>> = {
-      // EDM uses the official archive when available and the exact IEDMS
+      // ARCH uses the official archive when available and the exact Archive
       // OpenAlex source index for editions whose official page is missing/403.
-      EDM: ["edm", "openalex"],
+      [adapters.archiveKey]: ["archive", "openalex"],
       ACL: ["acl_anthology_scoped"],
       EMNLP: ["acl_anthology_scoped"],
       TACL: ["acl_anthology_scoped"],
-      IJAIED: ["crossref_openalex"],
-      CHB: ["crossref_openalex"],
-      TASLP: ["crossref_openalex"],
+      ...Object.fromEntries(
+        adapters.compare.map((key) => [key, ["crossref_openalex"]]),
+      ),
     };
     const includes2026 = includesYear(row.yearsCovered, 2026);
-    const editionProvider = includes2026
-      ? editionProceedingsProvider(abbr)
-      : undefined;
-    const allowed = editionProvider
-      ? [editionProvider]
-      : requiredProviders[abbr];
+    const editionProvider = includes2026 ? editionProceedingsProvider(abbr) : undefined;
+    const allowed = editionProvider ? [editionProvider] : requiredProviders[abbr];
     const usedProviders = (row.providerUsed ?? "")
       .split(" + ")
       .map((value) => value.trim())
@@ -132,18 +117,15 @@ function auditCoverageFields(abbr: string, row: CoverageFields): CoverageFields 
   return row;
 }
 
-export function auditCoverage(
-  abbr: string,
-  row: VenueCoverageEvidence | null,
-) {
+export function auditCoverage(abbr: string, row: VenueCoverageEvidence | null) {
   if (!row) return row;
   const audited = auditCoverageFields(abbr, row);
-  if (abbr === "EDM" && audited.status === "complete")
+  if (abbr && abbr === adapters.archiveKey && audited.status === "complete")
     return {
       ...row,
       ...audited,
       status: "partial" as const,
-      lastError: "旧 EDM 覆盖尚未按缺摘要补全规则复核，请重新补档",
+      lastError: "旧版档案覆盖尚未按缺摘要补全规则复核，请重新补档",
     };
   return { ...row, ...audited };
 }
@@ -151,15 +133,15 @@ export function auditCoverage(
 export function auditYearCoverage(abbr: string, row: VenueYearCoverageRow) {
   const audited = auditCoverageFields(abbr, row);
   if (
-    abbr === "EDM" &&
+    abbr === adapters.archiveKey &&
     audited.status === "complete" &&
-    (row.evidenceVersion ?? 0) < EDM_ABSTRACT_EVIDENCE_VERSION
+    (row.evidenceVersion ?? 0) < ARCH_ABSTRACT_EVIDENCE_VERSION
   )
     return {
       ...row,
       ...audited,
       status: "partial" as const,
-      lastError: "旧 EDM 覆盖尚未按缺摘要补全规则复核，请重新补档",
+      lastError: "旧版档案覆盖尚未按缺摘要补全规则复核，请重新补档",
     };
   return { ...row, ...audited };
 }
@@ -181,9 +163,7 @@ export function legacyYearEvidence(
     year,
     status: audited.status,
     yearsCovered:
-      audited.status === "failed" && !audited.yearsCovered
-        ? ""
-        : String(year),
+      audited.status === "failed" && !audited.yearsCovered ? "" : String(year),
     totalScanned: audited.totalScanned,
     matchedCount: audited.matchedCount,
     providerUsed: audited.providerUsed,
@@ -230,10 +210,7 @@ function legacyGap(
   const addNote = (status: CoverageStatus, note: string): CoverageFields => ({
     ...base,
     status,
-    lastError: [note, base.lastError]
-      .filter(Boolean)
-      .join(" · ")
-      .slice(0, 500),
+    lastError: [note, base.lastError].filter(Boolean).join(" · ").slice(0, 500),
   });
   if (!years.length) {
     if (audited.status !== "partial" && audited.status !== "failed") return base;
@@ -248,7 +225,9 @@ function legacyGap(
   const detail = legacy.lastError ? `：${legacy.lastError}` : "";
   const note = `旧跨年台账（${legacy.yearsCovered}，${audited.status}${detail}）尚未逐年复核：${formatYearsCovered(missing)}`;
   const status: CoverageStatus =
-    base.status === "partial" || base.status === "complete" || base.status === "unavailable"
+    base.status === "partial" ||
+    base.status === "complete" ||
+    base.status === "unavailable"
       ? "partial"
       : base.status === "failed"
         ? "partial"
@@ -295,8 +274,7 @@ export function aggregateYearCoverage(
   else status = "partial";
 
   const years = audited.flatMap(({ row, audited: current }) => {
-    if (current.status === "failed" || current.status === "unavailable")
-      return [];
+    if (current.status === "failed" || current.status === "unavailable") return [];
     const parsed = parseYearsCovered(current.yearsCovered);
     if (parsed.length) return parsed;
     return current.status === "complete" ? [row.year] : [];
@@ -401,9 +379,7 @@ export function venueReport(repo: Repository) {
     });
   const enabled = items.filter((i) => i.enabled);
   const coveredVenues = enabled.filter((i) => i.status === "complete").length;
-  const unavailableVenues = enabled.filter(
-    (i) => i.status === "unavailable",
-  ).length;
+  const unavailableVenues = enabled.filter((i) => i.status === "unavailable").length;
   return venueCoverageResponse.parse({
     items,
     summary: {

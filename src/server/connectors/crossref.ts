@@ -1,34 +1,16 @@
+import { sources as adapters } from "../connectors/source-capabilities";
 import { cleanAcademicTitle, cleanAcademicAbstract } from "@/shared/abstract-structure";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import type { Venue } from "@/shared";
 import { isFrontMatter } from "../ai/scorer";
-import {
-  abortable,
-  normalizedPaperCandidate,
-  type CandidatePaper,
-} from "./types";
+import { abortable, normalizedPaperCandidate, type CandidatePaper } from "./types";
 import { computeUniqueKey, normalizeDoi } from "./dedupe";
 
 export const PACMHCI_ISSN = "2573-0142";
 
-// Crossref /journals/{issn}. JEDM's registered ISSN has no Crossref feed yet.
 // TASLP moved to ISSN 2998-4173 from 2025; keep the legacy print/online ISSNs.
-export const journalIssns: Readonly<
-  Record<string, string | readonly string[]>
-> = {
-  "C&E": "0360-1315",
-  BJET: "0007-1013",
-  TLT: "1939-1382",
-  IJAIED: ["1560-4292", "1560-4306"],
-  "C&E: AI": "2666-920X",
-  JLA: "1929-7750",
-  JEDM: "2157-2100",
-  JCAL: "0266-4909",
-  "L&I": "0959-4752",
-  "ETR&D": "1042-1629",
-  EAIT: "1360-2357",
-  ILE: "1049-4820",
+export const journalIssns: Readonly<Record<string, string | readonly string[]>> = {
   CHB: ["0747-5632", "1873-7692"],
   TPAMI: "0162-8828",
   AIJ: "0004-3702",
@@ -65,7 +47,7 @@ export const journalIssns: Readonly<
 };
 
 export function journalIssnsFor(abbr: string): string[] {
-  const value = journalIssns[abbr];
+  const value = journalIssns[abbr] ?? adapters.issns[abbr];
   if (!value) return [];
   return typeof value === "string" ? [value] : [...value];
 }
@@ -101,9 +83,7 @@ export function isBannedHostOrVenue(
   try {
     const host = new URL(url).hostname.toLowerCase();
     if (
-      BANNED_HOSTNAMES.some(
-        (banned) => host === banned || host.endsWith("." + banned),
-      )
+      BANNED_HOSTNAMES.some((banned) => host === banned || host.endsWith("." + banned))
     ) {
       return true;
     }
@@ -133,7 +113,10 @@ export function crossrefRequest(
   onResize?: (rows: number) => void,
 ): Promise<unknown> {
   const url = new URL("https://api.crossref.org/" + path);
-  url.search = new URLSearchParams({ ...params, ...(mailto ? { mailto } : {}) }).toString();
+  url.search = new URLSearchParams({
+    ...params,
+    ...(mailto ? { mailto } : {}),
+  }).toString();
   const index = slot++ % slots.length;
   const run = slots[index]!.then(async () => {
     signal.throwIfAborted();
@@ -144,8 +127,7 @@ export function crossrefRequest(
       if (!fast) {
         const start = Math.max(Date.now(), nextStart);
         nextStart = start + spacing;
-        if (start > Date.now())
-          await sleep(start - Date.now(), undefined, { signal });
+        if (start > Date.now()) await sleep(start - Date.now(), undefined, { signal });
       }
       const deadline = AbortSignal.any([
         signal,
@@ -169,11 +151,7 @@ export function crossrefRequest(
         });
       } catch (error) {
         signal.throwIfAborted();
-        if (
-          !retryable ||
-          attempt >= backoff.length ||
-          error instanceof SyntaxError
-        )
+        if (!retryable || attempt >= backoff.length || error instanceof SyntaxError)
           throw error;
         const timeout =
           deadline.aborted ||
@@ -194,9 +172,7 @@ export function crossrefRequest(
   return abortable(signal, () => run);
 }
 
-const parts = z
-  .object({ "date-parts": z.array(z.array(z.number())) })
-  .nullish();
+const parts = z.object({ "date-parts": z.array(z.array(z.number())) }).nullish();
 const work = z.object({
   DOI: z.string(),
   URL: z.string().optional(),
@@ -220,9 +196,7 @@ const work = z.object({
         name: z.string().optional(),
         sequence: z.string().optional(),
         ORCID: z.string().optional(),
-        affiliation: z
-          .array(z.object({ name: z.string().optional() }))
-          .optional(),
+        affiliation: z.array(z.object({ name: z.string().optional() })).optional(),
         corresponding: z.boolean().optional(),
         "is-corresponding": z.boolean().optional(),
       }),
@@ -243,11 +217,7 @@ function publication(item: Work, range?: Options) {
     const [y, m, d] = field?.["date-parts"][0] ?? [];
     if (!y || y < 1000 || y > 9999) continue;
     year ??= y;
-    const day = [
-      y,
-      String(m).padStart(2, "0"),
-      String(d).padStart(2, "0"),
-    ].join("-");
+    const day = [y, String(m).padStart(2, "0"), String(d).padStart(2, "0")].join("-");
     if (z.iso.date().safeParse(day).success) {
       hasFullDate = true;
       if (range && (day < range.fromDate || day > range.untilDate)) continue;
@@ -264,14 +234,10 @@ export function parseCrossrefWork(raw: unknown): CandidatePaper | undefined {
   return candidateFromWork(item);
 }
 
-function candidateFromWork(
-  item: Work,
-  range?: Options,
-): CandidatePaper | undefined {
+function candidateFromWork(item: Work, range?: Options): CandidatePaper | undefined {
   const title = plain(item.title[0] ?? "");
   const doi = normalizeDoi(item.DOI);
-  if (!title || isFrontMatter(title) || !doi || !/^10\.\d{4,9}\/.+/.test(doi))
-    return;
+  if (!title || isFrontMatter(title) || !doi || !/^10\.\d{4,9}\/.+/.test(doi)) return;
   const externalUrl = "https://doi.org/" + doi;
   const containers = item["container-title"].map(plain);
   if (
@@ -308,8 +274,9 @@ function candidateFromWork(
 }
 
 export function venueIssns(v: VenueMeta) {
-  const explicit=v.connectorConfig?.issn;
-  if(typeof explicit==="string"&&/^\d{4}-\d{3}[\dX]$/.test(explicit))return [explicit];
+  const explicit = v.connectorConfig?.issn;
+  if (typeof explicit === "string" && /^\d{4}-\d{3}[\dX]$/.test(explicit))
+    return [explicit];
   return v.connectorConfig?.byTitle ? [] : journalIssnsFor(v.abbr);
 }
 
@@ -325,7 +292,8 @@ type Options = {
   offset?: number;
   maxPages?: number;
   onResize?: (rows: number) => void;
-  onPage?: (scanned: number, total?: number) => void;
+  cursor?: string;
+  onPage?: (scanned: number, total?: number, cursor?: string) => void;
 
   sort?: "relevance" | "published" | "is-referenced-by-count";
   prefix?: string;
@@ -342,6 +310,7 @@ function normalize(name: string) {
     .trim();
 }
 const aliases: Record<string, string[]> = {
+  ...Object.fromEntries(Object.entries(adapters.aliases).map(([k, v]) => [k, [v]])),
   IUI: [
     "International Conference on Intelligent User Interfaces",
     "ACM International Conference on Intelligent User Interfaces",
@@ -354,16 +323,7 @@ const aliases: Record<string, string[]> = {
     "IEEE Conference on Computer Vision and Pattern Recognition",
   ],
   ICDE: ["IEEE International Conference on Data Engineering"],
-  ICALT: [
-    "IEEE International Conference on Advanced Learning Technologies",
-    "International Conference on Advanced Learning Technologies",
-  ],
-  AIED: [
-    "International Conference on Artificial Intelligence in Education",
-    "Artificial Intelligence in Education",
-  ],
   AAAI: ["AAAI Conference on Artificial Intelligence", "AAAI"],
-  "L@S": ["ACM Conference on Learning at Scale", "Learning at Scale"],
   "ACM MM": ["ACM International Conference on Multimedia", "ACM Multimedia"],
   CSCW: [
     "Proceedings of the ACM on Human-Computer Interaction",
@@ -380,17 +340,7 @@ const aliases: Record<string, string[]> = {
     "ACM International Conference on Web Search and Data Mining",
     "International Conference on Web Search and Data Mining",
   ],
-  SIGIR: [
-    "ACM SIGIR Conference on Research and Development in Information Retrieval",
-  ],
-  ITS: [
-    "International Conference on Intelligent Tutoring Systems",
-    "Intelligent Tutoring Systems",
-  ],
-  EDM: [
-    "International Conference on Educational Data Mining",
-    "Educational Data Mining",
-  ],
+  SIGIR: ["ACM SIGIR Conference on Research and Development in Information Retrieval"],
   AAMAS: [
     "International Conference on Autonomous Agents and Multiagent Systems",
     "International Joint Conference on Autonomous Agents and Multiagent Systems",
@@ -435,7 +385,6 @@ const aliases: Record<string, string[]> = {
     "ACM SIGKDD International Conference on Knowledge Discovery and Data Mining",
     "SIGKDD",
   ],
-  LAK: ["Learning Analytics and Knowledge", "International Conference on Learning Analytics and Knowledge","International Learning Analytics and Knowledge Conference"],
   CHI: ["CHI Conference on Human Factors in Computing Systems"],
   WWW: [
     "ACM Web Conference",
@@ -451,7 +400,10 @@ type PublisherQueryConfig = {
 };
 
 const publisherQueries: Readonly<Record<string, PublisherQueryConfig>> = {
-  KDD: { prefix: "10.1145", queries: ["SIGKDD", "Knowledge Discovery and Data Mining"] },
+  KDD: {
+    prefix: "10.1145",
+    queries: ["SIGKDD", "Knowledge Discovery and Data Mining"],
+  },
   RecSys: { prefix: "10.1145", queries: ["RecSys", "Recommender Systems"] },
   CSCW: {
     prefix: "10.1145",
@@ -478,7 +430,10 @@ const publisherQueries: Readonly<Record<string, PublisherQueryConfig>> = {
     prefix: "10.1145",
     queries: ["SIGIR", "Research and Development in Information Retrieval"],
   },
-  CIKM: { prefix: "10.1145", queries: ["CIKM", "Information and Knowledge Management"] },
+  CIKM: {
+    prefix: "10.1145",
+    queries: ["CIKM", "Information and Knowledge Management"],
+  },
   WSDM: { prefix: "10.1145", queries: ["Web Search and Data Mining"] },
   WWW: {
     prefix: "10.1145",
@@ -488,16 +443,9 @@ const publisherQueries: Readonly<Record<string, PublisherQueryConfig>> = {
     prefix: "10.1145",
     queries: ["ACM Multimedia", "International Conference on Multimedia"],
   },
-  "L@S": { prefix: "10.1145", queries: ["Learning at Scale", "Learning @ Scale"] },
-  LAK: { prefix: "10.1145", queries: ["Learning Analytics and Knowledge"] },
-  AIED: { prefix: "10.1007", queries: ["Artificial Intelligence in Education"] },
-  ITS: { prefix: "10.1007", queries: ["Intelligent Tutoring Systems"] },
   "ECML-PKDD": {
     prefix: "10.1007",
-    queries: [
-      "Machine Learning and Knowledge Discovery in Databases",
-      "ECML PKDD",
-    ],
+    queries: ["Machine Learning and Knowledge Discovery in Databases", "ECML PKDD"],
   },
   ICDM: {
     prefix: "10.1109",
@@ -508,10 +456,7 @@ const publisherQueries: Readonly<Record<string, PublisherQueryConfig>> = {
   },
   EMNLP: {
     prefix: "10.18653",
-    queries: [
-      "Empirical Methods in Natural Language Processing",
-      "EMNLP",
-    ],
+    queries: ["Empirical Methods in Natural Language Processing", "EMNLP"],
   },
   ACL: {
     prefix: "10.18653",
@@ -521,7 +466,6 @@ const publisherQueries: Readonly<Record<string, PublisherQueryConfig>> = {
     prefix: "10.1109",
     queries: ["International Conference on Data Engineering", "Data Engineering"],
   },
-  ICALT: { prefix: "10.1109", queries: ["Advanced Learning Technologies"] },
   CVPR: {
     prefix: "10.1109",
     queries: ["Computer Vision and Pattern Recognition"],
@@ -538,9 +482,11 @@ function conferenceVariants(
   venue: VenueMeta,
   preferPrefix = false,
 ): ConferenceVariant[] {
-  const primary = aliases[venue.abbr]?.[0] ?? venue.fullName;
+  const primary = adapters.prefixes[venue.abbr]
+    ? venue.fullName
+    : (aliases[venue.abbr]?.[0] ?? venue.fullName);
   const baseVariant: ConferenceVariant = { query: primary };
-  const config = publisherQueries[venue.abbr];
+  const config = publisherQueries[venue.abbr] ?? adapters.prefixes[venue.abbr];
   if (!config) return [baseVariant];
   const prefixVariants: ConferenceVariant[] = [];
   const seen = new Set<string>();
@@ -572,7 +518,7 @@ function matchesConference(container: string, venue: VenueMeta) {
     return false;
   const core = name
     .replace(/^proceedings of (?:the )?/, "")
-    .replace(/^lak\d+ /, "")
+    .replace(/^langx\d+ /, "")
     .replace(
       /\b(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety) )?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|hundredth)\b */g,
       "",
@@ -581,11 +527,9 @@ function matchesConference(container: string, venue: VenueMeta) {
     .replace(/^(acm|ieee) \d+(?:th|nd|st|rd) /, "$1 ")
     .replace(/ (?:v |vol |volume )?\d+$/, "")
     .trim();
-  const names = [
-    venue.fullName,
-    venue.abbr,
-    ...(aliases[venue.abbr] ?? []),
-  ].map(normalize);
+  const names = [venue.fullName, venue.abbr, ...(aliases[venue.abbr] ?? [])].map(
+    normalize,
+  );
   return names.some((n) => {
     if (!n) return false;
     if (
@@ -602,16 +546,12 @@ function matchesConference(container: string, venue: VenueMeta) {
 }
 
 function conferenceHit(item: Work, venue: VenueMeta) {
-  if (venue.abbr === "EDM") {
-    return item["container-title"].some(
-      (container) =>
-        item.type === "proceedings-article" &&
-        /\beducational data mining\b/.test(normalize(container)) &&
-        matchesConference(container, venue),
-    );
-  }
   if (venue.abbr === "CSCW") {
-    if (item["container-title"].some(name => /\b(?:companion|adjunct|workshops?)\b/.test(normalize(name))))
+    if (
+      item["container-title"].some((name) =>
+        /\b(?:companion|adjunct|workshops?)\b/.test(normalize(name)),
+      )
+    )
       return false;
     const pacmhci =
       item.ISSN.includes(PACMHCI_ISSN) ||
@@ -624,7 +564,8 @@ function conferenceHit(item: Work, venue: VenueMeta) {
     if (pacmhci) {
       if (item.type && item.type !== "journal-article") return false;
       const issue = item.issue?.trim();
-      if (item.title.some(title => /^PACMHCI\b.*\beditorial\b/i.test(plain(title)))) return false;
+      if (item.title.some((title) => /^PACMHCI\b.*\beditorial\b/i.test(plain(title))))
+        return false;
       // The CSCW proceedings index corroborates these issue numbers.
       // https://hcirxiv.org/venues/cscw/
       // DBLP additionally lists 10(5), whose Crossref DOI set matches MobileHCI.
@@ -654,8 +595,7 @@ function conferenceHit(item: Work, venue: VenueMeta) {
     return (
       (venue.abbr === "AAAI" &&
         name.includes("aaai conference on artificial intelligence")) ||
-      (venue.abbr === "CSCW" &&
-        name.includes("acm on human computer interaction"))
+      (venue.abbr === "CSCW" && name.includes("acm on human computer interaction"))
     );
   });
 }
@@ -690,12 +630,21 @@ async function search(
   const params: Record<string, string> = {
     filter,
     rows: String(rows),
-    ...(options.offset ? { offset: String(options.offset) } : {}),
+    ...(options.cursor
+      ? { cursor: options.cursor }
+      : options.offset
+        ? { offset: String(options.offset) }
+        : {}),
     select: fields,
     sort: options.sort ?? (query ? "relevance" : "published"),
   };
-  if (!conference && !issns?.length && venues.length===1 && venues[0]?.connectorConfig?.byTitle)
-    params["query.container-title"]=venues[0].fullName;
+  if (
+    !conference &&
+    !issns?.length &&
+    venues.length === 1 &&
+    venues[0]?.connectorConfig?.byTitle
+  )
+    params["query.container-title"] = venues[0].fullName;
   if (!conference && query) {
     params["query.title"] = query;
   }
@@ -712,13 +661,18 @@ async function search(
     }
   }
   const msg = await crossrefRequest(path, params, signal, options.onResize);
-  const { items, "total-results": total } = z
+  const {
+    items,
+    "total-results": total,
+    "next-cursor": cursor,
+  } = z
     .object({
       items: z.array(z.unknown()),
       "total-results": z.number().optional(),
+      "next-cursor": z.string().max(16384).optional(),
     })
     .parse(msg);
-  options.onPage?.(items.length, total);
+  options.onPage?.(items.length, total, cursor);
   const results: CandidatePaper[] = [];
   for (const raw of items) {
     const item = work.safeParse(raw).data;
@@ -737,10 +691,7 @@ async function search(
     const row = candidateFromWork(item, options);
     if (!row?.year) continue;
     const date = row.publishedAt ?? String(row.year);
-    if (
-      date < fromDate.slice(0, date.length) ||
-      date > untilDate.slice(0, date.length)
-    )
+    if (date < fromDate.slice(0, date.length) || date > untilDate.slice(0, date.length))
       continue;
     results.push({
       ...row,
@@ -756,11 +707,7 @@ export function fetchCrossrefJournalWorks(
   meta: VenueMeta,
   options: Options,
 ) {
-  return search(
-    "journals/" + encodeURIComponent(issn) + "/works",
-    [meta],
-    options,
-  );
+  return search("journals/" + encodeURIComponent(issn) + "/works", [meta], options);
 }
 export function fetchCrossrefConferenceWorks(
   venueName: string,
@@ -822,7 +769,8 @@ export function fetchCrossrefConferences(
 export async function fetchCrossrefVenueSweep(venue: Venue, options: Options) {
   const journal = venue.kind === "journal";
   const issns = venueIssns(venue);
-  if (journal && !issns.length && !venue.connectorConfig?.byTitle) throw new Error("Crossref 缺少期刊 ISSN");
+  if (journal && !issns.length && !venue.connectorConfig?.byTitle)
+    throw new Error("Crossref 缺少期刊 ISSN");
   let rows = options.rows ?? 100;
   const candidates: CandidatePaper[] = [];
   let scanned = 0;
@@ -833,15 +781,13 @@ export async function fetchCrossrefVenueSweep(venue: Venue, options: Options) {
   const variants: ConferenceVariant[] = journal
     ? [{ query: "" }]
     : conferenceVariants(venue, Boolean(options.preferPrefix));
-  const singleYear =
-    options.fromDate.slice(0, 4) === options.untilDate.slice(0, 4);
+  const singleYear = options.fromDate.slice(0, 4) === options.untilDate.slice(0, 4);
   for (const variant of variants) {
     let offset = 0;
     let expected: number | undefined;
     let zeroMatchPages = 0;
     const pacmhci = venue.abbr === "CSCW" && !variant.prefix;
-    const maxPages =
-      options.maxPages ?? (journal || pacmhci || singleYear ? 100 : 20);
+    const maxPages = options.maxPages ?? (journal || pacmhci || singleYear ? 100 : 20);
     for (let index = 0; index < maxPages; index++) {
       let count = 0;
       const page: Options = {
@@ -900,11 +846,16 @@ export async function fetchCrossrefVenueSweep(venue: Venue, options: Options) {
     totalReported = expected;
     if (
       candidates.length ||
-      (interruption instanceof Error &&
-        /HTTP (401|403|429)/.test(interruption.message))
+      (interruption instanceof Error && /HTTP (401|403|429)/.test(interruption.message))
     )
       break;
   }
   if (interruption && !scanned) throw interruption;
-  return { candidates, scanned, totalReported, partial: !!interruption, error: interruption };
+  return {
+    candidates,
+    scanned,
+    totalReported,
+    partial: !!interruption,
+    error: interruption,
+  };
 }

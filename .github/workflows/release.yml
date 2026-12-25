@@ -112,3 +112,43 @@ jobs:
             desktop/src-tauri/target/release/bundle/dmg/*.txt
           if-no-files-found: error
           retention-days: 14
+
+  update-assets:
+    needs: [windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+      - name: Assemble community updater assets without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name openFOLIO-macOS-arm64 --dir images/mac
+          gh run download "$GITHUB_RUN_ID" --name openFOLIO-Windows-x64 --dir images/win
+          version=$(node -p "require('./desktop/package.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "v$version" = "$GITHUB_REF_NAME"; fi
+          shopt -s globstar nullglob
+          mac=(images/mac/**/*.dmg)
+          win=(images/win/**/*.exe)
+          test "${#mac[@]}" = 1
+          test "${#win[@]}" = 1
+          mkdir updates
+          cp "${mac[0]}" "updates/openFOLIO-$version-darwin-aarch64.dmg"
+          cp "${win[0]}" "updates/openFOLIO-$version-windows-x86_64-setup.exe"
+          node desktop/scripts/assemble-release.mjs updates "$version"
+          (cd updates && sha256sum --check SHA256SUMS.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: openFOLIO-community-update
+          path: updates/
+          if-no-files-found: error
+          retention-days: 14

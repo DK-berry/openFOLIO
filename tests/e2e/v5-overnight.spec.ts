@@ -45,8 +45,8 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
   try {
     const venueCreate = await request.post("/api/venues", {
       data: {
-        abbr: "V5-AIED",
-        fullName: "Artificial Intelligence in Education (V5 E2E)",
+        abbr: "V5-CLIM",
+        fullName: "AI for Climate Simulation (V5 E2E)",
         kind: "conference",
         rankSystem: "other",
         rankValue: "领域顶会",
@@ -80,7 +80,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
         name: "人机协作任务编排",
         slug: `v5-dir-b-${Date.now()}`,
         color: "#15803d",
-        keywords: ["classroom orchestration", "teacher-in-the-loop"],
+        keywords: ["field study orchestration", "teacher-in-the-loop"],
         exclude: [],
         rubricPrompt: "核心关注：人机协作与专家在环任务编排。",
       },
@@ -101,7 +101,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
         abstract: structuredAbstract,
         publishedAt: "2026-05-12",
         venueId: firstVenue.id,
-        venueFullName: "Artificial Intelligence in Education",
+        venueFullName: "AI for Climate Simulation",
         venueTier: "领域顶会",
         aiScore: 95,
         aiTldr:
@@ -157,7 +157,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
         title:
           "Multimodal Classroom Orchestration with Teacher-in-the-Loop Agents",
         authors: ["S. Patel"],
-        abstract: "Study of classroom orchestration agents.",
+        abstract: "Study of field study orchestration agents.",
         publishedAt: "2025-11-02",
         doi: null,
         arxivId: null,
@@ -256,7 +256,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
     let newsPrefsState = {
       topCategories: [
         {
-          category: "AI 与教育",
+          category: "跨学科研究",
           weight: 4.5,
           clicks: 4,
           likes: 2,
@@ -271,7 +271,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
         },
       ],
       topKeywords: [
-        { keyword: "AIED", weight: 3.4 },
+        { keyword: "CLIM", weight: 3.4 },
         { keyword: "质量评估", weight: 2.6 },
         { keyword: "推理模型", weight: 1.9 },
       ],
@@ -379,17 +379,17 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
                 userAction: null,
                 personalizedReason: null,
                 headlineZh:
-                  "昨日归档：AIED 2026 公布最佳论文提名与实证复现倡议",
+                  "昨日归档：CLIM 2026 公布最佳论文提名与实证复现倡议",
                 summaryZh:
                   "组委会强调长期性能评估与开源评测脚本的重要性。",
-                sourceName: "AIED Newsletter",
+                sourceName: "CLIM Newsletter",
                 sourceUrl: "https://example.org/news-yday-1",
                 publishedAt: YESTERDAY,
                 rank: 1,
                 createdAt: NOW,
               },
             ],
-            sourcesChecked: ["AIED Newsletter"],
+            sourcesChecked: ["CLIM Newsletter"],
             failedSources: [],
             generatedAt: NOW,
           }),
@@ -405,7 +405,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
             {
               id: "news-today-1",
               day: TODAY,
-              category: "AI 与教育",
+              category: "跨学科研究",
               firstSeenAt: NOW,
               batchSlot: "12:00",
               isNew: true,
@@ -746,8 +746,8 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
     await page.locator('[data-news-prefs-btn="true"]').click();
     const prefsPopover = page.locator('[data-news-prefs-popover="true"]');
     await expect(prefsPopover).toBeVisible();
-    await expect(prefsPopover).toContainText("AI 与教育");
-    await expect(prefsPopover).toContainText("AIED");
+    await expect(prefsPopover).toContainText("跨学科研究");
+    await expect(prefsPopover).toContainText("CLIM");
     await page.screenshot({
       path: testInfo.outputPath("v5-03-pulse-newsroom.png"),
       animations: "disabled",
@@ -756,7 +756,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
 
     await page.locator(`[data-archive-day="${YESTERDAY}"]`).click();
     await expect(page.locator('[data-news-list="true"]')).toContainText(
-      "昨日归档：AIED 2026",
+      "昨日归档：CLIM 2026",
     );
     await assertZeroKbdAndNoOverflow(page, "pulse-1440");
 

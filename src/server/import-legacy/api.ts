@@ -1,0 +1,117 @@
+import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { activate, inspect, rollback, stage } from "./index";
+import { control, acquire } from "../desktop/control";
+import { body, endpoint, InvalidInput } from "../v7-http";
+type Job = {
+  state: string;
+  controller: AbortController;
+  report?: Awaited<ReturnType<typeof stage>>;
+};
+const rootGlobal = globalThis as typeof globalThis & {
+  legacyImports?: {
+    handles: Map<string, { path: string; until: number }>;
+    jobs: Map<string, Job>;
+  };
+};
+const runtime = (rootGlobal.legacyImports ??= { handles: new Map(), jobs: new Map() });
+export function importRequest(op: string, request: Request) {
+  return endpoint(async (repo) => {
+    const native = control(),
+      root = process.env.OPENFOLIO_LIBRARY_ROOT;
+    if (!root) throw new InvalidInput("未选择桌面文库");
+    if (op === "resume") {
+      const { runId } = await body(
+        request,
+        z.strictObject({ runId: z.uuid(), confirm: z.literal(true) }),
+      );
+      const release = acquire("library");
+      try {
+        if (
+          !repo.client
+            .prepare(`UPDATE workspace_state SET jobs_paused=0 WHERE id=1
+     AND origin='import' AND jobs_paused=1
+     AND ?=(SELECT id FROM import_runs ORDER BY rowid DESC LIMIT 1)`)
+            .run(runId).changes
+        )
+          throw new InvalidInput("不是当前暂停的导入文库", undefined, 409);
+        // Copied jobs retain their individual holds. Never replay their effects implicitly.
+        return { ok: true, restartRequired: true };
+      } finally {
+        release();
+      }
+    }
+    if (op === "status" && !new URL(request.url).searchParams.has("jobId")) {
+      const row = repo.client
+        .prepare("SELECT origin,jobs_paused AS paused FROM workspace_state")
+        .get() as { origin: string; paused: number } | undefined;
+      const runId =
+        repo.client
+          .prepare("SELECT id FROM import_runs ORDER BY rowid DESC LIMIT 1")
+          .pluck()
+          .get() ?? null;
+      const pendingReview = repo.client
+        .prepare("SELECT COUNT(*) FROM import_job_holds WHERE reviewed_at IS NULL")
+        .pluck()
+        .get();
+      return {
+        origin: row?.origin ?? "existing",
+        jobsPaused: Boolean(row?.paused),
+        runId,
+        pendingReview,
+      };
+    }
+    if (op === "inspect") {
+      const { path } = z
+        .object({ path: z.string().min(1) })
+        .parse(await native("choose_library"));
+      const report = inspect(path),
+        sourceHandle = randomUUID();
+      runtime.handles.clear();
+      runtime.handles.set(sourceHandle, { path, until: Date.now() + 300000 });
+      return { sourceHandle, ...report };
+    }
+    if (op === "start") {
+      const { sourceHandle } = await body(
+        request,
+        z.strictObject({ sourceHandle: z.uuid() }),
+      );
+      const source = runtime.handles.get(sourceHandle);
+      if (!source || source.until < Date.now()) throw new InvalidInput("请选择来源");
+      const release = acquire("import");
+      runtime.handles.delete(sourceHandle);
+      const jobId = randomUUID(),
+        job: Job = { state: "copying", controller: new AbortController() };
+      runtime.jobs.set(jobId, job);
+      void stage(source.path, root, job.controller.signal)
+        .then((report) => {
+          job.report = report;
+          job.state = "ready";
+        })
+        .catch(() => {
+          job.state = job.controller.signal.aborted ? "cancelled" : "failed";
+        })
+        .finally(release);
+      return Response.json({ jobId }, { status: 202 });
+    }
+    if (op === "status" || op === "cancel") {
+      const jobId =
+        op === "status"
+          ? new URL(request.url).searchParams.get("jobId")
+          : (await body(request, z.strictObject({ jobId: z.uuid() }))).jobId;
+      const job = jobId && runtime.jobs.get(jobId);
+      if (!job) return;
+      if (op === "cancel") job.controller.abort();
+      return { jobId, status: job.state, ...job.report };
+    }
+    const { runId } = await body(request, z.strictObject({ runId: z.uuid() }));
+    const release = acquire("library");
+    try {
+      if ((repo.client.pragma("wal_checkpoint(FULL)") as { busy: number }[])[0].busy)
+        throw new InvalidInput("文库正在写入", undefined, 409);
+      return await (op === "activate" ? activate : rollback)(root, runId);
+    } finally {
+      release();
+    }
+  });
+}

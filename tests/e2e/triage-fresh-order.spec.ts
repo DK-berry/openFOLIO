@@ -21,7 +21,7 @@ test("Item 40: /triage surfaces newly ingested papers first, displays ingestion 
   try {
     const dir = repo.addDirection(
       directionInput.parse({
-        name: "Learning Analytics",
+        name: "Data Analytics",
         slug: `la-e2e-${Date.now()}`,
         keywords: ["data analysis"],
       }),
@@ -58,13 +58,13 @@ test("Item 40: /triage surfaces newly ingested papers first, displays ingestion 
         arrivalTag: null,
       },
       {
-        id: "e2e-today-arrival-jcal",
-        title: "Today Arrival Issue Paper From JCAL",
+        id: "e2e-today-arrival-jcm",
+        title: "Today Arrival Issue Paper From JCM",
         fetchedAt: todayIso,
         day: todayDay,
         publishedAt: "2026-12-15",
         score: 80,
-        arrivalTag: "新期 · JCAL 2026",
+        arrivalTag: "新期 · JCM 2026",
       },
     ];
 
@@ -132,11 +132,11 @@ test("Item 40: /triage surfaces newly ingested papers first, displays ingestion 
   const activeSlide = page.locator('[data-active-slide="true"]');
   await expect(
     activeSlide.getByRole("heading", {
-      name: "Today Arrival Issue Paper From JCAL",
+      name: "Today Arrival Issue Paper From JCM",
     }),
   ).toBeVisible();
   await expect(activeSlide.locator('[data-arrival-tag="true"]')).toHaveText(
-    "新期 · JCAL 2026",
+    "新期 · JCM 2026",
   );
   await expect(
     activeSlide.locator('[data-ingested-freshness="true"]'),
@@ -170,7 +170,7 @@ test("Item 40: /triage surfaces newly ingested papers first, displays ingestion 
   const page1Headings = await page
     .locator('[data-triage-queue="true"] strong')
     .allTextContents();
-  expect(page1Headings[0]).toBe("Today Arrival Issue Paper From JCAL");
+  expect(page1Headings[0]).toBe("Today Arrival Issue Paper From JCM");
   expect(page1Headings[1]).toBe(
     "Yesterday Ingested Paper With Older Publication Date",
   );

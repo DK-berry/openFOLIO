@@ -12,6 +12,27 @@ process.stdout.write = () => true;
 process.stderr.write = () => true;
 const send = (msg) => writeControl(`OF:${JSON.stringify(msg)}\n`);
 const pending = new Map();
+const requests = new Map();
+function native(op, args = {}, onProgress = (_data) => {}) {
+	return new Promise((resolve, reject) => {
+		const id = ++seq;
+		const timer = setTimeout(() => {
+			requests.delete(id);
+			reject(Error("native request timeout"));
+		}, 610000);
+		requests.set(id, ({ kind, payload }) => {
+			if (kind === "progress") {
+				onProgress(payload);
+				return;
+			}
+			clearTimeout(timer);
+			requests.delete(id);
+			if (kind === "result") resolve(payload);
+			else reject(Error("native operation failed"));
+		});
+		send({ ...args, v: 2, seq: id, op });
+	});
+}
 let seq = 0;
 function persist(id, value) {
 	return new Promise((resolve, reject) => {
@@ -39,7 +60,16 @@ control.once("line", (line) => {
 	)
 		process.exit(1);
 	control.on("line", (line) => {
-		const { seq, ok } = JSON.parse(line);
+		const frame = JSON.parse(line);
+		if (frame.v === 2) {
+			if (frame.kind === "resumed")
+				/** @type {import("node:events").EventEmitter} */ (process).emit(
+					"openfolio-resumed",
+				);
+			else requests.get(frame.seq)?.(frame);
+			return;
+		}
+		const { seq, ok } = frame;
 		pending.get(seq)?.(ok);
 		pending.delete(seq);
 	});
@@ -47,7 +77,7 @@ control.once("line", (line) => {
 	const origin = `http://${host}`;
 	const session = `of_${process.env.PORT}=${crypto.randomBytes(32).toString("hex")}`;
 	const connector = crypto.randomBytes(32).toString("hex");
-	globalThis.openfolio = { keys, persist, connector };
+	globalThis.openfolio = { keys, persist, connector, native };
 	const emit = http.Server.prototype.emit;
 	let launched = false;
 	http.Server.prototype.emit = function (event, req, res, ...rest) {
@@ -92,6 +122,13 @@ control.once("line", (line) => {
 				"/api/publishers/downloads",
 			].includes(req.url);
 		if (extension) {
+			const expected = req.url === "/api/connector/health" ? "GET" : "POST";
+			if (
+				(req.method === "OPTIONS"
+					? h["access-control-request-method"]
+					: req.method) !== expected
+			)
+				return reject();
 			if (req.method !== "OPTIONS" || !h["access-control-request-method"]) {
 				if (h["x-folio-connector"] !== connector) return reject();
 			}
@@ -110,6 +147,12 @@ control.once("line", (line) => {
 					delete h[name];
 		} else {
 			if (h.origin && h.origin !== origin) return reject();
+			if (
+				/^\/api\/desktop\/(?:import|update)\//.test(req.url) &&
+				req.method !== "GET" &&
+				h.origin !== origin
+			)
+				return reject();
 			const bearer = !launched && h.authorization === `Bearer ${token}`;
 			if (!launched && req.url === "/_launch" && req.method === "GET") {
 				res.writeHead(200, {

@@ -61,6 +61,18 @@ out.on("line", (line) => {
 	if (!line.startsWith("OF:")) return;
 	const msg = JSON.parse(line.slice(3));
 	if (msg.op === "listening") ready.resolve();
+	if (msg.op === "check_update") {
+		assert.equal(msg.v, 2);
+		assert(Number.isSafeInteger(msg.seq));
+		node.stdin.write(
+			`${JSON.stringify({
+				v: 2,
+				seq: msg.seq,
+				kind: "result",
+				payload: { current: "0.7.0", latest: "0.7.0", available: false },
+			})}\n`,
+		);
+	}
 	if (msg.op === "vault") {
 		writes++;
 		node.stdin.write(`${JSON.stringify({ seq: msg.seq, ok: true })}\n`);
@@ -124,6 +136,19 @@ try {
 		assert.equal((await fetch(base + route, { headers })).status, 401);
 	headers.authorization = "";
 	headers.cookie = cookie;
+	const checkUrl = `${base}/api/desktop/update/check`;
+	assert.equal(
+		(await fetch(checkUrl, { method: "POST", headers })).status,
+		401,
+	);
+	const checked = await fetch(checkUrl, {
+		method: "POST",
+		headers: { ...headers, origin: base },
+	});
+	assert.equal(checked.status, 200);
+	assert.equal((await checked.json()).available, false);
+	node.stdin.write(`${JSON.stringify({ v: 2, kind: "resumed" })}\n`);
+
 	const first = await fetch(`${base}/triage`, { headers });
 	const policy = first.headers.get("content-security-policy") || "";
 	const nonce = policy.match(/script-src 'self' 'nonce-([^']+)'/);
@@ -157,6 +182,10 @@ try {
 		"x-folio-connector": code.split(".")[1],
 	};
 	assert.equal(
+		(await fetch(checkUrl, { method: "POST", headers: extHeaders })).status,
+		401,
+	);
+	assert.equal(
 		(await fetch(`${base}/api/connector/health`, { headers: extHeaders }))
 			.status,
 		200,
@@ -174,6 +203,18 @@ try {
 		401,
 	);
 	const secret = randomBytes(28).toString("hex");
+	for (const path of [
+		"/api/desktop/update/check",
+		"/api/desktop/import/start",
+		"/api/publishers/downloads",
+		"/api/memory",
+		"/api/automations",
+	]) {
+		assert.equal(
+			(await fetch(base + path, { headers: extHeaders })).status,
+			401,
+		);
+	}
 	const saved = await api(
 		"/api/models",
 		{ providerUpdate: { id: "deepseek", apiKey: secret } },
@@ -233,7 +274,7 @@ try {
 	}
 	const started = Date.now();
 	const stream = await api("/api/desktop/recommend", {
-		topic: "人工智能教育 / AI in Education",
+		topic: "综合领域 / General discovery",
 	});
 	const events = (await stream.text())
 		.split("\n")
@@ -249,7 +290,7 @@ try {
 		total: done.total,
 	});
 	console.log(done.rows?.map((row) => [row.abbr, row.issn, row.evidence]));
-	assert(done.total >= 15 && done.total <= 25);
+	assert(done.total >= 12 && done.total <= 25);
 	assert.equal(done.checked, done.total);
 	assert.equal(events.filter((e) => e.item).length, done.total);
 	const unknown = {
@@ -270,11 +311,11 @@ try {
 	assert.equal(created.enabled, true);
 	const changed = await api(
 		`/api/venues/${created.id}`,
-		{ connectorConfig: { issn: "2666-920X" } },
+		{ connectorConfig: { issn: "0028-0836" } },
 		"PATCH",
 	);
-	assert.equal((await changed.json()).connectorConfig.issn, "2666-920X");
-	for (const name of ["IJAIED", "C&E: AI", "C&E", "AAAI"])
+	assert.equal((await changed.json()).connectorConfig.issn, "0028-0836");
+	for (const name of ["CSUR", "Lancet", "PRL", "Proc IEEE", "AER", "Ann Stat"])
 		assert(done.rows.some((v) => v.abbr === name && v.verified));
 } finally {
 	node.stdin.end();

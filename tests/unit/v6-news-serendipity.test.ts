@@ -711,7 +711,7 @@ it("saves the daily serendipity paper into the library idempotently", async () =
   expect(missing.status).toBe(404);
 });
 
-const originalStudy = "We found that human learning improved when retrieval practice was separated by longer intervals. In two randomized experiments with 150 participants, delayed testing revealed better recall despite lower confidence during practice.";
+const originalStudy = "We found that visual perception improved when visual recall was separated by longer intervals. In two randomized experiments with 150 participants, delayed testing revealed better recall despite lower confidence during practice.";
 const abstractIndex = { [originalStudy]: [0] };
 
 it("fetches live OpenAlex candidates, filters information retrieval, and falls back to the curated catalog", async () => {
@@ -819,7 +819,7 @@ it("fetches live OpenAlex candidates, filters information retrieval, and falls b
           },
           {
             display_name:
-              "Working Memory and Metacognitive Monitoring in Human Learning",
+              "Working Memory and Metacognitive Monitoring in Visual Perception",
             publication_year: 2025,
             publication_date: "2025-08-01",
             doi: "https://doi.org/10.1234/cognitive",
@@ -841,14 +841,14 @@ it("fetches live OpenAlex candidates, filters information retrieval, and falls b
   vi.spyOn(provider, "chatJson").mockResolvedValue({
     data: {picks:[{
       ...SERENDIPITY_FALLBACK_CATALOG[0], index:0,
-      evidence:"retrieval practice was separated by longer intervals",
+      evidence:"visual recall was separated by longer intervals",
       scores:{originality:90, transferability:90, adjacentDistance:80, rigor:85},
       reasons:{originality:"发现提取间隔效应。", transferability:"能设计延迟复测。", adjacentDistance:"源自人类记忆研究。", rigor:"进行了两项随机实验。"},
     }]}, tokens:0,
   });
   const live = await pickSerendipityCandidate(repo, TODAY);
   expect(live?.title).toBe(
-    "Working Memory and Metacognitive Monitoring in Human Learning",
+    "Working Memory and Metacognitive Monitoring in Visual Perception",
   );
   expect(live?.externalUrl).toBe("https://example.org/cognitive");
   const openAlexUrl = new URL(openAlexUrls[0]!);
@@ -870,7 +870,7 @@ it("fetches live OpenAlex candidates, filters information retrieval, and falls b
   );
 });
 
-it("filters pure computer-vision segmentation and hardware papers out of cognitive, education and HCI disciplines", () => {
+it("filters pure computer-vision segmentation and hardware papers out of cognitive, climate and HCI disciplines", () => {
   const deepLab = {
     display_name:
       "DeepLab: Semantic Image Segmentation with Deep Convolutional Nets",
@@ -888,8 +888,8 @@ it("filters pure computer-vision segmentation and hardware papers out of cogniti
     },
   };
   for (const discipline of [
-    "认知科学与人类学习",
-    "教育心理学与动机科学",
+    "认知科学与行为观测",
+    "气候心理学与动机科学",
     "人机交互与社会计算",
   ]) {
     expect(
@@ -898,7 +898,7 @@ it("filters pure computer-vision segmentation and hardware papers out of cogniti
   }
   const genuine = {
     display_name:
-      "Cognitive Load and Metacognitive Monitoring in Human Learning",
+      "Cognitive Load and Metacognitive Monitoring in Visual Perception",
     publication_year: 2022,
     doi: "https://doi.org/10.1234/memory",
     cited_by_count: 240,
@@ -911,15 +911,15 @@ it("filters pure computer-vision segmentation and hardware papers out of cogniti
   };
   const parsed = parseOpenAlexSerendipity(
     {results: [deepLab, genuine]},
-    "认知科学与人类学习",
+    "认知科学与行为观测",
   );
   expect(parsed).toHaveLength(1);
   expect(parsed[0]!.title).toBe(
-    "Cognitive Load and Metacognitive Monitoring in Human Learning",
+    "Cognitive Load and Metacognitive Monitoring in Visual Perception",
   );
   expect(
     matchesSerendipityDiscipline(
-      "认知科学与人类学习",
+      "认知科学与行为观测",
       "DeepLab: Semantic Image Segmentation with Deep Convolutional Nets",
     ),
   ).toBe(false);
@@ -1012,7 +1012,7 @@ it("sends a balanced <=24 candidate batch to the LLM and fills short or truncate
     "机器之心解析大模型推理成本账本",
     "新智元报道智能体编程工具实测翻车",
     "极客公园专访开源权重社区研究者",
-    "知乎热议高校课堂引入 AI 助教争议",
+    "知乎热议高校现场引入 AI 助教争议",
     "量子位观察芯片厂商下调推理定价",
     "机器之心梳理顶会最佳论文实验设计",
     "新智元追踪模型安全对齐新基准",

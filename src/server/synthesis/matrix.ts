@@ -434,11 +434,11 @@ function customCell(
   // Return the evidence sentence itself. Absence of a matching report
   // cannot establish a negative result (e.g. no delayed test).
   const marker = /样本量|被试|sample size/i.test(column)
-    ? /\bN\s*=\s*\d+|\d[\d,]*\s*(?:students?|participants?|learners?|subjects?|名|人)|样本量|被试/i
-    : /真实课堂|classroom/i.test(column)
-      ? /classroom|真实课堂|课堂实证/i
-      : /撤除|后测|post.?test/i.test(column)
-        ? /unassisted|unaided|post.?test|无辅助|撤除|后测/i
+    ? /\bN\s*=\s*\d+|\d[\d,]*\s*(?:participants?|observations?|subjects?|名|人)|样本量|被试/i
+    : /实地调查|field study/i.test(column)
+      ? /field study|实地调查|现场实证/i
+      : /撤除|复测|post.?test/i.test(column)
+        ? /unassisted|unaided|post.?test|无辅助|撤除|复测/i
         : undefined;
   const found = text
     .split(/(?<=[.!?。！？])\s+|\n/u)
@@ -586,6 +586,7 @@ export async function extractMatrix(
   for (let start = 0; config.apiKey && start < toExtract.length; start += 15) {
     const batch = toExtract.slice(start, start + 15);
     const response = await chatJson({
+      role:"matrix",
       system,
       prompt: JSON.stringify({
         ...interests,

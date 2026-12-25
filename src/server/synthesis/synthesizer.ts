@@ -483,6 +483,7 @@ export async function synthesize(
   const config = getAiConfig();
   if (config.apiKey) {
     const response = await chatJson({
+      role:"synthesis",
       system: [
         system,
         focus,

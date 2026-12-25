@@ -302,7 +302,7 @@ test.describe("Folio Round 3 Apple HIG Boundaries, Theme Tokens & Swipe Progress
       radarItemId: null,
       uniqueKey: `title:${id}`,
       title,
-      authors: ["Kenneth R. Koedinger", "Dragan Gašević"],
+      authors: ["Robin Fields", "Dana Márquez"],
       abstract:
         "We evaluate adaptive retrieval models across multilingual text collections.",
       doi: null,
@@ -319,7 +319,7 @@ test.describe("Folio Round 3 Apple HIG Boundaries, Theme Tokens & Swipe Progress
       briefMd: null,
       transferMd: null,
       directionIds: [],
-      metadata: { venueAbbr: "AIED" },
+      metadata: { venueAbbr: "CLIM" },
       createdAt: "2026-05-01T00:00:00.000Z",
       updatedAt: "2026-05-01T00:00:00.000Z",
     });
@@ -411,7 +411,7 @@ test.describe("Folio Round 3 Apple HIG Boundaries, Theme Tokens & Swipe Progress
         venueTier: "预印本平台",
         title:
           "Evaluating Sparse and Dense Indexes in Multilingual Search",
-        authors: ["Alex Archebasov", "Kenneth R. Koedinger"],
+        authors: ["Alex Archebasov", "Robin Fields"],
         authorProfiles: [
           {
             name: "Alex Archebasov",
@@ -422,7 +422,7 @@ test.describe("Folio Round 3 Apple HIG Boundaries, Theme Tokens & Swipe Progress
             isCorresponding: false,
           },
           {
-            name: "Kenneth R. Koedinger",
+            name: "Robin Fields",
             openAlexId: null,
             orcid: null,
             affiliation: "Carnegie Mellon University",
@@ -454,14 +454,14 @@ test.describe("Folio Round 3 Apple HIG Boundaries, Theme Tokens & Swipe Progress
         uniqueKey: "arxiv:2612.10002",
         venueId: null,
         editionId: null,
-        venueFullName: "EDM",
-        venueAbbr: "EDM",
+        venueFullName: "ARCH",
+        venueAbbr: "ARCH",
         venueTier: "领域顶会",
         title: "Longitudinal Information Retrieval Under Delayed Retention Tests",
-        authors: ["Dragan Gašević"],
+        authors: ["Dana Márquez"],
         authorProfiles: [
           {
-            name: "Dragan Gašević",
+            name: "Dana Márquez",
             openAlexId: null,
             orcid: null,
             affiliation: "Monash University",

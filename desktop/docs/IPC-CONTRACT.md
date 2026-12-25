@@ -1,4 +1,4 @@
-# openFOLIO 0.6.0 接口契约
+# openFOLIO 0.7.0 接口契约
 
 适用于完整引擎的 WebView。原 0.4 静态壳 invoke 命令已退役。组件使用同源相对路径和 fetch，无需读取原生密钥或端口。开发环境可用 GET /api/desktop 判断运行模式。
 
@@ -9,6 +9,20 @@
 - stdout 中以 OF: 开头的 JSON 行为控制消息。listening 携带 pid 和 proxy。vault 携带 seq、id、value（绑定对象或 null），仅接受上述三种模型 ID，Rust 通过 stdin 返回 {seq,ok}。30 秒未确认视为失败。done 仅供隔离冒烟使用。不要记录原始管道。
 - 壳持 Bearer 启动令牌检查 GET /api/health，200 响应为 {"ok":true,"database":"sqlite"}。专用空白 GET /_launch 页面由原生脚本调用 POST /_session，204 后浏览器携带每次启动独立的 HttpOnly、SameSite=Strict 会话并转入 /triage。重复交换、错误 Host、未授权 API、网页跨源调用返回 401。绝不把令牌放入 URL、前端状态或日志。
 - 扩展只可带本次 X-Folio-Connector 凭据调用 /api/connector/health、/api/connector/import、/api/publishers/downloads。允许扩展 Origin 的受限 OPTIONS 预检，不返回业务数据。配对码为动态端口、点号、独立随机凭据。扩展仅用 chrome.storage.session，应用重启后重新配对。
+
+## 私有 OF v2 与桌面接口
+
+所有 v2 操作经本地会话 API 发出。WebView 的 Tauri capabilities 保持空数组。引擎经 stdout 发送 OF 帧，形如 `{"v":2,"seq":1,"op":"check_update"}`。Rust 只接受固定操作和整型序号，通过 stdin 回发同序号的 progress、result 或 error 帧。系统恢复帧为 `{"v":2,"kind":"resumed"}`，由现有调度入口按上海时段去重。
+
+- 导入使用同源 `/api/desktop/import` 下的接口。POST inspect 打开系统目录选择器，返回有效期 5 分钟的 sourceHandle、版本、计数。POST start 传 sourceHandle，得到 jobId。GET status?jobId=… 轮询到 ready 后使用 runId。POST cancel 传 jobId。POST activate 或 rollback 传 runId，收到 restartRequired 后重启。新库默认暂停定时器。GET status 不带 jobId 可查询当前 runId、jobsPaused 和 pendingReview。POST resume 传 `{runId,confirm:true}` 并重启，仅恢复正常调度。旧任务保持隔离。
+- 更新使用 `/api/desktop/update`。POST check 获取 runId、版本、更新说明及目标包。POST download 传 runId，读取 SSE，事件按 `src/shared/desktop-update.ts` 验证。GET status 查询 phase。POST cancel 取消当前下载。仅 verified 事件产生有效期 10 分钟的 installToken，POST install 只接受此凭证。先备份数据库，再由原生进程复核包并打开安装器。社区包校验用于发现传输损坏，不能证明发布者身份。
+- Rust 命令只允许 choose_library、check_update、download_update、verify_update、install_update、cancel_update。选择器路径、更新地址和校验清单均在可信后端处理。界面不得提交下载地址、可执行路径、命令或散列覆盖值。
+
+## 构建更新包
+
+CI 的 update-assets 作业仅归档两个平台的最终产物与 SHA256SUMS.txt。手工组装时将版本 V 对应的 `openFOLIO-V-darwin-aarch64.dmg` 和 `openFOLIO-V-windows-x86_64-setup.exe` 放在独立空目录，执行 `node desktop/scripts/assemble-release.mjs <目录> <版本>`。正式发布标签为 v 加版本号。
+
+签名渠道需要将 TAURI_SIGNING_PUBLIC_KEY 和 TAURI_SIGNING_PRIVATE_KEY 注入受保护的构建环境，运行 `npm run build:signed --prefix desktop`。打包后的 `openFOLIO-V-darwin-aarch64.app.tar.gz` 与 Windows 安装包均需同名 .sig。组装命令附加 `--signed` 生成 latest.json。平台签名与更新签名分开管理，所有打包及签名完成后才生成清单。签名构建拒绝降级到社区渠道。
 
 ## 桌面配置
 
@@ -45,7 +59,7 @@ GET /api/models 返回 activeChat、activeReader、providers。PUT /api/models �
 
 ## 追踪刊会
 
-POST /api/desktop/recommend 接收 {"topic":"人工智能教育 / AI in Education"}，去空白后 2–400 字符。使用 fetch 读 text/event-stream，按双换行拆帧并保留不完整尾部。tick 每 500 毫秒更新 elapsedMs。progress 按下表推进，error 带 message，取消请求会停止未完成的 CLI 与核验。
+POST /api/desktop/recommend 接收 {"topic":"气候建模 / Climate modeling"}，去空白后 2–400 字符。使用 fetch 读 text/event-stream，按双换行拆帧并保留不完整尾部。tick 每 500 毫秒更新 elapsedMs。progress 按下表推进，error 带 message，取消请求会停止未完成的 CLI 与核验。
 
 | step | 内容 | 建议反馈 |
 | --- | --- | --- |
@@ -61,7 +75,7 @@ POST /api/desktop/recommend 接收 {"topic":"人工智能教育 / AI in Educatio
 确认后按行 POST /api/venues（201）或 PATCH /api/venues/{id}（200）。例如：
 
 ```json
-{"abbr":"IJAIED","fullName":"International Journal of Artificial Intelligence in Education","kind":"journal","connectorType":"openalex","connectorConfig":{"sourceId":"S171267539","issn":"1560-4292"},"enabled":true}
+{"abbr":"PRL","fullName":"Physical Review Letters","kind":"journal","connectorType":"openalex","connectorConfig":{"issn":"0031-9007"},"enabled":true}
 ```
 
 优先保留 preset 中 DBLP 等采集器，以及分级和主页。手动 ISSN 替换原检索标识，只有刊名可用时传 connectorConfig.byTitle=true，Crossref 以容器标题查找并精确过滤。可 POST /api/venues/{id}/validate 复查，返回 {ok,message,sampleCount?}。保存后刷新 /api/venues。界面参考 src/components/venues/recommend.tsx 和 src/components/settings/desktop.tsx。
