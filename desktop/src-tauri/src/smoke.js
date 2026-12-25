@@ -35,17 +35,27 @@ if (location.hostname === "127.0.0.1") {
       }
     }
     const response = await fetch(routes[i]);
-    if (!response.ok || !(await fetch("/api/desktop")).ok) return;
-    if (
-      routes[i] === "/venues" &&
-      !document.querySelector('[aria-label="研究方向"]')
-    )
-      return;
-    if (
-      routes[i] === "/settings" &&
-      !document.querySelector('[aria-label="模型接入方式"]')
-    )
-      return;
+    if (response.status !== 200 || !(await fetch("/api/desktop")).ok) return;
+    const waitForElement = async (selector) => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const element = document.querySelector(selector);
+        if (element) return element;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return null;
+    };
+    if (routes[i] === "/venues") {
+      // Starter venues collapse recommendations until the user expands them.
+      const card = await waitForElement("[data-venue-recommend]");
+      if (!card) return;
+      card.querySelector('button[aria-expanded="false"]')?.click();
+      const topic = '[data-venue-recommend] input[aria-label="研究方向"]';
+      if (!(await waitForElement(topic))) return;
+    }
+    if (routes[i] === "/settings") {
+      const models = '[data-desktop-settings] [aria-label="模型接入方式"]';
+      if (!(await waitForElement(models))) return;
+    }
     await fetch("/_smoke", {
       method: "POST",
       headers: { "X-Page": routes[i] },
