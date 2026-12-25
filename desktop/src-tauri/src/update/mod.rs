@@ -73,7 +73,15 @@ fn package_part(name: &str) -> bool {
         .and_then(|s| semver::Version::parse(s).ok())
         .is_some_and(|v| v.pre.is_empty() && v.build.is_empty())
 }
-fn update_lock(root: &Path) -> Result<File> {
+// Closing one descriptor need not release a lock while a duplicate is
+// open (for example, during a concurrent process launch on Unix).
+struct UpdateLock(File);
+impl Drop for UpdateLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+fn update_lock(root: &Path) -> Result<UpdateLock> {
     let path = root.join(".update-lock");
     if let Ok(meta) = path.symlink_metadata() {
         if !meta.is_file() {
@@ -87,7 +95,7 @@ fn update_lock(root: &Path) -> Result<File> {
         .write(true)
         .open(path)?;
     lock.try_lock()?;
-    Ok(lock)
+    Ok(UpdateLock(lock))
 }
 impl State {
     pub fn cleanup(&self, data: &Path) -> Result<()> {
@@ -142,12 +150,17 @@ fn cleanup_owns_only_expired_inactive_parts() {
     let state = State::default();
     let held = update_lock(&folder).unwrap();
     assert!(state.cleanup(&root).is_err());
-    held.unlock().unwrap();
+    // Model a child still holding the same open file description. The next
+    // operation must be able to start before the child closes its handle.
+    #[cfg(unix)]
+    let duplicate = held.0.try_clone().unwrap();
     drop(held);
     let file = File::open(folder.join(files[0])).unwrap();
     file.try_lock().unwrap();
     state.cleanup(&root).unwrap();
     assert!(folder.join(files[0]).exists());
+    #[cfg(unix)]
+    drop(duplicate);
     file.unlock().unwrap();
     drop(file);
     state.cleanup(&root).unwrap();
