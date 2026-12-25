@@ -20,7 +20,7 @@
 
 ## 构建更新包
 
-CI 的 update-assets 作业仅归档两个平台的最终产物与 SHA256SUMS.txt。手工组装时将版本 V 对应的 `openFOLIO-V-darwin-aarch64.dmg` 和 `openFOLIO-V-windows-x86_64-setup.exe` 放在独立空目录，执行 `node desktop/scripts/assemble-release.mjs <目录> <版本>`。正式发布标签为 v 加版本号。
+CI 的 update-assets 作业仅归档两个平台的最终产物与 SHA256SUMS.txt。手工组装时将版本 V 对应的 `openFOLIO_V_arm64.dmg` 和 `openFOLIO-V-windows-x86_64-setup.exe` 放在独立空目录，执行 `node desktop/scripts/assemble-release.mjs <目录> <版本>`。正式发布标签为 v 加版本号。
 
 签名渠道需要将 TAURI_SIGNING_PUBLIC_KEY 和 TAURI_SIGNING_PRIVATE_KEY 注入受保护的构建环境，运行 `npm run build:signed --prefix desktop`。打包后的 `openFOLIO-V-darwin-aarch64.app.tar.gz` 与 Windows 安装包均需同名 .sig。组装命令附加 `--signed` 生成 latest.json。平台签名与更新签名分开管理，所有打包及签名完成后才生成清单。签名构建拒绝降级到社区渠道。
 

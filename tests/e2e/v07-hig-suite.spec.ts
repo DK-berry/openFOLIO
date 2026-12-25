@@ -576,7 +576,7 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
             runId: mockDigest,
             notesZh: "1. 新增 Steward 2.0 步骤清单与研究画布\n2. 补档动态支持 2000–当前年份",
             notesEn: "1. Added Steward 2.0 live checklist & artifact canvas\n2. Dynamic 2000–present backfill",
-            asset: { name: "openFOLIO-0.7.1-darwin-aarch64.dmg", size: 88_000_000 },
+            asset: { name: "openFOLIO_0.7.1_arm64.dmg", size: 88_000_000 },
             channel: "community",
           },
         });
@@ -585,7 +585,7 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
         const sse = [
           `event: progress\ndata: ${JSON.stringify({ type: "progress", downloadedBytes: 44_000_000, totalBytes: 88_000_000, percent: 50, speedBps: 12_500_000, etaSec: 3 })}`,
           `event: stage\ndata: ${JSON.stringify({ type: "stage", stage: "verifying" })}`,
-          `event: verified\ndata: ${JSON.stringify({ type: "verified", fileName: "openFOLIO-0.7.1-darwin-aarch64.dmg", sha256: mockDigest, installToken: mockDigest })}`,
+          `event: verified\ndata: ${JSON.stringify({ type: "verified", fileName: "openFOLIO_0.7.1_arm64.dmg", sha256: mockDigest, installToken: mockDigest })}`,
         ].join("\n\n") + "\n\n";
         await route.fulfill({
           status: 200,

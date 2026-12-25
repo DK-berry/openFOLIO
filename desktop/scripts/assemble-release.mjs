@@ -13,31 +13,32 @@ if (!dir || !/^\d+\.\d+\.\d+$/.test(version))
 const signed = flag === "--signed";
 const prefix = `openFOLIO-${version}-`;
 const platforms = {};
-const files = ["darwin-aarch64.dmg", "windows-x86_64-setup.exe"];
-if (signed) files.push("darwin-aarch64.app.tar.gz");
+const files = [
+	`openFOLIO_${version}_arm64.dmg`,
+	`${prefix}windows-x86_64-setup.exe`,
+];
+if (signed) files.push(`${prefix}darwin-aarch64.app.tar.gz`);
 const sums = [];
-for (const suffix of files) {
-	const name = prefix + suffix,
-		path = join(dir, name);
+for (const name of files) {
+	const path = join(dir, name);
 	if (!lstatSync(path).isFile() || !lstatSync(path).size)
 		throw Error("Invalid asset");
 	const hash = createHash("sha256");
 	for await (const part of createReadStream(path)) hash.update(part);
 	sums.push(`${hash.digest("hex")}  ${name}`);
-	if (signed && !suffix.endsWith(".dmg")) {
+	if (signed && !name.endsWith(".dmg")) {
 		const signature = readFileSync(`${path}.sig`, "utf8").trim();
 		if (!/^[a-zA-Z0-9+/=]{80,}$/.test(signature))
 			throw Error("Invalid signature");
-		platforms[
-			suffix.includes("windows") ? "windows-x86_64" : "darwin-aarch64"
-		] = {
-			signature,
-			url:
-				"https://github.com/DK-berry/openFOLIO/releases/download/v" +
-				version +
-				"/" +
-				name,
-		};
+		platforms[name.includes("windows") ? "windows-x86_64" : "darwin-aarch64"] =
+			{
+				signature,
+				url:
+					"https://github.com/DK-berry/openFOLIO/releases/download/v" +
+					version +
+					"/" +
+					name,
+			};
 	}
 }
 writeFileSync(join(dir, "SHA256SUMS.txt"), `${sums.join("\n")}\n`);

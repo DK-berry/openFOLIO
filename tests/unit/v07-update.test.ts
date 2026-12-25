@@ -17,7 +17,7 @@ import * as database from "@/server/db";
 import { checksum, verifyDownload, updateRequest } from "@/server/desktop/update";
 import { assetName } from "@/shared/desktop-update";
 const version = "999.0.0",
-  fileName = "openFOLIO-" + version + "-darwin-aarch64.dmg";
+  fileName = `openFOLIO_${version}_arm64.dmg`;
 const runId = "1".repeat(64),
   installToken = "2".repeat(64);
 const payload = "package";
@@ -157,8 +157,8 @@ it("refuses signed verification failures and allows retry after explicit cancell
   await invoke("cancel");
 });
 it("assembles one manifest for both systems and fails closed on malformed signatures", () => {
+  writeFileSync(join(root, fileName), payload);
   for (const suffix of [
-    "darwin-aarch64.dmg",
     "windows-x86_64-setup.exe",
     "darwin-aarch64.app.tar.gz",
   ])

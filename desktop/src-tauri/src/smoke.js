@@ -19,6 +19,21 @@ if (location.hostname === "127.0.0.1") {
       document.body.innerText.includes("Internal Server Error")
     )
       return;
+    if (i === 0) {
+      for (const path of [
+        "/api/backfill/status",
+        "/api/memory",
+        "/api/models/routing",
+        "/api/tasks",
+        "/api/automations",
+        "/api/desktop/update/status",
+      ]) {
+        const check = await fetch(path, { cache: "no-store" });
+        if (check.status !== 200) return;
+        const value = await check.json();
+        if (path === "/api/backfill/status" && value.minYear !== 2000) return;
+      }
+    }
     const response = await fetch(routes[i]);
     if (!response.ok || !(await fetch("/api/desktop")).ok) return;
     if (

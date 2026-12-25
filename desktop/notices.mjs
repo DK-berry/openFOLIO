@@ -11,7 +11,7 @@ if (!target) throw Error("Missing Rust host");
 const build = process.env.OPENFOLIO_BUILD || "development";
 const lines = [
 	`Build ${build}`,
-	"openFOLIO • Folio Community 4cecd5e",
+	"openFOLIO • Folio Community",
 	"https://www.sqlite.org/copyright.html • SQLite public domain",
 ];
 const texts = new Map();

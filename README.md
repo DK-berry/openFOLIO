@@ -48,7 +48,7 @@ Researchers spend hours every week bouncing between journal tables of contents, 
 | :--- | :--- | :--- | :--- |
 | **Storage & Ownership** | Local SQLite + OS Keychain + encrypted `.folio` snapshots; no sign-up | Local library, often tied to proprietary sync quotas | Cloud-hosted; requires account and uploads PDFs by default |
 | **AI Flexibility** | **Dual-mode**: reuse official CLI logins (Antigravity, Codex, Gemini, Claude) *or* API keys / local **Ollama**; full library works with no AI | Plugin-dependent, manual API setup | Fixed cloud models behind per-seat subscriptions |
-| **Venue Radar & Backfill** | 60-second topic match → 15–25+ concurrently verified venues (OpenAlex / Crossref) + dynamic 2000–present backfill | Manual RSS / browser saving only | Upload-only; no systematic venue tracking |
+| **Venue Radar & Backfill** | 60-second topic match → verified venue suggestions (OpenAlex / Crossref) + dynamic 2000–present backfill | Manual RSS / browser saving only | Upload-only; no systematic venue tracking |
 | **Research Workbench** | 7 integrated views: Triage, Backfill, 8-column Library, PDF Reader + AI Q&A, Pulse, Deadlines (`.ics`), Insights | Reference storage & citation formatting | Single-document chat |
 | **Interaction Design** | Calm Apple HIG interface; zero mandatory keyboard shortcuts | Dense legacy toolbars | Chat-first web layout |
 
@@ -56,9 +56,18 @@ Researchers spend hours every week bouncing between journal tables of contents, 
 
 ## Core Features
 
+### What’s new in v0.7.0
+
+- **Start with a balanced feed.** A new library follows two journals in each of six fields spanning computing and AI, medicine and life sciences, physics and general science, engineering and materials, economics and social sciences, and mathematics, statistics and the environment.
+- **Backfill from 2000 through the current year.** Select one year or a range, review annual coverage and resume missing work.
+- **Follow Steward 2.0 as it works.** Inspect the plan, expand tool activity chips and approve changes. Open a comparison or brief in the artifact canvas, then export it or save it to a paper’s notes.
+- **Review research memory.** Inspect the preferences used in prompts, accept or dismiss suggestions, and edit, disable or delete saved memories.
+- **Route Fast and Deep separately.** Choose among eight channels across the four CLI accounts, three API providers and local Ollama listed below.
+- **Update from the app.** One click downloads the installer. The desktop shell and engine each check SHA-256 before installation can proceed. On community builds, finish the installation in Finder or the Windows installer.
+
 ### 1. 60-Second Onboarding: Dual-Mode AI & Verified Venue Radar
 
-Describe your research interests in English, Chinese, or both. openFOLIO pairs your chosen model (or built-in local catalog) with live OpenAlex and Crossref lookups to concurrently verify 15–25+ top journals and conferences—including ISSNs and source IDs. Venues without an automated ISSN match remain toggleable for manual tracking.
+Describe your research interests in English, Chinese, or both. openFOLIO pairs your chosen model (or built-in local catalog) with live OpenAlex and Crossref lookups to verify journal and conference suggestions—including ISSNs and source IDs. Venues without an automated ISSN match remain toggleable for manual tracking.
 
 <p align="center">
   <img src="docs/screenshots/dual-mode-ai.png" alt="Dual-mode AI setup with official CLI accounts and API/Ollama" width="49%" />
@@ -131,8 +140,8 @@ Beyond daily paper triage, openFOLIO tracks CCF-calibrated conference timelines 
 
 Download the official release for your platform from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) and verify its `SHA-256` checksum:
 
-- **macOS 13+ (Apple Silicon)**: Open the `.dmg`, drag **openFOLIO** to `Applications`, and launch.
-- **Windows 10 / 11 (x64)**: Run the NSIS `.exe` installer (uses the system **WebView2 Runtime**; if absent, the bootstrapper may fetch WebView2 online).
+- **macOS 13+ (Apple Silicon)**: Open `openFOLIO_0.7.0_arm64.dmg`, drag **openFOLIO** to `Applications`, and launch.
+- **Windows 10 / 11 (x64)**: Run the NSIS installer `openFOLIO-0.7.0-windows-x86_64-setup.exe` (uses the system **WebView2 Runtime**; if absent, the bootstrapper may fetch WebView2 online).
 
 > [!NOTE]
 > **First-launch OS prompts on unsigned / preview builds**: Until full notarization and Authenticode signing are active on a release tag, macOS Gatekeeper or Windows SmartScreen may warn about an unidentified developer. Verify the release tag and `SHA-256` checksum from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) first—on macOS, allow openFOLIO via **System Settings → Privacy & Security → Open Anyway**; on Windows, select **More info → Run anyway** only if you trust the verified release artifact. Never disable system-wide security protections.
@@ -141,7 +150,7 @@ Download the official release for your platform from [GitHub Releases](https://g
 
 1. **Enter your research topic** (e.g., *Multimodal Computer Vision, Climate Modeling, Biomedical Imaging*).
 2. **Choose your AI mode**—pick a detected local CLI account (`agy` / `codex` / `gemini` / `claude`), configure an API key / local Ollama, or skip AI to run completely offline.
-3. **Confirm tracked venues**—toggle any of the 15–25+ concurrently verified venues and jump straight into your daily triage queue.
+3. **Confirm tracked venues**—choose from the verified venue suggestions and jump straight into your daily triage queue.
 
 ---
 
@@ -176,7 +185,7 @@ We do not claim "magical zero-network AI." Here is the exact boundary between wh
 | **Encrypted `.folio` Backups** | User-selected local folder or cloud-sync folder (iCloud Drive / OneDrive / Google Drive) | Opt-in; verified via checksum + `SQLite integrity_check` before atomic restore |
 | **Venue Radar, Search &amp; Deadlines** | Queries public OpenAlex, Crossref, OpenReview, or official conference feeds | On-demand / user-configured sync; sends venue IDs, ISSNs, or search queries |
 | **Cloud AI Models / Official CLIs** | Sends the selected prompt, abstract, or PDF excerpt to the provider you chose | Opt-in; use local **Ollama** or No-AI mode to keep prompts 100% local |
-| **Update Checks &amp; Downloads Watcher** | Update check queries public GitHub Releases metadata; Downloads watcher reads local PDFs only | Both **manual / off by default** on new desktop libraries |
+| **Update Checks &amp; Downloads Watcher** | Checks read public GitHub release metadata. Starting an update fetches the package and `SHA256SUMS.txt`. The watcher reads local PDFs. | Both **manual / off by default** on new desktop libraries |
 
 For full IPC contracts, process supervision, and atomic backup rollback procedures, see [FULL-DESKTOP-ARCHITECTURE.md](desktop/docs/FULL-DESKTOP-ARCHITECTURE.md) and [IPC-CONTRACT.md](desktop/docs/IPC-CONTRACT.md).
 

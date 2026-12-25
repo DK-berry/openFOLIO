@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   validate:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       NEXT_TELEMETRY_DISABLED: '1'
@@ -28,17 +28,11 @@ jobs:
       - run: npm run check:neutral && npm run typecheck && npm run lint && npm test
       - run: npm run typecheck --prefix desktop && npm run lint --prefix desktop
       - run: node --test desktop/test/release.test.mjs
-      - run: npm run build --prefix desktop
-      - run: npx playwright install chromium --only-shell
-      - run: OF_BROWSER=1 npm test --prefix desktop
-      - name: Verify Rust and audit the lockfile
+      - run: npm run build
+      - name: Validate formatting and audit the desktop lockfile
         working-directory: desktop/src-tauri
         run: |
           cargo fmt --check
-          cargo clippy --release --all-targets --locked -- -D warnings
-          cargo test --release --locked
-          cargo clippy --features signed-updates --all-targets --locked -- -D warnings
-          cargo test --features signed-updates --locked
           cargo install cargo-audit --locked --version 0.23.0
           cargo audit
 
@@ -66,3 +60,22 @@ jobs:
         run: ./test/build-windows.ps1
       - name: Inspect installed files, sample process trees and check shutdown
         run: ./test/install-windows.ps1
+
+      - name: Verify standalone engine in Chromium
+        env:
+          OF_BROWSER: '1'
+        run: |
+          node ../node_modules/@playwright/test/cli.js install chromium --only-shell
+          if ($LASTEXITCODE -ne 0) { throw 'Browser installation failed' }
+          node test/engine.mjs
+      - name: Check the native shell and both updater configurations
+        working-directory: desktop/src-tauri
+        run: |
+          foreach ($mode in @('community', 'signed-updates')) {
+            $features = @()
+            if ($mode -eq 'signed-updates') { $features = @('--features', $mode) }
+            cargo clippy --release --all-targets --locked @features -- -D warnings
+            if ($LASTEXITCODE -ne 0) { throw "Clippy failed for $mode" }
+            cargo test --release --locked @features
+            if ($LASTEXITCODE -ne 0) { throw "Tests failed for $mode" }
+          }

@@ -31,13 +31,10 @@ fn allowed_download(raw: &str) -> bool {
     version.pre.is_empty()
         && version.build.is_empty()
         && (matches!(asset, "SHA256SUMS.txt" | "latest.json")
-            || [
-                "darwin-aarch64.dmg",
-                "darwin-aarch64.app.tar.gz",
-                "windows-x86_64-setup.exe",
-            ]
-            .iter()
-            .any(|suffix| asset == format!("openFOLIO-{version}-{suffix}")))
+            || asset == format!("openFOLIO_{version}_arm64.dmg")
+            || ["darwin-aarch64.app.tar.gz", "windows-x86_64-setup.exe"]
+                .iter()
+                .any(|suffix| asset == format!("openFOLIO-{version}-{suffix}")))
 }
 const LATEST: &str = "https://github.com/DK-berry/openFOLIO/releases/latest/download/latest.json";
 fn allowed(url: &Url) -> bool {
@@ -99,17 +96,16 @@ pub fn parse(meta: &Value) -> Result<Option<Release>> {
     if v <= semver::Version::parse(env!("CARGO_PKG_VERSION"))? {
         return Ok(None);
     }
-    let suffix = match (
+    let name = match (
         std::env::consts::OS,
         std::env::consts::ARCH,
         cfg!(feature = "signed-updates"),
     ) {
-        ("macos", "aarch64", false) => "darwin-aarch64.dmg",
-        ("macos", "aarch64", true) => "darwin-aarch64.app.tar.gz",
-        ("windows", "x86_64", _) => "windows-x86_64-setup.exe",
+        ("macos", "aarch64", false) => format!("openFOLIO_{v}_arm64.dmg"),
+        ("macos", "aarch64", true) => format!("openFOLIO-{v}-darwin-aarch64.app.tar.gz"),
+        ("windows", "x86_64", _) => format!("openFOLIO-{v}-windows-x86_64-setup.exe"),
         _ => return Err("unsupported".into()),
     };
-    let name = format!("openFOLIO-{v}-{suffix}");
     let base = format!("{PREFIX}{tag}/");
     let assets = meta["assets"].as_array().ok_or("no assets")?;
     let find = |key: &str| -> Result<&Value> {
@@ -166,11 +162,14 @@ mod tests {
     #[test]
     fn release_assets_are_exact() {
         assert!(allowed_download(&format!("{PREFIX}v1.2.3/latest.json")));
+        assert!(allowed_download(&format!(
+            "{PREFIX}v1.2.3/openFOLIO_1.2.3_arm64.dmg"
+        )));
         for asset in [
             "v1.2.3/../latest.json",
             "v1.2.3/latest.json?x",
             "v1.2.3-beta/latest.json",
-            "v1.2.3/openFOLIO-2.0.0-darwin-aarch64.dmg",
+            "v1.2.3/openFOLIO_2.0.0_arm64.dmg",
             "v1.2.3/not-an-asset",
         ] {
             assert!(!allowed_download(&format!("{PREFIX}{asset}")));
@@ -178,7 +177,7 @@ mod tests {
         let mut assets = vec![];
         for suffix in [
             "SHA256SUMS.txt",
-            "openFOLIO-999.0.0-darwin-aarch64.dmg",
+            "openFOLIO_999.0.0_arm64.dmg",
             "openFOLIO-999.0.0-darwin-aarch64.app.tar.gz",
             "openFOLIO-999.0.0-windows-x86_64-setup.exe",
         ] {

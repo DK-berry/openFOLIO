@@ -2,7 +2,7 @@ import { z } from "zod";
 export const assetName = z
   .string()
   .regex(
-    /^openFOLIO-\d+\.\d+\.\d+-(?:darwin-aarch64\.(?:dmg|app\.tar\.gz)|windows-x86_64-setup\.exe)$/,
+    /^openFOLIO(?:_\d+\.\d+\.\d+_arm64\.dmg|-\d+\.\d+\.\d+-(?:darwin-aarch64\.app\.tar\.gz|windows-x86_64-setup\.exe))$/,
   );
 export const digest = z.string().regex(/^[0-9a-f]{64}$/);
 export const progress = z.object({

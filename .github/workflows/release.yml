@@ -142,7 +142,8 @@ jobs:
           test "${#mac[@]}" = 1
           test "${#win[@]}" = 1
           mkdir updates
-          cp "${mac[0]}" "updates/openFOLIO-$version-darwin-aarch64.dmg"
+          test "${mac[0]##*/}" = "openFOLIO_${version}_arm64.dmg"
+          cp "${mac[0]}" updates/
           cp "${win[0]}" "updates/openFOLIO-$version-windows-x86_64-setup.exe"
           node desktop/scripts/assemble-release.mjs updates "$version"
           (cd updates && sha256sum --check SHA256SUMS.txt)

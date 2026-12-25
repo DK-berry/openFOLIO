@@ -227,7 +227,7 @@ fn start(app: &tauri::AppHandle, port: u16, token: String, started: Instant) -> 
                         break;
                     }
                     if test {
-                        let ready = json!({"ms":started.elapsed().as_millis(),"port":port,"pid":msg["pid"],"proxy":msg["proxy"]});
+                        let ready = json!({"ms":started.elapsed().as_millis(),"port":port,"pid":msg["pid"],"proxy":msg["proxy"].is_string()});
                         let _ =
                             fs::write(data.join("ready.tmp"), ready.to_string()).and_then(|()| {
                                 fs::rename(data.join("ready.tmp"), data.join("ready.json"))

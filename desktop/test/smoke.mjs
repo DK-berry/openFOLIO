@@ -25,6 +25,15 @@ const dead = (pid) => {
 		return e.code === "ESRCH";
 	}
 };
+const checks = join(data, "checks.txt");
+const requiredApis = [
+	"/api/backfill/status",
+	"/api/memory",
+	"/api/models/routing",
+	"/api/tasks",
+	"/api/automations",
+	"/api/desktop/update/status",
+];
 const routes = [
 	"/triage",
 	"/backfill",
@@ -36,7 +45,7 @@ const routes = [
 ];
 try {
 	for (const mode of ["first", "restart", "kill"]) {
-		for (const file of [ready, pages]) rmSync(file, { force: true });
+		for (const file of [ready, pages, checks]) rmSync(file, { force: true });
 		// Do not restore an interrupted previous test run or alter the user's saved windows.
 		const args =
 			process.platform === "darwin"
@@ -96,6 +105,12 @@ try {
 			const [code] = await exit;
 			if (mode !== "kill") {
 				assert.equal(code, 0);
+				const responses = new Set(
+					readFileSync(checks, "utf8").trim().split("\n"),
+				);
+				for (const route of requiredApis)
+					assert(responses.has(`${route} 200`), route);
+				console.log({ mode, status200: requiredApis, minYear: 2000 });
 				assert.deepEqual(
 					readFileSync(pages, "utf8").trim().split("\n"),
 					routes,

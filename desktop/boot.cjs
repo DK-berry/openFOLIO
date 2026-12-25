@@ -99,6 +99,17 @@ control.once("line", (line) => {
 		if (event !== "request") return emit.call(this, event, req, res, ...rest);
 		if (process.env.OPENFOLIO_SMOKE) {
 			res.once("finish", () => {
+				if (
+					req.method === "GET" &&
+					/^\/api\/(?:backfill\/status|memory|models\/routing|tasks|automations|desktop\/update\/status)$/.test(
+						req.url,
+					)
+				) {
+					fs.appendFileSync(
+						path.join(process.env.FOLIO_DATA_DIR, "checks.txt"),
+						`${req.url} ${res.statusCode}\n`,
+					);
+				}
 				if (res.statusCode >= 500)
 					fs.appendFileSync(
 						path.join(process.env.FOLIO_DATA_DIR, "failures.txt"),

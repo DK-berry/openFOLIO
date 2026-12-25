@@ -1,6 +1,6 @@
 # openFOLIO 第三方声明
 
-openFOLIO 自研代码和原创品牌资产「折光棱镜 · Signal Prism」（母版、矢量及各端衍生图）按 [MIT](LICENSE) 授权。保留源码来源记录，项目从 Folio Community 清理快照 4cecd5e8718269eeddafa6b0dee67733c99051e3 迁入引擎。第三方代码、数据和图形各自的许可与署名继续有效。
+openFOLIO 自研代码和原创品牌资产「折光棱镜 · Signal Prism」（母版、矢量及各端衍生图）按 [MIT](LICENSE) 授权。项目沿用 Folio Community 的引擎代码。第三方代码、数据和图形各自的许可与署名继续有效。
 
 | 组件 | 许可或来源 |
 | --- | --- |
