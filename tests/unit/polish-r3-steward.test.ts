@@ -314,6 +314,7 @@ describe("Steward turn execution", () => {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          allowPlaintextDev: true,
           providerUpdate: { id: "openai", apiKey },
           activeChatProvider: "openai",
           activeChatModel: "gpt-4o",

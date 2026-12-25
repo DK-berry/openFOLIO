@@ -60,6 +60,7 @@ test("streams before completion, stops upstream, and keeps the real model after 
     const { port } = upstream.address() as AddressInfo;
     const configured = await request.put("/api/models", {
       data: {
+        allowPlaintextDev: true,
         providerUpdate: {
           id: "openai",
           apiKey: "test-e2e-fixture-only",

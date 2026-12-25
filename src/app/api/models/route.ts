@@ -60,15 +60,7 @@ export function GET() {
 export async function PUT(request: Request) {
   try {
     const input = await body(request, modelsUpdateSchema, 16_384);
-    return Response.json(
-      await saveModels({
-        activeChatProvider: input.activeChatProvider,
-        activeChatModel: input.activeChatModel,
-        activeReaderProvider: input.activeReaderProvider,
-        activeReaderModel: input.activeReaderModel,
-        providerUpdate: input.providerUpdate,
-      }),
-    );
+    return Response.json(await saveModels(input));
   } catch (error) {
     return modelErrorResponse(error);
   }

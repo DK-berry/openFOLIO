@@ -108,6 +108,7 @@ it("saves DeepSeek/OpenAI/Gemini configs with chmod 600, masks keys, and switche
   let res = await putModels(
     jsonReq(
       {
+        allowPlaintextDev: true,
         providerUpdate: {
           id: "deepseek",
           apiKey: deepKey,
@@ -122,6 +123,7 @@ it("saves DeepSeek/OpenAI/Gemini configs with chmod 600, masks keys, and switche
   res = await putModels(
     jsonReq(
       {
+        allowPlaintextDev: true,
         providerUpdate: {
           id: "openai",
           apiKey: openKey,
@@ -135,6 +137,7 @@ it("saves DeepSeek/OpenAI/Gemini configs with chmod 600, masks keys, and switche
   res = await putModels(
     jsonReq(
       {
+        allowPlaintextDev: true,
         providerUpdate: {
           id: "gemini",
           apiKey: gemKey,
@@ -291,7 +294,10 @@ it("falls back to .env.private keys, preserves FOLIO_DISABLE_LLM, and routes cha
 
   // Saved keys take precedence over env fallback.
   await putModels(
-    jsonReq({ providerUpdate: { id: "openai", apiKey: "sk" + "-saved-openai-999" } }, "PUT"),
+    jsonReq(
+      { allowPlaintextDev: true, providerUpdate: { id: "openai", apiKey: "sk" + "-saved-openai-999" } },
+      "PUT",
+    ),
   );
   const savedPayload = (await (await getModels()).json()) as {
     providers: Array<Record<string, unknown>>;

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
+  existsSync,
+  readFileSync,
   mkdtempSync,
   mkdirSync,
   symlinkSync,
@@ -27,6 +29,7 @@ import { NEWS_SOURCES, isExcludedNewsCandidate } from "@/server/news/sources";
 import { isRelevantNews } from "@/server/news/quality";
 import * as provider from "@/server/ai/provider";
 import { getModelsPayload, saveModels } from "@/server/ai/models";
+import { PUT as putModels } from "@/app/api/models/route";
 import { GET as probe } from "@/app/api/models/ollama/tags/route";
 import { PUT as route, saveLegacySelection, routing } from "@/server/ai/routing";
 import { createSteward } from "@/server/ai/steward";
@@ -97,6 +100,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
+});
+
+it("requires fresh explicit consent for each Web key write before any config changes", async () => {
+  const path = join(root, "ai-models.json");
+  const submit = (allowPlaintextDev?: unknown) =>
+    putModels(request({
+      activeChatProvider: "openai",
+      providerUpdate: { id: "openai", apiKey: randomUUID() },
+      allowPlaintextDev,
+    }));
+
+  for (const consent of [undefined, false, "true"]) {
+    const denied = await submit(consent);
+    expect(denied.status).toBe(400);
+    const { error } = await denied.json();
+    expect(error.code).toBe("INVALID_INPUT");
+    if (typeof consent !== "string") expect(error.message).toContain("自托管 Web 模式");
+    expect(existsSync(path)).toBe(false);
+  }
+
+  const accepted = await submit(true);
+  expect(accepted.status).toBe(200);
+  expect(await accepted.json()).toMatchObject({ plaintextDevWarning: true });
+  const saved = readFileSync(path, "utf8");
+  expect(saved).not.toContain("allowPlaintextDev");
+  expect((await submit()).status).toBe(400);
+  expect(readFileSync(path, "utf8")).toBe(saved);
+  const cleared = await putModels(request({ providerUpdate: { id: "openai", clearKey: true } }));
+  expect(cleared.status).toBe(200);
+  expect(await cleared.json()).not.toHaveProperty("plaintextDevWarning");
 });
 
 it("rejects compact and formatted retired identifiers even in hidden build chunks", () => {
@@ -386,6 +419,7 @@ it("synchronizes Deep API selections, signals plaintext saves and reports missin
   for (const endpoint of [status.activeChat, status.activeReader])
     expect(endpoint).toMatchObject({ provider: "openai", model: "gpt-synthetic" });
   const result = await saveModels({
+    allowPlaintextDev: true,
     providerUpdate: { id: "openai", apiKey: randomUUID() },
   });
   expect(result).toMatchObject({ plaintextDevWarning: true });

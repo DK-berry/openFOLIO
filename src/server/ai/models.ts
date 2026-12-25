@@ -142,6 +142,7 @@ export interface ProviderUpdateInput {
 }
 
 export interface ModelsUpdateInput {
+  allowPlaintextDev?: boolean;
   activeChatProvider?: AiProviderId;
   activeChatModel?: string;
   activeReaderProvider?: AiProviderId;
@@ -632,6 +633,11 @@ function prepareModelsConfig(input: ModelsUpdateInput) {
 
 export function updateModelsConfig(input: ModelsUpdateInput) {
   if (globalThis.openfolio && input.providerUpdate) throw new ModelConfigError("请通过系统凭据库更新");
+  if (!globalThis.openfolio && input.providerUpdate?.apiKey?.trim() && input.allowPlaintextDev !== true) {
+    throw new ModelConfigError(
+      "自托管 Web 模式默认禁止静默明文落盘 API 密钥，请使用环境变量、桌面端系统钥匙串，或在界面勾选确认后重试",
+    );
+  }
   writeSecuredConfig(prepareModelsConfig(input));
   return getModelsPayload();
 }

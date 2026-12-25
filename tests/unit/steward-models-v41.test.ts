@@ -28,6 +28,7 @@ async function configure(data: object = {}) {
     jsonRequest(
       "models",
       {
+        allowPlaintextDev: true,
         providerUpdate: { id: "deepseek", apiKey: key, baseUrl: endpoint },
         ...data,
       },

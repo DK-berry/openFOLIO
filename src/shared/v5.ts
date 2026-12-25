@@ -79,6 +79,7 @@ export const aiModelsResponse = z.strictObject({
   providers: z.array(aiModelConfigItem),
 });
 export const aiModelUpdateInput = z.strictObject({
+  allowPlaintextDev: z.boolean().optional(),
   activeChatProvider: aiModelProviderId.optional(),
   activeChatModel: label.max(120).optional(),
   activeReaderProvider: aiModelProviderId.optional(),

@@ -100,6 +100,7 @@ test("guides a fresh chat and shares discovery and role selections with the read
     const { port } = upstream.address() as AddressInfo;
     const config = await request.put("/api/models", {
       data: {
+        allowPlaintextDev: true,
         providerUpdate: {
           id: "deepseek",
           apiKey: `test-e2e-fixture-${port}`,

@@ -126,6 +126,8 @@ test("CI build paths are rejected without flagging PostCSS regex literals", () =
 test("desktop version agrees across package locks, shell, API and About", () => {
 	const file = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 	const version = JSON.parse(file("../../package.json")).version;
+	if (process.env.GITHUB_REF_TYPE === "tag")
+		assert.equal(process.env.GITHUB_REF_NAME, `v${version}`);
 	for (const path of [
 		"../package.json",
 		"../src-tauri/tauri.conf.json",

@@ -229,11 +229,13 @@ it("binds saved and environment keys to the endpoint and rejects chat redirects"
   vi.stubEnv("AI_BASE_URL", "https://original.example/v1");
   updateModelsConfig({
     activeChatProvider: "deepseek",
+    allowPlaintextDev: true,
     providerUpdate: { id: "deepseek", apiKey: "fixture-saved" },
   });
   expect(resolveModelRuntime().apiKey).toBe("fixture-saved");
   expect(() =>
     updateModelsConfig({
+      allowPlaintextDev: true,
       providerUpdate: {
         id: "deepseek",
         baseUrl: "https://other.example/v1",
@@ -249,6 +251,7 @@ it("binds saved and environment keys to the endpoint and rejects chat redirects"
   ).toBe(false);
   expect(resolveModelRuntime().apiKey).toBeUndefined();
   updateModelsConfig({
+    allowPlaintextDev: true,
     providerUpdate: { id: "deepseek", apiKey: "fixture-new-endpoint" },
   });
   const upstream = vi.fn<typeof fetch>().mockResolvedValue(

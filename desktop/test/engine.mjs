@@ -8,6 +8,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
+const { version } = JSON.parse(
+	readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+);
 const engine = resolve(process.argv[2] || "src-tauri/engine");
 const data = mkdtempSync(join(tmpdir(), "of-engine-"));
 const backup = mkdtempSync(join(tmpdir(), "of-backup-"));
@@ -69,7 +72,7 @@ out.on("line", (line) => {
 				v: 2,
 				seq: msg.seq,
 				kind: "result",
-				payload: { current: "0.7.0", latest: "0.7.0", available: false },
+				payload: { current: version, latest: version, available: false },
 			})}\n`,
 		);
 	}
