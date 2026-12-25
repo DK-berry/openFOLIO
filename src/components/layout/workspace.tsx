@@ -31,6 +31,10 @@ import { ThemeSwitcher } from "../theme/theme-switcher";
 import { OnboardingModal } from "../onboarding/onboarding-modal";
 import { useDesktop } from "../settings/desktop";
 import { OpenFolioBrand, OpenFolioMark } from "../brand/openfolio-mark";
+import { TasksWatchPopover } from "../tasks/tasks-watch-popover";
+import { UpdateProvider } from "../update/update-context";
+import { UpdateBadge } from "../update/update-badge";
+import { UpdateSheetModal } from "../update/update-sheet";
 
 const ToolbarSlotContext = createContext<HTMLDivElement | null>(null);
 
@@ -145,6 +149,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
 
   const [nav, setNav] = useState<boolean>();
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [stewardInitial, setStewardInitial] = useState("");
   const [focusedPaper, setFocusedPaper] = useState<PaperContext | null>(null);
   const [left, setLeft] = useState(220);
   const [right, setRight] = useState(380);
@@ -376,6 +381,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
               </div>
             </nav>
 
+            <UpdateBadge />
             <ThemeSwitcher variant="compact" />
 
             <Link
@@ -415,6 +421,32 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
             )}
             <h1>{path === "/scholars" || path === "/insights" ? "学术洞察" : currentPage?.name}</h1>
             <div ref={setToolbarSlot} className="toolbar-slot" />
+            <TasksWatchPopover
+              onNavigate={(target) => router.push(target)}
+              onAskSteward={(prompt) => {
+                closeScholar();
+                setStewardInitial(prompt);
+                setAssistantOpen(true);
+                window.setTimeout(() => {
+                  window.dispatchEvent(
+                    new CustomEvent("folio:steward-prefill", {
+                      detail: { prompt },
+                    }),
+                  );
+                }, 40);
+              }}
+              onOpenArtifact={(artifactId) => {
+                closeScholar();
+                setAssistantOpen(true);
+                window.setTimeout(() => {
+                  window.dispatchEvent(
+                    new CustomEvent("folio:steward-prefill", {
+                      detail: { artifactId },
+                    }),
+                  );
+                }, 60);
+              }}
+            />
             <button
               type="button"
               aria-expanded={assistantOpen}
@@ -452,15 +484,18 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
           }}
         />
 
+        <UpdateSheetModal />
+
         {assistantOpen && (
           <aside className="inspector" style={{ width: right }}>
             <Resizer side="right" width={right} setWidth={setRight} />
             <Steward
-              initial=""
+              initial={stewardInitial}
               close={() => setAssistantOpen(false)}
               go={go}
               focusedPaper={focusedPaper}
               onClearFocusedPaper={() => setFocusedPaper(null)}
+              dockWidth={right}
             />
           </aside>
         )}
@@ -472,11 +507,13 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
 export function Workspace({ children }: { children: ReactNode }) {
   return (
     <Feedback>
-      <SyncJobProvider>
-        <ScholarDrawerProvider>
-          <WorkspaceShell>{children}</WorkspaceShell>
-        </ScholarDrawerProvider>
-      </SyncJobProvider>
+      <UpdateProvider>
+        <SyncJobProvider>
+          <ScholarDrawerProvider>
+            <WorkspaceShell>{children}</WorkspaceShell>
+          </ScholarDrawerProvider>
+        </SyncJobProvider>
+      </UpdateProvider>
     </Feedback>
   );
 }

@@ -48,7 +48,7 @@ Researchers spend hours every week bouncing between journal tables of contents, 
 | :--- | :--- | :--- | :--- |
 | **Storage & Ownership** | Local SQLite + OS Keychain + encrypted `.folio` snapshots; no sign-up | Local library, often tied to proprietary sync quotas | Cloud-hosted; requires account and uploads PDFs by default |
 | **AI Flexibility** | **Dual-mode**: reuse official CLI logins (Antigravity, Codex, Gemini, Claude) *or* API keys / local **Ollama**; full library works with no AI | Plugin-dependent, manual API setup | Fixed cloud models behind per-seat subscriptions |
-| **Venue Radar & Backfill** | 60-second topic match → 15–25+ concurrently verified venues (OpenAlex / Crossref) + 2015–2026 backfill | Manual RSS / browser saving only | Upload-only; no systematic venue tracking |
+| **Venue Radar & Backfill** | 60-second topic match → 15–25+ concurrently verified venues (OpenAlex / Crossref) + dynamic 2000–present backfill | Manual RSS / browser saving only | Upload-only; no systematic venue tracking |
 | **Research Workbench** | 7 integrated views: Triage, Backfill, 8-column Library, PDF Reader + AI Q&A, Pulse, Deadlines (`.ics`), Insights | Reference storage & citation formatting | Single-document chat |
 | **Interaction Design** | Calm Apple HIG interface; zero mandatory keyboard shortcuts | Dense legacy toolbars | Chat-first web layout |
 
@@ -114,7 +114,7 @@ Beyond daily paper triage, openFOLIO tracks CCF-calibrated conference timelines 
 <summary><strong>Explore all 7 integrated workspaces</strong></summary>
 
 1. **Triage (`/triage`)**: Dual Swipe-card and List modes with relevance ranking, one-sentence takeaways, cross-domain transfer notes, and negative feedback.
-2. **Historical Backfill (`/backfill`)**: Systematic 2015–2026 backfill per tracked venue with annual coverage ledgers.
+2. **Historical Backfill (`/backfill`)**: Systematic 2000–present backfill per tracked venue with dynamic year-range picker and annual coverage ledgers.
 3. **My Library (`/library`)**: 8-column sortable table, custom collections, 1–3 star importance ratings, reading progress, and multi-source online search.
 4. **PDF Reader (`/reader/[id]`)**: Split-pane PDF viewer, region crops, auto-saved Markdown notes, and page-grounded AI Q&A.
 5. **Academic Pulse (`/pulse`)**: Daily cross-disciplinary **"Serendipity Paper"** ("今日破茧一文") plus curated community and conference news.

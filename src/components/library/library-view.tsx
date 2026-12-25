@@ -1453,6 +1453,27 @@ export function LibraryView() {
                               groups={collections}
                               assignedIds={assignedGroupIds}
                               onOpenRelated={() => setRelatedPaper(entry)}
+                              onAddReadingList={() => {
+                                void fetch("/api/tasks", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    kind: "reading",
+                                    title: entry.title.slice(0, 300),
+                                    paperId: entry.id,
+                                  }),
+                                })
+                                  .then((res) => {
+                                    if (!res.ok) throw new Error();
+                                    window.dispatchEvent(
+                                      new Event("folio:tasks-updated"),
+                                    );
+                                    toast("已加入精读清单");
+                                  })
+                                  .catch(() =>
+                                    toast("加入精读清单失败，请重试", true),
+                                  );
+                              }}
                               onCopy={() =>
                                 void copyBibtex(entry.id)
                                   .then(() => toast("已复制 BibTeX"))
@@ -1834,6 +1855,27 @@ export function LibraryView() {
                             disabled={updating}
                             groups={collections}
                             assignedIds={assignedGroupIds}
+                            onAddReadingList={() => {
+                              void fetch("/api/tasks", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  kind: "reading",
+                                  title: entry.title.slice(0, 300),
+                                  paperId: entry.id,
+                                }),
+                              })
+                                .then((res) => {
+                                  if (!res.ok) throw new Error();
+                                  window.dispatchEvent(
+                                    new Event("folio:tasks-updated"),
+                                  );
+                                  toast("已加入精读清单");
+                                })
+                                .catch(() =>
+                                  toast("加入精读清单失败，请重试", true),
+                                );
+                            }}
                             onCopy={() =>
                               void copyBibtex(entry.id)
                                 .then(() => toast("已复制 BibTeX"))

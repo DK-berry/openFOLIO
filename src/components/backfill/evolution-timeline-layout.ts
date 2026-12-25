@@ -305,6 +305,7 @@ export function resolveTimelineAxisMode(
   yearFilter?: string,
   yearRange?: [number, number],
 ): TimelineAxisMode {
+  const currentMaxYear = maxYear();
   if (yearRange && Number.isInteger(yearRange[0]) && yearRange[0] === yearRange[1]) {
     return {
       kind: "single_year",
@@ -314,7 +315,7 @@ export function resolveTimelineAxisMode(
   }
   if (yearFilter && /^\d{4}$/.test(yearFilter.trim())) {
     const parsed = Number.parseInt(yearFilter.trim(), 10);
-    if (parsed >= minYear && parsed <= maxYear()) {
+    if (parsed >= minYear && parsed <= currentMaxYear) {
       return {
         kind: "single_year",
         year: parsed,
@@ -322,9 +323,23 @@ export function resolveTimelineAxisMode(
       };
     }
   }
+  if (
+    yearFilter !== "all" &&
+    yearRange &&
+    Number.isInteger(yearRange[0]) &&
+    Number.isInteger(yearRange[1]) &&
+    yearRange[0] < yearRange[1]
+  ) {
+    const from = Math.max(minYear, Math.min(currentMaxYear, yearRange[0]));
+    const to = Math.max(from, Math.min(currentMaxYear, yearRange[1]));
+    return {
+      kind: "multi_year",
+      years: Array.from({ length: to - from + 1 }, (_, i) => from + i),
+    };
+  }
   return {
     kind: "multi_year",
-    years: Array.from({ length: maxYear() - minYear + 1 }, (_, i) => minYear + i),
+    years: Array.from({ length: currentMaxYear - minYear + 1 }, (_, i) => minYear + i),
   };
 }
 

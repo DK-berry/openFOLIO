@@ -20,6 +20,7 @@ import {
   FileDown,
   FileText,
   FileUp,
+  ListPlus,
   LoaderCircle,
   Moon,
   MoreHorizontal,
@@ -220,6 +221,30 @@ function ReaderInner({ paperId }: { paperId: string }) {
   const [generatingBrief, setGeneratingBrief] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [addingReadingTask, setAddingReadingTask] = useState(false);
+
+  async function addPaperToReadingList() {
+    if (!paperRes.data || addingReadingTask) return;
+    setAddingReadingTask(true);
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "reading",
+          title: paperRes.data.title.slice(0, 300),
+          paperId,
+        }),
+      });
+      if (!res.ok) throw new Error();
+      window.dispatchEvent(new Event("folio:tasks-updated"));
+      toast("已加入精读清单");
+    } catch {
+      toast("加入精读清单失败，请重试", true);
+    } finally {
+      setAddingReadingTask(false);
+    }
+  }
 
   useEffect(() => {
     if (!exportOpen && !moreOpen) return;
@@ -863,6 +888,16 @@ function ReaderInner({ paperId }: { paperId: string }) {
             <button
               type="button"
               className="secondary"
+              disabled={addingReadingTask}
+              data-reader-add-reading-list="true"
+              onClick={() => void addPaperToReadingList()}
+            >
+              <ListPlus />
+              加入精读清单
+            </button>
+            <button
+              type="button"
+              className="secondary"
               disabled={busyPdf}
               onClick={() => fileInputRef.current?.click()}
             >
@@ -963,6 +998,17 @@ function ReaderInner({ paperId }: { paperId: string }) {
                     获取 PDF
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={addingReadingTask}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    void addPaperToReadingList();
+                  }}
+                >
+                  <ListPlus />
+                  加入精读清单
+                </button>
                 <button
                   type="button"
                   disabled={busyPdf}

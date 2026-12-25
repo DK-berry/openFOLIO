@@ -297,7 +297,11 @@ export function EvolutionTimeline({
     if (
       payload?.mode !== "overview" ||
       !payload.nodes ||
-      (payload.axisMode && payload.axisMode.kind !== axisMode.kind)
+      (payload.axisMode && payload.axisMode.kind !== axisMode.kind) ||
+      (payload.axisMode?.kind === "multi_year" &&
+        axisMode.kind === "multi_year" &&
+        (payload.axisMode.years.length !== axisMode.years.length ||
+          payload.axisMode.years[0] !== axisMode.years[0]))
     ) {
       return null;
     }
@@ -336,7 +340,7 @@ export function EvolutionTimeline({
       }));
   }, [
     payload,
-    axisMode.kind,
+    axisMode,
     externalVenue,
     yearRange,
     activeLegendDirection,
@@ -517,7 +521,7 @@ export function EvolutionTimeline({
     return (
       <Empty
         icon={<Archive size={38} className="accent" />}
-        title="十年演进图谱暂无文献数据"
+        title="当前区间演进图谱暂无文献数据"
         description="启动深度补档后，可按发表年份与引用影响力探索研究脉络。"
       >
         <button
@@ -699,11 +703,18 @@ export function EvolutionTimeline({
             </text>
 
             {/* Vertical Column Gridlines, Density Backdrop & Single-Row Aligned Counts */}
-            {columnStats.map((stat) => {
+            {columnStats.map((stat, colIdx) => {
               const canFilterYear =
                 axisMode.kind === "multi_year" &&
                 Boolean(onSelectYear) &&
                 stat.total > 0;
+              const denseMultiYear =
+                axisMode.kind === "multi_year" && columnStats.length > 16;
+              const showBottomTick =
+                !denseMultiYear ||
+                colIdx === 0 ||
+                colIdx === columnStats.length - 1 ||
+                colIdx % 2 === 0;
               const barW = Math.min(44, columnStep * 0.54);
               const densityRatio =
                 stat.total > 0
@@ -793,26 +804,29 @@ export function EvolutionTimeline({
                   )}
 
                   {/* Bottom Axis Tick Label (Clickable in Multi-Year Mode) */}
-                  <text
-                    x={stat.x}
-                    y={TIMELINE_SVG_H - TIMELINE_PAD_BOTTOM + 22}
-                    textAnchor="middle"
-                    className={
-                      canFilterYear
-                        ? styles.axisTickInteractive
-                        : axisMode.kind === "multi_year" &&
-                            (stat.key === minYear || stat.key === maxYear())
-                          ? styles.axisTickStrong
-                          : styles.axisTick
-                    }
-                    onClick={(e) => {
-                      if (!canFilterYear) return;
-                      e.stopPropagation();
-                      onSelectYear?.(stat.key);
-                    }}
-                  >
-                    {stat.label}
-                  </text>
+                  {showBottomTick && (
+                    <text
+                      x={stat.x}
+                      y={TIMELINE_SVG_H - TIMELINE_PAD_BOTTOM + 22}
+                      textAnchor="middle"
+                      className={
+                        canFilterYear
+                          ? styles.axisTickInteractive
+                          : axisMode.kind === "multi_year" &&
+                              (stat.key === axisMode.years[0] ||
+                                stat.key === axisMode.years[axisMode.years.length - 1])
+                            ? styles.axisTickStrong
+                            : styles.axisTick
+                      }
+                      onClick={(e) => {
+                        if (!canFilterYear) return;
+                        e.stopPropagation();
+                        onSelectYear?.(stat.key);
+                      }}
+                    >
+                      {stat.label}
+                    </text>
+                  )}
                 </g>
               );
             })}

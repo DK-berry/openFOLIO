@@ -62,13 +62,7 @@
   opacity: 0.5;
 }
 
-@container (max-width: 410px) {
-  .headerAction:first-of-type span {
-    display: none;
-  }
-}
-
-@container (max-width: 340px) {
+@container (max-width: 440px) {
   .headerAction span {
     display: none;
   }

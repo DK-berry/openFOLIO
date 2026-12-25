@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { CloudUpload } from "lucide-react";
+import { Check, CloudUpload } from "lucide-react";
 import useSWR from "swr";
 import { z } from "zod";
 import { request } from "@/components/api";
 import { LoadError, Loading } from "@/components/ui/feedback";
 import type { BackupStatus, BackupSummary } from "@/server/backup";
+import { LegacyImportCard } from "./legacy-import-card";
 import styles from "./settings-cards.module.css";
 
 const endpoint = "/api/backup";
@@ -145,6 +146,37 @@ export function BackupCard() {
               保留最近 {config.maxSnapshots} 份数据库快照
             </span>
           </div>
+          {Array.isArray(data.candidateDetails) &&
+            data.candidateDetails.length > 0 && (
+              <div
+                className="flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label="已检测到的云盘同步目录"
+                data-backup-cloud-candidates="true"
+              >
+                <span className="text-[12px] muted">已检测到可用云盘：</span>
+                {data.candidateDetails.map((item) => {
+                  const selected = path.trim() === item.path;
+                  const providerLabel =
+                    item.provider === "local" ? "本机目录" : item.provider;
+                  return (
+                    <button
+                      key={item.path}
+                      type="button"
+                      className={selected ? "chip-toggle" : "chip-subtle"}
+                      title={item.path}
+                      aria-pressed={selected}
+                      data-backup-candidate-provider={item.provider}
+                      disabled={Boolean(pending || running)}
+                      onClick={() => setDraft(item.path)}
+                    >
+                      {selected && <Check size={11} aria-hidden="true" />}
+                      <span>{providerLabel} · 可用</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           <form
             className={styles.backupPath}
             onSubmit={(event) => {
@@ -275,6 +307,7 @@ export function BackupCard() {
           </div>
         </div>
       )}
+      <LegacyImportCard />
     </section>
   );
 }

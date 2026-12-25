@@ -79,7 +79,7 @@ export async function request<T>(
   return schema.parse(body.value);
 }
 
-export function useResource<T>(path: string, schema: z.ZodType<T>) {
+export function useResource<T>(path: string | null, schema: z.ZodType<T>) {
   return useSWR(path, (url) => request(url, schema), {
     keepPreviousData: false,
     shouldRetryOnError: false,

@@ -6,6 +6,7 @@ import {
   BookOpen,
   Download,
   FileUp,
+  ListPlus,
   LoaderCircle,
   RotateCcw,
   Sparkles,
@@ -324,8 +325,32 @@ export function Inspector({
   enriching: boolean;
 }) {
   const [showAllAuthors, setShowAllAuthors] = useState(false);
+  const [addedToReadingList, setAddedToReadingList] = useState(false);
+  const [addingReadingList, setAddingReadingList] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { findFollowedScholar } = useScholarDrawer();
+
+  async function addToReadingList() {
+    if (addingReadingList || addedToReadingList) return;
+    setAddingReadingList(true);
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "reading",
+          title: cleanAcademicTitle(item.title).slice(0, 300),
+          ...(item.savedPaper?.id ? { paperId: item.savedPaper.id } : {}),
+        }),
+      });
+      if (res.ok) {
+        setAddedToReadingList(true);
+        window.dispatchEvent(new Event("folio:tasks-updated"));
+      }
+    } finally {
+      setAddingReadingList(false);
+    }
+  }
 
   const saved = item.triageStatus === "saved";
   const canDownloadPdf = Boolean(
@@ -677,6 +702,17 @@ export function Inspector({
               "先收藏"
             )}
           </ImportancePicker>
+
+          <button
+            type="button"
+            className="secondary"
+            disabled={disabled || addingReadingList || addedToReadingList}
+            data-add-reading-list="true"
+            onClick={() => void addToReadingList()}
+          >
+            <ListPlus />
+            {addedToReadingList ? "已在精读清单" : "加入精读清单"}
+          </button>
 
           {item.triageStatus === "new" ? (
             <button

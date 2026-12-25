@@ -475,6 +475,7 @@ export function PaperActions({
   groups,
   assignedIds,
   onOpenRelated,
+  onAddReadingList,
   onCopy,
   onToggleGroup,
   onRemove,
@@ -483,6 +484,7 @@ export function PaperActions({
   groups?: PaperCollection[];
   assignedIds?: ReadonlySet<string>;
   onOpenRelated?: () => void;
+  onAddReadingList?: () => void;
   onCopy: () => void;
   onToggleGroup?: (change: BatchChange["collection"]) => void;
   onRemove: () => void;
@@ -497,6 +499,7 @@ export function PaperActions({
         onChange={(event) => {
           const val = event.target.value;
           if (val === "related") onOpenRelated?.();
+          else if (val === "reading_list") onAddReadingList?.();
           else if (val === "copy") onCopy();
           else if (val === "remove") onRemove();
           else if (val.startsWith("group:") && onToggleGroup) {
@@ -512,6 +515,7 @@ export function PaperActions({
           论文操作
         </option>
         {onOpenRelated && <option value="related">引文脉络</option>}
+        {onAddReadingList && <option value="reading_list">加入精读清单</option>}
         <option value="copy">复制 BibTeX</option>
         {groups && groups.length > 0 && onToggleGroup && (
           <optgroup label="分组管理">

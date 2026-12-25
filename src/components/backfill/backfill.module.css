@@ -7,12 +7,18 @@
 
 .compactRow {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  gap: 8px 10px;
+}
+
+.yearControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .timelineTabBtn {
@@ -89,6 +95,250 @@
   font-weight: 600;
 }
 
+.rangePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 29px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.rangePill[data-active="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  color: var(--ink);
+}
+
+.rangeIcon {
+  color: var(--muted);
+  flex-shrink: 0;
+  margin-right: 2px;
+}
+
+.rangePill[data-active="true"] .rangeIcon {
+  color: var(--accent);
+}
+
+.rangeSelect {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 3px;
+  cursor: pointer;
+  min-width: 44px;
+  text-align: center;
+}
+
+.rangeSelect:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+.rangeDash {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.coverageToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 29px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.coverageToggle:hover {
+  color: var(--ink);
+  background: var(--fill);
+}
+
+.coverageToggle[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.coverageRatio {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.coverageStrip {
+  margin-top: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  display: grid;
+  gap: 9px;
+}
+
+.coverageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.coverageMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.coverageTitle {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.coverageLegend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.legendSwatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.legendSwatch[data-status="complete"],
+.coverageTileBar[data-status="complete"] {
+  background: var(--ok, #16a34a);
+}
+
+.legendSwatch[data-status="partial"],
+.coverageTileBar[data-status="partial"] {
+  background: var(--accent);
+}
+
+.legendSwatch[data-status="failed"],
+.coverageTileBar[data-status="failed"] {
+  background: var(--warn, #d97706);
+}
+
+.legendSwatch[data-status="unavailable"],
+.coverageTileBar[data-status="unavailable"] {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--line),
+    var(--line) 2px,
+    transparent 2px,
+    transparent 4px
+  );
+}
+
+.legendSwatch[data-status="pending"],
+.coverageTileBar[data-status="pending"] {
+  background: color-mix(in srgb, var(--muted) 28%, transparent);
+}
+
+.coverageActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.coverageActions button {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.coverageGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+  gap: 5px;
+}
+
+.coverageTile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 7px 5px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.coverageTile:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--fill);
+}
+
+.coverageTile[data-in-range="true"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.coverageTile[data-selected="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.coverageTileYear {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.coverageTileCount {
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.15;
+}
+
+.coverageTileBar {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  margin-top: 3px;
+}
+
 .selectGroup {
   display: flex;
   flex-wrap: nowrap;
@@ -157,7 +407,7 @@
   display: inline;
 }
 
-@container (max-width: 1000px) {
+@container (max-width: 1120px) {
   .compactMetrics {
     display: none;
   }
@@ -175,12 +425,7 @@
   }
 }
 
-@container (max-width: 780px) {
-  .compactRow {
-    flex-wrap: wrap;
-    row-gap: 7px;
-    overflow-x: visible;
-  }
+@container (max-width: 820px) {
   .yearTabs {
     flex-wrap: wrap;
   }
@@ -189,7 +434,7 @@
   }
   .dirSelect {
     width: auto;
-    min-width: 132px;
+    min-width: 126px;
     max-width: 100%;
   }
 }

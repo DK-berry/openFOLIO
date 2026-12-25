@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  Brain,
   CloudUpload,
   Cpu,
   FileDown,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { profile, type ResearchProfile } from "@/shared";
 import { useResource, request } from "@/components/api";
+import { MemoryManager } from "@/components/memory/memory-manager";
 import { AiModelsCard } from "@/components/settings/ai-models-card";
 import { BackupCard } from "@/components/settings/backup-card";
 import { PublishersAccessCard } from "@/components/settings/publishers-access-card";
@@ -26,12 +28,14 @@ import { ThemeSwitcher } from "@/components/theme/theme-switcher";
 import { Loading, LoadError, useToast } from "@/components/ui/feedback";
 
 type DetailKey = keyof ResearchProfile["details"];
-type HubSectionId = SettingsSectionId | "sync-health";
+type HubSectionId = SettingsSectionId | "sync-health" | "memory";
 
 const HUB_SECTION_ORDER: readonly HubSectionId[] = [
   SETTINGS_SECTION_ORDER[0]!,
   "sync-health",
-  ...SETTINGS_SECTION_ORDER.slice(1),
+  "profile",
+  "memory",
+  ...SETTINGS_SECTION_ORDER.slice(2),
 ];
 
 function resolveHubScrollSpySection(input: {
@@ -90,6 +94,7 @@ const ANCHOR_TABS: Array<{
   { id: "appearance", label: "外观主题", icon: Palette },
   { id: "sync-health", label: "同步健康", icon: Activity },
   { id: "profile", label: "科研画像", icon: UserRound },
+  { id: "memory", label: "科研记忆", icon: Brain },
   { id: "models", label: "AI 模型配置", icon: Cpu },
   { id: "publishers", label: "PDF 获取与插件", icon: FileDown },
   { id: "backup", label: "数据备份", icon: CloudUpload },
@@ -556,6 +561,7 @@ export default function Settings() {
     if (
       target === "appearance" ||
       target === "sync-health" ||
+      target === "memory" ||
       target === "models" ||
       target === "publishers" ||
       target === "backup" ||
@@ -617,6 +623,7 @@ export default function Settings() {
         .settings-scroll [id="appearance"],
         .settings-scroll [id="sync-health"],
         .settings-scroll [id="profile"],
+        .settings-scroll [id="memory"],
         .settings-scroll [id="models"],
         .settings-scroll [id="publishers"],
         .settings-scroll [id="backup"] {
@@ -625,11 +632,13 @@ export default function Settings() {
         .settings-scroll [id="appearance"],
         .settings-scroll [id="sync-health"],
         .settings-scroll [id="profile"],
+        .settings-scroll [id="memory"],
         .settings-scroll [id="models"] {
           padding-bottom: 24px;
         }
         .settings-scroll [id="sync-health"],
         .settings-scroll [id="profile"],
+        .settings-scroll [id="memory"],
         .settings-scroll [id="models"],
         .settings-scroll [id="publishers"],
         .settings-scroll [id="backup"] {
@@ -676,6 +685,8 @@ export default function Settings() {
           data={data}
           save={(next) => void mutate(next, false)}
         />
+
+        <MemoryManager variant="settings" />
 
         <AiModelsCard />
 

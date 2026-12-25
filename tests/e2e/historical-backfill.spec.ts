@@ -1,8 +1,10 @@
 import { test, expect } from "@playwright/test";
+import { maxYear, minYear } from "@/shared/backfill-range";
 
-test("historical deep backfill entry sends an exhaustive 2015–2026 sweep and year tabs stay usable", async ({
+test("historical deep backfill entry sends a dynamic 2000–present sweep and year controls stay usable", async ({
   page,
 }) => {
+  const currentYear = maxYear();
   const requests: Array<Record<string, unknown>> = [];
   let capturedJobId = "";
   let jobPayload = "";
@@ -60,20 +62,21 @@ test("historical deep backfill entry sends an exhaustive 2015–2026 sweep and y
       body: jobPayload,
     });
   });
-  await page.goto("/backfill?year=2025");
+  await page.goto(`/backfill?year=${currentYear - 1}`);
   await expect(
-    page.getByRole("button", { name: "2025", exact: true }),
+    page.locator(`[data-year-chip="${currentYear - 1}"]`),
   ).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("补档管理", { exact: true }).click();
   await page.locator('[data-deep-backfill-btn="true"]').click();
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0]).toMatchObject({
     mode: "exhaustive_venue_sweep",
-    yearFrom: 2015,
-    yearTo: 2026,
+    fromYear: minYear,
+    toYear: currentYear,
     includeClassics: true,
   });
   await expect.poll(() => jobPayload).toContain("e2e-historical-job");
   await expect(page.locator('[data-backfill-metrics="true"]')).toContainText(
-    "2015–2023",
+    `${minYear}–${currentYear - 3}`,
   );
 });

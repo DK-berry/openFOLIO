@@ -1,0 +1,300 @@
+/* Fast / Deep Dual-Role Model Routing Card */
+
+.routingShell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.routingCard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: var(--card-specular), var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  container-type: inline-size;
+}
+
+.routingHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.routingTitleGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.routingTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.routingTitle svg {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.routingSub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.unifiedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.roleGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.roleGridSingle {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (max-width: 620px) {
+  .roleGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.roleCard {
+  padding: 14px 15px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.roleCard[data-tier="deep"] {
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+}
+
+.roleTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.roleTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.roleIcon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.roleIconFast {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+
+.roleIconDeep {
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.roleIcon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.roleName {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.roleTag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.roleDesc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.select,
+.input {
+  width: 100%;
+  height: 35px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 450;
+}
+
+.effortGroup {
+  display: inline-flex;
+  background: var(--fill);
+  padding: 3px;
+  border-radius: 9px;
+  gap: 2px;
+}
+
+.effortBtn {
+  flex: 1;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.effortBtn[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow);
+}
+
+.readinessRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.readinessLead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.readinessDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--status-idle);
+}
+
+.readinessDot[data-ready="true"] {
+  background: var(--status-success);
+}
+
+.readinessDot[data-ready="false"] {
+  background: var(--status-warning);
+}
+
+.footerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.savingHint {
+  font-size: 12px;
+  color: var(--emerald);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.savingHint svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Accordion Channel Management for Web & Desktop API providers */
+.channelAccordion {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.channelRow {
+  border-bottom: 1px solid var(--line);
+}
+
+.channelRow:last-child {
+  border-bottom: 0;
+}
+
+.channelSummary {
+  width: 100%;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  background: var(--surface);
+}
+
+.channelSummary:hover {
+  background: var(--surface-subtle);
+}
+
+.channelBody {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

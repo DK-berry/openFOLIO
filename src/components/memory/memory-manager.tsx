@@ -1,0 +1,598 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  Brain,
+  CheckCircle2,
+  ChevronRight,
+  Download,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import { z } from "zod";
+import {
+  memoryCategory,
+  memorySuggestion,
+  researchMemory,
+  type ResearchMemory,
+} from "@/shared/research-memory";
+import { request, useResource } from "../api";
+import { LoadError, Loading, useToast } from "../ui/feedback";
+import {
+  MEMORY_CATEGORY_LABELS,
+  MemorySuggestionBar,
+} from "./memory-suggestion-bar";
+import styles from "./memory.module.css";
+
+const memoryStateSchema = z.object({
+  autoLearn: z.boolean(),
+  items: z.array(researchMemory),
+  suggestions: z.array(memorySuggestion),
+  promptPreview: z.string(),
+});
+
+const okSchema = z.object({ ok: z.boolean() });
+const settingsSchema = z.object({ ok: z.boolean(), autoLearn: z.boolean() });
+
+const SOURCE_LABELS: Record<ResearchMemory["source"], string> = {
+  manual: "来自手动添加",
+  steward_chat: "来自助手对话",
+  triage_feedback: "从待审阅收藏与略过中学习",
+  library_rating: "从文献星级与笔记中学习",
+};
+
+type FilterCategory = "all" | ResearchMemory["category"];
+
+const CATEGORIES = memoryCategory.options;
+
+export function MemoryManager({
+  variant = "settings",
+  onBack,
+}: {
+  variant?: "settings" | "drawer";
+  onBack?: () => void;
+}) {
+  const toast = useToast();
+  const { data, error, mutate } = useResource("/api/memory", memoryStateSchema);
+
+  const [filter, setFilter] = useState<FilterCategory>("all");
+  const [adding, setAdding] = useState(false);
+  const [newCategory, setNewCategory] =
+    useState<ResearchMemory["category"]>("direction");
+  const [newContent, setNewContent] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editCategory, setEditCategory] =
+    useState<ResearchMemory["category"]>("direction");
+  const [editContent, setEditContent] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [undoItem, setUndoItem] = useState<{
+    id: string;
+    content: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!undoItem) return;
+    const timer = window.setTimeout(() => setUndoItem(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [undoItem]);
+
+  const items = useMemo(() => data?.items ?? [], [data?.items]);
+  const counts = useMemo(() => {
+    const map: Record<FilterCategory, number> = {
+      all: items.length,
+      direction: 0,
+      method: 0,
+      dislike: 0,
+      venue: 0,
+      reading_style: 0,
+    };
+    for (const item of items) map[item.category] += 1;
+    return map;
+  }, [items]);
+
+  const visibleItems = useMemo(() => {
+    if (filter === "all") return items;
+    return items.filter((item) => item.category === filter);
+  }, [filter, items]);
+
+  async function toggleAutoLearn() {
+    if (!data || busy) return;
+    setBusy(true);
+    try {
+      const next = await request(
+        "/api/memory/settings",
+        settingsSchema,
+        "PUT",
+        { autoLearn: !data.autoLearn },
+      );
+      await mutate({ ...data, autoLearn: next.autoLearn }, false);
+      toast(
+        next.autoLearn
+          ? "已开启自动学习科研偏好"
+          : "已暂停自动学习，仅保留手动记忆",
+      );
+    } catch {
+      toast("更新自动学习开关失败，请重试", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAdd() {
+    const content = newContent.trim();
+    if (!content || busy) return;
+    setBusy(true);
+    try {
+      await request("/api/memory", researchMemory, "POST", {
+        category: newCategory,
+        content,
+      });
+      setNewContent("");
+      setAdding(false);
+      await mutate();
+      toast("已新增一条科研记忆");
+    } catch {
+      toast("新增记忆失败，请检查内容后重试", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveEdit(id: string) {
+    const content = editContent.trim();
+    if (!content || busy) return;
+    setBusy(true);
+    try {
+      await request(
+        `/api/memory/${encodeURIComponent(id)}`,
+        researchMemory,
+        "PATCH",
+        { category: editCategory, content },
+      );
+      setEditingId(null);
+      await mutate();
+      toast("记忆已更新");
+    } catch {
+      toast("保存编辑失败，请重试", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleEnabled(item: ResearchMemory) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await request(
+        `/api/memory/${encodeURIComponent(item.id)}`,
+        researchMemory,
+        "PATCH",
+        { enabled: !item.enabled },
+      );
+      await mutate();
+    } catch {
+      toast("切换记忆状态失败", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleForget(item: ResearchMemory) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await request(
+        `/api/memory/${encodeURIComponent(item.id)}`,
+        okSchema,
+        "DELETE",
+      );
+      await mutate();
+      setUndoItem({ id: item.id, content: item.content });
+    } catch {
+      toast("遗忘失败，请重试", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUndoForget() {
+    if (!undoItem || busy) return;
+    const target = undoItem;
+    setBusy(true);
+    try {
+      await request("/api/memory/restore", okSchema, "POST", { id: target.id });
+      setUndoItem(null);
+      await mutate();
+      toast("已撤销遗忘，记忆已恢复");
+    } catch {
+      setUndoItem(null);
+      toast("撤销时间已过，可手动重新添加", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const bodyContent = error ? (
+    <LoadError retry={() => void mutate()} />
+  ) : !data ? (
+    <Loading />
+  ) : (
+    <>
+      {variant === "drawer" && (
+        <div className={styles.drawerControlsRow}>
+          <label className={styles.autoLearnPill}>
+            <span>自动学习</span>
+            <button
+              type="button"
+              role="switch"
+              className="switch"
+              aria-label="自动从阅读行为学习科研偏好"
+              aria-checked={data.autoLearn}
+              disabled={busy}
+              data-memory-autolearn="true"
+              onClick={() => void toggleAutoLearn()}
+            />
+          </label>
+          <button
+            type="button"
+            className={`secondary ${styles.miniBtn}`}
+            data-memory-add-toggle="true"
+            onClick={() => setAdding((prev) => !prev)}
+          >
+            <Plus size={13} aria-hidden="true" />
+            新增记忆
+          </button>
+        </div>
+      )}
+
+      <div
+        className={styles.filterRow}
+        role="group"
+        aria-label="按分类筛选科研记忆"
+      >
+        <button
+          type="button"
+          className={styles.filterChip}
+          aria-pressed={filter === "all"}
+          onClick={() => setFilter("all")}
+        >
+          <span>全部</span>
+          <span className={styles.filterCount}>{counts.all}</span>
+        </button>
+        {CATEGORIES.map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            className={styles.filterChip}
+            aria-pressed={filter === cat}
+            data-memory-filter={cat}
+            onClick={() => setFilter(cat)}
+          >
+            <span>{MEMORY_CATEGORY_LABELS[cat]}</span>
+            <span className={styles.filterCount}>{counts[cat]}</span>
+          </button>
+        ))}
+      </div>
+
+      {adding && (
+        <form
+          className={styles.composerBox}
+          data-memory-add-form="true"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleAdd();
+          }}
+        >
+          <div className={styles.composerRow}>
+            <select
+              aria-label="选择记忆分类"
+              className={styles.categorySelect}
+              value={newCategory}
+              onChange={(event) =>
+                setNewCategory(memoryCategory.parse(event.target.value))
+              }
+            >
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {MEMORY_CATEGORY_LABELS[cat]}
+                </option>
+              ))}
+            </select>
+            <input
+              aria-label="输入科研记忆内容"
+              className={styles.textInput}
+              maxLength={300}
+              placeholder="例如：优先关注带完整消融实验与开源代码的实证论文…"
+              value={newContent}
+              onChange={(event) => setNewContent(event.target.value)}
+            />
+          </div>
+          <div className={styles.composerActions}>
+            <button
+              type="button"
+              className={`secondary ${styles.miniBtn}`}
+              disabled={busy}
+              onClick={() => {
+                setAdding(false);
+                setNewContent("");
+              }}
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              className={`primary ${styles.miniBtn}`}
+              disabled={busy || !newContent.trim()}
+              data-memory-add-submit="true"
+            >
+              保存记忆
+            </button>
+          </div>
+        </form>
+      )}
+
+      <MemorySuggestionBar
+        suggestions={data.suggestions}
+        onResolved={() => void mutate()}
+      />
+
+      {visibleItems.length === 0 ? (
+        <p className="muted py-4 text-center">
+          {items.length === 0
+            ? "还没有科研记忆。点击「新增记忆」告诉 AI 你的精读风格与方法偏好，或在日常筛选中逐步积累。"
+            : "当前分类下还没有记忆条目。"}
+        </p>
+      ) : (
+        <div className={styles.memoryList} data-memory-list="true">
+          {visibleItems.map((item) => {
+            const isEditing = editingId === item.id;
+            return (
+              <article
+                key={item.id}
+                className={styles.memoryCard}
+                data-memory-item={item.id}
+                data-enabled={item.enabled ? "true" : "false"}
+              >
+                {isEditing ? (
+                  <form
+                    className="flex flex-col gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void handleSaveEdit(item.id);
+                    }}
+                  >
+                    <div className={styles.composerRow}>
+                      <select
+                        aria-label="修改记忆分类"
+                        className={styles.categorySelect}
+                        value={editCategory}
+                        onChange={(event) =>
+                          setEditCategory(
+                            memoryCategory.parse(event.target.value),
+                          )
+                        }
+                      >
+                        {CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {MEMORY_CATEGORY_LABELS[cat]}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label="修改记忆内容"
+                        className={styles.textInput}
+                        maxLength={300}
+                        value={editContent}
+                        onChange={(event) => setEditContent(event.target.value)}
+                      />
+                    </div>
+                    <div className={styles.composerActions}>
+                      <button
+                        type="button"
+                        className={`secondary ${styles.miniBtn}`}
+                        disabled={busy}
+                        onClick={() => setEditingId(null)}
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="submit"
+                        className={`primary ${styles.miniBtn}`}
+                        disabled={busy || !editContent.trim()}
+                        data-memory-edit-save={item.id}
+                      >
+                        保存修改
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div className={styles.memoryCardTop}>
+                      <span
+                        className={styles.catBadge}
+                        data-cat={item.category}
+                      >
+                        {MEMORY_CATEGORY_LABELS[item.category]}
+                      </span>
+                      <p className={styles.memoryContent}>{item.content}</p>
+                    </div>
+                    <div className={styles.memoryFooter}>
+                      <span className={styles.memoryMeta}>
+                        {item.sourceDetail || SOURCE_LABELS[item.source]} ·{" "}
+                        {item.updatedAt.slice(0, 10)}
+                      </span>
+                      <div className={styles.memoryActions}>
+                        <button
+                          type="button"
+                          role="switch"
+                          className="switch"
+                          aria-label={`启用或暂停记忆：${item.content}`}
+                          aria-checked={item.enabled}
+                          disabled={busy}
+                          onClick={() => void handleToggleEnabled(item)}
+                        />
+                        <button
+                          type="button"
+                          className={styles.textActionBtn}
+                          disabled={busy}
+                          data-memory-edit-btn={item.id}
+                          onClick={() => {
+                            setEditingId(item.id);
+                            setEditCategory(item.category);
+                            setEditContent(item.content);
+                          }}
+                        >
+                          <Pencil aria-hidden="true" />
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          className={`${styles.textActionBtn} ${styles.textActionDanger}`}
+                          disabled={busy}
+                          data-memory-forget-btn={item.id}
+                          onClick={() => void handleForget(item)}
+                        >
+                          <Trash2 aria-hidden="true" />
+                          遗忘
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <div className={styles.footerBar}>
+        <details className={styles.previewDetails}>
+          <summary>
+            <ChevronRight size={13} aria-hidden="true" />
+            查看发送给 AI 的记忆摘要（只读预览 · {data.promptPreview.length}{" "}
+            字）
+          </summary>
+          <pre className={styles.previewBox} data-memory-prompt-preview="true">
+            {data.promptPreview || "当前暂无启用的记忆条目。"}
+          </pre>
+        </details>
+
+        <a
+          href="/api/memory/export"
+          download="research-memory.md"
+          className={styles.textActionBtn}
+          data-memory-export-link="true"
+        >
+          <Download aria-hidden="true" />
+          导出 research-memory.md
+        </a>
+      </div>
+    </>
+  );
+
+  const undoBanner = undoItem && (
+    <div role="status" className="toast-region">
+      <div className={`toast ${styles.undoToast}`}>
+        <CheckCircle2 aria-hidden="true" />
+        <span>已遗忘「{undoItem.content.slice(0, 20)}」</span>
+        <button
+          type="button"
+          className={styles.undoBtn}
+          disabled={busy}
+          data-memory-undo-btn="true"
+          onClick={() => void handleUndoForget()}
+        >
+          撤销
+        </button>
+      </div>
+    </div>
+  );
+
+  if (variant === "drawer") {
+    return (
+      <div className={styles.drawerRoot} data-memory-manager="drawer">
+        <div className={styles.drawerBar}>
+          <div className={styles.drawerBarLeft}>
+            {onBack && (
+              <button
+                type="button"
+                className="icon"
+                aria-label="返回助手对话"
+                onClick={onBack}
+              >
+                <ArrowLeft aria-hidden="true" />
+              </button>
+            )}
+            <span className={styles.drawerTitle}>
+              科研记忆（{items.length}）
+            </span>
+          </div>
+          <a
+            href="/api/memory/export"
+            download="research-memory.md"
+            className={styles.textActionBtn}
+          >
+            <Download aria-hidden="true" />
+            导出
+          </a>
+        </div>
+        <div className={styles.drawerScroll}>{bodyContent}</div>
+        {undoBanner}
+      </div>
+    );
+  }
+
+  return (
+    <section
+      id="memory"
+      className={styles.section}
+      aria-label="透明科研记忆"
+      data-settings-memory="true"
+      data-memory-manager="settings"
+    >
+      <div className={styles.sectionHeader}>
+        <div className={styles.sectionTitleGroup}>
+          <h2>
+            <Brain aria-hidden="true" />
+            科研记忆
+          </h2>
+          <p className="muted">
+            透明展示 AI 记住的偏好，按条可编辑、可暂停、可一键遗忘；所有记忆仅存于本机 SQLite。
+          </p>
+        </div>
+
+        <div className={styles.headerControls}>
+          {data && (
+            <label className={styles.autoLearnPill}>
+              <span>自动从阅读行为学习</span>
+              <button
+                type="button"
+                role="switch"
+                className="switch"
+                aria-label="自动从阅读行为学习"
+                aria-checked={data.autoLearn}
+                disabled={busy}
+                data-memory-autolearn="true"
+                onClick={() => void toggleAutoLearn()}
+              />
+            </label>
+          )}
+          <button
+            type="button"
+            className="secondary"
+            data-memory-add-toggle="true"
+            onClick={() => setAdding((prev) => !prev)}
+          >
+            <Plus size={14} aria-hidden="true" />
+            新增记忆
+          </button>
+        </div>
+      </div>
+
+      <div className={styles.cardShell}>{bodyContent}</div>
+      {undoBanner}
+    </section>
+  );
+}

@@ -1,21 +1,22 @@
 "use client";
-import { useDesktop } from "../settings/desktop";
 
+import { useDesktop } from "../settings/desktop";
 import {
   ArrowUp,
   ArrowUpRight,
+  Brain,
   Check,
   ChevronDown,
-  ChevronRight,
-  CircleAlert,
   CircleHelp,
   Cpu,
+  FileStack,
   FileText,
-  LoaderCircle,
   Library,
+  LoaderCircle,
   MessageSquarePlus,
   Radar,
   Settings2,
+  ShieldAlert,
   Sparkles,
   Square,
   Users,
@@ -23,83 +24,232 @@ import {
   Zap,
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSWRConfig } from "swr";
 import { z } from "zod";
 import {
   aiModelProviderId,
   type AiModelProviderId,
-  type StewardMessage,
   type UiAction,
 } from "@/shared";
-import { request, useResource } from "../api";
-import { Dialog, useToast } from "../ui/feedback";
 import {
-  chatAction,
-  chatEvent,
-  chatHistory,
+  modelRoutingConfig,
+  type ModelEndpointRef,
+  type ModelRoutingConfig,
+} from "@/shared/model-routing";
+import {
+  chatEventV7,
+  chatHistoryV7,
+  chatTurnV7,
+  researchArtifactSchema,
+  type ChatEventV7,
+  type ChatTurnV7,
+  type PlanStep,
+  type ResearchArtifact,
+} from "@/shared/steward-v7";
+import type { MemorySuggestion } from "@/shared/research-memory";
+import { request, useResource } from "../api";
+import { MemoryManager } from "../memory/memory-manager";
+import { MemorySuggestionBar } from "../memory/memory-suggestion-bar";
+import {
+  CHANNEL_META,
+  EFFORT_LABELS,
+  ORDERED_CHANNELS,
+  defaultModelForChannel,
+  effectiveRoleEndpoint,
+  formatEndpointLabel,
+  modelsForChannel,
+  type ChannelId,
+  type EffortLevel,
+} from "../settings/model-routing-utils";
+import { Dialog, useToast } from "../ui/feedback";
+import { ArtifactCard } from "./artifact-card";
+import { ArtifactHistory } from "./artifact-history";
+import { ArtifactPanel } from "./artifact-panel";
+import {
   chatInput,
-  chatTurn,
   clearedChat,
   deepSeekFlash,
+  modelDisplayName,
   modelId,
   modelIdMaxLength,
-  modelDisplayName,
   modelsDiscoveryResponse,
   providerDisplayNames,
   stewardModelsResponse,
-  type ChatEvent,
-  type ChatTurn,
   type ModelInfo,
   type PaperContext,
   type ToolTraceItem,
 } from "./chat-contract";
+import { MarkdownTableView } from "./markdown-table";
+import { StepChecklist, isMultiStepPlan } from "./step-checklist";
+import {
+  ToolActivityGroup,
+  toLiveToolActivities,
+  type LiveToolActivity,
+} from "./tool-pill";
 import styles from "./panel.module.css";
+import v7Styles from "./steward-v7.module.css";
 
 const endpoint = "/api/steward/chat";
+const v7HistoryEndpoint = "/api/steward/chat?version=7";
+const artifactsEndpoint = "/api/steward/artifacts";
 
-async function readChat(
-  input: StewardRequest,
-  signal: AbortSignal,
-  onEvent: (event: ChatEvent) => void,
-): Promise<ChatTurn> {
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/x-ndjson",
-    },
-    body: JSON.stringify(input),
-    signal,
-  });
-  if (!response.ok) throw new Error("消息没能发送，请重试");
-  if (!response.headers.get("content-type")?.includes("application/x-ndjson"))
-    return chatTurn.parse(await response.json());
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("连接已中断，请重试");
+const artifactListSchema = z.object({
+  items: z.array(researchArtifactSchema),
+});
+
+const runStatusSchema = z.object({
+  id: z.string(),
+  state: z.string(),
+  lastSeq: z.number(),
+  steps: z.array(z.unknown()),
+  grant: z
+    .object({
+      grantId: z.string(),
+      callId: z.string(),
+      tool: z.string(),
+      previewZh: z.string(),
+      expiresAt: z.string(),
+    })
+    .nullable(),
+});
+
+type PendingGrant = NonNullable<z.infer<typeof runStatusSchema>["grant"]>;
+
+type StewardRequest = z.input<typeof chatInput> & {
+  version?: 7;
+  channel?: ChannelId;
+  effort?: EffortLevel;
+  focusedPaperId?: string;
+};
+
+async function consumeStreamBody(
+  body: ReadableStream<Uint8Array>,
+  isSse: boolean,
+  onEvent: (event: ChatEventV7, eventId?: number) => void,
+): Promise<{ terminalTurn?: ChatTurnV7; terminalError?: string; lastSeq: number }> {
+  const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let lastSeq = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) throw new Error("连接已中断，请重试");
+      if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      let newline: number;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
-        const event = chatEvent.parse(JSON.parse(buffer.slice(0, newline)));
-        buffer = buffer.slice(newline + 1);
-        if (event.type === "done") return event.turn;
-        if (event.type === "error") {
-          if (event.turn) return event.turn;
-          throw new Error(event.reason);
+      if (isSse) {
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() ?? "";
+        for (const frame of frames) {
+          if (!frame.trim()) continue;
+          let idNum: number | undefined;
+          let dataText = "";
+          for (const line of frame.split(/\r?\n/)) {
+            if (line.startsWith("id:")) {
+              const parsedId = Number.parseInt(line.slice(3).trim(), 10);
+              if (Number.isFinite(parsedId)) {
+                idNum = parsedId;
+                lastSeq = Math.max(lastSeq, parsedId);
+              }
+            } else if (line.startsWith("data:")) {
+              dataText += (dataText ? "\n" : "") + line.slice(5).trim();
+            }
+          }
+          if (!dataText) continue;
+          const event = chatEventV7.parse(JSON.parse(dataText));
+          if (event.type === "done") return { terminalTurn: event.turn, lastSeq };
+          if (event.type === "error") {
+            if (event.turn) return { terminalTurn: event.turn, lastSeq };
+            return { terminalError: event.reason, lastSeq };
+          }
+          onEvent(event, idNum);
         }
-        onEvent(event);
+      } else {
+        let newline: number;
+        while ((newline = buffer.indexOf("\n")) >= 0) {
+          const raw = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+          if (!raw) continue;
+          const event = chatEventV7.parse(JSON.parse(raw));
+          if (event.type === "done") return { terminalTurn: event.turn, lastSeq };
+          if (event.type === "error") {
+            if (event.turn) return { terminalTurn: event.turn, lastSeq };
+            return { terminalError: event.reason, lastSeq };
+          }
+          onEvent(event);
+        }
       }
     }
+    return { lastSeq };
   } finally {
     void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+}
+
+async function readChatV7(
+  input: StewardRequest,
+  signal: AbortSignal,
+  callbacks: {
+    onRunStarted: (runId: string) => void;
+    onEvent: (event: ChatEventV7) => void;
+  },
+): Promise<ChatTurnV7> {
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      "X-Folio-Events": "v7",
+    },
+    body: JSON.stringify({ ...input, version: 7 }),
+    signal,
+  });
+  if (!response.ok) throw new Error("消息没能发送，请重试");
+
+  const runId = response.headers.get("x-folio-run-id");
+  if (runId) callbacks.onRunStarted(runId);
+
+  const contentType = response.headers.get("content-type") ?? "";
+  const isSse = contentType.includes("text/event-stream");
+  const isNdjson = contentType.includes("application/x-ndjson");
+  if (!isSse && !isNdjson) {
+    return chatTurnV7.parse(await response.json());
+  }
+  if (!response.body) throw new Error("连接已中断，请重试");
+
+  let result = await consumeStreamBody(response.body, isSse, (ev) =>
+    callbacks.onEvent(ev),
+  );
+  if (result.terminalTurn) return result.terminalTurn;
+  if (result.terminalError) throw new Error(result.terminalError);
+
+  // Automatic SSE replay reconnect if stream broke before terminal done/error
+  let after = result.lastSeq;
+  for (let attempt = 0; attempt < 3 && runId && !signal.aborted; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    if (signal.aborted) break;
+    const replay = await fetch(
+      `/api/steward/runs/${encodeURIComponent(runId)}/events?after=${after}`,
+      {
+        headers: {
+          Accept: "text/event-stream",
+          "Last-Event-ID": String(after),
+        },
+        signal,
+      },
+    );
+    if (!replay.ok || !replay.body) continue;
+    result = await consumeStreamBody(replay.body, true, (ev) =>
+      callbacks.onEvent(ev),
+    );
+    after = Math.max(after, result.lastSeq);
+    if (result.terminalTurn) return result.terminalTurn;
+    if (result.terminalError) throw new Error(result.terminalError);
+  }
+
+  throw new Error("连接已中断，请重试");
 }
 
 const ROUTE_LABELS: Record<string, string> = {
@@ -136,7 +286,11 @@ function buildNavigateTarget(payload: Record<string, unknown>): string | null {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(queryObj)) {
     if (v === undefined || v === null) continue;
-    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+    if (
+      typeof v === "string" ||
+      typeof v === "number" ||
+      typeof v === "boolean"
+    ) {
       params.set(k, String(v));
     }
   }
@@ -148,10 +302,7 @@ function buildNavigateTarget(payload: Record<string, unknown>): string | null {
 export function getRouteStarters(pathname: string): string[] {
   if (pathname.startsWith("/reader/")) return readerStarters;
   if (pathname.startsWith("/pulse")) {
-    return [
-      "总结今日最值得关注的 3 条动态",
-      "总结今日热点与锐评",
-    ];
+    return ["总结今日最值得关注的 3 条动态", "总结今日热点与锐评"];
   }
   if (pathname.startsWith("/library")) {
     return [
@@ -160,17 +311,10 @@ export function getRouteStarters(pathname: string): string[] {
     ];
   }
   if (pathname.startsWith("/venues")) {
-    return [
-      "查看最新刊会覆盖状态",
-      "只保留顶会来源",
-      "查看最近一次巡检报告",
-    ];
+    return ["查看最新刊会覆盖状态", "只保留顶会来源", "查看最近一次巡检报告"];
   }
   if (pathname.startsWith("/scholars")) {
-    return [
-      "列出我当前关注的核心学者",
-      "总结学者高产方向与合作脉络",
-    ];
+    return ["列出我当前关注的核心学者", "总结学者高产方向与合作脉络"];
   }
   if (pathname.startsWith("/settings")) {
     return [
@@ -201,12 +345,31 @@ const paperStarters = [
 ];
 
 const capabilities = [
-  { icon: FileText, title: "挑文献与归纳方向", description: "筛选待审阅与补档文献，归纳方法演进。", prompt: "看看今天最值得读的新论文" },
-  { icon: Users, title: "关注学者与科研雷达", description: "查找关注学者，调整研究方向与刊会。", prompt: "列出我关注的学者" },
-  { icon: Library, title: "精读库检索与研究建议", description: "检索收藏文献与笔记，梳理研究切入点。", prompt: "对比我收藏的论文" },
-  { icon: Radar, title: "后台巡检与补档调度", description: "查看巡检报告，发起增量巡检或补档。", prompt: "查看最近一次巡检报告" },
+  {
+    icon: FileText,
+    title: "挑文献与归纳方向",
+    description: "筛选待审阅与补档文献，归纳方法演进。",
+    prompt: "看看今天最值得读的新论文",
+  },
+  {
+    icon: Users,
+    title: "关注学者与科研雷达",
+    description: "查找关注学者，调整研究方向与刊会。",
+    prompt: "列出我关注的学者",
+  },
+  {
+    icon: Library,
+    title: "精读库对比与产物简报",
+    description: "对比多篇收藏论文，生成独立研究产物画布。",
+    prompt: "对比我收藏的论文",
+  },
+  {
+    icon: Radar,
+    title: "后台巡检与补档调度",
+    description: "查看巡检报告，发起增量巡检或补档。",
+    prompt: "查看最近一次巡检报告",
+  },
 ];
-type StewardRequest = z.input<typeof chatInput> & { focusedPaperId?: string };
 
 const viewLinks: Record<string, { label: string; path: string }> = {
   list_venues: { label: "查看关注来源", path: "/venues" },
@@ -227,6 +390,7 @@ const REFRESH_SCOPE_PREFIXES: Record<string, readonly string[]> = {
   venues: ["/api/venues"],
   directions: ["/api/directions"],
   profile: ["/api/profile"],
+  memory: ["/api/memory"],
   radar: ["/api/radar"],
   papers: ["/api/papers", "/api/matrix"],
   library: ["/api/papers", "/api/matrix"],
@@ -241,10 +405,12 @@ const REFRESH_SCOPE_PREFIXES: Record<string, readonly string[]> = {
   publishers: ["/api/publishers"],
   models: ["/api/models"],
   backup: ["/api/backup"],
+  tasks: ["/api/tasks"],
+  automations: ["/api/automations"],
 };
 
 const ALL_REFRESHABLE_API_PATTERN =
-  /^\/api\/(venues|directions|profile|radar|papers|matrix|scholars|insights|pulse|news|backfill|jobs|patrol|publishers|models|backup)(?:[/?]|$)/;
+  /^\/api\/(venues|directions|profile|memory|radar|papers|matrix|scholars|insights|pulse|news|backfill|jobs|patrol|publishers|models|backup|tasks|automations)(?:[/?]|$)/;
 
 export function extractRefreshScopes(
   payload: Record<string, unknown>,
@@ -296,7 +462,9 @@ export function isNearScrollBottom(
   metrics: { scrollTop: number; scrollHeight: number; clientHeight: number },
   threshold = 48,
 ): boolean {
-  return metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight <= threshold;
+  return (
+    metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight <= threshold
+  );
 }
 
 const httpUrl = z.httpUrl();
@@ -402,6 +570,10 @@ export function ModelPillSwitcher({
   const router = useRouter();
   const toast = useToast();
   const modelsRes = useResource("/api/models", stewardModelsResponse);
+  const routingRes = useResource("/api/models/routing", modelRoutingConfig);
+  const desktop = useDesktop().data;
+  const isDesktop = Boolean(desktop?.desktop);
+
   const [menuOpen, setMenuOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [catalogProvider, setCatalogProvider] = useState<AiModelProviderId>();
@@ -414,7 +586,11 @@ export function ModelPillSwitcher({
     () => resolveActiveModel(role, modelsRes.data, override),
     [role, modelsRes.data, override],
   );
-  const desktop=useDesktop().data;
+  const activeEndpoint = useMemo(
+    () => effectiveRoleEndpoint(routingRes.data, "deep"),
+    [routingRes.data],
+  );
+
   const providers = modelsRes.data?.providers ?? [];
   const selectedProvider = catalogProvider ?? activeModel.provider;
 
@@ -426,13 +602,16 @@ export function ModelPillSwitcher({
       }
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setMenuOpen(false);
+      if (e.key === "Escape") {
+        e.stopImmediatePropagation();
+        setMenuOpen(false);
+      }
     }
     window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [menuOpen]);
 
@@ -442,6 +621,40 @@ export function ModelPillSwitcher({
       onNavigateSettings();
     } else {
       router.push("/settings?tab=models");
+    }
+  }
+
+  async function saveDeepEndpoint(endpointRef: ModelEndpointRef) {
+    if (switching || discovering) return;
+    setSwitching(true);
+    try {
+      const current: ModelRoutingConfig = routingRes.data ?? {
+        version: 2,
+        unified: false,
+        fast: endpointRef,
+        deep: endpointRef,
+      };
+      const next: ModelRoutingConfig = {
+        ...current,
+        deep: endpointRef,
+        ...(current.unified ? { fast: endpointRef } : {}),
+      };
+      const updated = await request(
+        "/api/models/routing",
+        modelRoutingConfig,
+        "PUT",
+        next,
+      );
+      await routingRes.mutate(updated, false);
+      setMenuOpen(false);
+      toast(`已切换深度推理模型为 ${formatEndpointLabel(endpointRef)}`);
+    } catch (error) {
+      toast(
+        error instanceof Error ? error.message : "切换模型失败，请重试",
+        true,
+      );
+    } finally {
+      setSwitching(false);
     }
   }
 
@@ -468,6 +681,22 @@ export function ModelPillSwitcher({
         payload,
       );
       await modelsRes.mutate(updated, false);
+      // Sync v2 routing deep tier to match API selection
+      const channel = `${provider}_api` as ChannelId;
+      if (routingRes.data) {
+        const nextRouting: ModelRoutingConfig = {
+          ...routingRes.data,
+          deep: { channel, model },
+          ...(routingRes.data.unified ? { fast: { channel, model } } : {}),
+        };
+        const savedRouting = await request(
+          "/api/models/routing",
+          modelRoutingConfig,
+          "PUT",
+          nextRouting,
+        ).catch(() => null);
+        if (savedRouting) await routingRes.mutate(savedRouting, false);
+      }
       onModelSelected?.(nextSel);
       setCustomModel("");
       setCatalogFeedback("");
@@ -478,7 +707,10 @@ export function ModelPillSwitcher({
           : `已切换助手模型为 ${label}`,
       );
     } catch {
-      toast(role === "chat" ? "助手模型保存失败，请重试" : "精读模型保存失败，请重试", true);
+      toast(
+        role === "chat" ? "助手模型保存失败，请重试" : "精读模型保存失败，请重试",
+        true,
+      );
     } finally {
       setSwitching(false);
     }
@@ -488,13 +720,18 @@ export function ModelPillSwitcher({
     if (switching || discovering) return;
     setDiscovering(true);
     try {
-      const result = await request("/api/models/discover", modelsDiscoveryResponse, "POST", {
-        provider: selectedProvider,
-      });
+      const result = await request(
+        "/api/models/discover",
+        modelsDiscoveryResponse,
+        "POST",
+        { provider: selectedProvider },
+      );
       await modelsRes.mutate(result.models, false);
       setCatalogFeedback(result.message);
     } catch (error) {
-      setCatalogFeedback(error instanceof Error ? error.message : "拉取模型失败，请重试");
+      setCatalogFeedback(
+        error instanceof Error ? error.message : "拉取模型失败，请重试",
+      );
     } finally {
       setDiscovering(false);
     }
@@ -507,22 +744,31 @@ export function ModelPillSwitcher({
   if (dataBtnAttr === "synthesis") btnAttrs["data-synthesis-model-btn"] = "true";
   if (dataMenuAttr === "steward") menuAttrs["data-steward-model-menu"] = "true";
   if (dataMenuAttr === "reader") menuAttrs["data-reader-model-menu"] = "true";
-  if (dataMenuAttr === "synthesis") menuAttrs["data-synthesis-model-menu"] = "true";
+  if (dataMenuAttr === "synthesis")
+    menuAttrs["data-synthesis-model-menu"] = "true";
 
-  if (desktop?.desktop && desktop.selection.mode !== "api") {
-    const {mode,model}=desktop.selection;
-    return <button type="button" className={styles.modelPillBtn} onClick={openSettings} title="在设置中更改桌面模型" {...btnAttrs}>
-      <Cpu size={12} aria-hidden="true" />
-      <span className={styles.modelPillLabel}>{model || (mode === "ollama" ? "llama3.2" : mode)}</span>
-      <Settings2 size={12} aria-hidden="true" />
-    </button>;
-  }
+  const pillDisplayLabel = useMemo(() => {
+    if (override) return activeModel.label;
+    if (
+      activeEndpoint &&
+      CHANNEL_META[activeEndpoint.channel].group !== "api"
+    ) {
+      return formatEndpointLabel(activeEndpoint);
+    }
+    return activeModel.label;
+  }, [activeEndpoint, activeModel.label, override]);
+
   const resolvedTitlePrefix =
-    titlePrefix ?? (role === "reader" ? "当前精读模型" : "当前助手模型");
+    titlePrefix ?? (role === "reader" ? "当前精读模型" : "当前深度推理模型");
   const resolvedMenuTitle =
-    menuTitle ?? (role === "reader" ? "切换精读模型" : "切换推理模型");
+    menuTitle ?? (role === "reader" ? "切换精读模型" : "切换深度推理模型");
   const resolvedMenuAria =
-    menuAriaLabel ?? (role === "reader" ? "切换精读 AI 模型" : "切换助手 AI 模型");
+    menuAriaLabel ??
+    (role === "reader" ? "切换精读 AI 模型" : "切换助手 AI 模型");
+
+  const accountChannels = ORDERED_CHANNELS.filter(
+    (ch) => CHANNEL_META[ch].group === "account",
+  );
 
   return (
     <div ref={menuRef} className={styles.modelSwitcherWrap}>
@@ -532,16 +778,19 @@ export function ModelPillSwitcher({
         aria-expanded={menuOpen}
         aria-haspopup="menu"
         disabled={switching}
-        title={`${resolvedTitlePrefix}：${activeModel.label}`}
+        title={`${resolvedTitlePrefix}：${pillDisplayLabel}`}
         onClick={() => {
           const next = !menuOpen;
           setMenuOpen(next);
-          if (next) void modelsRes.mutate();
+          if (next) {
+            void modelsRes.mutate();
+            void routingRes.mutate();
+          }
         }}
         {...btnAttrs}
       >
         <Cpu size={12} aria-hidden="true" />
-        <span className={styles.modelPillLabel}>{activeModel.label}</span>
+        <span className={styles.modelPillLabel}>{pillDisplayLabel}</span>
         <ChevronDown size={12} aria-hidden="true" />
       </button>
 
@@ -566,15 +815,125 @@ export function ModelPillSwitcher({
               onClick={openSettings}
             >
               <Settings2 size={12} />
-              管理 Key
+              智能分工
             </button>
           </div>
 
-          {providers.length === 0 ? (
-            <p className={styles.modelMenuEmpty}>{modelsRes.error ? "模型列表暂时不可用" : "正在加载模型列表…"}</p>
-          ) : (
-            <div className={styles.modelMenuGroups}>
-              {providers.map((provider) => (
+          <div className={styles.modelMenuGroups}>
+            {/* Official CLI Account channels when running in Desktop mode */}
+            {isDesktop && desktop?.desktop && (
+              <div className={styles.modelGroup}>
+                <div className={styles.modelGroupHead}>
+                  <span className={styles.modelGroupName}>官方账号（免密钥）</span>
+                </div>
+                <div className={styles.modelOptions}>
+                  {accountChannels.map((ch) => {
+                    const meta = CHANNEL_META[ch];
+                    const info = desktop.accounts.find(
+                      (a) => a.id === meta.accountId,
+                    );
+                    const isCurrent = activeEndpoint?.channel === ch;
+                    const available = modelsForChannel(ch, desktop, modelsRes.data);
+                    return (
+                      <div key={ch} className="flex flex-col gap-1">
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isCurrent}
+                          disabled={switching || !info?.installed}
+                          className={styles.modelOptionBtn}
+                          data-model-option={`${ch}:default`}
+                          onClick={() =>
+                            void saveDeepEndpoint({
+                              channel: ch,
+                              model: isCurrent
+                                ? (activeEndpoint?.model ?? "")
+                                : (available[0] ?? ""),
+                              ...(meta.supportsEffort
+                                ? { effort: activeEndpoint?.effort ?? "high" }
+                                : {}),
+                            })
+                          }
+                        >
+                          <span className="truncate">
+                            {meta.label}
+                            {!info?.installed ? "（未安装）" : ""}
+                          </span>
+                          {isCurrent && <Check size={13} />}
+                        </button>
+                        {isCurrent && meta.supportsEffort && (
+                          <div className="flex items-center gap-1 px-2 pb-1">
+                            {(["low", "medium", "high"] as readonly EffortLevel[]).map(
+                              (lvl) => (
+                                <button
+                                  key={lvl}
+                                  type="button"
+                                  className="chip-toggle"
+                                  aria-pressed={
+                                    (activeEndpoint?.effort ?? "low") === lvl
+                                  }
+                                  onClick={() =>
+                                    void saveDeepEndpoint({
+                                      ...activeEndpoint!,
+                                      effort: lvl,
+                                    })
+                                  }
+                                >
+                                  {EFFORT_LABELS[lvl]}
+                                </button>
+                              ),
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Local Ollama */}
+            <div className={styles.modelGroup}>
+              <div className={styles.modelGroupHead}>
+                <span className={styles.modelGroupName}>本机离线模型</span>
+              </div>
+              <div className={styles.modelOptions}>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={activeEndpoint?.channel === "ollama"}
+                  disabled={switching}
+                  className={styles.modelOptionBtn}
+                  data-model-option="ollama:llama3.2"
+                  onClick={() =>
+                    void saveDeepEndpoint({
+                      channel: "ollama",
+                      model:
+                        activeEndpoint?.channel === "ollama" &&
+                        activeEndpoint.model
+                          ? activeEndpoint.model
+                          : defaultModelForChannel("ollama"),
+                    })
+                  }
+                >
+                  <span className="truncate">
+                    本地 Ollama ·{" "}
+                    {activeEndpoint?.channel === "ollama" && activeEndpoint.model
+                      ? activeEndpoint.model
+                      : "llama3.2"}
+                  </span>
+                  {activeEndpoint?.channel === "ollama" && <Check size={13} />}
+                </button>
+              </div>
+            </div>
+
+            {/* API Providers */}
+            {providers.length === 0 ? (
+              <p className={styles.modelMenuEmpty}>
+                {modelsRes.error ? "模型列表暂时不可用" : "正在加载模型列表…"}
+              </p>
+            ) : (
+              providers.map((provider) => (
                 <div key={provider.id} className={styles.modelGroup}>
                   <div className={styles.modelGroupHead}>
                     <span className={styles.modelGroupName}>
@@ -596,7 +955,11 @@ export function ModelPillSwitcher({
 
                   <div className={styles.modelOptions}>
                     {provider.availableModels.map((modelName) => {
+                      const isApiActive =
+                        !activeEndpoint ||
+                        CHANNEL_META[activeEndpoint.channel].group === "api";
                       const isCurrent =
+                        isApiActive &&
                         activeModel.provider === provider.id &&
                         activeModel.model === modelName;
                       const display = formatModelDisplayName(
@@ -623,9 +986,10 @@ export function ModelPillSwitcher({
                     })}
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
+              ))
+            )}
+          </div>
+
           {providers.length > 0 && (
             <div className={styles.catalogControls}>
               <div className={styles.catalogRow}>
@@ -634,13 +998,23 @@ export function ModelPillSwitcher({
                   value={selectedProvider}
                   disabled={switching || discovering}
                   onChange={(event) => {
-                    setCatalogProvider(aiModelProviderId.parse(event.target.value));
+                    setCatalogProvider(
+                      aiModelProviderId.parse(event.target.value),
+                    );
                     setCatalogFeedback("");
                   }}
                 >
-                  {providers.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                  {providers.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
-                <button type="button" disabled={switching || discovering} onClick={() => void discoverModels()}>
+                <button
+                  type="button"
+                  disabled={switching || discovering}
+                  onClick={() => void discoverModels()}
+                >
                   {discovering ? "正在拉取…" : "拉取 API 最新模型"}
                 </button>
               </div>
@@ -652,8 +1026,13 @@ export function ModelPillSwitcher({
                   value={customModel}
                   onChange={(event) => setCustomModel(event.target.value)}
                 />
-                <button type="button" disabled={!customModel.trim() || switching || discovering}
-                  onClick={() => void selectModel(selectedProvider, customModel)}>
+                <button
+                  type="button"
+                  disabled={!customModel.trim() || switching || discovering}
+                  onClick={() =>
+                    void selectModel(selectedProvider, customModel)
+                  }
+                >
                   添加并切换
                 </button>
               </div>
@@ -661,247 +1040,6 @@ export function ModelPillSwitcher({
             </div>
           )}
         </div>
-      )}
-    </div>
-  );
-}
-
-const INLINE_MD_TOKEN =
-  /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))|(\*\*([^*]+)\*\*)|(`([^`]+)`)|(https?:\/\/[^\s)<>]+)/g;
-
-function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  let lastIndex = 0;
-  const regex = new RegExp(INLINE_MD_TOKEN.source, "g");
-  let match: RegExpExecArray | null;
-
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
-    }
-    if (match[1] && match[2] && match[3]) {
-      const checked = httpUrl.safeParse(match[3]);
-      if (checked.success) {
-        nodes.push(
-          <a
-            key={`${keyPrefix}-a-${match.index}`}
-            className={styles.paperLink}
-            href={checked.data}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {match[2]}
-          </a>,
-        );
-      } else {
-        nodes.push(match[2]);
-      }
-    } else if (match[4] && match[5]) {
-      nodes.push(
-        <strong key={`${keyPrefix}-b-${match.index}`}>{match[5]}</strong>,
-      );
-    } else if (match[6] && match[7]) {
-      nodes.push(
-        <code key={`${keyPrefix}-c-${match.index}`} className={styles.inlineCode}>
-          {match[7]}
-        </code>,
-      );
-    } else if (match[8]) {
-      const rawUrl = match[8].replace(/[.,;:!?。，；：！？]+$/, "");
-      const trailing = match[8].slice(rawUrl.length);
-      const checked = httpUrl.safeParse(rawUrl);
-      if (checked.success) {
-        nodes.push(
-          <a
-            key={`${keyPrefix}-u-${match.index}`}
-            className={styles.paperLink}
-            href={checked.data}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {rawUrl}
-          </a>,
-        );
-        if (trailing) nodes.push(trailing);
-      } else {
-        nodes.push(match[8]);
-      }
-    }
-    lastIndex = match.index + match[0].length;
-  }
-
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
-  }
-  return nodes;
-}
-
-function Reply({ content }: { content: string }) {
-  const lines = content.replace(/\r\n?/g, "\n").split("\n");
-  const blocks: ReactNode[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const trimmed = lines[i]!.trim();
-    if (!trimmed) {
-      i += 1;
-      continue;
-    }
-
-    // Preserve single-line bare URL rendering as "看原文"
-    const standaloneUrl = httpUrl.safeParse(trimmed);
-    if (standaloneUrl.success) {
-      blocks.push(
-        <p key={`url-${i}`} className={styles.mdP}>
-          <a
-            className={styles.paperLink}
-            href={standaloneUrl.data}
-            target="_blank"
-            rel="noreferrer"
-          >
-            看原文
-          </a>
-        </p>,
-      );
-      i += 1;
-      continue;
-    }
-
-    const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
-    if (headingMatch?.[1]) {
-      blocks.push(
-        <h4 key={`h-${i}`} className={styles.mdHeading}>
-          {renderInlineMarkdown(headingMatch[1], `h-${i}`)}
-        </h4>,
-      );
-      i += 1;
-      continue;
-    }
-
-    if (/^[-*•]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      const start = i;
-      while (i < lines.length && /^[-*•]\s+/.test(lines[i]!.trim())) {
-        items.push(lines[i]!.trim().replace(/^[-*•]\s+/, ""));
-        i += 1;
-      }
-      blocks.push(
-        <ul key={`ul-${start}`} className={styles.mdList}>
-          {items.map((item, idx) => (
-            <li key={`li-${start}-${idx}`}>
-              {renderInlineMarkdown(item, `li-${start}-${idx}`)}
-            </li>
-          ))}
-        </ul>,
-      );
-      continue;
-    }
-
-    if (/^\d+[.)]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      const start = i;
-      while (i < lines.length && /^\d+[.)]\s+/.test(lines[i]!.trim())) {
-        items.push(lines[i]!.trim().replace(/^\d+[.)]\s+/, ""));
-        i += 1;
-      }
-      blocks.push(
-        <ol key={`ol-${start}`} className={styles.mdOrdered}>
-          {items.map((item, idx) => (
-            <li key={`oli-${start}-${idx}`}>
-              {renderInlineMarkdown(item, `oli-${start}-${idx}`)}
-            </li>
-          ))}
-        </ol>,
-      );
-      continue;
-    }
-
-    const paraLines: string[] = [trimmed];
-    const start = i;
-    i += 1;
-    while (
-      i < lines.length &&
-      lines[i]!.trim() &&
-      !httpUrl.safeParse(lines[i]!.trim()).success &&
-      !/^(?:#{1,4}\s+|[-*•]\s+|\d+[.)]\s+)/.test(lines[i]!.trim())
-    ) {
-      paraLines.push(lines[i]!.trim());
-      i += 1;
-    }
-
-    blocks.push(
-      <p key={`p-${start}`} className={styles.mdP}>
-        {paraLines.map((line, lIdx) => (
-          <span key={`pl-${start}-${lIdx}`}>
-            {lIdx > 0 && <br />}
-            {renderInlineMarkdown(line, `pl-${start}-${lIdx}`)}
-          </span>
-        ))}
-      </p>,
-    );
-  }
-
-  return <div className={styles.mdContent}>{blocks}</div>;
-}
-
-function ToolPill({ message }: { message: StewardMessage }) {
-  const parsed = chatAction.safeParse(message.toolResult);
-  const obsolete = message.toolName === "schedule_patrol";
-  const success = !obsolete && parsed.success && parsed.data.ok;
-  const data = parsed.success ? parsed.data.data : null;
-  const papers = data?.examples ?? data?.items;
-  const summary = obsolete ? "当时的定时刷新没有执行" : message.content;
-  return (
-    <div className={styles.audit}>
-      <p className={styles.pill}>
-        {success ? (
-          <Check className={styles.success} aria-label="成功" />
-        ) : (
-          <CircleAlert aria-label="未完成" />
-        )}
-        <span>{summary}</span>
-      </p>
-      {Boolean(
-        data?.enabled?.length ||
-        data?.paused?.length ||
-        data?.failedVenueAbbrs?.length ||
-        papers?.length,
-      ) && (
-        <details className={styles.details}>
-          <summary>
-            <ChevronRight aria-hidden="true" />
-            查看执行明细
-          </summary>
-          {Boolean(data?.enabled?.length) && (
-            <p>已启用 {data?.enabled?.join("、")}</p>
-          )}
-          {Boolean(data?.paused?.length) && (
-            <p>已暂停 {data?.paused?.join("、")}</p>
-          )}
-          {Boolean(data?.failedVenueAbbrs?.length) && (
-            <p>未能刷新 {data?.failedVenueAbbrs?.join("、")}</p>
-          )}
-          {Boolean(papers?.length) && (
-            <ul>
-              {papers?.map(({ title, externalUrl }, index) => (
-                <li key={index}>
-                  {externalUrl ? (
-                    <a
-                      className={styles.paperLink}
-                      href={externalUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {title}
-                    </a>
-                  ) : (
-                    title
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </details>
       )}
     </div>
   );
@@ -952,9 +1090,14 @@ function TurnBadge({ info }: { info: ModelInfo }) {
 
 type TurnMeta = {
   modelInfo?: ModelInfo;
+  steps?: PlanStep[];
+  toolActivities?: LiveToolActivity[];
+  artifactIds?: string[];
   toolTrace?: ToolTraceItem[];
   uiActions?: ExecutedUiActionBadge[];
 };
+
+type StewardSubview = "chat" | "artifacts" | "memory";
 
 export function Steward({
   close,
@@ -962,21 +1105,39 @@ export function Steward({
   initial,
   focusedPaper,
   onClearFocusedPaper,
+  dockWidth = 380,
 }: {
   close: () => void;
   go: (path: string) => void;
   initial: string;
   focusedPaper?: PaperContext | null;
   onClearFocusedPaper?: () => void;
+  dockWidth?: number;
 }) {
   const pathname = usePathname() ?? "/triage";
   const router = useRouter();
+  const [subview, setSubview] = useState<StewardSubview>("chat");
   const [draft, setDraft] = useState(initial);
   const [pending, setPending] = useState<string>();
   const [streamText, setStreamText] = useState("");
-  const [activeTool, setActiveTool] = useState<string>();
+  const [liveSteps, setLiveSteps] = useState<PlanStep[]>([]);
+  const [liveActivities, setLiveActivities] = useState<LiveToolActivity[]>([]);
+  const [liveArtifacts, setLiveArtifacts] = useState<ResearchArtifact[]>([]);
+  const [liveSuggestions, setLiveSuggestions] = useState<MemorySuggestion[]>(
+    [],
+  );
+  const [liveElapsedMs, setLiveElapsedMs] = useState<number>(0);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [pendingGrant, setPendingGrant] = useState<PendingGrant | null>(null);
+  const [grantBusy, setGrantBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [openArtifact, setOpenArtifact] = useState<ResearchArtifact | null>(
+    null,
+  );
+  const [focusedArtifact, setFocusedArtifact] =
+    useState<ResearchArtifact | null>(null);
   const live = useRef<AbortController>(null);
+  const activeRunIdRef = useRef<string | null>(null);
   const retry = useRef<StewardRequest | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -995,23 +1156,128 @@ export function Steward({
     data: history,
     error,
     mutate: updateHistory,
-  } = useResource(endpoint, chatHistory);
+  } = useResource(v7HistoryEndpoint, chatHistoryV7);
+  const artifactsRes = useResource(artifactsEndpoint, artifactListSchema);
   const modelsRes = useResource("/api/models", stewardModelsResponse);
+  const routingRes = useResource("/api/models/routing", modelRoutingConfig);
+
+  const artifacts = useMemo(
+    () => artifactsRes.data?.items ?? [],
+    [artifactsRes.data?.items],
+  );
+  const artifactMap = useMemo(() => {
+    const map = new Map<string, ResearchArtifact>();
+    for (const item of artifacts) map.set(item.id, item);
+    for (const item of liveArtifacts) map.set(item.id, item);
+    return map;
+  }, [artifacts, liveArtifacts]);
+
+  // Hydrate persisted turn metadata (steps, collapsible tool pills, artifacts) from GET /api/steward/chat?version=7
+  const persistedTurnMeta = useMemo(() => {
+    const map: Record<string, TurnMeta> = {};
+    for (const entry of history?.turns ?? []) {
+      const msgId = entry.turn.assistantMessage.id;
+      map[msgId] = {
+        modelInfo: entry.turn.modelInfo,
+        steps: entry.turn.steps,
+        toolActivities: toLiveToolActivities(entry.turn.toolActivities),
+        artifactIds: entry.turn.artifactIds,
+        toolTrace: entry.turn.toolTrace,
+      };
+    }
+    return map;
+  }, [history?.turns]);
 
   const messages = history?.messages;
   const showGuide = guideOpen ?? messages?.length === 0;
   const readerPaperId = /^\/reader\/([^/]+)$/.exec(pathname)?.[1];
-  const paperForTurn = !readerPaperId || readerPaperId === focusedPaper?.id ? focusedPaper : null;
+  const paperForTurn =
+    !readerPaperId || readerPaperId === focusedPaper?.id ? focusedPaper : null;
   const starters = paperForTurn ? readerStarters : getRouteStarters(pathname);
 
   const activeModel = useMemo(
     () => resolveActiveModel("chat", modelsRes.data),
     [modelsRes.data],
   );
+  const activeDeepEndpoint = useMemo(
+    () => effectiveRoleEndpoint(routingRes.data, "deep"),
+    [routingRes.data],
+  );
+
+  // Allow external widgets (e.g. Tasks popover "让助手处理") to prefill composer
+  useEffect(() => {
+    if (!initial) return;
+    const frame = requestAnimationFrame(() => setDraft(initial));
+    return () => cancelAnimationFrame(frame);
+  }, [initial]);
+
+  useEffect(() => {
+    function handlePrefill(event: Event) {
+      const detail =
+        event instanceof CustomEvent
+          ? (event.detail as { prompt?: string; artifactId?: string } | undefined)
+          : undefined;
+      if (detail?.prompt) {
+        setSubview("chat");
+        setDraft(detail.prompt);
+        requestAnimationFrame(() => composer.current?.focus());
+      }
+      if (detail?.artifactId) {
+        const found = artifactMap.get(detail.artifactId);
+        if (found) setOpenArtifact(found);
+      }
+    }
+    window.addEventListener("folio:steward-prefill", handlePrefill);
+    return () =>
+      window.removeEventListener("folio:steward-prefill", handlePrefill);
+  }, [artifactMap]);
+
+  useEffect(() => {
+    if (!pending) return;
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      setLiveElapsedMs(Date.now() - started);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [pending]);
+
+  // Poll run status when a step enters confirmation waiting state
+  const hasWaitingStep = useMemo(
+    () => liveSteps.some((step) => step.detail?.startsWith("等待确认")),
+    [liveSteps],
+  );
+  const visiblePendingGrant =
+    activeRunId && hasWaitingStep ? pendingGrant : null;
+
+  useEffect(() => {
+    if (!activeRunId || !hasWaitingStep) return;
+    let cancelled = false;
+    async function pollGrant() {
+      try {
+        const res = await fetch(
+          `/api/steward/runs/${encodeURIComponent(activeRunId!)}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok || cancelled) return;
+        const parsed = runStatusSchema.safeParse(await res.json());
+        if (!cancelled && parsed.success) {
+          setPendingGrant(parsed.data.grant);
+        }
+      } catch {
+        // Ignore transient status poll errors
+      }
+    }
+    void pollGrant();
+    const timer = window.setInterval(() => void pollGrant(), 800);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeRunId, hasWaitingStep]);
 
   useEffect(() => {
     const element = log.current;
-    if (!element) return;
+    if (!element || subview !== "chat") return;
     if (showGuide && guide.current) {
       element.scrollTop = guide.current.offsetTop;
       return;
@@ -1019,14 +1285,25 @@ export function Steward({
     if (stickToBottomRef.current) {
       element.scrollTop = element.scrollHeight;
     }
-  }, [messages, pending, streamText, activeTool, showGuide]);
+  }, [
+    messages,
+    pending,
+    streamText,
+    liveActivities,
+    liveArtifacts,
+    showGuide,
+    subview,
+  ]);
 
   useEffect(() => () => live.current?.abort(), []);
 
   useEffect(() => {
-    if (focusedPaper?.id) {
-      requestAnimationFrame(() => composer.current?.focus());
-    }
+    if (!focusedPaper?.id) return;
+    const frame = requestAnimationFrame(() => {
+      setSubview("chat");
+      composer.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [focusedPaper?.id]);
 
   function revalidateViews(scopes: string[]) {
@@ -1083,6 +1360,7 @@ export function Steward({
               : undefined,
           );
           void modelsRes.mutate();
+          void routingRes.mutate();
           badges.push({
             type: "switch_model",
             label: `已切换模型 · ${displayLabel}`,
@@ -1121,115 +1399,202 @@ export function Steward({
     return { badges, refreshed };
   }
 
+  async function decideGrant(decision: "approve" | "deny") {
+    if (!activeRunId || !pendingGrant || grantBusy) return;
+    setGrantBusy(true);
+    try {
+      await fetch(
+        `/api/steward/runs/${encodeURIComponent(activeRunId)}/confirm`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ grantId: pendingGrant.grantId, decision }),
+        },
+      );
+      setPendingGrant(null);
+      toast(decision === "approve" ? "已授权继续执行" : "已拒绝该操作");
+    } catch {
+      toast("提交确认失败，请重试", true);
+    } finally {
+      setGrantBusy(false);
+    }
+  }
+
   async function send(value: string) {
-    const message = value.trim();
-    if (!message || busy.current) return;
+    const rawMessage = value.trim();
+    if (!rawMessage || busy.current) return;
+    const message = focusedArtifact
+      ? `基于研究产物《${focusedArtifact.title}》：${rawMessage}`.slice(0, 1000)
+      : rawMessage;
+
     busy.current = true;
     stickToBottomRef.current = true;
+    setSubview("chat");
     setGuideOpen(undefined);
     setDraft("");
-    setPending(message);
+    setPending(rawMessage);
     setStreamText("");
-    setActiveTool(undefined);
+    setLiveSteps([]);
+    setLiveActivities([]);
+    setLiveArtifacts([]);
+    setPendingGrant(null);
+    setActiveRunId(null);
+    activeRunIdRef.current = null;
+    setLiveElapsedMs(0);
+
     const controller = new AbortController();
     live.current = controller;
     const previous = retry.current;
-    const input =
+    const endpointRoute = activeDeepEndpoint;
+    const routeIsApi =
+      !endpointRoute || CHANNEL_META[endpointRoute.channel].group === "api";
+    const input: StewardRequest =
       previous?.message === message &&
       previous.paperContext?.id === paperForTurn?.id &&
-      previous.focusedPaperId === (paperForTurn ? undefined : readerPaperId) &&
-      previous.provider === (modelsRes.data ? activeModel.provider : undefined) &&
-      previous.model === (modelsRes.data ? activeModel.model : undefined)
+      previous.focusedPaperId === (paperForTurn ? undefined : readerPaperId)
         ? previous
         : {
+            version: 7,
             turnId: crypto.randomUUID(),
             message,
-            ...(paperForTurn ? { paperContext: paperForTurn } : { focusedPaperId: readerPaperId }),
-            ...(modelsRes.data
+            ...(paperForTurn
+              ? { paperContext: paperForTurn }
+              : { focusedPaperId: readerPaperId }),
+            ...(endpointRoute
+              ? {
+                  channel: endpointRoute.channel,
+                  ...(endpointRoute.model ? { model: endpointRoute.model } : {}),
+                  ...(endpointRoute.effort ? { effort: endpointRoute.effort } : {}),
+                }
+              : {}),
+            ...(routeIsApi && modelsRes.data
               ? {
                   provider: activeModel.provider,
                   model: activeModel.model,
                 }
               : {}),
           };
+
     try {
-      const turn = await readChat(input, controller.signal, (event) => {
-        if (event.type === "delta")
-          setStreamText((current) =>
-            event.reset ? event.text : current + event.text,
-          );
-        if (event.type === "tool_start") setActiveTool(event.labelZh);
-        if (event.type === "tool_done") setActiveTool(undefined);
+      const turn = await readChatV7(input, controller.signal, {
+        onRunStarted(runId) {
+          activeRunIdRef.current = runId;
+          setActiveRunId(runId);
+        },
+        onEvent(event) {
+          if (event.type === "delta") {
+            setStreamText((current) =>
+              event.reset ? event.text : current + event.text,
+            );
+          } else if (event.type === "plan_update") {
+            setLiveSteps(event.steps);
+          } else if (event.type === "tool_start") {
+            const callId = event.callId ?? `${event.tool}-${Date.now()}`;
+            setLiveActivities((prev) => [
+              ...prev,
+              {
+                callId,
+                labelZh: event.intentSummaryZh ?? event.labelZh,
+                state: "running",
+              },
+            ]);
+          } else if (event.type === "tool_done") {
+            setLiveActivities((prev) => {
+              const idx = prev.findIndex(
+                (item) =>
+                  (event.callId && item.callId === event.callId) ||
+                  (item.state === "running" && item.labelZh === event.labelZh),
+              );
+              const nextItem: LiveToolActivity = {
+                callId: event.callId ?? `${event.tool}-${Date.now()}`,
+                labelZh: event.labelZh,
+                state: event.ok ? "done" : "failed",
+                summary: event.summary,
+                elapsedMs: event.elapsedMs,
+                filterSummaryZh: event.filterSummaryZh,
+                displayItems: event.displayItems,
+              };
+              if (idx < 0) return [...prev, nextItem];
+              return prev.map((item, i) => (i === idx ? nextItem : item));
+            });
+          } else if (event.type === "artifact") {
+            setLiveArtifacts((prev) =>
+              prev.some((a) => a.id === event.artifact.id)
+                ? prev
+                : [...prev, event.artifact],
+            );
+            void artifactsRes.mutate();
+          } else if (event.type === "memory_suggestion") {
+            setLiveSuggestions((prev) =>
+              prev.some((s) => s.id === event.suggestion.id)
+                ? prev
+                : [...prev, event.suggestion],
+            );
+            void revalidate("/api/memory");
+          }
+        },
       });
+
       retry.current = null;
       const mutatedScopes = turn.mutatedResources ?? [];
       const { badges: executedBadges, refreshed } = turn.uiActions?.length
         ? executeUiActions(turn.uiActions, mutatedScopes)
         : { badges: [], refreshed: false };
 
-      if (
-        turn.modelInfo ||
-        turn.toolTrace?.length ||
-        executedBadges.length > 0
-      ) {
-        setTurnMetaMap((prev) => ({
-          ...prev,
-          [turn.assistantMessage.id]: {
-            modelInfo: turn.modelInfo,
-            toolTrace: turn.toolTrace,
-            uiActions: executedBadges.length > 0 ? executedBadges : undefined,
-          },
-        }));
-      }
+      setTurnMetaMap((prev) => ({
+        ...prev,
+        [turn.assistantMessage.id]: {
+          modelInfo: turn.modelInfo,
+          steps: turn.steps,
+          toolActivities: toLiveToolActivities(turn.toolActivities),
+          artifactIds: turn.artifactIds,
+          toolTrace: turn.toolTrace,
+          uiActions: executedBadges.length > 0 ? executedBadges : undefined,
+        },
+      }));
 
       if (turn.mutated && !refreshed) {
         revalidateViews(mutatedScopes);
       }
-      const added = [
-        turn.userMessage,
-        ...turn.toolCalls,
-        turn.assistantMessage,
-      ];
-      await updateHistory(
-        (snapshot) => {
-          const current = snapshot ??
-            history ?? { messages: [], llmConfigured: false };
-          const ids = new Set(current.messages.map(({ id }) => id));
-          return {
-            ...current,
-            messages: [
-              ...current.messages,
-              ...added.filter(({ id }) => !ids.has(id)),
-            ],
-          };
-        },
-        { revalidate: !history },
-      );
+      if (turn.artifactIds?.length) {
+        void artifactsRes.mutate();
+      }
+      await updateHistory();
     } catch {
       if (controller.signal.aborted) {
         retry.current = null;
         toast("已手动停止");
-        // The server retains the partial reply and the audit of any committed tools.
         await updateHistory().catch(() => {});
         revalidateViews([]);
       } else {
         retry.current = input;
         toast("消息没能发送，请重试", true);
-        setDraft((current) => current || message);
+        setDraft((current) => current || rawMessage);
         void updateHistory();
       }
     } finally {
       live.current = null;
       busy.current = false;
+      activeRunIdRef.current = null;
+      setActiveRunId(null);
+      setPendingGrant(null);
       setPending(undefined);
       setStreamText("");
-      setActiveTool(undefined);
+      setLiveSteps([]);
+      setLiveActivities([]);
+      setLiveArtifacts([]);
       setStopping(false);
     }
   }
 
   function stop() {
     setStopping(true);
+    const runId = activeRunIdRef.current;
+    if (runId) {
+      void fetch(`/api/steward/runs/${encodeURIComponent(runId)}/cancel`, {
+        method: "POST",
+      }).catch(() => {});
+    }
     live.current?.abort();
   }
 
@@ -1239,8 +1604,12 @@ export function Steward({
     setClearing(true);
     try {
       await request(endpoint, clearedChat, "DELETE");
-      await updateHistory({ ...history, messages: [] }, { revalidate: false });
+      await updateHistory(
+        { ...history, messages: [], turns: [] },
+        { revalidate: false },
+      );
       setTurnMetaMap({});
+      setLiveSuggestions([]);
       setDraft("");
       setGuideOpen(undefined);
       retry.current = null;
@@ -1253,6 +1622,10 @@ export function Steward({
       setClearing(false);
     }
   }
+
+  const runningToolLabel = liveActivities.find(
+    (item) => item.state === "running",
+  )?.labelZh;
 
   return (
     <div
@@ -1267,26 +1640,66 @@ export function Steward({
         <button
           type="button"
           className={`ml-auto ${styles.headerAction}`}
-          aria-expanded={Boolean(showGuide && history && !pending)}
+          aria-expanded={subview === "artifacts"}
+          aria-label="研究产物"
+          title="研究产物历史"
+          data-steward-artifacts-btn="true"
+          onClick={() =>
+            setSubview((prev) => (prev === "artifacts" ? "chat" : "artifacts"))
+          }
+        >
+          <FileStack aria-hidden="true" />
+          <span>产物</span>
+          {artifacts.length > 0 && (
+            <span className={v7Styles.subviewBadge}>{artifacts.length}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={styles.headerAction}
+          aria-expanded={subview === "memory"}
+          aria-label="科研记忆"
+          title="透明科研记忆"
+          data-steward-memory-btn="true"
+          onClick={() =>
+            setSubview((prev) => (prev === "memory" ? "chat" : "memory"))
+          }
+        >
+          <Brain aria-hidden="true" />
+          <span>记忆</span>
+        </button>
+
+        <button
+          type="button"
+          className={styles.headerAction}
+          aria-expanded={Boolean(
+            subview === "chat" && showGuide && history && !pending,
+          )}
           aria-label="能做什么"
           title="能做什么"
           disabled={!history || Boolean(pending)}
-          onClick={() => setGuideOpen(!showGuide)}
+          onClick={() => {
+            setSubview("chat");
+            setGuideOpen(!showGuide);
+          }}
         >
           <CircleHelp aria-hidden="true" />
           <span>能做什么</span>
         </button>
+
         <button
           type="button"
           className={styles.headerAction}
           aria-label="清空聊天记录"
-          title="新对话 · 清空聊天记录"
+          title="新对话 · 清空聊天记录（已保存产物不受影响）"
           disabled={!messages?.length || Boolean(pending) || clearing}
           onClick={() => setConfirmClear(true)}
         >
           <MessageSquarePlus aria-hidden="true" />
           <span>新对话</span>
         </button>
+
         <button
           type="button"
           className="icon"
@@ -1297,291 +1710,437 @@ export function Steward({
         </button>
       </header>
 
-      {paperForTurn && (
-        <section
-          className={styles.paperBanner}
-          aria-label="正在讨论这篇论文"
-          data-focused-paper-id={paperForTurn.id}
-        >
-          <div className={styles.paperBannerTop}>
-            <span className={styles.paperEyebrow}>
-              <FileText aria-hidden="true" />
-              正在讨论这篇论文
-            </span>
-            {(paperForTurn.venue || paperForTurn.year != null) && (
-              <span className={styles.paperMeta}>
-                {[
-                  paperForTurn.venue?.trim(),
-                  paperForTurn.year != null
-                    ? String(paperForTurn.year).trim()
-                    : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+      {subview === "artifacts" ? (
+        <ArtifactHistory
+          artifacts={artifacts}
+          loading={!artifactsRes.data && !artifactsRes.error}
+          onBack={() => setSubview("chat")}
+          onOpen={(item) => setOpenArtifact(item)}
+          onRefresh={() => artifactsRes.mutate()}
+        />
+      ) : subview === "memory" ? (
+        <MemoryManager
+          variant="drawer"
+          onBack={() => setSubview("chat")}
+        />
+      ) : (
+        <>
+          {paperForTurn && (
+            <section
+              className={styles.paperBanner}
+              aria-label="正在讨论这篇论文"
+              data-focused-paper-id={paperForTurn.id}
+            >
+              <div className={styles.paperBannerTop}>
+                <span className={styles.paperEyebrow}>
+                  <FileText aria-hidden="true" />
+                  正在讨论这篇论文
+                </span>
+                {(paperForTurn.venue || paperForTurn.year != null) && (
+                  <span className={styles.paperMeta}>
+                    {[
+                      paperForTurn.venue?.trim(),
+                      paperForTurn.year != null
+                        ? String(paperForTurn.year).trim()
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                )}
+                {onClearFocusedPaper && (
+                  <button
+                    type="button"
+                    className={styles.paperClear}
+                    aria-label="清除当前论文上下文"
+                    title="清除当前论文上下文"
+                    onClick={onClearFocusedPaper}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              <p className={styles.paperTitle} title={paperForTurn.title}>
+                {paperForTurn.title}
+              </p>
+              <div
+                className={styles.paperStarters}
+                role="group"
+                aria-label="论文快捷提问"
+              >
+                {paperStarters.map((promptText) => (
+                  <button
+                    key={promptText}
+                    type="button"
+                    className={styles.paperStarterBtn}
+                    disabled={Boolean(pending) || clearing}
+                    onClick={() => void send(promptText)}
+                  >
+                    {promptText}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {focusedArtifact && (
+            <div
+              className={v7Styles.artifactBanner}
+              data-focused-artifact={focusedArtifact.id}
+            >
+              <span className={v7Styles.artifactBannerMain}>
+                <FileStack size={13} className="accent shrink-0" />
+                <span className={v7Styles.artifactBannerTitle}>
+                  围绕产物追问：{focusedArtifact.title}
+                </span>
               </span>
-            )}
-            {onClearFocusedPaper && (
               <button
                 type="button"
                 className={styles.paperClear}
-                aria-label="清除当前论文上下文"
-                title="清除当前论文上下文"
-                onClick={onClearFocusedPaper}
+                aria-label="清除产物追问上下文"
+                onClick={() => setFocusedArtifact(null)}
               >
                 <X aria-hidden="true" />
               </button>
-            )}
-          </div>
-          <p className={styles.paperTitle} title={paperForTurn.title}>
-            {paperForTurn.title}
-          </p>
-          <div
-            className={styles.paperStarters}
-            role="group"
-            aria-label="论文快捷提问"
-          >
-            {paperStarters.map((promptText) => (
-              <button
-                key={promptText}
-                type="button"
-                className={styles.paperStarterBtn}
-                disabled={Boolean(pending) || clearing}
-                onClick={() => void send(promptText)}
-              >
-                {promptText}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
+            </div>
+          )}
 
-      <div
-        ref={log}
-        className={styles.stream}
-        role="log"
-        aria-label="助手对话"
-        onScroll={(event) => {
-          stickToBottomRef.current = isNearScrollBottom(event.currentTarget);
-        }}
-      >
-        {error && !history && (
-          <div className={styles.loading} role="alert">
-            无法载入对话
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => void updateHistory()}
-            >
-              重试
-            </button>
-          </div>
-        )}
-        {!error && !history && (
-          <div className={styles.loading} role="status">
-            <LoaderCircle
-              className="size-4 animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
+          {/* Sticky Live Step Checklist (only for multi-step runs, never clutters simple Q&A) */}
+          {pending && isMultiStepPlan(liveSteps) && (
+            <StepChecklist
+              steps={liveSteps}
+              elapsedMs={liveElapsedMs}
+              live={true}
             />
-            正在载入对话…
-          </div>
-        )}
-        {messages?.map((message, index) => {
-          if (message.role === "tool")
-            return <ToolPill key={message.id} message={message} />;
-          if (message.role === "user")
-            return (
-              <p className={styles.user} key={message.id}>
-                {message.content}
-              </p>
-            );
-          if (message.role !== "assistant") return null;
-          const previous = messages[index - 1];
-          const view = previous?.toolName && viewLinks[previous.toolName];
-          const turnMeta = turnMetaMap[message.id];
-          const modelInfo = message.modelInfo ?? turnMeta?.modelInfo;
+          )}
 
-          return (
-            <div key={message.id} className={styles.assistant}>
-              {((turnMeta?.toolTrace && turnMeta.toolTrace.length > 0) ||
-                (turnMeta?.uiActions && turnMeta.uiActions.length > 0)) && (
-                <div
-                  className={styles.traceStrip}
-                  role="group"
-                  aria-label="工具与界面执行轨迹"
-                  data-tool-trace="true"
+          <div
+            ref={log}
+            className={styles.stream}
+            role="log"
+            aria-label="助手对话"
+            onScroll={(event) => {
+              stickToBottomRef.current = isNearScrollBottom(
+                event.currentTarget,
+              );
+            }}
+          >
+            {error && !history && (
+              <div className={styles.loading} role="alert">
+                无法载入对话
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => void updateHistory()}
                 >
-                  {turnMeta.toolTrace?.map((step, sIdx) => {
-                    const fullTraceText = step.summary
-                      ? `${step.labelZh} (${step.summary})`
-                      : step.labelZh;
-                    return (
-                      <span
-                        key={`${step.tool}-${sIdx}`}
-                        className={styles.traceChip}
-                        data-ok={step.ok ? "true" : "false"}
-                        title={fullTraceText}
-                      >
-                        {step.ok ? (
-                          <Check size={11} className={styles.success} />
-                        ) : (
-                          <CircleAlert size={11} />
-                        )}
-                        <span className={styles.traceChipText}>
-                          {fullTraceText}
-                        </span>
-                      </span>
-                    );
-                  })}
-                  {turnMeta.uiActions?.map((act, aIdx) => (
-                    <span
-                      key={`${act.type}-${aIdx}`}
-                      className={styles.uiActionChip}
-                      data-ui-action-chip={act.type}
-                      title={act.label}
-                    >
-                      <Zap size={11} aria-hidden="true" />
-                      <span className={styles.traceChipText}>{act.label}</span>
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <Reply
-                content={
-                  previous?.toolName === "schedule_patrol"
-                    ? "当时的定时刷新没有执行，你可以前往「会议与期刊」配置后台定时自动巡检。"
-                    : message.content
-                }
-              />
-
-              {(view || modelInfo) && (
-                <div className={styles.assistantFooter}>
-                  {view && (
-                    <div role="status">
-                      <button
-                        type="button"
-                        className={styles.view}
-                        onClick={() => go(view.path)}
-                      >
-                        {view.label}
-                        <ArrowUpRight aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
-                  {modelInfo && <TurnBadge info={modelInfo} />}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {history && showGuide && !pending && (
-          <section ref={guide} className={styles.guide} aria-label="助手能力">
-            <h2>openFOLIO 助手能做什么</h2>
-            <div className={styles.capabilities}>
-              {capabilities.map(({ icon: Icon, title, description, prompt }) => (
-                <button type="button" key={title} disabled={clearing} onClick={() => void send(prompt)}>
-                  <Icon size={16} aria-hidden="true" />
-                  <strong>{title}</strong>
-                  <span>{description}</span>
+                  重试
                 </button>
-              ))}
-            </div>
-            <h3>在当前页面试试</h3>
-            <div className={styles.starters} role="group" aria-label="当前页面快捷提问" data-route-starters={pathname}>
-              {starters.map((value) => (
-                <button type="button" key={value} disabled={clearing} onClick={() => void send(value)}>
-                  {value}
-                  <ArrowUpRight size={14} aria-hidden="true" />
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-        {pending && (
-          <>
-            <p className={styles.user}>{pending}</p>
-            {streamText && (
-              <div className={styles.assistant} data-steward-streaming="true">
-                <Reply content={streamText} />
               </div>
             )}
-            {(activeTool || !streamText) && (
+            {!error && !history && (
               <div className={styles.loading} role="status">
                 <LoaderCircle
                   className="size-4 animate-spin motion-reduce:animate-none"
                   aria-hidden="true"
                 />
-                {stopping
-                  ? "正在停止…"
-                  : activeTool
-                    ? `正在${activeTool}…`
-                    : "正在处理…"}
+                正在载入对话…
               </div>
             )}
-          </>
-        )}
-      </div>
 
-      <form
-        className="composer"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send(draft);
-        }}
-      >
-        <textarea
-          ref={composer}
-          rows={2}
-          maxLength={1000}
-          aria-label="发消息给助手"
-          placeholder={
-            focusedPaper
-              ? "围绕这篇论文提问…"
-              : "向 openFOLIO 提问文献、学者或巡检任务…"
-          }
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
-            }
-          }}
-        />
-        <div className={styles.composerBar}>
-          <ModelPillSwitcher
-            role="chat"
-            align="left"
-            placement="up"
-            onNavigateSettings={() => go("/settings?tab=models")}
-            dataBtnAttr="steward"
-            dataMenuAttr="steward"
-          />
-          {pending ? (
-            <button
-              type="button"
-              className="secondary"
-              disabled={stopping}
-              onClick={stop}
+            {messages?.map((message) => {
+              if (message.role === "user") {
+                return (
+                  <p className={styles.user} key={message.id}>
+                    {message.content}
+                  </p>
+                );
+              }
+              if (message.role !== "assistant") return null;
+
+              const turnMeta =
+                turnMetaMap[message.id] ?? persistedTurnMeta[message.id];
+              const modelInfo = message.modelInfo ?? turnMeta?.modelInfo;
+              const activities = turnMeta?.toolActivities ?? [];
+              const stepList = turnMeta?.steps ?? [];
+              const turnArtifacts = (turnMeta?.artifactIds ?? [])
+                .map((aid) => artifactMap.get(aid))
+                .filter((a): a is ResearchArtifact => Boolean(a));
+              const lastToolName = turnMeta?.toolTrace?.at(-1)?.tool;
+              const view = lastToolName ? viewLinks[lastToolName] : undefined;
+
+              return (
+                <div key={message.id} className={styles.assistant}>
+                  {isMultiStepPlan(stepList) && (
+                    <StepChecklist steps={stepList} archived={true} />
+                  )}
+
+                  {activities.length > 0 && (
+                    <ToolActivityGroup
+                      activities={activities}
+                      onNavigate={go}
+                    />
+                  )}
+
+                  {turnMeta?.uiActions && turnMeta.uiActions.length > 0 && (
+                    <div
+                      className={styles.traceStrip}
+                      role="group"
+                      aria-label="界面联动操作"
+                    >
+                      {turnMeta.uiActions.map((act, aIdx) => (
+                        <span
+                          key={`${act.type}-${aIdx}`}
+                          className={styles.uiActionChip}
+                          data-ui-action-chip={act.type}
+                          title={act.label}
+                        >
+                          <Zap size={11} aria-hidden="true" />
+                          <span className={styles.traceChipText}>
+                            {act.label}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <MarkdownTableView
+                    content={message.content}
+                    compact={true}
+                    onOpenPaper={(paperId) => go(`/reader/${paperId}`)}
+                  />
+
+                  {turnArtifacts.map((artifact) => (
+                    <ArtifactCard
+                      key={artifact.id}
+                      artifact={artifact}
+                      onOpen={(item) => setOpenArtifact(item)}
+                    />
+                  ))}
+
+                  {(view || modelInfo) && (
+                    <div className={styles.assistantFooter}>
+                      {view && (
+                        <div role="status">
+                          <button
+                            type="button"
+                            className={styles.view}
+                            onClick={() => go(view.path)}
+                          >
+                            {view.label}
+                            <ArrowUpRight aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                      {modelInfo && <TurnBadge info={modelInfo} />}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {liveSuggestions.length > 0 && (
+              <MemorySuggestionBar
+                suggestions={liveSuggestions}
+                onResolved={(id) => {
+                  setLiveSuggestions((prev) =>
+                    prev.filter((item) => item.id !== id),
+                  );
+                  void revalidate("/api/memory");
+                }}
+              />
+            )}
+
+            {history && showGuide && !pending && (
+              <section
+                ref={guide}
+                className={styles.guide}
+                aria-label="助手能力"
+              >
+                <h2>openFOLIO 助手能做什么</h2>
+                <div className={styles.capabilities}>
+                  {capabilities.map(
+                    ({ icon: Icon, title, description, prompt }) => (
+                      <button
+                        type="button"
+                        key={title}
+                        disabled={clearing}
+                        onClick={() => void send(prompt)}
+                      >
+                        <Icon size={16} aria-hidden="true" />
+                        <strong>{title}</strong>
+                        <span>{description}</span>
+                      </button>
+                    ),
+                  )}
+                </div>
+                <h3>在当前页面试试</h3>
+                <div
+                  className={styles.starters}
+                  role="group"
+                  aria-label="当前页面快捷提问"
+                  data-route-starters={pathname}
+                >
+                  {starters.map((value) => (
+                    <button
+                      type="button"
+                      key={value}
+                      disabled={clearing}
+                      onClick={() => void send(value)}
+                    >
+                      {value}
+                      <ArrowUpRight size={14} aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {pending && (
+              <>
+                <p className={styles.user}>{pending}</p>
+                {liveActivities.length > 0 && (
+                  <ToolActivityGroup
+                    activities={liveActivities}
+                    onNavigate={go}
+                  />
+                )}
+                {streamText && (
+                  <div
+                    className={styles.assistant}
+                    data-steward-streaming="true"
+                  >
+                    <MarkdownTableView content={streamText} compact={true} />
+                  </div>
+                )}
+                {liveArtifacts.map((artifact) => (
+                  <ArtifactCard
+                    key={artifact.id}
+                    artifact={artifact}
+                    onOpen={(item) => setOpenArtifact(item)}
+                  />
+                ))}
+                {(runningToolLabel || !streamText) && (
+                  <div className={styles.loading} role="status">
+                    <LoaderCircle
+                      className="size-4 animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    {stopping
+                      ? "正在停止…"
+                      : visiblePendingGrant
+                        ? "等待你确认下一步操作…"
+                        : runningToolLabel
+                          ? `正在${runningToolLabel}…`
+                          : "正在处理…"}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {visiblePendingGrant && (
+            <div
+              className={v7Styles.grantCard}
+              role="alertdialog"
+              aria-label="确认执行操作"
+              data-steward-grant-card="true"
             >
-              <Square size={12} aria-hidden="true" /> 停止生成
-            </button>
-          ) : (
-            <button
-              type="submit"
-              aria-label="发送消息"
-              disabled={!draft.trim() || clearing}
-              className="send"
-            >
-              <ArrowUp />
-            </button>
+              <div className={v7Styles.grantHead}>
+                <ShieldAlert aria-hidden="true" />
+                <span>需要你的确认后才会修改本地文库</span>
+              </div>
+              <p className={v7Styles.grantPreview}>
+                {visiblePendingGrant.previewZh}
+              </p>
+              <div className={v7Styles.grantActions}>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={grantBusy}
+                  data-grant-deny="true"
+                  onClick={() => void decideGrant("deny")}
+                >
+                  拒绝
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={grantBusy}
+                  data-grant-approve="true"
+                  onClick={() => void decideGrant("approve")}
+                >
+                  允许执行
+                </button>
+              </div>
+            </div>
           )}
-        </div>
-      </form>
+
+          <form
+            className="composer"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send(draft);
+            }}
+          >
+            <textarea
+              ref={composer}
+              rows={2}
+              maxLength={1000}
+              aria-label="发消息给助手"
+              placeholder={
+                focusedArtifact
+                  ? `继续追问《${focusedArtifact.title}》…`
+                  : focusedPaper
+                    ? "围绕这篇论文提问…"
+                    : "向 openFOLIO 提问文献、学者、多篇对比或巡检任务…"
+              }
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+            <div className={styles.composerBar}>
+              <ModelPillSwitcher
+                role="chat"
+                align="left"
+                placement="up"
+                onNavigateSettings={() => go("/settings?tab=models")}
+                dataBtnAttr="steward"
+                dataMenuAttr="steward"
+              />
+              {pending ? (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={stopping}
+                  data-steward-stop-btn="true"
+                  onClick={stop}
+                >
+                  <Square size={12} aria-hidden="true" /> 停止生成
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  aria-label="发送消息"
+                  disabled={!draft.trim() || clearing}
+                  className="send"
+                >
+                  <ArrowUp />
+                </button>
+              )}
+            </div>
+          </form>
+        </>
+      )}
+
       {confirmClear && (
         <Dialog
           title="清空聊天记录"
@@ -1589,7 +2148,9 @@ export function Steward({
             setConfirmClear(false);
           }}
         >
-          <p className="muted">清空聊天记录？已做的修改不会撤销。</p>
+          <p className="muted">
+            清空聊天记录？已做的修改与已保存的研究产物不会撤销。
+          </p>
           <footer>
             <button
               type="button"
@@ -1610,6 +2171,27 @@ export function Steward({
           </footer>
         </Dialog>
       )}
+
+      {openArtifact &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <ArtifactPanel
+            artifact={openArtifact}
+            dockWidth={dockWidth}
+            onClose={() => setOpenArtifact(null)}
+            onUpdated={(updated) => {
+              setOpenArtifact(updated);
+              void artifactsRes.mutate();
+            }}
+            onAskArtifact={(item) => {
+              setFocusedArtifact(item);
+              setSubview("chat");
+              requestAnimationFrame(() => composer.current?.focus());
+            }}
+            onNavigate={go}
+          />,
+          document.body,
+        )}
     </div>
   );
 }

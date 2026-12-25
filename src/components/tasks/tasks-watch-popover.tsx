@@ -1,0 +1,172 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { ListChecks, X } from "lucide-react";
+import { useResource } from "../api";
+import { TaskList, tasksPayloadSchema } from "./task-list";
+import { WatchRules, automationsListSchema } from "./watch-rules";
+import styles from "./tasks-watch.module.css";
+
+export function TasksWatchPopover({
+  onNavigate,
+  onAskSteward,
+  onOpenArtifact,
+}: {
+  onNavigate: (path: string) => void;
+  onAskSteward: (prompt: string) => void;
+  onOpenArtifact?: (artifactId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<"tasks" | "watch">("tasks");
+  const [nowMs, setNowMs] = useState<number>(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setNowMs(Date.now()));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  const tasksRes = useResource("/api/tasks", tasksPayloadSchema);
+  const automationsRes = useResource(
+    open ? "/api/automations" : null,
+    automationsListSchema,
+  );
+
+  useEffect(() => {
+    function refreshTasks() {
+      void tasksRes.mutate();
+    }
+    window.addEventListener("folio:tasks-updated", refreshTasks);
+    return () =>
+      window.removeEventListener("folio:tasks-updated", refreshTasks);
+  }, [tasksRes]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !wrapRef.current?.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const tasks = tasksRes.data?.tasks ?? [];
+  const upcomingDeadlines = tasksRes.data?.upcomingDeadlines ?? [];
+  const openTasksCount = tasks.filter((t) => t.status === "open").length;
+  const urgentDeadline =
+    nowMs > 0 &&
+    upcomingDeadlines.some(
+      (d) =>
+        !d.submitted && Date.parse(d.dateIso) - nowMs <= 3 * 86_400_000,
+    );
+  const showDot = openTasksCount > 0 || urgentDeadline;
+
+  return (
+    <div ref={wrapRef} className={styles.wrap}>
+      <button
+        type="button"
+        className={styles.trigger}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label="科研清单与主动观察"
+        title="精读待办与主动观察规则"
+        data-tasks-watch-btn="true"
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next) {
+            void tasksRes.mutate();
+            void automationsRes.mutate();
+          }
+        }}
+      >
+        <ListChecks aria-hidden="true" />
+        <span className={styles.triggerLabel}>清单</span>
+        {showDot && (
+          <span
+            className={styles.triggerDot}
+            data-urgent={urgentDeadline ? "true" : "false"}
+            aria-hidden="true"
+          />
+        )}
+      </button>
+
+      {open && (
+        <div
+          className={styles.popover}
+          role="dialog"
+          aria-label="科研清单与主动观察"
+          data-tasks-watch-popover="true"
+        >
+          <div className={styles.popoverHead}>
+            <div className="tabs" role="group" aria-label="清单与观察切换">
+              <button
+                type="button"
+                aria-pressed={tab === "tasks"}
+                data-tasks-tab="tasks"
+                onClick={() => setTab("tasks")}
+              >
+                精读待办{openTasksCount > 0 ? ` (${openTasksCount})` : ""}
+              </button>
+              <button
+                type="button"
+                aria-pressed={tab === "watch"}
+                data-tasks-tab="watch"
+                onClick={() => setTab("watch")}
+              >
+                主动观察
+              </button>
+            </div>
+            <button
+              type="button"
+              className="icon"
+              aria-label="关闭清单浮层"
+              onClick={() => setOpen(false)}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className={styles.popoverBody}>
+            {tab === "tasks" ? (
+              <TaskList
+                tasks={tasks}
+                upcomingDeadlines={upcomingDeadlines}
+                onMutate={() => tasksRes.mutate()}
+                onNavigate={(path) => {
+                  setOpen(false);
+                  onNavigate(path);
+                }}
+                onAskSteward={(prompt) => {
+                  setOpen(false);
+                  onAskSteward(prompt);
+                }}
+              />
+            ) : (
+              <WatchRules
+                items={automationsRes.data?.items ?? []}
+                onMutate={() => automationsRes.mutate()}
+                onOpenArtifact={(artifactId) => {
+                  setOpen(false);
+                  onOpenArtifact?.(artifactId);
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

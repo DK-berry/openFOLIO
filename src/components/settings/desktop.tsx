@@ -7,6 +7,7 @@ import {
   CircleAlert,
   Compass,
   Cpu,
+  Download,
   Globe,
   KeyRound,
   LoaderCircle,
@@ -17,6 +18,7 @@ import {
   describeProxyBanner,
   type DesktopSnapshot,
 } from "./desktop-ai-panel";
+import { useDesktopUpdate } from "../update/update-context";
 import {
   OPENFOLIO_BRAND_NAME,
   OPENFOLIO_SLOGAN_ZH,
@@ -40,19 +42,14 @@ export function DesktopSettings({
   onOpenOnboarding?: () => void;
 } = {}) {
   const { data, mutate } = useDesktop();
+  const updater = useDesktopUpdate();
   const [proxyInput, setProxyInput] = useState<string>();
   const [proxyFeedback, setProxyFeedback] = useState<{
     tone: "ok" | "error";
     text: string;
   } | null>(null);
   const [pairCode, setPairCode] = useState("");
-  const [updateFeedback, setUpdateFeedback] = useState<{
-    tone: "ok" | "error" | "info";
-    text: string;
-  } | null>(null);
-  const [busyAction, setBusyAction] = useState<"proxy" | "pair" | "update" | null>(
-    null,
-  );
+  const [busyAction, setBusyAction] = useState<"proxy" | "pair" | null>(null);
 
   if (!data?.desktop) return null;
 
@@ -109,38 +106,17 @@ export function DesktopSettings({
   }
 
   async function checkUpdates() {
-    if (busyAction) return;
-    setBusyAction("update");
-    setUpdateFeedback({
-      tone: "info",
-      text: "正在匿名查询公开正式版元数据…",
-    });
-    try {
-      const res = await fetch("/api/desktop", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "check_update" }),
-      });
-      const reply = (await res.json()) as {
-        ok: boolean;
-        message?: string;
-      };
-      setUpdateFeedback({
-        tone: reply.ok ? "ok" : "error",
-        text: reply.message || "暂时无法连接更新服务，请稍后重试。",
-      });
-    } catch {
-      setUpdateFeedback({
-        tone: "error",
-        text: "暂时无法连接更新服务，请检查网络或代理设置后重试。",
-      });
-    } finally {
-      setBusyAction(null);
-    }
+    if (busyAction || updater.phase === "checking") return;
+    await updater.checkUpdate(true);
   }
 
   const versionText = data.app?.version ?? "0.7.0";
   const buildShort = (data.app?.build || "dev").slice(0, 7);
+  const hasReadyUpdate =
+    updater.phase === "available" ||
+    updater.phase === "downloading" ||
+    updater.phase === "verifying" ||
+    updater.phase === "verified";
 
   return (
     <div className={styles.panel} data-desktop-settings="true">
@@ -251,25 +227,43 @@ export function DesktopSettings({
               <KeyRound size={14} aria-hidden="true" />
               获取本次 Connector 配对码
             </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={busyAction !== null}
-              data-check-update-btn="true"
-              onClick={() => void checkUpdates()}
-            >
-              {busyAction === "update" ? (
-                <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCw size={14} aria-hidden="true" />
-              )}
-              检查更新
-            </button>
+            {hasReadyUpdate ? (
+              <button
+                type="button"
+                className="primary"
+                data-open-update-sheet-btn="true"
+                onClick={() => updater.setSheetOpen(true)}
+              >
+                <Download size={14} aria-hidden="true" />
+                {updater.phase === "verified"
+                  ? "安装新版本"
+                  : `查看新版本 v${updater.info?.latest ?? ""}`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busyAction !== null || updater.phase === "checking"}
+                data-check-update-btn="true"
+                onClick={() => void checkUpdates()}
+              >
+                {updater.phase === "checking" ? (
+                  <LoaderCircle
+                    size={14}
+                    className="animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <RefreshCw size={14} aria-hidden="true" />
+                )}
+                检查更新
+              </button>
+            )}
           </div>
         </div>
 
         <span className={styles.cardSubtitle}>
-          仅在你主动点击「检查更新」时匿名查询公开正式版信息，不开启后台静默检查。
+          仅在你主动点击「检查更新」时匿名查询公开正式版信息，支持应用内实时进度下载与 SHA-256 完整性校验。
         </span>
 
         {pairCode && (
@@ -285,28 +279,16 @@ export function DesktopSettings({
           </label>
         )}
 
-        {updateFeedback && (
+        {updater.phase === "up_to_date" && updater.info && (
           <div
             role="status"
             className={styles.liveProgress}
-            data-state={
-              updateFeedback.tone === "ok"
-                ? "ok"
-                : updateFeedback.tone === "error"
-                  ? "error"
-                  : undefined
-            }
+            data-state="ok"
             data-update-status="true"
           >
             <span className={styles.liveProgressMain}>
-              {updateFeedback.tone === "ok" ? (
-                <CheckCircle2 aria-hidden="true" />
-              ) : updateFeedback.tone === "error" ? (
-                <CircleAlert aria-hidden="true" />
-              ) : (
-                <LoaderCircle className="animate-spin" aria-hidden="true" />
-              )}
-              <span>{updateFeedback.text}</span>
+              <CheckCircle2 aria-hidden="true" />
+              <span>当前已是最新正式版（v{updater.info.current}）。</span>
             </span>
           </div>
         )}

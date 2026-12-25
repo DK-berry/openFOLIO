@@ -113,10 +113,17 @@ export function PdfViewer({
     typeof paper.metadata.pdfSha256 === "string"
       ? paper.metadata.pdfSha256
       : paper.pdfPath;
+  const pdfVersion = (revision && revision.trim()) || "default";
   const loadKey = `${paper.id}:${revision}:${retryNonce}`;
   const pdf = hasPdf && loaded?.key === loadKey ? loaded : null;
   const loadError = hasPdf && errorKey === loadKey;
   const loadingPdf = hasPdf && !pdf && !loadError;
+  const positionRef = useRef<{ page: number; offset: number }>({
+    page: 1,
+    offset: 0,
+  });
+  const lastSavedPosRef = useRef<string>("");
+  const restoredKeyRef = useRef<string | null>(null);
   const byPage = useMemo(() => {
     const grouped = new Map<number, Highlight[]>();
     for (const h of highlights) {
@@ -250,11 +257,42 @@ export function PdfViewer({
     if (!scroller || !pdfKey || pageCount === 0) return;
     const visible = new Set<HTMLElement>();
     let frame = 0;
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+    const positionUrl = `/api/papers/${encodeURIComponent(paper.id)}/position`;
+
+    function flushPosition(keepalive = false) {
+      if (restoredKeyRef.current !== pdfKey) return;
+      const { page, offset } = positionRef.current;
+      const roundedOffset = Math.max(0, Math.min(1, Number(offset.toFixed(4))));
+      const sig = `${pdfVersion}:${page}:${roundedOffset}`;
+      if (sig === lastSavedPosRef.current) return;
+      lastSavedPosRef.current = sig;
+      void fetch(positionUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pdfVersion,
+          page,
+          offset: roundedOffset,
+        }),
+        keepalive,
+      }).catch(() => {});
+    }
+
+    function scheduleSave() {
+      if (saveTimer) return;
+      saveTimer = setTimeout(() => {
+        saveTimer = null;
+        flushPosition(false);
+      }, 1200);
+    }
+
     function report() {
       if (!scroller) return;
       const { top, bottom } = scroller.getBoundingClientRect();
       let max = 0;
       let page = 1;
+      let bestNode: HTMLElement | null = null;
       for (const node of visible) {
         const bounds = node.getBoundingClientRect();
         const pixels =
@@ -262,9 +300,23 @@ export function PdfViewer({
         if (pixels > max) {
           max = pixels;
           page = Number(node.dataset.pdfPage);
+          bestNode = node;
         }
       }
-      if (max > 0) onCurrentPageChange(page);
+      if (max > 0 && bestNode) {
+        const nodeBounds = bestNode.getBoundingClientRect();
+        const pageTop = nodeBounds.top - top + scroller.scrollTop;
+        const pageHeight = Math.max(1, nodeBounds.height);
+        const offset = Math.max(
+          0,
+          Math.min(1, (scroller.scrollTop - pageTop) / pageHeight),
+        );
+        positionRef.current = { page, offset };
+        onCurrentPageChange(page);
+        if (restoredKeyRef.current === pdfKey) {
+          scheduleSave();
+        }
+      }
     }
     const observer = new IntersectionObserver(
       (entries) => {
@@ -281,16 +333,103 @@ export function PdfViewer({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(report);
     }
+    function handleVisibility() {
+      if (document.visibilityState === "hidden") flushPosition(true);
+    }
+    function handlePageHide() {
+      flushPosition(true);
+    }
     scroller.addEventListener("scroll", handleScroll, { passive: true });
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("pagehide", handlePageHide);
     scroller
       .querySelectorAll("[data-pdf-page]")
       .forEach((el) => observer.observe(el));
     return () => {
       observer.disconnect();
       scroller.removeEventListener("scroll", handleScroll);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("pagehide", handlePageHide);
       cancelAnimationFrame(frame);
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      flushPosition(true);
     };
-  }, [pdfKey, pageCount, onCurrentPageChange]);
+  }, [pdfKey, pageCount, onCurrentPageChange, paper.id, pdfVersion]);
+
+  // Restore saved page-by-page + offset reading position once per loaded PDF version
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!pdf || !scroller || !pdfKey || restoredKeyRef.current === pdfKey) {
+      return;
+    }
+    let cancelled = false;
+    fetch(
+      `/api/papers/${encodeURIComponent(paper.id)}/position?pdfVersion=${encodeURIComponent(pdfVersion)}`,
+      { cache: "no-store" },
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          raw: {
+            position?: { page: number; offset: number; pdfVersion: string } | null;
+          } | null,
+        ) => {
+          if (cancelled || restoredKeyRef.current === pdfKey) return;
+          const saved = raw?.position;
+          if (!saved || saved.page < 1) {
+            lastSavedPosRef.current = `${pdfVersion}:1:0`;
+            restoredKeyRef.current = pdfKey;
+            return;
+          }
+          const targetPage = Math.min(pdf.sizes.length, saved.page);
+          const targetOffset = Math.max(0, Math.min(1, saved.offset ?? 0));
+          positionRef.current = { page: targetPage, offset: targetOffset };
+          lastSavedPosRef.current = `${pdfVersion}:${targetPage}:${Number(targetOffset.toFixed(4))}`;
+          onCurrentPageChange(targetPage);
+          requestAnimationFrame(() => {
+            if (cancelled || !scrollRef.current) return;
+            const node = scrollRef.current.querySelector<HTMLElement>(
+              `[data-pdf-page="${targetPage}"]`,
+            );
+            if (!node) {
+              restoredKeyRef.current = pdfKey;
+              return;
+            }
+            const scrollerRect = scrollRef.current.getBoundingClientRect();
+            const cardRect = node.getBoundingClientRect();
+            const pageTop =
+              cardRect.top - scrollerRect.top + scrollRef.current.scrollTop;
+            const top = Math.max(
+              0,
+              Math.min(
+                scrollRef.current.scrollHeight - scrollRef.current.clientHeight,
+                pageTop + targetOffset * cardRect.height,
+              ),
+            );
+            scrollRef.current.scrollTo({ top, behavior: "instant" });
+            requestAnimationFrame(() => {
+              if (!cancelled) {
+                positionRef.current = { page: targetPage, offset: targetOffset };
+                onCurrentPageChange(targetPage);
+                restoredKeyRef.current = pdfKey;
+              }
+            });
+            if (targetPage > 1 || targetOffset > 0.1) {
+              jumpToast.current(`已续读至第 ${targetPage} 页`);
+            }
+          });
+        },
+      )
+      .catch(() => {
+        if (!cancelled) restoredKeyRef.current = pdfKey;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, pdfKey, paper.id, pdfVersion, onCurrentPageChange]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -336,6 +475,20 @@ export function PdfViewer({
       "(prefers-reduced-motion: reduce)",
     ).matches;
     scroller.scrollTo({ top, left, behavior: instant ? "instant" : "smooth" });
+    positionRef.current = { page, offset: 0 };
+    onCurrentPageChange(page);
+    if (pdfKey) {
+      restoredKeyRef.current = pdfKey;
+      const sig = `${pdfVersion}:${page}:0`;
+      if (sig !== lastSavedPosRef.current) {
+        lastSavedPosRef.current = sig;
+        void fetch(`/api/papers/${encodeURIComponent(paper.id)}/position`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pdfVersion, page, offset: 0 }),
+        }).catch(() => {});
+      }
+    }
     let dismiss: ReturnType<typeof setTimeout> | undefined;
     let frame = 0;
     const deadline = performance.now() + 850;
@@ -358,7 +511,7 @@ export function PdfViewer({
       cancelAnimationFrame(frame);
       clearTimeout(dismiss);
     };
-  }, [pdf, jumpTarget]);
+  }, [pdf, jumpTarget, pdfKey, pdfVersion, paper.id, onCurrentPageChange]);
 
   if (!hasPdf) {
     const canDownloadPdf = Boolean(

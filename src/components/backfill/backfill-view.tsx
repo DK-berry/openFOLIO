@@ -1,15 +1,17 @@
 "use client";
 
-import { minYear, maxYear, listYears } from "@/shared/backfill-range";
+import { minYear as DEFAULT_MIN_YEAR, maxYear, listYears } from "@/shared/backfill-range";
 import { useEffect, useRef, useState } from "react";
 import {
   Archive,
-  LoaderCircle,
+  CalendarRange,
   Ellipsis,
+  LoaderCircle,
   Radar,
   RefreshCw,
   Scale,
   ScatterChart,
+  Sparkles,
 } from "lucide-react";
 import { useSWRConfig } from "swr";
 import { z } from "zod";
@@ -21,25 +23,21 @@ import { useSyncJobs, type BackfillStartOptions } from "../sync/sync-context";
 import { Inbox } from "../triage/inbox";
 import { useToast } from "../ui/feedback";
 import { EvolutionTimeline } from "./evolution-timeline";
+import {
+  YearRangePicker,
+  computeApiYear,
+  computeYearRange,
+  parseYearFilter,
+  resolveRangeBounds,
+  type YearFilter,
+} from "./year-range-picker";
+import { YearCoverageStrip } from "./year-coverage-strip";
 import styles from "./backfill.module.css";
 
 type BackfillViewMode = "swipe" | "list" | "timeline";
 
-type YearFilter = string;
 const yearNumberToFilter = (year: number) => String(year);
-function parseYearFilter(raw: string | null) {
-  if (raw === "classic" || raw === "all") return raw;
-  if (!raw || !/^\d{4}(?:-\d{4})?$/.test(raw)) return null;
-  const [a, b = a] = raw.split("-").map(Number);
-  return a >= minYear && a <= b && b <= maxYear() ? raw : null;
-}
-function computeApiYear(filter: YearFilter) {
-  return filter === "classic" || /^\d{4}$/.test(filter) ? filter : undefined;
-}
-function computeYearRange(filter: YearFilter): [number, number] | undefined {
-  const [a, b] = filter.split("-").map(Number);
-  return b ? [a, b] : undefined;
-}
+
 const recalibrateResultSchema = z.object({
   updated: z.number().int().nonnegative(),
   highBefore: z.number().int().nonnegative(),
@@ -50,19 +48,6 @@ export function BackfillView() {
   const toast = useToast();
   const manageRef = useRef<HTMLDetailsElement>(null);
   const { mutate } = useSWRConfig();
-  const statusRes = useResource("/api/backfill/status", backfillStatus);
-  const lastYear = statusRes.data?.maxYear ?? maxYear();
-  const rangeLabel = minYear + "–" + lastYear;
-  const YEAR_OPTIONS = [
-    ["all", "全部"],
-    ...listYears(minYear, lastYear)
-      .reverse()
-      .map((y) => [String(y), String(y)]),
-    ["classic", "高引经典"],
-  ];
-  const directionsRes = useResource("/api/directions", directionList);
-  const venuesRes = useResource("/api/venues", venueList);
-  const { startBackfill, isSyncingBackfill } = useSyncJobs();
 
   const [viewMode, setViewMode] = useState<BackfillViewMode>("swipe");
   const [year, setYear] = useState<YearFilter>("all");
@@ -70,14 +55,32 @@ export function BackfillView() {
   const [venueId, setVenueId] = useState("");
   const [directionQuery, setDirectionQuery] = useState("");
   const [venueQuery, setVenueQuery] = useState("");
+  const [coverageExpanded, setCoverageExpanded] = useState(false);
   const [recalibrating, setRecalibrating] = useState(false);
 
-  // Read deep-link filters from ?year=&venue=&direction= after mount so /backfill
-  // keeps prerendering cleanly without requiring a Suspense boundary.
+  const statusUrl = venueId
+    ? `/api/backfill/status?venueId=${encodeURIComponent(venueId)}`
+    : "/api/backfill/status";
+  const statusRes = useResource(statusUrl, backfillStatus);
+  const minY = statusRes.data?.minYear ?? DEFAULT_MIN_YEAR;
+  const lastYear = statusRes.data?.maxYear ?? maxYear();
+  const rangeLabel = `${minY}–${lastYear}`;
+
+  const directionsRes = useResource("/api/directions", directionList);
+  const venuesRes = useResource("/api/venues", venueList);
+  const { startBackfill, isSyncingBackfill } = useSyncJobs();
+
+  // Read deep-link filters from ?year=&yearFrom=&yearTo=&venue=&direction= after mount
+  // so /backfill keeps prerendering cleanly without requiring a Suspense boundary.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const parsedYear = parseYearFilter(params.get("year"));
+    const rawFrom = params.get("fromYear") ?? params.get("yearFrom");
+    const rawTo = params.get("toYear") ?? params.get("yearTo");
+    const parsedYear =
+      rawFrom && rawTo
+        ? parseYearFilter(`${rawFrom}-${rawTo}`)
+        : parseYearFilter(params.get("year"));
     const direction = params.get("direction")?.trim() ?? "";
     const venue = params.get("venue")?.trim() ?? "";
     const frame = requestAnimationFrame(() => {
@@ -128,25 +131,30 @@ export function BackfillView() {
     return () => window.removeEventListener("folio:sync-completed", onSyncDone);
   }, [statusRes]);
 
-  function triggerBackfill() {
+  const [selectedFrom, selectedTo] = resolveRangeBounds(year, minY, lastYear);
+
+  function triggerRangeBackfill(
+    fromYear: number,
+    toYear: number,
+    options?: { missingOnly?: boolean; includeClassics?: boolean },
+  ) {
     void startBackfill({
       mode: "exhaustive_venue_sweep",
-      yearFrom: minYear,
-      yearTo: lastYear,
-      includeClassics: true,
+      fromYear,
+      toYear,
+      ...(options?.missingOnly ? { missingOnly: true } : {}),
+      ...(options?.includeClassics ? { includeClassics: true } : {}),
       ...(directionId ? { directionIds: [directionId] } : {}),
       ...(venueId ? { venueIds: [venueId] } : {}),
     } satisfies BackfillStartOptions);
   }
 
+  function triggerFullBackfill() {
+    triggerRangeBackfill(minY, lastYear, { includeClassics: true });
+  }
+
   function triggerCurrentSweep() {
-    void startBackfill({
-      yearFrom: lastYear,
-      yearTo: lastYear,
-      mode: "exhaustive_venue_sweep",
-      ...(directionId ? { directionIds: [directionId] } : {}),
-      ...(venueId ? { venueIds: [venueId] } : {}),
-    } satisfies BackfillStartOptions);
+    triggerRangeBackfill(lastYear, lastYear);
   }
 
   async function triggerRecalibrate() {
@@ -164,7 +172,8 @@ export function BackfillView() {
           typeof key === "string" &&
           (key === "/api/radar" ||
             key.startsWith("/api/radar?") ||
-            key === "/api/backfill/status"),
+            key === "/api/backfill/status" ||
+            key.startsWith("/api/backfill/status?")),
         undefined,
         { revalidate: true },
       );
@@ -178,14 +187,30 @@ export function BackfillView() {
   }
 
   const stats = statusRes.data;
-  const recentCount = listYears(lastYear - 2, lastYear).reduce(
-    (sum, y) => sum + (stats?.yearHistogram?.[y] ?? 0),
+  const recentCount = listYears(Math.max(minY, lastYear - 2), lastYear).reduce(
+    (sum, y) => sum + (stats?.yearHistogram?.[String(y)] ?? 0),
     0,
   );
-  const historicalCount = (stats?.total ?? 0) - recentCount;
-  const recentLabel = lastYear - 2 + "–" + lastYear;
-  const historicalLabel = minYear + "–" + (lastYear - 3);
-  // Unified single 3-segment switcher: 刷流 | 列表 | 十年演进图
+  const historicalCount = Math.max(0, (stats?.total ?? 0) - recentCount);
+  const recentLabel = `${Math.max(minY, lastYear - 2)}–${lastYear}`;
+  const historicalLabel = `${minY}–${Math.max(minY, lastYear - 3)}`;
+  const totalYearsCount = Math.max(1, lastYear - minY + 1);
+  const coveredYearsCount = stats?.yearCoverage
+    ? stats.yearCoverage.filter(
+        (entry) =>
+          entry.status === "complete" ||
+          entry.status === "partial" ||
+          entry.paperCount > 0,
+      ).length
+    : Object.values(stats?.yearHistogram ?? {}).filter((count) => count > 0).length;
+
+  const selectedVenueObj = venuesRes.data?.find((v) => v.id === venueId);
+  const selectedRangeText =
+    selectedFrom === selectedTo
+      ? `${selectedFrom}`
+      : `${selectedFrom}–${selectedTo}`;
+
+  // Unified single 3-segment switcher: 刷流 | 列表 | 演进图谱
   const unifiedModeSwitcher = (
     <div
       className="tabs"
@@ -214,29 +239,25 @@ export function BackfillView() {
         onClick={() => setViewMode("timeline")}
       >
         <ScatterChart size={13} aria-hidden="true" />
-        十年演进图
+        演进图谱
       </button>
     </div>
   );
 
-  // Single compact sub-bar row (replaces 3 stacked rows, saving ~100px vertical height)
+  // Compact sub-bar row + expandable 2000–present year coverage matrix
   const topSlot = (
-    <section className={styles.bar} aria-label={rangeLabel + " 补档筛选栏"}>
+    <section className={styles.bar} aria-label={`${rangeLabel} 补档筛选栏`}>
       <div className={styles.compactRow}>
-        <div className={styles.yearTabs} role="group" aria-label="按年份区间或经典筛选">
-          <select
-            aria-label="补档年份"
-            value={year}
-            onChange={(e) => setYear(e.target.value)}
-          >
-            {year.includes("-") && <option value={year}>{year}</option>}
-            {YEAR_OPTIONS.map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <YearRangePicker
+          value={year}
+          minYear={minY}
+          maxYear={lastYear}
+          onChange={setYear}
+          coverageExpanded={coverageExpanded}
+          onToggleCoverage={() => setCoverageExpanded((prev) => !prev)}
+          coveredYearsCount={coveredYearsCount}
+          totalYearsCount={totalYearsCount}
+        />
 
         <div className={styles.selectGroup}>
           {/* Hide duplicate direction dropdown in timeline mode where chart legend filters directions */}
@@ -353,6 +374,30 @@ export function BackfillView() {
           )}
         </div>
       </div>
+
+      {coverageExpanded && (
+        <YearCoverageStrip
+          minYear={minY}
+          maxYear={lastYear}
+          coverage={stats?.yearCoverage}
+          yearHistogram={stats?.yearHistogram}
+          selectedFrom={selectedFrom}
+          selectedTo={selectedTo}
+          isAllOrClassic={year === "all" || year === "classic"}
+          venueLabel={selectedVenueObj?.abbr}
+          isSyncingBackfill={isSyncingBackfill}
+          onSelectYear={(yr) => {
+            const next = yearNumberToFilter(yr);
+            setYear((prev) => (prev === next ? "all" : next));
+          }}
+          onBackfillRange={(fromY, toY) =>
+            triggerRangeBackfill(fromY, toY, { includeClassics: true })
+          }
+          onBackfillMissing={(fromY, toY) =>
+            triggerRangeBackfill(fromY, toY, { missingOnly: true })
+          }
+        />
+      )}
     </section>
   );
 
@@ -380,13 +425,39 @@ export function BackfillView() {
         <button
           type="button"
           disabled={isSyncingBackfill}
+          data-range-backfill-btn="true"
+          onClick={() => {
+            if (manageRef.current) manageRef.current.open = false;
+            triggerRangeBackfill(selectedFrom, selectedTo, {
+              includeClassics: year === "all" || year === "classic",
+            });
+          }}
+        >
+          <CalendarRange size={14} /> 补档选中区间 ({selectedRangeText})
+        </button>
+        <button
+          type="button"
+          disabled={isSyncingBackfill}
+          data-missing-backfill-btn="true"
+          onClick={() => {
+            if (manageRef.current) manageRef.current.open = false;
+            triggerRangeBackfill(selectedFrom, selectedTo, {
+              missingOnly: true,
+            });
+          }}
+        >
+          <Sparkles size={14} /> 仅补齐缺口年份 ({selectedRangeText})
+        </button>
+        <button
+          type="button"
+          disabled={isSyncingBackfill}
           data-exhaustive-backfill-btn="true"
           onClick={() => {
             if (manageRef.current) manageRef.current.open = false;
             triggerCurrentSweep();
           }}
         >
-          <Radar size={14} /> 当前来源补档 ({lastYear})
+          <Radar size={14} /> 当年全刊补档 ({lastYear})
         </button>
         <button
           type="button"
@@ -394,10 +465,10 @@ export function BackfillView() {
           data-deep-backfill-btn="true"
           onClick={() => {
             if (manageRef.current) manageRef.current.open = false;
-            triggerBackfill();
+            triggerFullBackfill();
           }}
         >
-          <RefreshCw size={14} /> {rangeLabel} 深度补档
+          <RefreshCw size={14} /> {rangeLabel} 全量补档
         </button>
         <button
           type="button"
@@ -436,7 +507,7 @@ export function BackfillView() {
           yearRange={computeYearRange(year)}
           externalDirection={""}
           externalVenue={venueId}
-          onTriggerBackfill={triggerBackfill}
+          onTriggerBackfill={triggerFullBackfill}
           onSelectYear={(yr) => {
             setYear(yearNumberToFilter(yr));
             setViewMode("list");
@@ -459,10 +530,10 @@ export function BackfillView() {
       toolbarLeftExtra={unifiedModeSwitcher}
       topSlot={topSlot}
       primaryToolbarAction={primaryAction}
-      onSyncOverride={triggerBackfill}
+      onSyncOverride={triggerFullBackfill}
       syncBusyOverride={isSyncingBackfill}
       emptyTitle="还没有历史补档论文"
-      emptyDescription="可补档当年或全部年份，也可在会议与期刊中对单个来源补档。"
+      emptyDescription={`可自由选择 ${rangeLabel} 任意年份区间补档，或在会议与期刊中对单个来源补档。`}
       emptyAction={
         <div className={styles.emptyActions}>
           <button
@@ -472,16 +543,16 @@ export function BackfillView() {
             onClick={triggerCurrentSweep}
           >
             <Radar size={16} />
-            当前来源补档 ({lastYear})
+            当年全刊补档 ({lastYear})
           </button>
           <button
             type="button"
             className="secondary"
             disabled={isSyncingBackfill}
-            onClick={triggerBackfill}
+            onClick={() => triggerRangeBackfill(selectedFrom, selectedTo, { includeClassics: true })}
           >
             <Archive size={16} />
-            {rangeLabel} 深度补档
+            {selectedRangeText} 深度补档
           </button>
         </div>
       }

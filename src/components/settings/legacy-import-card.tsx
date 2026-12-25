@@ -1,0 +1,473 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  CircleAlert,
+  FolderInput,
+  LoaderCircle,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { z } from "zod";
+import { request, useResource } from "../api";
+import { useToast } from "../ui/feedback";
+import { useDesktop } from "./desktop";
+import styles from "./settings-cards.module.css";
+
+const workspaceImportStatusSchema = z.object({
+  origin: z.string(),
+  jobsPaused: z.boolean(),
+  runId: z.string().nullable(),
+  pendingReview: z.number(),
+});
+
+const inspectResultSchema = z.object({
+  sourceHandle: z.string(),
+  version: z.number(),
+  counts: z.record(z.string(), z.number()),
+});
+
+const startResultSchema = z.object({
+  jobId: z.string(),
+});
+
+const jobStatusSchema = z.object({
+  jobId: z.string(),
+  status: z.string(),
+  runId: z.string().optional(),
+  counts: z.record(z.string(), z.number()).optional(),
+  attachments: z.number().optional(),
+});
+
+const switchResultSchema = z.object({
+  ok: z.boolean(),
+  runId: z.string().optional(),
+  restartRequired: z.boolean().optional(),
+});
+
+export function LegacyImportCard() {
+  const toast = useToast();
+  const desktopRes = useDesktop();
+  const isDesktop = Boolean(desktopRes.data?.desktop);
+
+  const statusRes = useResource(
+    isDesktop ? "/api/desktop/import/status" : null,
+    workspaceImportStatusSchema,
+  );
+
+  const [step, setStep] = useState<
+    "idle" | "inspecting" | "inspected" | "staging" | "ready" | "activated"
+  >("idle");
+  const [inspectData, setInspectData] = useState<z.infer<
+    typeof inspectResultSchema
+  > | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [staged, setStaged] = useState<{
+    runId: string;
+    counts: Record<string, number>;
+    attachments: number;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
+  const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+      }
+    };
+  }, []);
+
+  if (!isDesktop) return null;
+
+  async function handleInspect() {
+    if (busy) return;
+    setBusy(true);
+    setStep("inspecting");
+    setFeedback(null);
+    try {
+      const res = await request(
+        "/api/desktop/import/inspect",
+        inspectResultSchema,
+        "POST",
+        {},
+      );
+      setInspectData(res);
+      setStep("inspected");
+    } catch (error) {
+      setStep("idle");
+      setFeedback({
+        ok: false,
+        text:
+          error instanceof Error
+            ? error.message
+            : "未能读取所选目录，请确认该目录包含有效的旧版 app.db。",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pollJob(id: string) {
+    try {
+      const res = await request(
+        `/api/desktop/import/status?jobId=${encodeURIComponent(id)}`,
+        jobStatusSchema,
+      );
+      if (res.status === "ready" && res.runId) {
+        setStaged({
+          runId: res.runId,
+          counts: res.counts ?? {},
+          attachments: res.attachments ?? 0,
+        });
+        setStep("ready");
+        setJobId(null);
+        setFeedback({
+          ok: true,
+          text: `只读复制与双端 SHA-256 核验已通过（${res.attachments ?? 0} 份附件），原目录完好无损。`,
+        });
+        return;
+      }
+      if (res.status === "failed" || res.status === "cancelled") {
+        setStep("idle");
+        setJobId(null);
+        setFeedback({
+          ok: false,
+          text:
+            res.status === "cancelled"
+              ? "已取消本次导入。"
+              : "复制或校验未通过（可能源库正在写入），请关闭旧应用后重试。",
+        });
+        return;
+      }
+      pollTimerRef.current = window.setTimeout(() => void pollJob(id), 700);
+    } catch {
+      setStep("idle");
+      setJobId(null);
+      setFeedback({ ok: false, text: "无法读取导入进度，请重试。" });
+    }
+  }
+
+  async function handleStartStage() {
+    if (!inspectData || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const started = await request(
+        "/api/desktop/import/start",
+        startResultSchema,
+        "POST",
+        { sourceHandle: inspectData.sourceHandle },
+      );
+      setJobId(started.jobId);
+      setStep("staging");
+      void pollJob(started.jobId);
+    } catch (error) {
+      setFeedback({
+        ok: false,
+        text:
+          error instanceof Error
+            ? error.message
+            : "启动导入失败（选择目录 5 分钟后需重新选择）。",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCancelStage() {
+    if (!jobId) return;
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    await fetch("/api/desktop/import/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jobId }),
+    }).catch(() => {});
+    setJobId(null);
+    setStep("idle");
+    setFeedback({ ok: false, text: "已取消旧版文库导入。" });
+  }
+
+  async function handleActivate(runId: string) {
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await request(
+        "/api/desktop/import/activate",
+        switchResultSchema,
+        "POST",
+        { runId },
+      );
+      setStep("activated");
+      await statusRes.mutate();
+      toast("导入文库已设为活动库，请重启应用生效");
+      setFeedback({
+        ok: true,
+        text: "导入文库已激活！请完全退出并重新打开 openFOLIO 以进入导入文库。原桌面文库完整保留，随时可回滚。",
+      });
+    } catch (error) {
+      setFeedback({
+        ok: false,
+        text: error instanceof Error ? error.message : "激活导入文库失败，请重试。",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRollback(runId: string) {
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await request(
+        "/api/desktop/import/rollback",
+        switchResultSchema,
+        "POST",
+        { runId },
+      );
+      setStep("idle");
+      await statusRes.mutate();
+      toast("已回滚到原桌面文库，请重启应用生效");
+      setFeedback({
+        ok: true,
+        text: "已恢复原桌面文库指针，请完全退出并重新打开 openFOLIO。",
+      });
+    } catch (error) {
+      setFeedback({
+        ok: false,
+        text: error instanceof Error ? error.message : "回滚失败，请重试。",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResumeJobs(runId: string) {
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await request(
+        "/api/desktop/import/resume",
+        switchResultSchema,
+        "POST",
+        { runId, confirm: true },
+      );
+      await statusRes.mutate();
+      toast("已确认恢复后台定时调度，请重启应用生效");
+      setFeedback({
+        ok: true,
+        text: "已确认恢复后台定时巡检与观察规则（旧未完成任务保持隔离），请重启 openFOLIO 生效。",
+      });
+    } catch (error) {
+      setFeedback({
+        ok: false,
+        text: error instanceof Error ? error.message : "恢复调度失败，请重试。",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const wsStatus = statusRes.data;
+  const activeRunId = staged?.runId ?? wsStatus?.runId ?? null;
+
+  return (
+    <article
+      className={styles.providerCard}
+      aria-label="无损导入旧版 openFOLIO 文库"
+      data-legacy-import-card="true"
+    >
+      <div className={styles.providerHeader}>
+        <div className={styles.providerTitleWrap}>
+          <h3 className={styles.providerName}>
+            <span className="inline-flex items-center gap-1.5">
+              <FolderInput size={16} className="accent" aria-hidden="true" />
+              无损导入旧版文库
+            </span>
+          </h3>
+          <span
+            className={styles.statusPill}
+            data-state={wsStatus?.jobsPaused ? "warn" : "ready"}
+          >
+            {wsStatus?.jobsPaused ? "导入库 · 调度已暂停" : "只读安全迁移"}
+          </span>
+        </div>
+      </div>
+
+      <p className="muted text-[12.5px] leading-relaxed">
+        从旧版 openFOLIO 数据目录只读复制文献、笔记、高亮、PDF 与剪藏至独立新文库，全程进行表摘要与双端 SHA-256 核验，绝不修改原目录；账号与 API 密钥不随数据迁移。
+      </p>
+
+      {wsStatus?.jobsPaused && wsStatus.runId && (
+        <div
+          className={styles.testFeedback}
+          data-ok="true"
+          role="status"
+          data-import-jobs-paused="true"
+        >
+          <span>
+            当前处于导入文库，后台自动调度默认暂停以防旧任务误运行
+            {wsStatus.pendingReview > 0
+              ? `（已隔离 ${wsStatus.pendingReview} 条历史未完成任务）`
+              : ""}
+            。核对文献与笔记无误后可恢复自动调度，或一键回滚。
+          </span>
+          <div className="flex flex-wrap gap-2 mt-1.5">
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              data-import-resume-btn="true"
+              onClick={() => void handleResumeJobs(wsStatus.runId!)}
+            >
+              <Play size={13} aria-hidden="true" />
+              确认恢复后台调度
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              data-import-rollback-btn="true"
+              onClick={() => void handleRollback(wsStatus.runId!)}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              回滚到原桌面文库
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === "inspected" && inspectData && (
+        <div
+          className={styles.testFeedback}
+          data-ok="true"
+          data-import-inspect-report="true"
+        >
+          <strong>已校验源目录（架构版本 {inspectData.version}）</strong>
+          <div className="flex flex-wrap gap-3 text-[12px] muted">
+            <span>文献 {inspectData.counts.papers ?? 0} 篇</span>
+            <span>笔记 {inspectData.counts.notes ?? 0} 篇</span>
+            <span>高亮 {inspectData.counts.highlights ?? 0} 条</span>
+            <span>刊会 {inspectData.counts.venues ?? 0} 个</span>
+            <span>学者 {inspectData.counts.scholars ?? 0} 位</span>
+          </div>
+        </div>
+      )}
+
+      {step === "staging" && (
+        <div className={styles.testFeedback} role="status">
+          <LoaderCircle size={14} className="animate-spin" />
+          <span>正在只读复制数据库、重建全文索引并逐文件校验 SHA-256…</span>
+        </div>
+      )}
+
+      {step === "ready" && staged && (
+        <div
+          className={styles.testFeedback}
+          data-ok="true"
+          data-import-staged-report="true"
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <ShieldCheck size={14} aria-hidden="true" />
+            暂存核验通过 · 文献 {staged.counts.papers ?? 0} 篇 · 笔记{" "}
+            {staged.counts.notes ?? 0} 篇 · 附件 {staged.attachments} 份
+          </span>
+        </div>
+      )}
+
+      {feedback && (
+        <div
+          className={styles.testFeedback}
+          data-ok={feedback.ok ? "true" : "false"}
+          role={feedback.ok ? "status" : "alert"}
+        >
+          {feedback.ok ? (
+            <CheckCircle2 size={14} aria-hidden="true" />
+          ) : (
+            <CircleAlert size={14} aria-hidden="true" />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      <div className={styles.cardActions}>
+        <div className={styles.actionGroup}>
+          {(step === "idle" || step === "inspected") && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              data-import-inspect-btn="true"
+              onClick={() => void handleInspect()}
+            >
+              <FolderInput size={14} aria-hidden="true" />
+              {step === "inspected" ? "重新选择目录" : "选择并检查旧版目录"}
+            </button>
+          )}
+
+          {step === "inspected" && inspectData && (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              data-import-start-btn="true"
+              onClick={() => void handleStartStage()}
+            >
+              开始只读复制与校验
+            </button>
+          )}
+
+          {step === "staging" && (
+            <button
+              type="button"
+              className="secondary"
+              data-import-cancel-btn="true"
+              onClick={() => void handleCancelStage()}
+            >
+              <X size={14} aria-hidden="true" />
+              取消导入
+            </button>
+          )}
+
+          {step === "ready" && staged && (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              data-import-activate-btn="true"
+              onClick={() => void handleActivate(staged.runId)}
+            >
+              <ShieldCheck size={14} aria-hidden="true" />
+              启用导入文库（重启后生效）
+            </button>
+          )}
+
+          {step === "activated" && activeRunId && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              data-import-rollback-btn="true"
+              onClick={() => void handleRollback(activeRunId)}
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+              撤销并回滚原库
+            </button>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
