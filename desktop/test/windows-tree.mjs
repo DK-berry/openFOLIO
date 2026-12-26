@@ -4,14 +4,16 @@ import { setTimeout as delay } from "node:timers/promises";
 
 // Capture the entire parent graph in one CIM query. Never emit command lines.
 // The per-run profile also identifies late or orphaned WebView2 processes.
-function snapshot(profile) {
-	const command = `
+export const snapshotCommand = `
  $ErrorActionPreference = 'Stop'
  $rows = Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize,CommandLine | ForEach-Object {
+   # Windows PowerShell 5.1 needs the conditional outside this hashtable.
+   $created = $null
+   if ($null -ne $_.CreationDate) { $created = $_.CreationDate.ToUniversalTime().ToString('o') }
    [pscustomobject]@{
      pid = $_.ProcessId
      parent = $_.ParentProcessId
-     created = if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString('o') }
+     created = $created
      name = $_.Name
      bytes = [int64]$_.WorkingSetSize
      owned = ($_.Name -ieq 'msedgewebview2.exe' -and $_.CommandLine -and $_.CommandLine.IndexOf($env:OF_PROFILE,[StringComparison]::OrdinalIgnoreCase) -ge 0)
@@ -19,10 +21,11 @@ function snapshot(profile) {
  }
  ConvertTo-Json -InputObject @($rows) -Compress
  `;
+export function snapshot(profile) {
 	const rows = JSON.parse(
 		execFileSync(
 			"powershell.exe",
-			["-NoProfile", "-NonInteractive", "-Command", command],
+			["-NoProfile", "-NonInteractive", "-Command", snapshotCommand],
 			{
 				env: { ...process.env, OF_PROFILE: profile },
 				encoding: "utf8",
@@ -47,17 +50,19 @@ export function descendants(rows, tracked) {
 	do {
 		changed = false;
 		for (const row of rows) {
-			const parent = tracked.get(row.parent);
+			let parent = tracked.get(row.parent);
 			if (!row.owned && !parent) continue;
 			assert(row.created, "Missing Windows process creation time");
-			if (tracked.get(row.pid)?.created === row.created) continue;
+			const previous = tracked.get(row.pid);
+			if (previous?.created === row.created) continue;
+			// A newer process from this profile may already own the same PID.
+			while (parent && row.created < parent.created) parent = parent.previous;
 			if (
 				!row.owned &&
-				(row.created < parent.created ||
-					(parent.replaced && row.created >= parent.replaced))
+				(!parent || (parent.replaced && row.created >= parent.replaced))
 			)
 				continue;
-			tracked.set(row.pid, { created: row.created });
+			tracked.set(row.pid, { created: row.created, previous });
 			changed = true;
 		}
 	} while (changed);

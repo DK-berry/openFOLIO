@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
@@ -8,7 +9,12 @@ import {
 	stagedPath,
 } from "../engine-files.mjs";
 import { cleanupWebView } from "./cleanup.mjs";
-import { descendants, measureTree } from "./windows-tree.mjs";
+import {
+	descendants,
+	measureTree,
+	snapshot,
+	snapshotCommand,
+} from "./windows-tree.mjs";
 
 test("standalone filter rejects checkout and build products with either separator", () => {
 	for (const path of [
@@ -61,6 +67,36 @@ test("standalone filter rejects checkout and build products with either separato
 		'"d:/a/repo/repo"',
 	);
 });
+
+test("Windows snapshot avoids bare conditionals between PowerShell hash fields", () => {
+	assert.doesNotMatch(snapshotCommand, /^\s*created\s*=\s*if\b/im);
+});
+
+if (process.platform === "win32") {
+	test("Windows PowerShell samples this process and resets missing creation times", () => {
+		const rows = snapshot(join(tmpdir(), `of-snapshot-${process.pid}`));
+		const self = rows.find((row) => row.pid === process.pid);
+		assert(self?.bytes > 0 && Number.isFinite(Date.parse(self.created)));
+		assert.equal(self.owned, false);
+		// Exercise both branches in the same Windows PowerShell process.
+		const fixture = `
+ function Get-CimInstance {
+   [pscustomobject]@{ ProcessId = 1; CreationDate = [DateTime]::UtcNow }
+   [pscustomobject]@{ ProcessId = 2; CreationDate = $null }
+ }
+ `;
+		const output = execFileSync(
+			"powershell.exe",
+			["-NoProfile", "-NonInteractive", "-Command", fixture + snapshotCommand],
+			{ encoding: "utf8", windowsHide: true, timeout: 10000 },
+		);
+		const samples = JSON.parse(output);
+		assert.equal(samples.length, 2);
+		assert.match(samples[0].created, /Z$/);
+		assert.equal(samples[1].created, null);
+	});
+}
+
 test("Windows working sets include nested WebViews, exclude other profiles and retain late descendants", () => {
 	const row = (pid, parent, name = "msedgewebview2.exe", owned = false) => ({
 		pid,
@@ -130,6 +166,25 @@ test("Windows PID reuse cannot attach an older subtree or a later unrelated proc
 		() => descendants([{ pid: 8, parent: 1 }], tracked),
 		/creation time/,
 	);
+});
+
+test("reused profile PIDs keep late children of both generations in either row order", () => {
+	const first = { pid: 2, parent: 1, created: 11 };
+	const second = { pid: 2, parent: 0, created: 20, owned: true };
+	const orphan = { pid: 3, parent: 2, created: 12 };
+	const current = { pid: 4, parent: 2, created: 21 };
+	for (const rows of [
+		[second, orphan, current],
+		[current, orphan, second],
+	]) {
+		const tracked = new Map([[1, { created: 10 }]]);
+		descendants([first], tracked);
+		assert.deepEqual(descendants(rows, tracked), rows);
+		assert.deepEqual(descendants([orphan, current], tracked), [
+			orphan,
+			current,
+		]);
+	}
 });
 
 test("CI build paths are rejected without flagging PostCSS regex literals", () => {
