@@ -1,3 +1,5 @@
+import { checkLibraryRequest } from "@/server/library-session";
+import { verifyOpenAttachment } from "@/server/db/reading-source";
 import { Readable } from "node:stream";
 import { failure, getId, type Context } from "@/server/http";
 import { repository } from "@/server/db";
@@ -19,6 +21,9 @@ function byteRange(header: string, size: number) {
 }
 
 export async function GET(request: Request, context: Context) {
+  const scoped = request.headers.has("X-Library-Session");
+  const rejected = scoped && checkLibraryRequest(request);
+  if (rejected) return rejected;
   let paperId: string;
   try {
     paperId = await getId(context);
@@ -59,6 +64,15 @@ export async function GET(request: Request, context: Context) {
     if (!file) return failure(404, "NOT_FOUND", "该论文的本地 PDF 不可用");
   }
 
+  if (scoped && version) {
+    try {
+      // Verify and stream the very same owned descriptor, including range requests.
+      await verifyOpenAttachment(file, version);
+    } catch {
+      await file.close().catch(() => undefined);
+      return failure(409, "CONFLICT", "无法核对本地 PDF，请重新打开");
+    }
+  }
   const stats = await file.stat().catch(() => null);
   if (!stats?.isFile()) {
     await file.close().catch(() => undefined);
@@ -97,7 +111,7 @@ export async function GET(request: Request, context: Context) {
   }
 
   // Holding the descriptor keeps this version readable through a replacement.
-  const stream = file.createReadStream(range ?? {});
+  const stream = file.createReadStream(range ?? { start: 0 });
   return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
     status: range ? 206 : 200,
     headers,

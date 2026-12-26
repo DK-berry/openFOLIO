@@ -30,26 +30,33 @@ import {
   X,
 } from "lucide-react";
 import { z } from "zod";
-import { useSWRConfig } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import {
   apiError,
   directionList,
   paper,
   paperList,
-  paperCollectionList,
   paperCount,
   type PaperBatchInput,
   type PaperCollection,
   PAPER_COUNT_URL,
   PAPER_IMPORTANCE,
-  PAPER_IMPORTANCE_OPTIONS,
   venueList,
   type Direction,
   type Paper,
-  type PaperImportance,
 } from "@/shared";
+import {
+  defaultCriteria,
+  libraryCriteria,
+  viewId,
+  viewResult,
+  type ViewResult,
+} from "@/shared/library-views";
+import { SavedViews, ImportanceFilterSelect } from "./saved-views";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
-import { request, useResource } from "../api";
+import { libraryFetch, request, useResource } from "../api";
+import { saveReturnPoint, readReturnPoint, forgetReturnPoint } from "../reader/return-point";
+import { PutAside } from "../desk/controls";
 import { ToolbarPortal } from "../layout/workspace";
 import { parseAbstractStructure } from "@/shared/abstract-structure";
 import { decodeHtmlEntities } from "@/shared/html-entities";
@@ -84,38 +91,20 @@ import {
   type PdfFilterValue,
   type SortDirection,
 } from "./library-query";
+import {
+  readLibraryState,
+  saveLibraryState,
+  loadLibraryCollections,
+  LibrarySessionChanged,
+  scopedRequest,
+} from "./library-session";
+import { publicationStatus } from "@/shared/publication-status";
+import { PaperReview, PublicationHint } from "./paper-review";
 import styles from "./library.module.css";
 
 const statusTabs = [["all", "全部"], ...readStatuses] as const;
 const VIEW_STORAGE_KEY = "folio-library-view";
 const VIEW_CHANGE_EVENT = "folio:library-view-change";
-const LIBRARY_STATE_KEY = "openfolio:library-state";
-
-type StoredLibraryState = {
-  collectionFilter?: string;
-  statusFilter?: string;
-  directionFilter?: string;
-  importanceFilter?: PaperImportance | "all";
-  yearFilter?: string;
-  pdfFilter?: PdfFilterValue;
-  sortField?: PaperSortField;
-  sortDir?: SortDirection;
-  query?: string;
-};
-
-function readStoredLibraryState(): StoredLibraryState | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(LIBRARY_STATE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object"
-      ? (parsed as StoredLibraryState)
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 type LibraryViewMode = "compact" | "cards";
 
@@ -319,6 +308,206 @@ function SortableHeaderButton({
 }
 
 export function LibraryView() {
+  const { data, error, mutate } = useSWR(
+    "/api/collections",
+    loadLibraryCollections,
+    {
+      revalidateOnMount: false,
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      shouldRetryOnError: false,
+    },
+  );
+  const { mutate: revalidate } = useSWRConfig();
+  const [cachedScope] = useState(data?.scope);
+  const [checked, setChecked] = useState(false);
+
+  // Back navigation may restore a stale route and SWR cache on the same port.
+  // Wait for this mount's collections request before reading filters or rows.
+  useEffect(() => {
+    let active = true;
+    let previous = cachedScope;
+    let checking = false;
+    async function check() {
+      if (checking) return;
+      checking = true;
+      const fresh = await mutate();
+      if (!active) return;
+      if (previous && fresh && fresh.scope !== previous) {
+        // These metadata keys are shared with the workspace.
+        await Promise.all([
+          revalidate(PAPER_COUNT_URL, undefined),
+          revalidate("/api/directions", undefined),
+          revalidate("/api/venues", undefined),
+        ]);
+      }
+      previous = fresh?.scope;
+      checking = false;
+      if (active) setChecked(true);
+    }
+    // SWR throttles focus events. The engine can restart even inside that window.
+    void check();
+    window.addEventListener("focus", check);
+    window.addEventListener("online", check);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
+    };
+  }, [cachedScope, mutate, revalidate]);
+
+  // The entire document (including the desk and reader) belongs to the
+  // original engine. Never rebind it to a new session or replay its filters.
+  const changed = error instanceof LibrarySessionChanged;
+  useEffect(() => {
+    if (!changed || location.pathname !== "/library" ||
+        document.documentElement.dataset.audienceCover ||
+        document.querySelector("dialog[open], [contenteditable=true], [data-steward-panel]") ||
+        Array.from(document.querySelectorAll("textarea")).some((el) => el.value))
+      return;
+    location.reload();
+  }, [changed]);
+
+  if (changed) return (
+    <div role="alert" className="center">
+      <p>文库已切换，请先复制未保存的内容，再刷新页面。</p>
+      <button type="button" className="secondary" onClick={() => location.reload()}>刷新页面</button>
+    </div>
+  );
+  if (!checked) return <Loading />;
+  if (error || !data) return <LoadError retry={() => void mutate()} />;
+  return (
+    <ScopedLibrary
+      key={data.scope}
+      scope={data.scope}
+      collections={data.collections}
+      refreshCollections={mutate}
+    />
+  );
+}
+
+type LibraryProps = {
+  scope: string;
+  collections: PaperCollection[];
+  refreshCollections: () => Promise<unknown>;
+};
+
+function ScopedLibrary(props: LibraryProps) {
+  const { scope } = props;
+  const [selection, setSelection] = useState(() => {
+    const ids = new URLSearchParams(window.location.search).getAll("view");
+    return { id: ids.length > 1 ? "" : (ids.at(0) ?? null), revision: 0 };
+  });
+  const { id, revision } = selection;
+  const valid = id !== null && viewId.safeParse(id).success;
+  const named = useSWR(
+    valid ? "/api/papers?view=" + id + "#" + scope : null,
+    (path) => scopedRequest(scope, path, viewResult),
+    { shouldRetryOnError: false, dedupingInterval: 0 },
+  );
+
+  // Detect edits from another window without polling the paper list.
+  const { data, mutate } = named;
+  const { refreshCollections } = props;
+  useEffect(() => {
+    if (!data) return;
+    const controller = new AbortController();
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const response = await fetch("/api/library-views", {
+          method: "HEAD",
+          cache: "no-store",
+          headers: { "X-Library-Session": scope },
+          signal: controller.signal,
+        });
+        if (response.status === 403) await refreshCollections();
+        else if (
+          response.ok &&
+          response.headers.get("X-Library-Revision") !== data.revision
+        ) {
+          await Promise.all([mutate(), refreshCollections()]);
+        }
+      } catch {
+        // Retry the lightweight check when the local engine is available again.
+      }
+    }, 3000);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [data, scope, mutate, refreshCollections]);
+
+  function select(next: string | null) {
+    const url = new URL(window.location.href);
+    if (next) url.searchParams.set("view", next);
+    else url.searchParams.delete("view");
+    window.history.replaceState(null, "", url);
+    if (next && next === id) void named.mutate();
+    setSelection({ id: next, revision: revision + 1 });
+  }
+
+  if (id !== null) {
+    if (!valid || named.error) {
+      return (
+        <Empty
+          icon={<BookOpen />}
+          title="无法打开此视图"
+          description="视图可能已删除、来自其他文库或暂时无法读取。"
+        >
+          {valid && (
+            <button className="secondary" onClick={() => void named.mutate()}>
+              重试
+            </button>
+          )}
+          <button className="secondary" onClick={() => select(null)}>
+            查看全部文献
+          </button>
+        </Empty>
+      );
+    }
+    if (!named.data) return <Loading />;
+  }
+  return (
+    <LibraryContents
+      {...props}
+      key={revision + ":" + (named.data?.view.updatedAt ?? "")}
+      result={named.data}
+      restoreSession={revision === 0}
+      selectView={select}
+      refreshView={named.mutate}
+    />
+  );
+}
+
+function LibraryContents({
+  scope,
+  collections,
+  refreshCollections,
+  restoreSession,
+  result,
+  selectView,
+  refreshView,
+}: LibraryProps & {
+  restoreSession: boolean;
+  result?: ViewResult;
+  selectView: (id: string | null) => void;
+  refreshView: () => Promise<unknown>;
+}) {
+  const activeView = result?.view;
+  const [origin] = useState(() => {
+    if (!restoreSession) return;
+    const point = readReturnPoint(scope);
+    if (point?.route === "library" && point.view === (activeView?.id ?? null) &&
+        point.updated === activeView?.updatedAt) return point;
+  });
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const didRestore = useRef(false);
+  const [initial] = useState(
+    () =>
+      origin?.criteria ?? activeView?.criteria ??
+      (restoreSession ? readLibraryState(scope) : defaultCriteria),
+  );
   const router = useRouter();
   const { mutate } = useSWRConfig();
   const toast = useToast();
@@ -330,99 +519,53 @@ export function LibraryView() {
   );
   const compact = viewMode === "compact";
 
-  const [collectionFilter, setCollectionFilter] = useState("");
+  const [collectionFilter, setCollectionFilter] = useState(
+    initial.collectionFilter,
+  );
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState<Paper | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Paper | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [directionFilter, setDirectionFilter] = useState<string>("");
-  const [importanceFilter, setImportanceFilter] = useState<
-    PaperImportance | "all"
-  >("all");
-  const [yearFilter, setYearFilter] = useState<string>("all");
-  const [pdfFilter, setPdfFilter] = useState<PdfFilterValue>("all");
-  const [sortField, setSortField] = useState<PaperSortField>("saved");
-  const [sortDir, setSortDir] = useState<SortDirection>("desc");
-  const [query, setQuery] = useState("");
-  const [search, setSearch] = useState("");
-  const restoredLibStateRef = useRef(false);
+  const [statusFilter, setStatusFilter] = useState(initial.statusFilter);
+  const [directionFilter, setDirectionFilter] = useState(initial.directionFilter);
+  const [importanceFilter, setImportanceFilter] = useState(
+    initial.importanceFilter,
+  );
+  const [yearFilter, setYearFilter] = useState(initial.yearFilter);
+  const [pdfFilter, setPdfFilter] = useState(initial.pdfFilter);
+  const [sortField, setSortField] = useState(initial.sortField);
+  const [sortDir, setSortDir] = useState(initial.sortDir);
+  const [query, setQuery] = useState(initial.query);
+  const [search, setSearch] = useState(initial.query.trim());
+  const [composing, setComposing] = useState(false);
 
+  const current = useMemo(
+    () => ({
+      collectionFilter,
+      statusFilter,
+      directionFilter,
+      importanceFilter,
+      yearFilter,
+      pdfFilter,
+      sortField,
+      sortDir,
+      query,
+    }),
+    [
+      collectionFilter,
+      statusFilter,
+      directionFilter,
+      importanceFilter,
+      yearFilter,
+      pdfFilter,
+      sortField,
+      sortDir,
+      query,
+    ],
+  );
   useEffect(() => {
-    const saved = readStoredLibraryState();
-    const frame = requestAnimationFrame(() => {
-      if (saved) {
-        if (typeof saved.collectionFilter === "string")
-          setCollectionFilter(saved.collectionFilter);
-        if (typeof saved.statusFilter === "string")
-          setStatusFilter(saved.statusFilter);
-        if (typeof saved.directionFilter === "string")
-          setDirectionFilter(saved.directionFilter);
-        if (
-          saved.importanceFilter === "all" ||
-          saved.importanceFilter === 1 ||
-          saved.importanceFilter === 2 ||
-          saved.importanceFilter === 3
-        )
-          setImportanceFilter(saved.importanceFilter);
-        if (typeof saved.yearFilter === "string")
-          setYearFilter(saved.yearFilter);
-        if (
-          saved.pdfFilter === "all" ||
-          saved.pdfFilter === "ready" ||
-          saved.pdfFilter === "none"
-        )
-          setPdfFilter(saved.pdfFilter);
-        if (
-          saved.sortField === "saved" ||
-          saved.sortField === "year" ||
-          saved.sortField === "importance" ||
-          saved.sortField === "title" ||
-          saved.sortField === "direction"
-        )
-          setSortField(saved.sortField);
-        if (saved.sortDir === "asc" || saved.sortDir === "desc")
-          setSortDir(saved.sortDir);
-        if (typeof saved.query === "string") {
-          setQuery(saved.query);
-          setSearch(saved.query.trim());
-        }
-      }
-      restoredLibStateRef.current = true;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  useEffect(() => {
-    if (!restoredLibStateRef.current || typeof window === "undefined") return;
-    try {
-      window.sessionStorage.setItem(
-        LIBRARY_STATE_KEY,
-        JSON.stringify({
-          collectionFilter,
-          statusFilter,
-          directionFilter,
-          importanceFilter,
-          yearFilter,
-          pdfFilter,
-          sortField,
-          sortDir,
-          query,
-        } satisfies StoredLibraryState),
-      );
-    } catch {
-      // Ignore storage quota restrictions
-    }
-  }, [
-    collectionFilter,
-    statusFilter,
-    directionFilter,
-    importanceFilter,
-    yearFilter,
-    pdfFilter,
-    sortField,
-    sortDir,
-    query,
-  ]);
+    if (!composing && !activeView) saveLibraryState(scope, current);
+  }, [composing, activeView, scope, current]);
   const [showImport, setShowImport] = useState(false);
   const [relatedPaper, setRelatedPaper] = useState<Paper | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -461,9 +604,10 @@ export function LibraryView() {
   const selectAllRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (composing || query.trim() === search) return;
     const timer = setTimeout(() => setSearch(query.trim()), 160);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [composing, query, search]);
 
   useEffect(() => {
     if (!taggingPaperId) return;
@@ -483,19 +627,98 @@ export function LibraryView() {
     };
   }, [taggingPaperId]);
 
-  const papersRes = useResource(
-    "/api/papers?q=" + encodeURIComponent(search),
-    paperList,
+  const draft = useMemo(() => {
+    if (!activeView) return;
+    const next = { ...current, query: search };
+    const changes = libraryCriteria
+      .keyof()
+      .options.filter(
+        (key) =>
+          key !== "sortDir" &&
+          key !== "sortField" &&
+          next[key] !== activeView.criteria[key],
+      )
+      .map((key) => [key, next[key]]);
+    if (changes.length) return Object.fromEntries(changes);
+  }, [current, activeView, search]);
+  const preview = useSWR(
+    draft && activeView
+      ? [
+          "/api/library-views/" + activeView.id + "/preview",
+          scope,
+          draft,
+          result?.revision,
+        ]
+      : null,
+    ([path, owner, changes]) =>
+      scopedRequest(owner, path, viewResult, "POST", changes),
+    { shouldRetryOnError: false, keepPreviousData: false },
   );
-  const collectionsRes = useResource("/api/collections", paperCollectionList);
+  const missingGroup =
+    collectionFilter && !collections.some((g) => g.id === collectionFilter);
+  const papersRes = useSWR(
+    activeView || missingGroup
+      ? null
+      : "/api/papers?q=" + encodeURIComponent(search) + "#" + scope,
+    (path) => scopedRequest(scope, path, paperList),
+    { shouldRetryOnError: false, keepPreviousData: false },
+  );
+  const saved = draft ? preview.data : result;
+  const paperData = useMemo(
+    () => saved?.papers ?? (missingGroup ? [] : papersRes.data),
+    [saved, missingGroup, papersRes.data],
+  );
+
   const totalRes = useResource(PAPER_COUNT_URL, paperCount);
   const directionsRes = useResource("/api/directions", directionList);
   const venuesRes = useResource("/api/venues", venueList);
 
-  const collections = useMemo(
-    () => collectionsRes.data ?? [],
-    [collectionsRes.data],
-  );
+  // A late category row can add height to every card above the reading point.
+  const measuringCards = !compact && (directionsRes.isLoading || venuesRes.isLoading);
+  useEffect(() => {
+    if (!origin || !paperData || didRestore.current || measuringCards) return;
+    const frame = requestAnimationFrame(() => {
+      const host = scrollArea.current;
+      if (origin.mode !== viewMode) {
+        writeStoredViewMode(origin.mode);
+        return;
+      }
+      didRestore.current = true;
+      forgetReturnPoint();
+      // A user may already be typing by the time the rows finish measuring.
+      if (!host || (document.activeElement && document.activeElement !== document.body)) return;
+      const id = CSS.escape(origin.item);
+      const row = host.querySelector<HTMLElement>(`[data-library-row="${id}"],[data-library-card="${id}"]`);
+      if (row) {
+        host.scrollTop += row.getBoundingClientRect().top - host.getBoundingClientRect().top - origin.top;
+        row.querySelector("a")?.focus({preventScroll:true});
+      } else {
+        host.scrollTop = origin.scroll;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [origin, paperData, viewMode, measuringCards]);
+
+  function rememberRow(entry: Paper) {
+    const host = scrollArea.current;
+    const id = CSS.escape(entry.id);
+    const row = host?.querySelector<HTMLElement>(`[data-library-row="${id}"],[data-library-card="${id}"]`);
+    if (!host || !row) return;
+    saveReturnPoint({
+      session: scope, route:"library", paper: entry.id, item: entry.id,
+      mode: viewMode, view: activeView?.id ?? null, updated:activeView?.updatedAt,
+      top:row.getBoundingClientRect().top - host.getBoundingClientRect().top,
+      scroll:host.scrollTop, criteria:current,
+    });
+  }
+
+  function refreshPapers(change?: (list?: Paper[]) => Paper[] | undefined) {
+    if (draft) return preview.mutate();
+    if (activeView) return refreshView();
+    return change ? papersRes.mutate(change, false) : papersRes.mutate();
+  }
+
+
   const collectionByPaper = useMemo(() => {
     const byPaper = new Map<string, PaperCollection[]>();
     for (const group of collections) {
@@ -514,8 +737,8 @@ export function LibraryView() {
   );
 
   const activeCollectionPaperIds = useMemo(
-    () => (activeCollection ? new Set(activeCollection.paperIds) : null),
-    [activeCollection],
+    () => (collectionFilter ? new Set(activeCollection?.paperIds ?? []) : null),
+    [collectionFilter, activeCollection],
   );
 
   const directions: Direction[] = useMemo(
@@ -531,7 +754,7 @@ export function LibraryView() {
     [venuesRes.data],
   );
 
-  const allPapers = useMemo(() => papersRes.data ?? [], [papersRes.data]);
+  const allPapers = useMemo(() => paperData ?? [], [paperData]);
 
   const filterCriteria = useMemo(
     () => ({
@@ -555,16 +778,21 @@ export function LibraryView() {
   );
 
   const directionCounts = useMemo(
-    () => computeDirectionCounts(allPapers, filterCriteria),
-    [allPapers, filterCriteria],
+    () =>
+      saved
+        ? new Map(saved.facets.directions)
+        : computeDirectionCounts(allPapers, filterCriteria),
+    [saved, allPapers, filterCriteria],
   );
   const importanceCounts = useMemo(
-    () => computeImportanceCounts(allPapers, filterCriteria),
-    [allPapers, filterCriteria],
+    () =>
+      saved?.facets.stars ?? computeImportanceCounts(allPapers, filterCriteria),
+    [saved, allPapers, filterCriteria],
   );
   const availableYears = useMemo(
-    () => computeAvailableYears(allPapers, filterCriteria),
-    [allPapers, filterCriteria],
+    () =>
+      saved?.facets.years ?? computeAvailableYears(allPapers, filterCriteria),
+    [saved, allPapers, filterCriteria],
   );
   const rows = useMemo(
     () =>
@@ -628,11 +856,8 @@ export function LibraryView() {
       );
       const byId = new Map(updated.map((row) => [row.id, row]));
       await Promise.all([
-        papersRes.mutate(
-          (list) => list?.map((row) => byId.get(row.id) ?? row),
-          false,
-        ),
-        input.collection && collectionsRes.mutate(),
+        refreshPapers((list) => list?.map((row) => byId.get(row.id) ?? row)),
+        input.collection && refreshCollections(),
       ]);
     } catch {
       toast("未能更新论文，请重试", true);
@@ -649,10 +874,11 @@ export function LibraryView() {
       toggleSelection([entry.id], false);
       setRemoveTarget(null);
       await Promise.all([
-        papersRes.mutate(),
-        collectionsRes.mutate(),
+        refreshPapers(),
+        refreshCollections(),
         mutate(PAPER_COUNT_URL),
       ]);
+      window.dispatchEvent(new Event("folio:papers-changed"));
       toast("已移出收藏");
     } catch {
       toast("未能移出收藏，请重试", true);
@@ -679,9 +905,8 @@ export function LibraryView() {
         next.add(entry.id);
         return next;
       });
-      await papersRes.mutate(
-        (list) => list?.map((p) => (p.id === entry.id ? updated : p)),
-        false,
+      await refreshPapers((list) =>
+        list?.map((p) => (p.id === entry.id ? updated : p)),
       );
       const dirName = directionMap.get(dirId)?.name;
       toast(
@@ -710,14 +935,13 @@ export function LibraryView() {
         "POST",
         {},
       );
-      await papersRes.mutate(
-        (list) => list?.map((p) => (p.id === entry.id ? result.paper : p)),
-        false,
+      await refreshPapers((list) =>
+        list?.map((p) => (p.id === entry.id ? result.paper : p)),
       );
       toast(`PDF 已就绪（共 ${result.pageCount} 页）`);
     } catch {
       toast("自动下载没成功，可以点「上传 PDF」手动添加", true);
-      await papersRes.mutate();
+      await refreshPapers();
     } finally {
       setBusyId(null);
     }
@@ -729,7 +953,7 @@ export function LibraryView() {
     try {
       const form = new FormData();
       form.append("file", file);
-      const response = await fetch(`/api/papers/${paperId}/download`, {
+      const response = await libraryFetch(`/api/papers/${paperId}/download`, {
         method: "POST",
         body: form,
       });
@@ -741,13 +965,12 @@ export function LibraryView() {
         );
       }
       const result = downloadResultSchema.parse(json);
-      await papersRes.mutate(
-        (list) => list?.map((p) => (p.id === paperId ? result.paper : p)),
-        false,
+      await refreshPapers((list) =>
+        list?.map((p) => (p.id === paperId ? result.paper : p)),
       );
       toast(`PDF 已就绪（共 ${result.pageCount} 页）`);
-    } catch {
-      toast("上传 PDF 失败，请确认文件是有效的 PDF", true);
+    } catch (error) {
+      toast(error instanceof Error && error.message.includes("文库已切换") ? error.message : "上传 PDF 失败，请确认文件是有效的 PDF", true);
     } finally {
       setBusyId(null);
       setUploadTargetId(null);
@@ -760,10 +983,17 @@ export function LibraryView() {
       label: string;
       onRemove: () => void;
     }> = [];
-    if (activeCollection) {
+    if (statusFilter !== "all") {
+      chips.push({
+        key: "status",
+        label: readStatuses.find(([value]) => value === statusFilter)![1],
+        onRemove: () => setStatusFilter("all"),
+      });
+    }
+    if (collectionFilter) {
       chips.push({
         key: "collection",
-        label: `分组：${activeCollection.name}`,
+        label: `分组：${activeCollection?.name ?? "不可用"}`,
         onRemove: () => setCollectionFilter(""),
       });
     }
@@ -776,10 +1006,11 @@ export function LibraryView() {
       });
     }
     if (importanceFilter !== "all") {
-      const meta = PAPER_IMPORTANCE[importanceFilter];
+      const meta =
+        importanceFilter === "2+" ? null : PAPER_IMPORTANCE[importanceFilter];
       chips.push({
         key: "importance",
-        label: `星级：${meta.stars} ${meta.label}`,
+        label: meta ? `星级：${meta.stars} ${meta.label}` : "星级：两星以上",
         onRemove: () => setImportanceFilter("all"),
       });
     }
@@ -810,6 +1041,8 @@ export function LibraryView() {
     return chips;
   }, [
     activeCollection,
+    collectionFilter,
+    statusFilter,
     directionFilter,
     directionMap,
     importanceFilter,
@@ -821,9 +1054,13 @@ export function LibraryView() {
   const hasFilters =
     activeChips.length > 0 || Boolean(query.trim()) || statusFilter !== "all";
   const hasAnyPapers = (totalRes.data?.total ?? allPapers.length) > 0;
+  const pendingEmpty = rows.length === 0 && query.trim() !== search;
   const updating = Boolean(busyId || batchBusy || savingDirPaperId);
 
   function clearFilters() {
+    if (activeView) return selectView(null);
+    setSortField("saved");
+    setSortDir("desc");
     setQuery("");
     setSearch("");
     setCollectionFilter("");
@@ -847,6 +1084,11 @@ export function LibraryView() {
                 maxLength={200}
                 placeholder="搜索论文"
                 value={query}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={(e) => {
+                  setQuery(e.currentTarget.value);
+                  setComposing(false);
+                }}
                 onChange={(e) => setQuery(e.target.value)}
               />
             </label>
@@ -877,11 +1119,24 @@ export function LibraryView() {
         }}
       />
 
-      {papersRes.error ? (
-        <LoadError retry={() => void papersRes.mutate()} />
-      ) : !papersRes.data ? (
+      <SavedViews
+        scope={scope}
+        current={{ ...current, query: query.trim() }}
+        active={activeView}
+        apply={selectView}
+        disabled={
+          composing || search !== query.trim() || updating || !paperData
+        }
+        collections={collections}
+        directions={directions}
+        count={rows.length}
+      />
+
+      {papersRes.error || preview.error ? (
+        <LoadError retry={() => void refreshPapers()} />
+      ) : !paperData || pendingEmpty ? (
         <Loading />
-      ) : !hasAnyPapers && !hasFilters ? (
+      ) : !hasAnyPapers && !hasFilters && !activeView ? (
         <Empty
           icon={<BookOpen size={42} className="accent" />}
           title="还没有收藏论文"
@@ -930,7 +1185,7 @@ export function LibraryView() {
                 current={collectionFilter}
                 total={totalRes.data?.total ?? allPapers.length}
                 onChange={setCollectionFilter}
-                refresh={collectionsRes.mutate}
+                refresh={refreshCollections}
               />
 
               <div data-filter-control="direction">
@@ -956,28 +1211,11 @@ export function LibraryView() {
                 className={styles.desktopOnlyFilter}
                 data-filter-control="importance"
               >
-                <Select
-                  size="md"
-                  active={importanceFilter !== "all"}
-                  wrapperClassName={styles.filterSelectWrap}
-                  selectClassName={styles.filterSelectImportance}
-                  aria-label="按星级筛选"
+                <ImportanceFilterSelect
                   value={importanceFilter}
-                  onChange={(event) =>
-                    setImportanceFilter(
-                      event.target.value === "all"
-                        ? "all"
-                        : (Number(event.target.value) as PaperImportance),
-                    )
-                  }
-                >
-                  <option value="all">全部星级</option>
-                  {PAPER_IMPORTANCE_OPTIONS.map(({ value, stars, label }) => (
-                    <option key={value} value={value}>
-                      {stars} {label}（{importanceCounts[value]}）
-                    </option>
-                  ))}
-                </Select>
+                  counts={importanceCounts}
+                  onChange={setImportanceFilter}
+                />
               </div>
 
               <div
@@ -1061,31 +1299,12 @@ export function LibraryView() {
                         >
                           <label className={styles.moreFilterField}>
                             <span>星级</span>
-                            <Select
-                              size="md"
-                              fullWidth
-                              active={importanceFilter !== "all"}
-                              aria-label="按星级筛选"
+                            <ImportanceFilterSelect
+                              narrow
                               value={importanceFilter}
-                              onChange={(event) =>
-                                setImportanceFilter(
-                                  event.target.value === "all"
-                                    ? "all"
-                                    : (Number(
-                                        event.target.value,
-                                      ) as PaperImportance),
-                                )
-                              }
-                            >
-                              <option value="all">全部星级</option>
-                              {PAPER_IMPORTANCE_OPTIONS.map(
-                                ({ value, stars, label }) => (
-                                  <option key={value} value={value}>
-                                    {stars} {label}（{importanceCounts[value]}）
-                                  </option>
-                                ),
-                              )}
-                            </Select>
+                              counts={importanceCounts}
+                              onChange={setImportanceFilter}
+                            />
                           </label>
                           <label className={styles.moreFilterField}>
                             <span>年份</span>
@@ -1207,7 +1426,7 @@ export function LibraryView() {
             </div>
           </div>
 
-          {activeChips.length > 0 && (
+          {(activeChips.length > 0 || activeView) && (
             <div
               className={styles.activeFilterBar}
               data-active-filter-bar="true"
@@ -1253,7 +1472,7 @@ export function LibraryView() {
               </button>
             </Empty>
           ) : compact ? (
-            <div className={styles.scrollArea}>
+            <div className={styles.scrollArea} ref={scrollArea}>
               <div className={styles.tableShell}>
                 <div className={styles.tableFrame}>
                   <div
@@ -1358,7 +1577,7 @@ export function LibraryView() {
                           ? `PDF 已就绪 · ${pages} 页`
                           : "PDF 已就绪"
                         : entry.pdfStatus === "failed"
-                          ? "缺 PDF（自动下载失败，可在精读或卡片视图手动上传）"
+                          ? "缺 PDF（自动下载失败，可在论文操作中上传）"
                           : hasOa
                             ? "缺 PDF（支持自动获取或上传）"
                             : "缺 PDF";
@@ -1384,13 +1603,14 @@ export function LibraryView() {
 
                           <div className={styles.colTitle} data-col="title">
                             <Link
-                              href={`/reader/${entry.id}`}
+                              href={`/reader/${entry.id}`} onNavigate={() => rememberRow(entry)}
                               className={styles.rowTitle}
                               title={entry.title}
                             >
                               {entry.title}
                             </Link>
                             <div className={styles.rowSubline}>
+                              <PublicationHint paper={entry} onOpen={() => setReviewTarget(entry)} />
                               <span
                                 className={styles.rowVenue}
                                 title={venueName}
@@ -1532,17 +1752,25 @@ export function LibraryView() {
                           </div>
 
                           <div className={styles.colActions} data-col="actions">
+                            <PutAside source={{paperId:entry.id}} variant="icon" />
                             <Link
-                              href={`/reader/${entry.id}`}
+                              href={`/reader/${entry.id}`} onNavigate={() => rememberRow(entry)}
                               className={styles.readActionBtn}
                             >
                               精读
                             </Link>
                             <PaperActions
+                              onReview={() => setReviewTarget(entry)}
                               disabled={updating}
+                              onAsk={() => window.dispatchEvent(new CustomEvent("folio:ask-paper", { detail:entry }))}
                               groups={collections}
                               assignedIds={assignedGroupIds}
                               onOpenRelated={() => setRelatedPaper(entry)}
+                              onDownload={!pdfReady && hasOa ? () => void triggerDownload(entry) : undefined}
+                              onUpload={() => {setUploadTargetId(entry.id);uploadInputRef.current?.click();}}
+                              directions={directions}
+                              assignedDirections={assignedDirIds}
+                              onDirection={id => void togglePaperDirection(entry,id)}
                               onAddReadingList={() => {
                                 void fetch("/api/tasks", {
                                   method: "POST",
@@ -1603,7 +1831,7 @@ export function LibraryView() {
               </div>
             </div>
           ) : (
-            <div className={styles.scrollArea}>
+            <div className={styles.scrollArea} ref={scrollArea}>
               <ol
                 className={styles.list}
                 aria-label="我的文献列表"
@@ -1700,12 +1928,13 @@ export function LibraryView() {
                       </div>
 
                       <Link
-                        href={`/reader/${entry.id}`}
+                        href={`/reader/${entry.id}`} onNavigate={() => rememberRow(entry)}
                         className={styles.titleLink}
                         title={entry.title}
                       >
                         {entry.title}
                       </Link>
+                      <PublicationHint paper={entry} onOpen={() => setReviewTarget(entry)} />
                       {authorText && (
                         <div className={styles.authors}>{authorText}</div>
                       )}
@@ -1879,11 +2108,12 @@ export function LibraryView() {
                       )}
 
                       <div className={styles.actionRow}>
-                        <Link href={`/reader/${entry.id}`} className="primary">
+                        <Link href={`/reader/${entry.id}`} onNavigate={() => rememberRow(entry)} className="primary">
                           <BookOpen />
                           精读
                         </Link>
 
+                        <PutAside source={{paperId:entry.id}}/>
                         <button
                           type="button"
                           className="secondary"
@@ -1950,7 +2180,9 @@ export function LibraryView() {
                             ))}
                           </Select>
                           <PaperActions
+                            onReview={() => setReviewTarget(entry)}
                             disabled={updating}
+                            onAsk={() => window.dispatchEvent(new CustomEvent("folio:ask-paper", { detail:entry }))}
                             groups={collections}
                             assignedIds={assignedGroupIds}
                             onAddReadingList={() => {
@@ -2029,6 +2261,7 @@ export function LibraryView() {
       {selected.size > 0 && (
         <BatchBar
           count={selected.size}
+          warnings={allPapers.filter(entry => selected.has(entry.id) && publicationStatus(entry).text).length}
           groups={collections}
           disabled={updating}
           onChange={(changes) =>
@@ -2043,6 +2276,13 @@ export function LibraryView() {
         />
       )}
 
+      {reviewTarget && <PaperReview paper={reviewTarget} scope={scope}
+        close={() => setReviewTarget(null)}
+        onChange={updated => {
+          setReviewTarget(updated);
+          void refreshPapers();
+          void mutate(`/api/papers/${updated.id}`, updated, false);
+        }} />}
       {removeTarget && (
         <Dialog
           title="移出收藏"
@@ -2081,8 +2321,8 @@ export function LibraryView() {
           collections={collections}
           onImported={async (imported, openReader) => {
             await Promise.all([
-              papersRes.mutate(),
-              collectionsRes.mutate(),
+              refreshPapers(),
+              refreshCollections(),
               mutate(PAPER_COUNT_URL),
             ]);
             if (openReader) {
@@ -2098,7 +2338,7 @@ export function LibraryView() {
           venues={venuesRes.data ?? []}
           onClose={() => setRelatedPaper(null)}
           onPaperImported={async () => {
-            await Promise.all([papersRes.mutate(), mutate(PAPER_COUNT_URL)]);
+            await Promise.all([refreshPapers(), mutate(PAPER_COUNT_URL)]);
           }}
         />
       )}

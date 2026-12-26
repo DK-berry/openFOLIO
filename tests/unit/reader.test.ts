@@ -17,6 +17,8 @@ import {
   sha256Hex,
   storeAndParsePaperPdf,
 } from "@/server/pipeline/pdf";
+import { getOrGeneratePaperBrief, readPaperBrief } from "@/server/ai/paper-brief";
+import { currentSource } from "@/shared/reader-source";
 import { getAiConfig } from "@/server/ai/provider";
 import { configuredStewardModel } from "@/server/ai/steward";
 import {
@@ -462,6 +464,51 @@ it("generates offline and mocked LLM briefs, transfer lenses, and page-cited Q&A
   expect(md).toContain("## 研究迁移与验证");
 });
 
+it("shares the source across brief entry points and rejects a replacement during generation", async () => {
+  const repo = repository();
+  const paper = repo.addPaper(paperInput.parse({
+    uniqueKey: "title:brief-source",
+    title: "Document versions",
+    authors: [],
+    externalUrl: "https://example.test/versions",
+  }));
+  const { paper: first } = await storeAndParsePaperPdf(repo, paper.id, samplePdf);
+  const result = await getOrGeneratePaperBrief(repo, first, { useLlm: false });
+  expect(result).toMatchObject({ cached: false, source: { pdfSha256: first.metadata.pdfSha256 } });
+  const ctx = { params: Promise.resolve({ id: paper.id }) };
+  const stored = await (await getBriefRoute(new Request("http://localhost/brief"), ctx)).json();
+  expect(stored.source).toEqual(result?.source);
+  expect((await getOrGeneratePaperBrief(repo, first, { useLlm: false }))?.cached).toBe(true);
+
+  const old = repo.getPaper(paper.id)!;
+  expect(readPaperBrief({
+    ...old,
+    metadata: { ...old.metadata, briefGeneratedAt: new Date(0).toISOString() },
+  }).source).toBeUndefined();
+
+  vi.stubEnv("FOLIO_DISABLE_LLM", "0");
+  vi.stubEnv("AI_BASE_URL", "https://example.test/v1");
+  vi.stubEnv("AI_API_KEY", "fixture");
+  const gate = Promise.withResolvers<Response>();
+  const fetchMock = vi.fn(() => gate.promise);
+  vi.stubGlobal("fetch", fetchMock);
+  const pending = getOrGeneratePaperBrief(repo, first, { force: true });
+  expect(fetchMock).toHaveBeenCalledOnce();
+  const { paper: second } = await storeAndParsePaperPdf(
+    repo, paper.id, buildFixturePdf(["New document version.", "Independent observations."]),
+  );
+  gate.resolve(Response.json({ choices: [{ message: { content: "{}" } }] }));
+  expect(await pending).toBeNull();
+  expect(await getOrGeneratePaperBrief(repo, old)).toBeNull();
+  expect(currentSource(second, readPaperBrief(second).source)).toBeNull();
+  expect(repo.getPaper(paper.id)?.metadata.pdfSha256).toBe(second.metadata.pdfSha256);
+  const refreshed = await postBriefRoute(jsonReq("http://localhost/brief", { useLlm: false }), ctx);
+  expect(await refreshed.json()).toMatchObject({
+    briefMd: expect.stringContaining("New document version."),
+    source: { pdfSha256: second.metadata.pdfSha256 },
+  });
+});
+
 it("accepts extra LLM keys, longer strings, and string page numbers in brief and Q&A", async () => {
   vi.stubEnv("AI_API_KEY", "test-key");
   vi.stubEnv("AI_BASE_URL", "https://llm.example.org/v1");
@@ -570,10 +617,8 @@ it("accepts extra LLM keys, longer strings, and string page numbers in brief and
   expect(qa.mode).toBe("llm");
   expect(qa.tokens).toBe(77);
   expect(qa.answer).toHaveLength(5000);
-  expect(qa.citations).toHaveLength(6);
-  expect(qa.citations[0]!.page).toBe(2);
-  expect(qa.citations[1]!.page).toBe(1);
-  expect(qa.citations[0]!.quote.length).toBeLessThanOrEqual(300);
+  expect(qa.citations).toEqual([]);
+  expect(qa.omittedCitations).toBe(8);
 });
 
 it("downloads a DOI-only Elsevier radar item using matched Crossref metadata", async () => {
@@ -847,8 +892,11 @@ it("attaches a matching browser download and preserves it on invalid or unrelate
       doi,
     ),
   );
-  expect(doiMatch.status).toBe(200);
-  expect((await doiMatch.json()).paper.metadata.pdfBrowserMatch).toBe("doi");
+  // A DOI can identify multiple manuscripts. Browser imports must not move
+  // an existing attachment to a different set of pages.
+  expect(doiMatch.status).toBe(409);
+  const unchanged = await streamPdfRoute(new Request(`${url}/pdf`), context);
+  expect(sha256Hex(new Uint8Array(await unchanged.arrayBuffer()))).toBe(sha256Hex(pdf));
   expect(fetcher).not.toHaveBeenCalled();
 });
 
@@ -966,10 +1014,15 @@ it("runs the full vertical slice across import, pdf stream, brief, qa, highlight
   expect((await hlPatchRes.json()).annotation).toBe("补充：需做跨域测试对照");
 
   // 7. Notes PUT & GET
+  const noteRead = await getNotesRoute(new Request("http://localhost"), ctx);
   const notePutRes = await putNotesRoute(
     jsonReq(
       `http://localhost/api/papers/${paperId}/notes`,
-      { markdown: "# 精读总结\n\n- 关键发现：质量评估需要延迟测试。" },
+      {
+        libraryScope: noteRead.headers.get("X-Note-Library"),
+        expectedRevision: 0,
+        markdown: "# 精读总结\n\n- 关键发现：质量评估需要延迟测试。",
+      },
       "PUT",
     ),
     ctx,

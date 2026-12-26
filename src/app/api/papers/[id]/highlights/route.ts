@@ -1,3 +1,4 @@
+import { checkBrowserLibrary, checkLookup } from "@/server/library-session";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { body, getId, respond, type Context } from "@/server/http";
@@ -13,7 +14,9 @@ const highlightCreateSchema = highlight
     annotation: highlight.shape.annotation.default(null),
   });
 
-export function GET(_request: Request, context: Context) {
+export async function GET(request: Request, context: Context) {
+  const rejected = checkLookup(request);
+  if (rejected) return rejected;
   return respond(highlightListSchema, async (repo) => {
     const paperId = await getId(context);
     if (!repo.getPaper(paperId)) return;
@@ -27,6 +30,8 @@ export function GET(_request: Request, context: Context) {
 }
 
 export function POST(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(
     highlight,
     async (repo) => {

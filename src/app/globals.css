@@ -1527,6 +1527,9 @@ dialog::backdrop {
   .toast-region {
     bottom: 92px;
   }
+  body:has([data-swipe-feed], [data-detail-body]) .toast-region {
+    bottom: 146px;
+  }
   .sidebar {
     position: fixed;
     top: 0;
@@ -1602,4 +1605,15 @@ dialog::backdrop {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* Guard private documents during the handoff, including history restores. */
+html[data-audience-cover] {
+  background: var(--surface);
+}
+html[data-audience-cover] body,
+html[data-audience-cover] dialog,
+html[data-audience-cover] dialog::backdrop,
+body:has(dialog[data-presenting="true"]) > :not(dialog[data-presenting="true"]) {
+  display: none !important;
 }

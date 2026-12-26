@@ -573,8 +573,11 @@ test.describe("openFOLIO v0.8.0 Apple HIG & Power-User 2x Retina Regression", ()
       ]);
 
       // Save a Markdown table note via API
-      const notePut = await request.put(`/api/papers/${paper.id}/notes`, {
+      const notesUrl = `/api/papers/${paper.id}/notes`;
+      const notePut = await request.put(notesUrl, {
         data: {
+          libraryScope: (await request.get(notesUrl)).headers()["x-note-library"],
+          expectedRevision: 0,
           title: "表格笔记测试",
           markdown:
             "## 消融对比 [P2]\n\n| 模型 | 指标 | 速度 |\n| --- | --- | --- |\n| Baseline | 0.41 | 1x |\n| Proposed | 0.31 | 12x |",

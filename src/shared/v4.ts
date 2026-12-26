@@ -114,6 +114,7 @@ export const patrolStatus = z.strictObject({
   nextPatrolAt: timestamp.nullable(),
   lastSummary: z.string().nullable(),
   activeJob: jobProgress.nullable(),
+  retryJob: jobProgress.nullable().optional(),
 });
 
 export const patrolUpdateInput = z

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
@@ -8,7 +8,8 @@ import {
   type ToolActivityItem,
   type ChatEventV7,
 } from "@/shared/steward-v7";
-import { body, endpoint, getId, InvalidInput, type Context } from "../v7-http";
+import { localDecision } from "../http";
+import { body, libraryEndpoint, getId, InvalidInput, type Context } from "../v7-http";
 import type { Repository } from "../db";
 import {
   createSteward,
@@ -18,13 +19,42 @@ import {
 } from "./steward";
 import { createArtifact } from "../synthesis/artifacts";
 import { suggestMemory } from "./memory";
+import {
+  digest as hash,
+  applyDirections,
+  directionHistory,
+  planDirections,
+  presentDirections,
+  stale,
+  undoDirections,
+} from "./direction-review";
+import {
+  directionDecision,
+  directionBinding,
+  type DirectionReview,
+} from "@/shared/steward-directions";
+
+type Review = {
+  plan: NonNullable<ReturnType<typeof planDirections>>;
+  preview: DirectionReview;
+  selected?: string[];
+  written?: number;
+};
+type Pending = {
+  repo: Repository;
+  grantId: string;
+  callId: string;
+  tool: string;
+  spec: string;
+  review?: Review;
+};
 
 const live = globalThis as typeof globalThis & {
   folioActiveRuns?: Map<string, AbortController>;
+  folioWaitingGrants?: Map<string, Pending>;
 };
 const active = (live.folioActiveRuns ??= new Map());
-const hash = (data: unknown) =>
-  createHash("sha256").update(JSON.stringify(data)).digest("hex");
+const waiting = (live.folioWaitingGrants ??= new Map<string, Pending>());
 const now = () => new Date().toISOString();
 const readOnly = new Set([
   "get_workspace_summary",
@@ -155,64 +185,93 @@ async function authorize(
   name: string,
   args: unknown,
   signal: AbortSignal,
+  review?: Review,
 ) {
+  signal.throwIfAborted();
   const tool = controlledTools.get(name);
   if (!tool) return false;
   if (!tool.requiresGrant) return true;
   const db = repo.client,
-    grant = randomUUID(),
-    spec = hash([id, callId, name, args]),
+    grant = review?.plan.grantId ?? randomUUID(),
+    spec = review ? hash(review.plan) : hash([id, callId, name, args]),
     expires = Date.now() + 60000;
   db.transaction(() => {
-    const preview = confirmPreview(repo, name, args);
+    const preview = review
+      ? `逐篇确认 ${review.plan.rows.length} 篇文献方向`
+      : name === "recalibrate_relevance"
+        ? "重校雷达分数、清理低相关记录并同步词条。文献方向将另行确认。"
+        : confirmPreview(repo, name, args);
     db.prepare(
       "INSERT INTO action_grants(id,run_id,call_id,spec_hash,scope,preview_zh,expires_at) VALUES(?,?,?,?,?,?,?)",
     ).run(grant, id, callId, spec, name, preview, new Date(expires).toISOString());
     const plan = JSON.parse(lookup(repo, id)?.plan_json ?? "[]") as PlanStep[];
     const step = plan.find((s) => s.id === callId);
-    if (step) step.detail = "等待确认 · " + preview;
+    if (step) {
+      if (review) step.title = "审阅文献方向";
+      step.detail = "等待确认 · " + preview;
+    }
     publish(repo, id, { type: "plan_update", steps: plan }, "waiting");
   })();
-  while (!signal.aborted && Date.now() < expires) {
-    const item = db
-      .prepare("SELECT decision FROM action_grants WHERE id=?")
-      .get(grant) as { decision: string | null };
-    if (item.decision === "deny") {
-      db.transaction(() => {
-        db.prepare(
-          "UPDATE action_grants SET consumed_at=? WHERE id=? AND consumed_at IS NULL",
-        ).run(now(), grant);
+  waiting.set(id, { repo, grantId: grant, callId, tool: name, spec, review });
+  try {
+    while (!signal.aborted && Date.now() < expires) {
+      const item = db
+        .prepare(
+          "SELECT decision FROM action_grants WHERE id=? AND consumed_at IS NULL AND expires_at>?",
+        )
+        .get(grant, now()) as { decision: string | null } | undefined;
+      if (!item) break;
+      if (item.decision === "deny") {
+        db.transaction(() => {
+          db.prepare(
+            "UPDATE action_grants SET consumed_at=? WHERE id=? AND consumed_at IS NULL",
+          ).run(now(), grant);
+          db.prepare(
+            "UPDATE steward_runs SET state='running' WHERE id=? AND state='waiting'",
+          ).run(id);
+        }).immediate();
+        throw Error("USER_DENIED");
+      }
+      if (item.decision) break;
+      await delay(120, undefined, { signal });
+    }
+    signal.throwIfAborted();
+    return db
+      .transaction(() => {
+        const base = hash([id, callId, name, args]);
+        if (review && (review.plan.spec !== base || !review.selected)) return false;
+        const approved = review ? hash([review.plan, review.selected]) : base;
+        const granted = db.prepare(
+          `UPDATE action_grants SET consumed_at=@now
+           WHERE id=@grant AND run_id=@id AND call_id=@callId AND scope=@name
+             AND spec_hash=@approved AND expires_at>@now AND decision='approve' AND consumed_at IS NULL
+             AND EXISTS(SELECT 1 FROM steward_runs r JOIN steward_steps s ON r.id=s.run_id
+               WHERE r.id=@id AND r.state='waiting' AND r.cancel_requested_at IS NULL
+                 AND s.call_id=@callId AND s.tool=@name AND s.status='running'
+                 AND (@conversation IS NULL OR r.conversation_id=@conversation))`,
+        ).run({
+          now: now(), grant, id, callId, name, approved,
+          conversation: review?.plan.conversationId ?? null,
+        }).changes === 1;
         db.prepare(
           "UPDATE steward_runs SET state='running' WHERE id=? AND state='waiting'",
         ).run(id);
-      }).immediate();
-      throw Error("USER_DENIED");
-    }
-    if (item.decision) break;
-    await delay(120, undefined, { signal });
+        if (granted) {
+          db.prepare("INSERT INTO tool_effects VALUES(?,?,?,'started',NULL,?)").run(
+            approved,
+            id,
+            callId,
+            now(),
+          );
+          if (review?.selected)
+            review.written = applyDirections(repo, review.plan, review.selected);
+        }
+        return granted;
+      })
+      .immediate();
+  } finally {
+    waiting.delete(id);
   }
-  signal.throwIfAborted();
-  return db
-    .transaction(() => {
-      const granted =
-        db
-          .prepare(
-            "UPDATE action_grants SET consumed_at=? WHERE id=? AND spec_hash=? AND expires_at>? AND decision='approve' AND consumed_at IS NULL",
-          )
-          .run(now(), grant, spec, now()).changes === 1;
-      db.prepare(
-        "UPDATE steward_runs SET state='running' WHERE id=? AND state='waiting'",
-      ).run(id);
-      if (granted)
-        db.prepare("INSERT INTO tool_effects VALUES(?,?,?,'started',NULL,?)").run(
-          spec,
-          id,
-          callId,
-          now(),
-        );
-      return granted;
-    })
-    .immediate();
 }
 
 const output = z.object({
@@ -282,10 +341,46 @@ async function execute(
       signal: controller.signal,
       authorize: (name, args, signal) =>
         authorize(repo, id, callId, name, args, signal),
+      async reviewDirections(name, args, request, signal, messageId) {
+        const plan = planDirections(repo, request, {
+          runId: id,
+          callId,
+          tool: name,
+          conversationId,
+          messageId,
+          spec: hash([id, callId, name, args]),
+        });
+        if (!plan)
+          return { ok: true, summary: "没有需要调整的文献方向", written: 0 };
+        const review: Review = {
+          plan,
+          preview: presentDirections(repo, plan, "preview"),
+        };
+        try {
+          if (!(await authorize(repo, id, callId, name, args, signal, review)))
+            return { ok: false, summary: "方向审阅已过期，未修改文献", written: 0 };
+        } catch (error) {
+          signal.throwIfAborted();
+          if (error instanceof Error && error.message === "USER_DENIED")
+            return { ok: false, summary: "已拒绝修改文献方向", written: 0 };
+          return {
+            ok: false,
+            summary: "方向修改失败，未写入，请重新预览",
+            written: 0,
+          };
+        }
+        const written = review.written!,
+          selected = review.selected!.length;
+        return {
+          ok: true,
+          written,
+          summary: `文献方向写入 ${written} 篇，跳过 ${selected - written} 篇，未选 ${plan.rows.length - selected} 篇`,
+        };
+      },
       onResult(name, result) {
         const parsed = output.parse(result);
         db.prepare(
-          "UPDATE tool_effects SET state=?,receipt_json=?,updated_at=? WHERE run_id=? AND call_id=?",
+          "UPDATE tool_effects SET state=?,receipt_json=?,updated_at=? WHERE run_id=? AND call_id=? AND state='started'",
         ).run(
           parsed.ok ? "committed" : "failed",
           JSON.stringify({ ok: parsed.ok }),
@@ -462,6 +557,13 @@ export function eventStream(repo: Repository, id: string, r: Request) {
         if (rows.length) {
           for (const e of rows) {
             cursor = e.seq;
+            if (e.type === "done" || e.type === "error") {
+              const payload = JSON.parse(e.json);
+              if (payload.turn) {
+                Object.assign(payload.turn, directionHistory(repo, id));
+                e.json = JSON.stringify(payload);
+              }
+            }
             c.enqueue(
               enc.encode(
                 ndjson
@@ -552,9 +654,9 @@ export function startRun(
   return eventStream(repo, id, r);
 }
 export const events = (r: Request, c: Context) =>
-  endpoint(async (repo) => eventStream(repo, await getId(c), r));
-export const status = (_: Request, c: Context) =>
-  endpoint(async (repo) => {
+  libraryEndpoint(r, async (repo) => eventStream(repo, await getId(c), r));
+export const status = (r: Request, c: Context) =>
+  libraryEndpoint(r, async (repo) => {
     const id = await getId(c),
       run = lookup(repo, id);
     if (!run) return;
@@ -569,28 +671,86 @@ export const status = (_: Request, c: Context) =>
       state: run.state,
       lastSeq: run.next_seq,
       steps: JSON.parse(run.plan_json ?? "[]"),
-      grant,
+      grant: pendingGrant(repo, id, grant),
     };
   });
+
+function pendingGrant(repo: Repository, id: string, grant: unknown) {
+  const current = waiting.get(id);
+  if (
+    !current ||
+    current.repo !== repo ||
+    !grant ||
+    (grant as { grantId: string }).grantId !== current.grantId
+  )
+    return null;
+  return { ...grant, review: current.review?.preview };
+}
+
 export const confirm = (r: Request, c: Context) =>
-  endpoint(async (repo) => {
-    const id = await getId(c),
-      v = await body(
-        r,
-        z.strictObject({ grantId: z.uuid(), decision: z.enum(["approve", "deny"]) }),
-      );
+  libraryEndpoint(r, async (repo) => {
+    localDecision(r);
+    const id = await getId(c);
+    const v = await body(
+      r,
+      z.union([
+        z.strictObject({
+          grantId: z.uuid(),
+          decision: z.enum(["approve", "deny"]),
+        }),
+        directionDecision,
+      ]),
+      16384,
+    );
+    const current = waiting.get(id);
+    if (!current || current.repo !== repo || current.grantId !== v.grantId) stale();
+    const { callId, tool, spec, review } = current;
+    let approved = spec;
+    if ("selectedIds" in v) {
+      if (
+        !review ||
+        v.planId !== review.plan.planId ||
+        v.conversationId !== review.plan.conversationId ||
+        v.callId !== callId ||
+        v.selectedIds.some((key) => !review.plan.rows.some((row) => row.id === key))
+      )
+        stale();
+      approved = hash([review.plan, v.selectedIds]);
+    } else if (review && v.decision === "approve") stale();
     if (
       !repo.client
         .prepare(
-          "UPDATE action_grants SET decision=? WHERE run_id=? AND id=? AND expires_at>? AND consumed_at IS NULL AND decision IS NULL AND EXISTS(SELECT 1 FROM steward_runs WHERE id=? AND state='waiting' AND cancel_requested_at IS NULL)",
+          `UPDATE action_grants SET decision=?,spec_hash=? WHERE run_id=? AND id=? AND call_id=? AND scope=?
+      AND spec_hash=? AND expires_at>? AND consumed_at IS NULL AND decision IS NULL
+      AND EXISTS(SELECT 1 FROM steward_runs WHERE id=? AND state='waiting' AND cancel_requested_at IS NULL)`,
         )
-        .run(v.decision, id, v.grantId, now(), id).changes
+        .run(v.decision, approved, id, v.grantId, callId, tool, spec, now(), id)
+        .changes
     )
-      throw new InvalidInput("授权已过期或已处理", undefined, 409);
+      stale();
+    if (review && "selectedIds" in v) review.selected = v.selectedIds;
     return { ok: true };
   });
-export const cancel = (_: Request, c: Context) =>
-  endpoint(async (repo) => {
+export const undo = (r: Request, c: Context) =>
+  libraryEndpoint(r, async (repo) => {
+    localDecision(r);
+    return undoDirections(
+      repo,
+      await getId(c),
+      await body(r, directionBinding, 2048),
+    );
+  });
+export function cancelDirectionReviews(repo: Repository, conversationId: string) {
+  for (const [id, current] of waiting) {
+    if (
+      current.repo === repo &&
+      current.review?.plan.conversationId === conversationId
+    )
+      active.get(id)?.abort();
+  }
+}
+export const cancel = (r: Request, c: Context) =>
+  libraryEndpoint(r, async (repo) => {
     const id = await getId(c);
     if (!lookup(repo, id)) return;
     repo.client

@@ -573,18 +573,20 @@ test.describe("openFOLIO 0.7.0 Desktop HIG & P0 UX Verification", () => {
         }
 
         if (route.name === "settings") {
+          await page.locator('[data-settings-tab="models"]').click();
           await expect(
             page.locator('[aria-label="模型接入方式"]'),
           ).toBeVisible();
+          if (vp.tag === "1140") {
+            await page.locator("[data-desktop-settings]").scrollIntoViewIfNeeded();
+            await capture(page, `route-settings-desktop-${vp.tag}`);
+          }
+          await page.locator('[data-settings-tab="backup"]').click();
           await expect(page.locator("[data-check-update-btn]")).toBeVisible();
           const aboutCard = page.locator("[data-desktop-about-card]");
           await expect(aboutCard).toContainText("openFOLIO 桌面端");
           await expect(aboutCard).toContainText("你的本地开源科研雷达。");
           await expect(aboutCard.locator('img[src="/icon.svg"]')).toBeVisible();
-          if (vp.tag === "1140") {
-            await page.locator("[data-desktop-settings]").scrollIntoViewIfNeeded();
-            await capture(page, `route-settings-desktop-${vp.tag}`);
-          }
         }
 
         if (route.name === "venues-coverage") {

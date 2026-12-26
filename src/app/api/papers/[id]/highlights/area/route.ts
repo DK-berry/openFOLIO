@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { highlights } from "@/server/db/schema";
 import {
@@ -66,6 +67,8 @@ async function readForm(request: Request) {
 }
 
 export function POST(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(
     highlight,
     async (repo) => {

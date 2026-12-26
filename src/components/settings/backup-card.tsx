@@ -59,7 +59,7 @@ export function BackupCard() {
     setPending("restore");
     try {
       const restored = await request(endpoint, z.object({library:z.string()}), "PUT", {snapshot,confirm:true});
-      setFeedback({ok:true,message:`恢复成功，请完全退出并重启以打开 ${restored.library}。原库保留，退出后移走数据目录中的 active-library 文件可回到最初文库。`});
+      setFeedback({ok:true,message:`已验证恢复副本 ${restored.library}。请完全退出并重启，启动检查通过后才会切换。原库保留，请勿移动入口文件。`});
     } catch (error) {
       setFeedback({ok:false,message:error instanceof Error ? error.message : "恢复失败，原库未更改"});
     } finally {

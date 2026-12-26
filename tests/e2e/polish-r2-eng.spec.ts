@@ -35,10 +35,11 @@ test("preserves separate tab drafts, resolves reversed saves, and restores a dra
   const other = await createPaper(request, "R2 Another paper");
   const notesUrl = `/api/papers/${id}/notes`;
   const path = `/reader/${id}`;
+  const libraryScope = (await request.get(notesUrl)).headers()["x-note-library"];
   expect(
     (
       await request.put(notesUrl, {
-        data: { markdown: "Shared starting note" },
+        data: { markdown: "Shared starting note", libraryScope, expectedRevision: 0 },
       })
     ).ok(),
   ).toBeTruthy();
@@ -97,7 +98,7 @@ test("preserves separate tab drafts, resolves reversed saves, and restores a dra
 
   // Keep the editor's debounce from firing while navigation is in progress.
   await page.clock.install();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10));
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
   await editorA.fill("Draft survived navigation");
   expect(
     await page.evaluate(() =>

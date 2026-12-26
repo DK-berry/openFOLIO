@@ -25,7 +25,7 @@ import {
   Zap,
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSWRConfig } from "swr";
 import { z } from "zod";
@@ -50,8 +50,11 @@ import {
   type PlanStep,
   type ResearchArtifact,
 } from "@/shared/steward-v7";
+import { directionReview } from "@/shared/steward-directions";
+import { DirectionPicker, DirectionReceipt } from "./direction-review";
 import type { MemorySuggestion } from "@/shared/research-memory";
-import { request, useResource } from "../api";
+import { libraryChangedMessage, request, useResource } from "../api";
+import { useStewardResource, type StewardClient } from "./session";
 import { MemoryManager } from "../memory/memory-manager";
 import { MemorySuggestionBar } from "../memory/memory-suggestion-bar";
 import {
@@ -119,6 +122,7 @@ const runStatusSchema = z.object({
       tool: z.string(),
       previewZh: z.string(),
       expiresAt: z.string(),
+      review: directionReview.optional(),
     })
     .nullable(),
 });
@@ -197,6 +201,7 @@ async function consumeStreamBody(
 }
 
 async function readChatV7(
+  client: StewardClient,
   input: StewardRequest,
   signal: AbortSignal,
   callbacks: {
@@ -204,7 +209,7 @@ async function readChatV7(
     onEvent: (event: ChatEventV7) => void;
   },
 ): Promise<ChatTurnV7> {
-  const response = await fetch(endpoint, {
+  const response = await client.fetch(endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -238,7 +243,7 @@ async function readChatV7(
   for (let attempt = 0; attempt < 3 && runId && !signal.aborted; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
     if (signal.aborted) break;
-    const replay = await fetch(
+    const replay = await client.fetch(
       `/api/steward/runs/${encodeURIComponent(runId)}/events?after=${after}`,
       {
         headers: {
@@ -314,6 +319,7 @@ export function getRouteStarters(pathname: string): string[] {
   }
   if (pathname.startsWith("/library")) {
     return [
+      "补齐文献研究方向",
       "梳理收藏核心文献的联系与空白",
       "按方法分类整理我的收藏文献",
     ];
@@ -396,13 +402,13 @@ const viewLinks: Record<string, { label: string; path: string }> = {
 
 const REFRESH_SCOPE_PREFIXES: Record<string, readonly string[]> = {
   venues: ["/api/venues"],
-  directions: ["/api/directions"],
+  directions: ["/api/directions", "/api/library-views"],
   profile: ["/api/profile"],
   memory: ["/api/memory"],
   radar: ["/api/radar"],
-  papers: ["/api/papers", "/api/matrix"],
-  library: ["/api/papers", "/api/matrix"],
-  matrix: ["/api/papers", "/api/matrix"],
+  papers: ["/api/papers", "/api/matrix", "/api/library-views"],
+  library: ["/api/papers", "/api/matrix", "/api/library-views"],
+  matrix: ["/api/papers", "/api/matrix", "/api/library-views"],
   scholars: ["/api/scholars", "/api/insights"],
   insights: ["/api/insights", "/api/scholars"],
   pulse: ["/api/pulse", "/api/news"],
@@ -418,7 +424,7 @@ const REFRESH_SCOPE_PREFIXES: Record<string, readonly string[]> = {
 };
 
 const ALL_REFRESHABLE_API_PATTERN =
-  /^\/api\/(venues|directions|profile|memory|radar|papers|matrix|scholars|insights|pulse|news|backfill|jobs|patrol|publishers|models|backup|tasks|automations)(?:[/?]|$)/;
+  /^\/api\/(venues|directions|profile|memory|radar|papers|library-views|matrix|scholars|insights|pulse|news|backfill|jobs|patrol|publishers|models|backup|tasks|automations)(?:[/?]|$)/;
 
 export function extractRefreshScopes(
   payload: Record<string, unknown>,
@@ -445,7 +451,12 @@ export function extractRefreshScopes(
   return Array.from(collected);
 }
 
-export function matchesRefreshScope(swrKey: string, scopes: string[]): boolean {
+export function matchesRefreshScope(key: unknown, scopes: string[]): boolean {
+  // The menu appends its session as a fragment. Preview keys also carry
+  // draft conditions and a revision, which must stay out of URL matching.
+  const path = Array.isArray(key) ? key[0] : key;
+  if (typeof path !== "string") return false;
+  const swrKey = path.split("#", 1)[0];
   if (scopes.length === 0) {
     return ALL_REFRESHABLE_API_PATTERN.test(swrKey);
   }
@@ -1143,6 +1154,7 @@ type TurnMeta = {
   modelInfo?: ModelInfo;
   steps?: PlanStep[];
   toolActivities?: LiveToolActivity[];
+  directionReviews?: ChatTurnV7["directionReviews"];
   artifactIds?: string[];
   toolTrace?: ToolTraceItem[];
   uiActions?: ExecutedUiActionBadge[];
@@ -1152,26 +1164,48 @@ type TurnMeta = {
 
 type StewardSubview = "chat" | "artifacts" | "memory";
 
-export function Steward({
-  close,
-  go,
-  initial,
-  focusedPaper,
-  onClearFocusedPaper,
-  dockWidth = 380,
-}: {
+type StewardProps = {
   close: () => void;
   go: (path: string) => void;
   initial: string;
   focusedPaper?: PaperContext | null;
   onClearFocusedPaper?: () => void;
   dockWidth?: number;
-}) {
+};
+
+export function Steward({ client, ...props }: StewardProps & { client: StewardClient | null }) {
+  // Unmount the entire conversation, including portals, pending grants and drafts.
+  if (client) return <Conversation client={client} {...props} />;
+  return (
+    <div className={`steward ${styles.stewardRoot}`} aria-label="openFOLIO 助手" data-steward-panel="true">
+      <header className={styles.header}>
+        <strong className={styles.headerTitle}>openFOLIO 助手</strong>
+        <button type="button" className="icon" aria-label="关闭助手" onClick={props.close}>
+          <X />
+        </button>
+      </header>
+      <p className="p-4" role="alert">{libraryChangedMessage}</p>
+    </div>
+  );
+}
+
+function Conversation({
+  client,
+  close,
+  go,
+  initial,
+  focusedPaper,
+  onClearFocusedPaper,
+  dockWidth = 380,
+}: StewardProps & { client: StewardClient }) {
   const pathname = usePathname() ?? "/triage";
   const router = useRouter();
   const [subview, setSubview] = useState<StewardSubview>("chat");
   const [draft, setDraft] = useState(initial);
-  const [pending, setPending] = useState<string>();
+  const [pending, setPending] = useState<{
+    text: string;
+    messages: z.infer<typeof chatHistoryV7>["messages"];
+  }>();
   const [streamText, setStreamText] = useState("");
   const [liveSteps, setLiveSteps] = useState<PlanStep[]>([]);
   const [liveActivities, setLiveActivities] = useState<LiveToolActivity[]>([]);
@@ -1213,8 +1247,8 @@ export function Steward({
     data: history,
     error,
     mutate: updateHistory,
-  } = useResource(v7HistoryEndpoint, chatHistoryV7);
-  const artifactsRes = useResource(artifactsEndpoint, artifactListSchema);
+  } = useStewardResource(client, v7HistoryEndpoint, chatHistoryV7);
+  const artifactsRes = useStewardResource(client, artifactsEndpoint, artifactListSchema);
   const modelsRes = useResource("/api/models", stewardModelsResponse);
   const routingRes = useResource("/api/models/routing", modelRoutingStatus);
 
@@ -1247,6 +1281,7 @@ export function Steward({
         modelInfo: entry.turn.modelInfo,
         steps: entry.turn.steps,
         toolActivities: toLiveToolActivities(entry.turn.toolActivities),
+        directionReviews: entry.turn.directionReviews,
         artifactIds: entry.turn.artifactIds,
         toolTrace: entry.turn.toolTrace,
         viewLink: entry.turn.viewLink,
@@ -1256,7 +1291,9 @@ export function Steward({
     return map;
   }, [history?.turns]);
 
-  const messages = history?.messages;
+  // History can refresh after the user message is saved, and again when
+  // the answer lands. Replace the live pair together when the turn settles.
+  const messages = pending?.messages ?? history?.messages;
   const showGuide = guideOpen ?? messages?.length === 0;
   const readerPaperId = /^\/reader\/([^/]+)$/.exec(pathname)?.[1];
   const paperForTurn =
@@ -1334,7 +1371,7 @@ export function Steward({
     let cancelled = false;
     async function pollGrant() {
       try {
-        const res = await fetch(
+        const res = await client.fetch(
           `/api/steward/runs/${encodeURIComponent(activeRunId!)}`,
           { cache: "no-store" },
         );
@@ -1353,7 +1390,7 @@ export function Steward({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeRunId, hasWaitingStep]);
+  }, [activeRunId, hasWaitingStep, client]);
 
   useEffect(() => {
     const element = log.current;
@@ -1396,9 +1433,7 @@ export function Steward({
         detail: { scopes, resources: scopes },
       }),
     );
-    void revalidate(
-      (key) => typeof key === "string" && matchesRefreshScope(key, scopes),
-    );
+    void revalidate((key) => matchesRefreshScope(key, scopes));
   }
 
   function executeUiActions(
@@ -1479,22 +1514,40 @@ export function Steward({
     return { badges, refreshed };
   }
 
-  async function decideGrant(decision: "approve" | "deny") {
+  function refreshDirections() {
+    revalidateViews(["papers"]);
+    void updateHistory();
+  }
+
+  async function decideGrant(decision: "approve" | "deny", selectedIds?: string[]) {
     if (!activeRunId || !pendingGrant || grantBusy) return;
     setGrantBusy(true);
     try {
-      await fetch(
+      const { grantId, callId, review } = pendingGrant;
+      const response = await client.fetch(
         `/api/steward/runs/${encodeURIComponent(activeRunId)}/confirm`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ grantId: pendingGrant.grantId, decision }),
+          body: JSON.stringify({
+            grantId, decision,
+            ...(review && decision === "approve" && {
+              callId,
+              conversationId: review.conversationId,
+              planId: review.planId,
+              selectedIds,
+            }),
+          }),
         },
       );
-      setPendingGrant(null);
-      toast(decision === "approve" ? "已授权继续执行" : "已拒绝该操作");
+      if (!response.ok) {
+        toast(response.status === 409 ? "授权已过期或已处理" : "提交确认失败，请重试", true);
+        return;
+      }
+      setPendingGrant((current) => current?.grantId === grantId ? null : current);
+      if (!review) toast(decision === "approve" ? "已授权继续执行" : "已拒绝该操作");
     } catch {
-      toast("提交确认失败，请重试", true);
+      if (!client.signal.aborted) toast("提交确认失败，请重试", true);
     } finally {
       setGrantBusy(false);
     }
@@ -1513,7 +1566,7 @@ export function Steward({
     setSubview("chat");
     setGuideOpen(undefined);
     setDraft("");
-    setPending(rawMessage);
+    setPending({ text: rawMessage, messages: history?.messages ?? [] });
     setStreamText("");
     setLiveSteps([]);
     setLiveActivities([]);
@@ -1554,12 +1607,13 @@ export function Steward({
           };
 
     try {
-      const turn = await readChatV7(input, controller.signal, {
+      const turn = await readChatV7(client, input, controller.signal, {
         onRunStarted(runId) {
           activeRunIdRef.current = runId;
           setActiveRunId(runId);
         },
         onEvent(event) {
+          if (client.signal.aborted || controller.signal.aborted) return;
           if (event.type === "delta") {
             setStreamText((current) =>
               event.reset ? event.text : current + event.text,
@@ -1613,6 +1667,7 @@ export function Steward({
         },
       });
 
+      if (client.signal.aborted || controller.signal.aborted) return;
       retry.current = null;
       const mutatedScopes = turn.mutatedResources ?? [];
       const { badges: executedBadges, refreshed } = turn.uiActions?.length
@@ -1639,6 +1694,7 @@ export function Steward({
           modelInfo: turn.modelInfo,
           steps: turn.steps,
           toolActivities: toLiveToolActivities(turn.toolActivities),
+          directionReviews: turn.directionReviews,
           artifactIds: turn.artifactIds,
           toolTrace: turn.toolTrace,
           uiActions: executedBadges.length > 0 ? executedBadges : undefined,
@@ -1655,11 +1711,13 @@ export function Steward({
       }
       await updateHistory();
     } catch {
+      if (client.signal.aborted) return;
       if (controller.signal.aborted) {
+        if (controller.signal.reason !== "stop") return;
         retry.current = null;
         toast("已手动停止");
         await updateHistory().catch(() => {});
-        revalidateViews([]);
+        if (!client.signal.aborted) revalidateViews([]);
       } else {
         retry.current = input;
         toast("消息没能发送，请重试", true);
@@ -1685,11 +1743,11 @@ export function Steward({
     setStopping(true);
     const runId = activeRunIdRef.current;
     if (runId) {
-      void fetch(`/api/steward/runs/${encodeURIComponent(runId)}/cancel`, {
+      void client.fetch(`/api/steward/runs/${encodeURIComponent(runId)}/cancel`, {
         method: "POST",
       }).catch(() => {});
     }
-    live.current?.abort();
+    live.current?.abort("stop");
   }
 
   async function clearHistory() {
@@ -1697,9 +1755,9 @@ export function Steward({
     busy.current = true;
     setClearing(true);
     try {
-      await request(endpoint, clearedChat, "DELETE");
+      await client.request(endpoint, clearedChat, "DELETE");
       await updateHistory(
-        { ...history, messages: [], turns: [] },
+        { ...history, messages: [], turns: [], recoveredDirections: [] },
         { revalidate: false },
       );
       setTurnMetaMap({});
@@ -1710,7 +1768,7 @@ export function Steward({
       setConfirmClear(false);
       requestAnimationFrame(() => composer.current?.focus());
     } catch {
-      toast("清空聊天记录失败，请重试", true);
+      if (!client.signal.aborted) toast("清空聊天记录失败，请重试", true);
     } finally {
       busy.current = false;
       setClearing(false);
@@ -1845,6 +1903,7 @@ export function Steward({
 
       {subview === "artifacts" ? (
         <ArtifactHistory
+          client={client}
           artifacts={artifacts}
           loading={!artifactsRes.data && !artifactsRes.error}
           onBack={() => setSubview("chat")}
@@ -1974,7 +2033,7 @@ export function Steward({
             />
           )}
 
-          <div className={styles.streamWrap}>
+          <div className={styles.streamWrap} data-reviewing={Boolean(visiblePendingGrant?.review)}>
             <div
               ref={log}
               className={styles.stream}
@@ -2035,9 +2094,14 @@ export function Steward({
             {messages?.map((message) => {
               if (message.role === "user") {
                 return (
-                  <p className={styles.user} key={message.id}>
-                    {message.content}
-                  </p>
+                  <Fragment key={message.id}>
+                    <p className={styles.user}>{message.content}</p>
+                    {history?.recoveredDirections?.map(({ messageId, review }) =>
+                      messageId === message.id && (
+                        <DirectionReceipt key={review.planId} client={client} review={review} refresh={refreshDirections} />
+                      ),
+                    )}
+                  </Fragment>
                 );
               }
               if (message.role !== "assistant") return null;
@@ -2118,6 +2182,11 @@ export function Steward({
                     paperIds={turnPaperIds.length > 0 ? turnPaperIds : undefined}
                     onOpenPaper={(paperId) => go(`/reader/${paperId}`)}
                   />
+
+                  {(persistedTurnMeta[message.id]?.directionReviews ??
+                    turnMeta?.directionReviews)?.map((review) => (
+                      <DirectionReceipt key={review.planId} client={client} review={review} refresh={refreshDirections} />
+                    ))}
 
                   {turnArtifacts.map((artifact) => (
                     <ArtifactCard
@@ -2207,7 +2276,7 @@ export function Steward({
 
             {pending && (
               <>
-                <p className={styles.user}>{pending}</p>
+                <p className={styles.user}>{pending.text}</p>
                 {liveActivities.length > 0 && (
                   <ToolActivityGroup
                     activities={liveActivities}
@@ -2268,7 +2337,15 @@ export function Steward({
             )}
           </div>
 
-          {visiblePendingGrant && (
+          {visiblePendingGrant?.review ? (
+            <DirectionPicker
+              key={visiblePendingGrant.grantId}
+              review={visiblePendingGrant.review}
+              expiresAt={visiblePendingGrant.expiresAt}
+              busy={grantBusy}
+              decide={decideGrant}
+            />
+          ) : visiblePendingGrant && (
             <div
               className={v7Styles.grantCard}
               role="alertdialog"
@@ -2379,7 +2456,7 @@ export function Steward({
           }}
         >
           <p className="muted">
-            清空聊天记录？已做的修改与已保存的研究产物不会撤销。
+            清空聊天记录？已做的修改与已保存的研究产物不会撤销。清空后将无法从对话撤销文献方向修改。
           </p>
           <footer>
             <button
@@ -2406,6 +2483,7 @@ export function Steward({
         typeof document !== "undefined" &&
         createPortal(
           <ArtifactPanel
+            client={client}
             artifact={openArtifact}
             dockWidth={dockWidth}
             onClose={() => setOpenArtifact(null)}

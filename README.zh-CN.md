@@ -38,6 +38,12 @@
 
 ---
 
+## 0.10.0 新功能
+
+保存常用文库视图，从上次停留处继续阅读，把论文、整页或选段放到[手边](docs/reading-desk.md)连读和演示。引用前可核对当前 PDF 和[出版修订通知](docs/source-integrity.md)。管家提出的方向调整可以逐篇确认，巡检中断后可[只补跑未完成项](docs/patrol-resume.md)。
+
+**从 0.9.0 升级前**，请先保存草稿，完全退出旧应用，将旧应用与核验过的完整原库成对保留。预留完整文库副本和 SQLite 临时快照所需的空间。请单独安装 **openFOLIO 0.10**，确认它使用 `openFOLIO/v0.10/` 下的独立文库。两版的改动不会自动合并。回退前另存新版完整副本，禁止就地降级数据库。打开安装包前请阅读[双语变更记录与成对回退指南](CHANGELOG.md#安全升级与成对回退)。
+
 ## 为什么选择 openFOLIO？
 
 每周追踪前沿文献往往意味着在期刊目录、预印本信息流、传统文献库、浏览器 PDF 标签页和云端黑盒 AI 网页之间反复切换——阅读队列越积越散、顶会截稿容易错过、批注与 PDF 也被困在各家云端账号里。
@@ -46,7 +52,7 @@
 
 | 对比维度 | openFOLIO | 传统文献管理软件 | 云端 AI 阅读器 |
 | :--- | :--- | :--- | :--- |
-| **数据归属与迁移** | 本地 SQLite + 系统钥匙串 + 加密 `.folio` 快照；支持旧版文库只读无损迁移与一键回滚 | 本地库为主，跨端常受专有云配额限制 | 默认上传云端，强依赖账号登录 |
+| **数据归属与迁移** | 本地 SQLite、系统凭据库、加密 `.folio` 快照及可核验的旧库副本导入 | 本地库为主，跨端常受专有云配额限制 | 默认上传云端，强依赖账号登录 |
 | **自主科研管家** | **Steward 2.0**：实时步骤清单、人话可折叠工具胶囊、独立研究产物画布（导出 `.md`/`.csv`/存入论文笔记）与改动审批确认 | 缺失或依赖零散插件 | 单文档黑盒聊天框 |
 | **透明科研记忆** | 逐条透明展示偏好来源与日期，支持单条开关/编辑/遗忘撤销、待确认建议条与提示词只读预览 | 无 | 黑盒个性化或无 |
 | **快速 / 深度 8 通道混搭** | 自由混搭 **4 种官方 CLI 登录**（Antigravity / Codex / Gemini / Claude）、**3 类钥匙串 API** 与**本地 Ollama**；零 AI 亦可离线完整使用 | 手动单渠道插件 | 锁定平台内置云模型 |
@@ -123,10 +129,10 @@
 
 ### 1. 下载桌面端安装包并核验 SHA-256
 
-请仅从 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 获取对应平台正式安装包，并核对 `SHA256SUMS.txt` 中的摘要值：
+首次安装请从 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 获取对应平台正式安装包，并核对 `SHA256SUMS.txt` 中的摘要值：
 
-- **macOS 13+（Apple Silicon 芯片）**：打开 `openFOLIO_<版本号>_arm64.dmg`，将 **openFOLIO** 拖入「应用程序」后启动。
-- **Windows 10 / 11（64 位 x64）**：运行 `openFOLIO-<版本号>-windows-x86_64-setup.exe`（使用系统 **WebView2 Runtime**，缺失时引导程序可能联网补装）。
+- **macOS 13+（Apple Silicon 芯片）**：打开 `openFOLIO_<版本号>_arm64.dmg`，将 **openFOLIO 0.10** 拖入「应用程序」后启动新版。
+- **Windows 10 / 11（64 位 x64）**：运行 `openFOLIO-<版本号>-windows-x86_64-setup.exe`，保留独立的 **openFOLIO 0.10** 安装目录。若系统缺少 **WebView2 Runtime**，引导程序可能联网补装。
 
 > [!NOTE]
 > **社区未公证构建首次启动提示说明**：在正式公证与 Authenticode 代码签名启用前的社区发行版中，macOS Gatekeeper 或 Windows SmartScreen 可能弹出「未知开发者」提示。请先在 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 核对发布标签与 `SHA-256` 校验和；确认文件完整可信后，macOS 前往 **系统设置 → 隐私与安全性 → 仍要打开** 放行，Windows 选择 **更多信息 → 仍要运行**。请勿关闭系统级安全保护。
@@ -137,9 +143,9 @@
 2. **选择 AI 模式**：一键复用已登录官方 CLI 账号，或输入 API 密钥 / 本地 Ollama（自动安全写入系统钥匙串），也可跳过 AI 离线使用。
 3. **勾选追踪刊会**：从并发核验结果中勾选目标刊会，可一键自动停用冷启动默认示例刊会，立即进入专属待审阅流。
 
-### 3. 应用内一键点击更新
+### 3. 在应用内检查更新
 
-检测到新正式版时，仅在侧栏底部以安静微胶囊轻柔提示（绝不打断阅读弹窗）。点击打开 **Update Sheet** 即可查看中英双语排版更新亮点、实时下载进度（MB / % / 速度 / 预计剩余时间），以及由 Tauri 桌面壳与本地引擎分别完成的 **SHA-256 完整性校验**；校验通过后一键拉起安装，本地文献库、笔记与钥匙串凭据完整保留。
+在更新面板查看发布说明和下载进度。桌面壳与本地引擎分别核验 SHA-256 后才会打开安装程序。请另行核对发布页的签名状态。遇到覆盖旧应用的提示请停止。回退时另存新库，用旧应用打开原来的完整旧库。
 
 ---
 
@@ -169,9 +175,10 @@ openFOLIO **零埋点、零遥测、零设备指纹上报**，也不宣称「断
 
 | 数据或功能 | 存储位置 / 联网去向 | 默认行为 |
 | :--- | :--- | :--- |
-| **SQLite 文献库、PDF、高亮、笔记与科研记忆** | 严格保存在本机目录（macOS：`~/Library/Application Support/openFOLIO`；Windows：`%APPDATA%\openFOLIO`） | 纯本地存储；openFOLIO 不设任何官方云端服务器 |
+| **SQLite 文献库、PDF、高亮、笔记与科研记忆** | 保存在当前本机文库。0.9.0 的默认数据根目录是 macOS 的 `~/Library/Application Support/openFOLIO` 或 Windows 的 `%APPDATA%\openFOLIO` | 纯本地存储；openFOLIO 不设任何官方云端服务器 |
 | **API 密钥与加密备份主密钥** | 桌面端：macOS Keychain / Windows Credential Manager | 桌面端明文绝不落盘；自托管 Web 开发模式建议使用环境变量或显式确认后的本机 `0600` 配置 |
-| **加密 `.folio` 备份与旧版无损迁移** | 用户自选本地目录或云盘同步目录（iCloud Drive / OneDrive / Google Drive） | 按需触发；双端 SHA-256 与 `SQLite integrity_check` 通过后原子切换，保留原库随时可回滚 |
+| **加密 `.folio` 备份** | 用户自选本地目录或云盘同步目录（iCloud Drive / OneDrive / Google Drive） | 按需触发。手边条目和阅读位置留在本机，回退请另行保留完整本地副本。 |
+| **核查本篇** | 仅将该篇 DOI 发给 Crossref | 手动发起。引用前请阅读出版方通知。 |
 | **刊会雷达、多源检索与截稿日历** | 请求公开 OpenAlex、Crossref、OpenReview 或会议官方日历源 | 按需或定时触发，仅发送刊会 ID、ISSN 或检索词，绝不绕过付费墙 |
 | **云端大模型 / 官方 CLI / 本地 Ollama** | 将当前提问、摘要或所选 PDF 片段发送至你自行选择的通道 | 按需触发；选用本地 **Ollama** 或无 AI 模式可实现推理全程 100% 留在本机 |
 | **检查更新与下载目录监听** | 手动检查时匿名读取公开 GitHub Releases 元数据与 `SHA256SUMS.txt`；下载监听仅读取本机 PDF | 新建桌面文库默认 **关闭监听、仅手动检查更新** |

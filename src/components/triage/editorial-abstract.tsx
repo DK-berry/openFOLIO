@@ -13,6 +13,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { z } from "zod";
+import { libraryFetch } from "../api";
 import styles from "./editorial-abstract.module.css";
 
 const translateResponseSchema = z.object({
@@ -318,7 +319,7 @@ function EditorialAbstractContent({
     translateAbortRef.current = controller;
     setTranslating(true);
     try {
-      const res = await fetch(
+      const res = await libraryFetch(
         `/api/radar/${encodeURIComponent(itemId)}/translate`,
         {
           method: "POST",

@@ -1,7 +1,16 @@
 import { minYear } from "@/shared/backfill-range";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { contextProfile } from "../ai/research-context";
+import { getAiConfig, resolveAiConfig } from "../ai/provider";
+import { digest, discardCheckpoints, patrolCheckpoints } from "./patrol-checkpoints";
 import { and, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
-import { jobProgress, type Job, type JobProgress, type JobTicket } from "@/shared";
+import {
+  isIncompletePatrol,
+  jobProgress,
+  type Job,
+  type JobProgress,
+  type JobTicket,
+} from "@/shared";
 import { shanghaiDay, type Repository } from "../db";
 import { jobs, scholars } from "../db/schema";
 import { radarHooks } from "../connectors/registry";
@@ -42,6 +51,8 @@ type Payload = {
     | null;
   scope: "radar";
   key: string;
+  runId?: string;
+  requestKey?: string;
   stream: Stream;
   input: Input;
   asOf: string;
@@ -95,6 +106,8 @@ export function evaluateRadarJobFailure(
   }
   return { error: null, failureKind: null };
 }
+class PatrolInputsChanged extends Error {}
+
 const leaseMs = 12_000;
 const now = () => new Date().toISOString();
 const lease = () => new Date(Date.now() + leaseMs).toISOString();
@@ -108,7 +121,22 @@ const byStream = (stream: Stream) =>
 const sortIds = <T extends number | string>(ids?: T[]) =>
   ids && [...new Set(ids)].sort();
 
-function prepare(repo: Repository, request: Input, manual = false): Payload {
+function scoringRoute() {
+  const { baseUrl, fastModel, apiKey } = getAiConfig();
+  const route = resolveAiConfig({ role: "scorer", model: fastModel });
+  return [
+    baseUrl,
+    fastModel,
+    Boolean(apiKey),
+    route.provider,
+    route.baseUrl,
+    route.selection?.mode,
+    route.effort,
+    Boolean(route.apiKey),
+  ];
+}
+
+function normalizeRequest(request: Input, manual = false) {
   const asOf = shanghaiDay();
   const stream = request.stream ?? (request.year ? "backfill" : "latest");
   const input: Input = {
@@ -144,6 +172,16 @@ function prepare(repo: Repository, request: Input, manual = false): Payload {
     input.useLlm ??= true;
     if (!manual) input.limit ??= 20;
   }
+  return { input, stream, asOf };
+}
+
+function prepare(
+  repo: Repository,
+  request: Input,
+  inline?: { candidates: boolean },
+): Payload {
+  const manual = inline?.candidates ?? false;
+  const { input, stream, asOf } = normalizeRequest(request, manual);
   const priority = [
     "hf_papers",
     "arxiv",
@@ -152,9 +190,9 @@ function prepare(repo: Repository, request: Input, manual = false): Payload {
     "custom_url",
     "dblp",
   ];
-  const venues = repo
-    .listVenues()
-    .filter((v) => v.enabled && (!input.venueIds || input.venueIds.includes(v.id)))
+  const enabled = repo.listVenues().filter((v) => v.enabled);
+  const venues = enabled
+    .filter((v) => !input.venueIds || input.venueIds.includes(v.id))
     .sort(
       (a, b) => priority.indexOf(a.connectorType) - priority.indexOf(b.connectorType),
     );
@@ -186,23 +224,40 @@ function prepare(repo: Repository, request: Input, manual = false): Payload {
         : [];
     }),
   };
-  const key = createHash("sha256")
-    .update(
-      JSON.stringify([
+  // Only the digest enters the job. Include the whitelist even on scoped
+  // requests, and the effective desktop/web routing and preference context.
+  const latest = stream === "latest" && !inline;
+  const key = latest
+    ? digest([
+        "latest-v2",
+        asOf,
+        input,
+        plan,
+        enabled,
+        directions,
+        contextProfile(repo),
+        repo.client.prepare("SELECT discovery_mode FROM workspace_state").pluck().get(),
+        input.useLlm && scoringRoute(),
+        followed &&
+          repo.db
+            .select({
+              id: scholars.id,
+              author: scholars.openAlexId,
+              since: scholars.followedAt,
+            })
+            .from(scholars)
+            .where(isNotNull(scholars.followedAt))
+            .orderBy(scholars.id)
+            .all(),
+      ])
+    : digest([
         input,
         asOf,
         venues.map((v) => v.updatedAt),
         directions,
         repo.profile()?.updatedAt,
-        followed &&
-          repo.db
-            .select({ id: scholars.id })
-            .from(scholars)
-            .where(isNotNull(scholars.followedAt))
-            .all(),
-      ]),
-    )
-    .digest("hex");
+        false,
+      ]);
   const progress: JobProgress = {
     jobId: randomUUID(),
     stream,
@@ -210,6 +265,12 @@ function prepare(repo: Repository, request: Input, manual = false): Payload {
     phase: "queued",
     completedVenues: 0,
     totalVenues: slices?.length ?? plan.venueIds.length + Number(followed),
+    ...(latest && {
+      remainingVenues: plan.venueIds.length + Number(followed),
+      remainingScores: 0,
+      reusedVenues: 0,
+      reusedScores: 0,
+    }),
     currentVenue: null,
     scanned: 0,
     filtered: 0,
@@ -231,6 +292,7 @@ function prepare(repo: Repository, request: Input, manual = false): Payload {
     llmFailedBatches: 0,
     scope: "radar",
     key,
+    runId: latest ? progress.jobId : undefined,
     stream,
     input,
     asOf,
@@ -248,10 +310,36 @@ function enqueue(
   repo: Repository,
   request: Input,
   trigger: Payload["trigger"] = "manual",
+  prior?: Payload,
 ): JobTicket {
-  const payload = prepare(repo, request);
-  payload.trigger = trigger;
-  const ticket = repo.enqueueTransaction((tx) => {
+  const ticket = repo.enqueueTransaction((tx): JobTicket => {
+    const { input, stream } = normalizeRequest(request);
+    // Claim checks the complete input version before using any checkpoints.
+    // Coalesce queued or interrupted requests before loading model and workspace
+    // settings again. A live lease must match the full key below.
+    if (stream === "latest") {
+      const waiting = tx
+        .select({ id: jobs.id, status: jobs.status })
+        .from(jobs)
+        .where(
+          and(
+            owned,
+            pending,
+            byStream(stream),
+            sql`json_extract(${jobs.payload},'$.input')=${JSON.stringify(input)}
+              AND json_extract(${jobs.payload},'$.checkpoint.index')=0
+              AND (${jobs.status}='pending' OR json_extract(${jobs.payload},'$.leaseUntil')<=${now()})`,
+          ),
+        )
+        .get();
+      if (waiting) {
+        return { jobId: waiting.id, status: waiting.status, stream, deduplicated: true };
+      }
+    }
+    const payload = prepare(repo, request);
+    payload.trigger = trigger;
+    if (prior?.runId && prior.key === payload.key) payload.runId = prior.runId;
+    if (stream === "latest") payload.requestKey = requestKey(payload);
     const existing = tx
       .select({ id: jobs.id, status: jobs.status })
       .from(jobs)
@@ -279,13 +367,107 @@ function enqueue(
   startJobRunner(repo);
   return ticket;
 }
+const queueInput = syncInput.omit({ candidates: true });
+
+// Settings may legitimately change after enqueue. Bind the original request
+// separately so a missing venueIds filter cannot look like a new full patrol.
+function requestKey(data: Payload) {
+  return digest([data.progress.jobId, data.runId, data.asOf, data.input, data.key]);
+}
+
+function storedRequest(row: Job) {
+  const data = row.payload as Payload;
+  const input = queueInput.safeParse(data.input).data;
+  if (
+    data.stream !== "latest" ||
+    data.progress?.stream !== "latest" ||
+    data.progress.jobId !== row.id ||
+    input?.stream !== "latest" ||
+    input.year !== undefined ||
+    input.async !== undefined ||
+    input.limit === undefined ||
+    input.useLlm === undefined ||
+    !data.checkpoint ||
+    ![0, 1].includes(data.checkpoint.index) ||
+    data.plan?.slices
+  )
+    return;
+  if (data.runId || data.requestKey) {
+    if (!data.runId || requestKey(data) !== data.requestKey) return;
+    return input;
+  }
+  // Jobs from before checkpoint support have no request stamp. Bound those
+  // to their recorded source and direction sets, even if a filter is absent.
+  const plan = queueInput.safeParse({
+    venueIds: data.plan?.venueIds,
+    directionIds: data.plan?.directionIds,
+  }).data;
+  if (!plan?.venueIds || !plan.directionIds) return;
+  return {
+    ...input,
+    venueIds: plan.venueIds.filter((id) => !input.venueIds || input.venueIds.includes(id)),
+    directionIds: plan.directionIds.filter(
+      (id) => !input.directionIds || input.directionIds.includes(id),
+    ),
+  };
+}
 export function enqueueRadarSync(
   repo: Repository,
   request: QueueInput = {},
   trigger: Payload["trigger"] = "manual",
 ) {
-  return enqueue(repo, syncInput.omit({ candidates: true }).parse(request), trigger);
+  return enqueue(repo, queueInput.parse(request), trigger);
 }
+export function retryLatest(
+  repo: Repository,
+  id: string,
+  trigger: Payload["trigger"] = "manual",
+) {
+  return repo.enqueueTransaction((tx): JobTicket | undefined => {
+    const row = tx
+      .select()
+      .from(jobs)
+      .where(and(owned, byStream("latest"), eq(jobs.id, id)))
+      .get();
+    const previous = row && projectJob(row);
+    if (!row || !previous || !isIncompletePatrol(previous)) return;
+    const request = storedRequest(row);
+    if (!request) return;
+    // Double clicks can reconnect only to the successor of the same scope.
+    if (previous.continuedBy) {
+      const successor = tx
+        .select()
+        .from(jobs)
+        .where(eq(jobs.id, previous.continuedBy))
+        .get();
+      const next = successor && projectJob(successor);
+      const resumed = successor && storedRequest(successor);
+      if (
+        !next ||
+        next.jobId === id ||
+        !resumed ||
+        digest(normalizeRequest(request).input) !== digest(normalizeRequest(resumed).input)
+      )
+        return;
+      if (next.status === "pending" || next.status === "running") startJobRunner(repo);
+      return {
+        jobId: next.jobId,
+        status: next.status,
+        stream: next.stream,
+        deduplicated: true,
+      };
+    }
+    const prior = row.payload as Payload;
+    const ticket = enqueue(repo, request, trigger, prior);
+    prior.progress.continuedBy = ticket.jobId;
+    tx.update(jobs)
+      .set({ payload: prior, updatedAt: row.updatedAt })
+      .where(eq(jobs.id, id))
+      .run();
+    return ticket;
+  });
+}
+
 export function enqueueBackfill(repo: Repository, request: BackfillInput = {}) {
   return {
     ...enqueue(repo, { ...backfillRequest.parse(request), stream: "backfill" }),
@@ -368,8 +550,10 @@ export function cancelJob(repo: Repository, id: string) {
     (tx) => {
       const row = tx.select().from(jobs).where(eq(jobs.id, id)).get();
       if (!row || !projectJob(row)) return;
-      if (row.status === "pending" || row.status === "running")
+      if (row.status === "pending" || row.status === "running") {
+        discardCheckpoints(repo, (row.payload as Payload).runId);
         return projectJob(fail(tx, row, "已取消"));
+      }
       return projectJob(row);
     },
     { behavior: "immediate" },
@@ -406,10 +590,52 @@ function claim(repo: Repository, stream: Stream) {
           fail(tx, row, "任务恢复失败，请重新启动。");
           continue;
         }
-        const data = row.payload as Payload;
+        let data = row.payload as Payload;
+        if (
+          data.progress.stream !== stream ||
+          data.input?.stream !== stream ||
+          (stream === "backfill" && (data.runId || data.requestKey))
+        ) {
+          fail(tx, row, "任务类型不一致，请重新启动。");
+          continue;
+        }
+        if (stream === "latest") {
+          const request = storedRequest(row);
+          if (!request) {
+            fail(tx, row, "无法核对巡检范围，请重新选择来源。");
+            continue;
+          }
+          if (!data.checkpoint.index) {
+            const current = prepare(repo, request);
+            // Never reinterpret a disabled selection as unrestricted discovery.
+            if (
+              (request.directionIds?.length && !current.plan.directionIds.length) ||
+              (request.venueIds?.length && !current.plan.venueIds.length)
+            ) {
+              fail(tx, row, "所选来源或方向已停用，请重新选择。");
+              continue;
+            }
+            if (current.key !== data.key || !data.runId) {
+              discardCheckpoints(repo, data.runId);
+              current.trigger = data.trigger;
+              current.progress.jobId = current.runId = row.id;
+              current.requestKey = requestKey(current);
+              data = current;
+            } else {
+              // Only the recomputed plan is covered by the current input key.
+              data.plan = current.plan;
+            }
+          }
+        }
         const progress = data.committed?.progress ?? {
           ...data.progress,
           completedVenues: 0,
+          ...(data.runId && {
+            remainingVenues: data.progress.totalVenues,
+            remainingScores: 0,
+            reusedVenues: 0,
+            reusedScores: 0,
+          }),
           scanned: 0,
           filtered: 0,
           scored: 0,
@@ -537,11 +763,14 @@ async function execute(
     stats: data.stats,
     report,
     checkpoint: data.checkpoint,
+    networkAborted: data.abortedNetwork,
     commit(work, next) {
       repo.db.transaction(
         (tx) => {
           signal.throwIfAborted();
+          ctx.patrol?.checkInputs();
           work(tx);
+          data.abortedNetwork = ctx.networkAborted;
           if (data.plan.slices && !inline) {
             const { jobId } = p,
               { index } = ctx.checkpoint;
@@ -573,6 +802,28 @@ async function execute(
       );
     },
   };
+  if (!inline && data.runId && p.stream === "latest") {
+    ctx.patrol = patrolCheckpoints(
+      repo,
+      data.runId,
+      data.key,
+      p,
+      (save) => {
+        repo.db.transaction(
+          (tx) => {
+            persist(tx);
+            save();
+          },
+          { behavior: "immediate" },
+        );
+      },
+      () => {
+        if (prepare(repo, data.input).key !== data.key) {
+          throw new PatrolInputsChanged("巡检期间设置或日期已变化，补跑将按最新配置重新采集。");
+        }
+      },
+    );
+  }
   const heartbeat = setInterval(() => {
     try {
       report(p.phase, true);
@@ -596,47 +847,53 @@ async function execute(
     p.lastError = error;
     p.currentVenue = null;
     data.result = p.result = summary(data);
-    const job = repo.db.transaction((tx) => persist(tx, true), {
-      behavior: "immediate",
-    });
-    if (p.stream === "latest" && !inline) {
-      try {
-        recordPatrolJobSettlement(repo, {
-          jobId: row.id,
-          trigger: data.trigger,
-          status: p.status,
-          inserted: p.inserted,
-          abortedNetwork: data.abortedNetwork,
-          failureKind: data.failureKind,
-        });
-      } catch (stateError) {
-        console.error("Could not update patrol state after job settlement", stateError);
-      }
-    }
+    const job = repo.db.transaction(
+      (tx) => {
+        const updated = persist(tx, true);
+        if (ctx.patrol) {
+          if (!error && !p.partial) discardCheckpoints(repo, data.runId);
+          recordPatrolJobSettlement(repo, {
+            jobId: row.id,
+            trigger: data.trigger,
+            status: error ? "failed" : "succeeded",
+            partial: p.partial,
+            inserted: p.inserted,
+            abortedNetwork: data.abortedNetwork,
+            failureKind: data.failureKind,
+          });
+        }
+        return updated;
+      },
+      { behavior: "immediate" },
+    );
     return { job, ...summary(data) };
   } catch (error) {
     if (!signal.aborted && repo.isOpen()) {
       repo.db.transaction(
         (tx) => {
           const current = tx.select().from(jobs).where(guard()).get();
-          if (current) fail(tx, current, "巡检中断，已提交的分片已保留。");
+          if (!current) return;
+          if (error instanceof PatrolInputsChanged) {
+            discardCheckpoints(repo, data.runId);
+            const previous = current.payload as Payload;
+            previous.progress.remainingVenues = previous.progress.totalVenues;
+            previous.progress.remainingScores = 0;
+            fail(tx, current, error.message);
+          } else {
+            fail(tx, current, "巡检中断，已提交的分片已保留。");
+          }
+          if (ctx.patrol) {
+            recordPatrolJobSettlement(repo, {
+              jobId: row.id,
+              trigger: data.trigger,
+              status: "failed",
+              inserted: p.inserted,
+              abortedNetwork: Boolean(ctx.networkAborted),
+            });
+          }
         },
         { behavior: "immediate" },
       );
-      if (p.stream === "latest" && !inline) {
-        try {
-          recordPatrolJobSettlement(repo, {
-            jobId: row.id,
-            trigger: data.trigger,
-            status: "failed",
-            inserted: p.inserted,
-            abortedNetwork: Boolean(ctx.networkAborted),
-            failureKind: ctx.networkAborted ? "aborted_network" : null,
-          });
-        } catch {
-          // Best-effort patrol state update on crash.
-        }
-      }
     }
     throw error;
   } finally {
@@ -649,7 +906,7 @@ export async function runInline(
   input: SyncInput & BackfillInput,
   registry?: Registry,
 ) {
-  const data = prepare(repo, input, !!input.candidates);
+  const data = prepare(repo, input, { candidates: !!input.candidates });
   data.progress.status = "running";
   const row = repo.db
     .insert(jobs)

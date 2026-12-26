@@ -1,15 +1,9 @@
-import type { Direction, Paper, PaperImportance } from "@/shared";
+import type { Direction, Paper } from "@/shared";
+import type { ImportanceFilter, LibraryCriteria } from "@/shared/library-views";
 
-export type PaperSortField =
-  | "saved"
-  | "importance"
-  | "year"
-  | "direction"
-  | "title";
-
-export type SortDirection = "asc" | "desc";
-
-export type PdfFilterValue = "all" | "ready" | "none";
+export type PaperSortField = LibraryCriteria["sortField"];
+export type SortDirection = LibraryCriteria["sortDir"];
+export type PdfFilterValue = LibraryCriteria["pdfFilter"];
 
 export const SORT_FIELD_OPTIONS: ReadonlyArray<
   readonly [PaperSortField, string]
@@ -108,7 +102,7 @@ export interface LibraryFilterCriteria {
   statusFilter: string;
   collectionPaperIds: ReadonlySet<string> | null;
   directionFilter: string;
-  importanceFilter: PaperImportance | "all";
+  importanceFilter: ImportanceFilter;
   yearFilter: string;
   pdfFilter: PdfFilterValue;
   explicitlyEditedIds: ReadonlySet<string>;
@@ -150,7 +144,9 @@ export function matchesLibraryFilters(
   if (
     !omit?.importance &&
     criteria.importanceFilter !== "all" &&
-    item.importance !== criteria.importanceFilter
+    (criteria.importanceFilter === "2+"
+      ? item.importance < 2
+      : item.importance !== criteria.importanceFilter)
   ) {
     return false;
   }

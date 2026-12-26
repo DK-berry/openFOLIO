@@ -1,7 +1,14 @@
 import { z } from "zod";
 import { repository, type Repository } from "./db";
 import { isBusy, InvalidInput, getId, body, type Context } from "./http";
+import { checkBrowserLibrary } from "./library-session";
 export { body, InvalidInput, getId, type Context };
+
+// Check the page's library before endpoint opens a repository or reads a body.
+export async function libraryEndpoint(request: Request, work: Parameters<typeof endpoint>[0]) {
+  return checkBrowserLibrary(request) ?? endpoint(work);
+}
+
 export function endpoint(
   work: (repo: Repository) => unknown | Promise<unknown>,
   status = 200,

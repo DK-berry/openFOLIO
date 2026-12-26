@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, Pin, Search, Trash2 } from "lucide-react";
 import { z } from "zod";
-import type { ResearchArtifact } from "@/shared/steward-v7";
-import { request } from "../api";
+import { researchArtifactSchema, type ResearchArtifact } from "@/shared/steward-v7";
+import type { StewardClient } from "./session";
 import { useToast } from "../ui/feedback";
 import { ARTIFACT_KIND_META } from "./artifact-card";
 import styles from "./steward-v7.module.css";
@@ -12,12 +12,14 @@ import styles from "./steward-v7.module.css";
 const okSchema = z.object({ ok: z.boolean() });
 
 export function ArtifactHistory({
+  client,
   artifacts,
   loading,
   onBack,
   onOpen,
   onRefresh,
 }: {
+  client: StewardClient;
   artifacts: readonly ResearchArtifact[];
   loading: boolean;
   onBack: () => void;
@@ -42,14 +44,15 @@ export function ArtifactHistory({
     if (busyId) return;
     setBusyId(item.id);
     try {
-      await fetch(`/api/steward/artifacts/${encodeURIComponent(item.id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pinned: !item.pinned }),
-      });
+      await client.request(
+        `/api/steward/artifacts/${encodeURIComponent(item.id)}`,
+        researchArtifactSchema,
+        "PATCH",
+        { pinned: !item.pinned },
+      );
       await onRefresh();
     } catch {
-      toast("更新置顶失败", true);
+      if (!client.signal.aborted) toast("更新置顶失败", true);
     } finally {
       setBusyId(null);
     }
@@ -59,7 +62,7 @@ export function ArtifactHistory({
     if (busyId) return;
     setBusyId(item.id);
     try {
-      await request(
+      await client.request(
         `/api/steward/artifacts/${encodeURIComponent(item.id)}`,
         okSchema,
         "DELETE",
@@ -67,7 +70,7 @@ export function ArtifactHistory({
       await onRefresh();
       toast("已删除研究产物");
     } catch {
-      toast("删除产物失败，请重试", true);
+      if (!client.signal.aborted) toast("删除产物失败，请重试", true);
     } finally {
       setBusyId(null);
     }

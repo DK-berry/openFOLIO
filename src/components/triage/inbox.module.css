@@ -244,7 +244,6 @@
   color: var(--ink);
 }
 
-
 .detailTitle {
   font-size: clamp(20px, 2.2cqw, 24px);
   font-weight: 600;
@@ -473,16 +472,18 @@
   height: 14px;
 }
 
-.undoRegion {
-  z-index: 55;
+.undoRegion:global(.toast-region) {
+  position: static;
+  transform: none;
+  margin: 0 auto;
+  max-width: 100%;
+  flex: none;
+  padding: 6px 10px;
 }
-
-@media (max-width: 680px) {
-  .undoRegion {
-    bottom: 92px;
-  }
+.undoRegion :global(.toast) {
+  padding: 6px 12px;
+  box-shadow: none;
 }
-
 .undo {
   pointer-events: auto;
   font-weight: 600;
@@ -614,11 +615,11 @@
   }
   .actionsInner {
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px;
   }
   .actionsInner :global(.primary),
   .actionsInner :global(.secondary) {
-    padding: 6px 10px;
+    padding: 6px;
     font-size: 12.5px;
     gap: 5px;
     letter-spacing: -0.01em;
@@ -735,7 +736,7 @@
 
 @container (max-width: 1000px) and (min-width: 761px) {
   .toolbarControls[data-backfill-toolbar] {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 6px;
   }
 
@@ -750,17 +751,8 @@
   }
 
   .toolbarControls[data-backfill-toolbar] .searchWrap {
-    flex: 0 1 132px;
-    width: 132px;
-    min-width: 108px;
-    transition:
-      flex-basis 0.16s ease,
-      width 0.16s ease;
-  }
-
-  .toolbarControls[data-backfill-toolbar] .searchWrap:focus-within {
-    flex-basis: 196px;
-    width: 196px;
+    /* Reserve 160px for text in addition to the icon and padding. */
+    min-width: 204px;
   }
 }
 
@@ -839,4 +831,38 @@ button.lowTitle[aria-current="true"] {
   color: var(--muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 540px) {
+  .actionsInner {
+    gap: 5px;
+  }
+  .actionsInner :global(.secondary) {
+    padding-inline: 7px;
+  }
+  .actionsInner .externalAction {
+    padding-inline: 3px;
+  }
+}
+.paperTools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+.paperTools button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  min-height: 34px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.paperTools button:hover {
+  background: var(--fill);
+}
+.paperTools svg {
+  width: 16px;
+  height: 16px;
 }

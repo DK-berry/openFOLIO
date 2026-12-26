@@ -1,11 +1,15 @@
+import { radarTarget } from "@/server/papers/radar-evidence";
+import { revise } from "../papers/review";
+import { prepareDesk } from "./desk-schema";
 import { holdRestoredLibrary } from "../import-legacy/lease";
 import { initializeReadModel, scheduleFieldIndex } from "./read-model";
 import { reconcileRanks, calibrate } from "../deadlines/ccf-7th";
 import { createRadarFeed } from "./radar-feed";
 import { reconcilePresetScholars } from "../social/presets";
 import Database from "better-sqlite3";
-import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { lstatSync, mkdirSync } from "node:fs";
+import { readDb, requireSafe } from "../import-legacy/storage";
+import { basename, dirname, join } from "node:path";
 import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
@@ -41,6 +45,17 @@ function search(index: "papers_fts" | "radar_items_fts", query?: string) {
   const table = sql.identifier(index);
   const column = index === "radar_items_fts" ? radarItems.id : papers.id;
   return sql`${column} IN (SELECT id FROM ${table} WHERE ${table} MATCH ${expression})`;
+}
+
+export function paperSearch(q?: string, importance?: PaperImportance | "2+") {
+  return and(
+    search("papers_fts", q),
+    importance === undefined
+      ? undefined
+      : importance === "2+"
+        ? gte(papers.importance, 2)
+        : eq(papers.importance, importance),
+  );
 }
 
 export function shanghaiDay(now = Date.now()) {
@@ -164,6 +179,13 @@ function migratePaperImportance(client: Database.Database) {
 function migratePaperCollections(client: Database.Database) {
   client
     .transaction(() => client.exec(`
+    CREATE TABLE IF NOT EXISTS library_views (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL UNIQUE,
+      criteria_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS paper_collections (
       id TEXT PRIMARY KEY NOT NULL,
       name TEXT NOT NULL
@@ -202,18 +224,42 @@ function withRank<
     ? { ...row, rankValue: rank.ccfRank }
     : row;
 }
-export function openRepository(filename: string, options: { bare?: boolean } = {}) {
+export function openRepository(filename: string, options: {
+  bare?: boolean;
+  desktop?: "new" | "existing";
+} = {}) {
+  if (options.desktop) {
+    const original = process.env.OPENFOLIO_ORIGINAL_ROOT!;
+    const root = process.env.OPENFOLIO_LIBRARY_ROOT!;
+    requireSafe(dirname(root) === join(original, "v0.10") &&
+      /^[a-f0-9]{32}$/.test(basename(root)) &&
+      filename === join(process.env.FOLIO_DATA_DIR!, "app.db") &&
+      (dirname(filename) === root || dirname(dirname(filename)) === root));
+  } else if (basename(filename) === "app.db" && lstatSync(filename, { throwIfNoEntry: false })) {
+    // A direct path (including a CLI override) cannot opt an older app.db
+    // into in-place migration. Inspect a private copy, including its WAL.
+    const snapshot = readDb(dirname(filename));
+    try {
+      if (!snapshot.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='desk_state'").get())
+        throw Error("Open this library with the desktop upgrade or import it into a separate directory.");
+    } finally { snapshot.close(); }
+  }
   const lease = holdRestoredLibrary(filename);
   let client: Database.Database;
   try {
     if (filename !== ":memory:") mkdirSync(dirname(filename), { recursive: true });
-    client = new Database(filename, { timeout: 80 });
+    client = new Database(filename, { timeout: 80, fileMustExist: options.desktop === "existing" });
   } catch (error) {
     lease?.close();
     throw error;
   }
   const db = drizzle(client, { casing: "snake_case" });
   try {
+    if (options.desktop === "existing") {
+      // A valid but unrelated or blank SQLite database must not become a
+      // new workspace just because it occupies a previously selected path.
+      requireSafe(client.prepare("SELECT 1 FROM __drizzle_migrations LIMIT 1").get());
+    }
     client.pragma("foreign_keys = ON");
     client.pragma("journal_mode = WAL");
     migrate(db, {
@@ -221,29 +267,34 @@ export function openRepository(filename: string, options: { bare?: boolean } = {
     });
     // The V6 journal continues the existing SQLite migration history at 0004.
     migrate(db, { migrationsFolder: join(process.cwd(), "drizzle") });
-    client.exec(`
-      CREATE INDEX IF NOT EXISTS radar_status_score ON radar_items (triage_status, ai_score);
-      CREATE INDEX IF NOT EXISTS radar_venue_status ON radar_items (venue_id, triage_status);
-      CREATE INDEX IF NOT EXISTS radar_entry_year ON radar_entries (stream, publication_date);
-      CREATE INDEX IF NOT EXISTS radar_entry_score ON radar_entries (stream, score DESC);
-      CREATE INDEX IF NOT EXISTS radar_entries_feed ON radar_entries (stream, score DESC, publication_date DESC, radar_item_id);
-      CREATE INDEX IF NOT EXISTS radar_entries_item ON radar_entries (radar_item_id);
-      CREATE INDEX IF NOT EXISTS radar_items_triage_feed ON radar_items (triage_status, ai_score DESC, published_at DESC);
-      CREATE INDEX IF NOT EXISTS radar_items_doi ON radar_items (doi);
-    `);
-    migrateReaderAndGraph(client);
-    migrateStewardTurns(client);
-    migratePaperImportance(client);
-    migratePaperCollections(client);
-    migrateDeadlines(client);
-    initializeReadModel(client);
-    if (!options.bare) scheduleFieldIndex(client);
-    reconcileRanks(client);
-    if(!options.bare)reconcilePresetScholars(db);
-    if(!options.bare)db.insert(researchProfile)
-      .values({ id: "local" })
-      .onConflictDoNothing()
-      .run();
+    // Drizzle manages its own journal transactions. Keep all subsequent
+    // additive changes together, including the reading desk and saved views.
+    client.transaction(() => {
+      client.exec(`
+        CREATE INDEX IF NOT EXISTS radar_status_score ON radar_items (triage_status, ai_score);
+        CREATE INDEX IF NOT EXISTS radar_venue_status ON radar_items (venue_id, triage_status);
+        CREATE INDEX IF NOT EXISTS radar_entry_year ON radar_entries (stream, publication_date);
+        CREATE INDEX IF NOT EXISTS radar_entry_score ON radar_entries (stream, score DESC);
+        CREATE INDEX IF NOT EXISTS radar_entries_feed ON radar_entries (stream, score DESC, publication_date DESC, radar_item_id);
+        CREATE INDEX IF NOT EXISTS radar_entries_item ON radar_entries (radar_item_id);
+        CREATE INDEX IF NOT EXISTS radar_items_triage_feed ON radar_items (triage_status, ai_score DESC, published_at DESC);
+        CREATE INDEX IF NOT EXISTS radar_items_doi ON radar_items (doi);
+      `);
+      migrateReaderAndGraph(client);
+      migrateStewardTurns(client);
+      migratePaperImportance(client);
+      migratePaperCollections(client);
+      migrateDeadlines(client);
+      prepareDesk(client);
+      initializeReadModel(client);
+      reconcileRanks(client);
+      if(!options.bare)reconcilePresetScholars(db);
+      if(!options.bare)db.insert(researchProfile)
+        .values({ id: "local" })
+        .onConflictDoNothing()
+        .run();
+    }).immediate();
+    if (!options.bare && !options.desktop) scheduleFieldIndex(client);
   } catch (error) {
     client.close();
     lease?.close();
@@ -398,8 +449,8 @@ export function openRepository(filename: string, options: { bare?: boolean } = {
           .returning()
           .get();
         if (item && triageStatus === "saved") {
+          const { key: uniqueKey, evidence } = radarTarget(tx, item);
           const {
-            uniqueKey,
             title,
             authors,
             abstract,
@@ -414,6 +465,7 @@ export function openRepository(filename: string, options: { bare?: boolean } = {
             .values({
               radarItemId: id,
               directionIds: item.matchedDirectionIds,
+              metadata: { publicationEvidence: evidence },
               uniqueKey,
               title,
               authors,
@@ -437,7 +489,7 @@ export function openRepository(filename: string, options: { bare?: boolean } = {
     listPapers: (
       q?: string,
       directionId?: string,
-      importance?: PaperImportance,
+      importance?: PaperImportance | "2+",
       sort: "importance" | "saved" = "saved",
     ) =>
       db
@@ -445,10 +497,7 @@ export function openRepository(filename: string, options: { bare?: boolean } = {
         .from(papers)
         .where(
           and(
-            search("papers_fts", q),
-            importance === undefined
-              ? undefined
-              : eq(papers.importance, importance),
+            paperSearch(q, importance),
             directionId
               ? sql`exists (select 1 from json_each(${papers.directionIds}) where value = ${directionId})`
               : undefined,
@@ -464,18 +513,20 @@ export function openRepository(filename: string, options: { bare?: boolean } = {
       db.select().from(papers).where(eq(papers.id, id)).get(),
     addPaper: (data: PaperInput) =>
       db.insert(papers).values(data).returning().get(),
-    updatePaper: (id: string, { tags, ...data }: PaperPatch) =>
-      db
-        .update(papers)
-        .set({
+    updatePaper: (id: string, { tags, title, ...data }: PaperPatch) =>
+      db.transaction(tx => {
+        const current = title && tx.select().from(papers).where(eq(papers.id, id)).get();
+        const change = current && title && title !== current.title
+          ? revise(current, { action: "edit", field: "title", value: title }) : undefined;
+        return tx.update(papers).set({
           ...data,
+          ...(change ?? { title }),
           ...(tags && {
-            metadata: sql`json_set(${papers.metadata}, '$.tags', json(${JSON.stringify(tags)}))`,
+            metadata: change ? { ...change.metadata, tags }
+              : sql`json_set(${papers.metadata}, '$.tags', json(${JSON.stringify(tags)}))`,
           }),
-        })
-        .where(eq(papers.id, id))
-        .returning()
-        .get(),
+        }).where(eq(papers.id, id)).returning().get();
+      }),
   };
 }
 
@@ -489,6 +540,8 @@ export function existingRepository() {
   return repo?.isOpen() ? repo : undefined;
 }
 export function repository() {
+  if (!runtime.folioRepository && globalThis.openfolio?.ready)
+    throw Error("Desktop library has not been verified");
   return (runtime.folioRepository ??= openRepository(
     process.env.FOLIO_DB_PATH?.trim() ||
       join(process.env.FOLIO_DATA_DIR?.trim() || "data", "app.db"),

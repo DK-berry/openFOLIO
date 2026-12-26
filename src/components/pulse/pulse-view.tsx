@@ -487,6 +487,9 @@ export function PulseView() {
       return () => {
         active = false;
         cancelAnimationFrame(startFrame);
+        // Changing days or receiving new data can dispose this effect
+        // before the request's finally handler gets to hide the spinner.
+        setBgRefreshing(false);
       };
     }
     void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl), {

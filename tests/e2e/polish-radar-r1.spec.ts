@@ -1,3 +1,4 @@
+import { maxYear } from "@/shared/backfill-range";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { openRepository } from "@/server/db";
@@ -92,15 +93,19 @@ test("backfill keeps its first page, card window and narrow layout bounded", asy
     .getByRole("searchbox", { name: "搜索论文" })
     .boundingBox();
   expect(search!.width).toBeGreaterThanOrEqual(160);
-  const row = page.getByRole("region", { name: "2015–2026 补档筛选栏" });
+  const year = maxYear();
+  const row = page.getByRole("region", { name: `2000–${year} 补档筛选栏` });
   const years = await row.getByRole("button").all();
   const yearBoxes = await Promise.all(years.map((year) => year.boundingBox()));
-  expect(new Set(yearBoxes.map((box) => Math.round(box!.y))).size).toBe(1);
+  // The coverage toggle is taller than the quick filters. All controls
+  // must still share one centerline in the toolbar.
+  expect(yearBoxes.length).toBeGreaterThan(1);
+  expect(new Set(yearBoxes.map((box) => Math.round(box!.y + box!.height / 2))).size).toBe(1);
   const management = page.locator("summary").filter({ hasText: "补档管理" });
   await management.click();
   for (const name of [
-    "全刊零遗漏补档 (2026)",
-    "2015–2026 深度补档",
+    `当年全刊补档 (${year})`,
+    `2000–${year} 全量补档`,
     "重校相关性",
   ]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
@@ -115,12 +120,19 @@ test("backfill keeps its first page, card window and narrow layout bounded", asy
 
   await active.getByRole("button", { name: "展开完整摘要" }).click();
   const body = active.locator('[data-card-body="true"]');
+  // The digest precedes the long abstract. Scrolling to the last
+  // paragraph and back must stay in this card in both directions.
+  await expect(active.getByText(fixtureTransfer)).toBeInViewport();
   await body.hover();
   await page.mouse.wheel(0, 4000);
   await expect(active.getByText(/Final paragraph checkpoint/)).toBeInViewport({
     ratio: 1,
   });
-  await expect(active.getByText(fixtureTransfer)).toBeInViewport();
+  await expect(active).toHaveAttribute("data-paper-id", "item-00001");
+  await expect(active.getByText(fixtureTransfer)).not.toBeInViewport();
+  await page.mouse.wheel(0, -4000);
+  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(active.getByText(fixtureTransfer)).toBeInViewport({ ratio: 1 });
   await expect(active).toHaveAttribute("data-paper-id", "item-00001");
   const beforeKeys = await page
     .locator('[data-feed-counter="true"]')
@@ -235,4 +247,48 @@ test("swiping into the next page keeps a bounded card window", async ({
     if (index < 42) await next.click();
   }
   expect((await nextPage).ok()).toBe(true);
+});
+
+test("a late backfill page replaces the loading slide with paper 41", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const release = Promise.withResolvers<void>();
+  const cursor = /\/api\/radar\?stream=backfill.*&cursor=/;
+  await page.route(cursor, async (route) => {
+    const response = await route.fetch();
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  const first = page.waitForResponse(/\/api\/radar\?stream=backfill&status=new&limit=40/);
+  const second = page.waitForResponse(cursor);
+  const track = page.getByRole("region", { name: "沉浸式审阅流" });
+  const active = track.locator('[data-active-slide="true"]');
+  const next = page.getByRole("button", { name: "下一篇" });
+  try {
+    await page.goto("/backfill");
+    for (let index = 0; index < 40; index++) {
+      await expect(active).toHaveAttribute("data-swipe-slide", String(index));
+      if (index < 39) await next.click();
+    }
+    const initial = await (await first).json();
+    expect(initial).toHaveLength(40);
+    await expect(active).toHaveAttribute("data-paper-id", initial[39].id);
+    await next.click();
+    const loading = track.locator('[data-swipe-slide="40"]');
+    await expect(loading.getByRole("button", { name: "正在加载…" })).toBeInViewport();
+    await expect(active).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+  const items = await (await second).json();
+  expect(items).toHaveLength(40);
+  await expect(track.locator(`[data-paper-id="${items[0].id}"]`)).toBeAttached();
+  // Let the browser apply scroll anchoring, snapping and the resulting scroll event.
+  await track.evaluate(() => new Promise<void>((done) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  ));
+  await expect(active).toHaveAttribute("data-paper-id", items[0].id);
+  await expect(active).toBeInViewport({ ratio: 0.9 });
+  await next.click();
+  await expect(active).toHaveAttribute("data-paper-id", items[1].id);
 });

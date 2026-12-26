@@ -9,7 +9,7 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
-import type { JobProgress } from "@/shared";
+import { isIncompletePatrol, type JobProgress } from "@/shared";
 import { useSyncJobs } from "./sync-context";
 import styles from "./sync-banner.module.css";
 
@@ -40,12 +40,24 @@ function getProgressPercent(job: JobProgress): number {
   }
 }
 
-function formatStageCopy(job: JobProgress, stalledReason: "network" | "timeout" | null): string {
+function formatStageCopy(
+  job: JobProgress,
+  stalledReason: "network" | "timeout" | null,
+): string {
   if (stalledReason === "network") {
     return "进度连接暂时中断，后台仍在继续处理";
   }
   if (stalledReason === "timeout") {
     return "同步耗时略长，后台仍在处理中";
+  }
+  if (job.stream === "latest" && job.lastError === "已取消") return "巡检已取消";
+  if (isIncompletePatrol(job)) {
+    const state = job.status === "failed" ? "巡检未完成" : "部分完成";
+    const pending = `待补 ${job.remainingVenues ?? job.failedVenues.length} 个来源、${job.remainingScores ?? 0} 篇评分`;
+    return (
+      `${state} · 新增 ${job.inserted} 篇 · ${pending}` +
+      (job.lastError ? " · " + job.lastError : "")
+    );
   }
   if (job.status === "failed" || job.phase === "failed") {
     return `同步未完成${job.lastError ? ` · ${job.lastError}` : ""}`;
@@ -81,7 +93,7 @@ export function SyncBanner() {
     cancelActiveJob,
     reconnectJob,
     dismissBanner,
-    startLatestSync,
+    triggerPatrol,
     startBackfill,
     pauseAutoDismiss,
   } = useSyncJobs();
@@ -94,16 +106,18 @@ export function SyncBanner() {
     activeJob.status === "pending" || activeJob.status === "running";
   const isSucceeded = activeJob.status === "succeeded";
   const isFailed = activeJob.status === "failed";
-  const visualState = stalledReason
-    ? "stalled"
-    : isSucceeded
-      ? "succeeded"
-      : isFailed
-        ? "failed"
-        : "running";
+  const retryPatrol = isIncompletePatrol(activeJob);
+  const visualState =
+    stalledReason || retryPatrol
+      ? "stalled"
+      : isSucceeded
+        ? "succeeded"
+        : isFailed
+          ? "failed"
+          : "running";
   const percent = getProgressPercent(activeJob);
   const stageCopy = formatStageCopy(activeJob, stalledReason);
-  const streamLabel = activeJob.stream === "backfill" ? "历史补档" : "定时巡检";
+  const streamLabel = activeJob.stream === "backfill" ? "历史补档" : "文献巡检";
 
   if (collapsed) {
     return (
@@ -115,7 +129,7 @@ export function SyncBanner() {
         >
           <span className={styles.dot} data-state={visualState} />
           <span>{streamLabel}</span>
-          <span>{percent}%</span>
+          <span>{retryPatrol ? "待补跑" : `${percent}%`}</span>
           <ChevronDown size={14} />
         </button>
       </div>
@@ -154,7 +168,7 @@ export function SyncBanner() {
           </span>
 
           <div className={styles.actions}>
-            {isSucceeded && activeJob.failedVenues.length > 0 && (
+            {(isSucceeded || retryPatrol) && activeJob.failedVenues.length > 0 && (
               <button
                 type="button"
                 className={styles.warnBtn}
@@ -164,7 +178,7 @@ export function SyncBanner() {
                   setShowFailures(next);
                   pauseAutoDismiss(next);
                 }}
-                title="部分学术源暂时未响应，其余来源已正常完成"
+                title="查看采集失败的学术源"
               >
                 <AlertCircle size={13} />
                 {activeJob.failedVenues.length} 个源暂未连上
@@ -192,18 +206,18 @@ export function SyncBanner() {
               </button>
             )}
 
-            {isFailed && (
+            {(retryPatrol || (isFailed && activeJob.stream === "backfill")) && (
               <button
                 type="button"
                 className={styles.pillBtn}
                 onClick={() =>
                   void (activeJob.stream === "backfill"
                     ? startBackfill()
-                    : startLatestSync())
+                    : triggerPatrol({ retryId: activeJob.jobId }))
                 }
               >
                 <RefreshCw size={12} />
-                重试
+                {retryPatrol ? "补跑未完成项" : "重试"}
               </button>
             )}
 

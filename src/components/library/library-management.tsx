@@ -390,6 +390,7 @@ export function PaperGroups({
 
 export function BatchBar({
   count,
+  warnings,
   groups,
   disabled,
   onChange,
@@ -397,6 +398,7 @@ export function BatchBar({
   onClear,
 }: {
   count: number;
+  warnings: number;
   groups: PaperCollection[];
   disabled: boolean;
   onChange: (changes: BatchChange) => void;
@@ -407,6 +409,9 @@ export function BatchBar({
     <div className={styles.batchBar} role="group" aria-label="批量管理">
       <span className={styles.batchCount} role="status">
         已选 <strong>{count}</strong> 篇
+        {warnings > 0 && (
+          <span style={{ color: "var(--orange)" }}> · {warnings} 篇有更新</span>
+        )}
       </span>
       <ActionSelect
         label="改星级"
@@ -477,6 +482,13 @@ export function PaperActions({
   groups,
   assignedIds,
   onOpenRelated,
+  onReview,
+  onAsk,
+  onDownload,
+  onUpload,
+  directions,
+  assignedDirections,
+  onDirection,
   onAddReadingList,
   onCopy,
   onToggleGroup,
@@ -486,6 +498,13 @@ export function PaperActions({
   groups?: PaperCollection[];
   assignedIds?: ReadonlySet<string>;
   onOpenRelated?: () => void;
+  onReview?: () => void;
+  onAsk?: () => void;
+  onDownload?: () => void;
+  onUpload?: () => void;
+  directions?: { id: string; name: string }[];
+  assignedDirections?: string[];
+  onDirection?: (id: string) => void;
   onAddReadingList?: () => void;
   onCopy: () => void;
   onToggleGroup?: (change: BatchChange["collection"]) => void;
@@ -500,7 +519,12 @@ export function PaperActions({
         disabled={disabled}
         onChange={(event) => {
           const val = event.target.value;
-          if (val === "related") onOpenRelated?.();
+          if (val === "review") onReview?.();
+          else if (val === "ask") onAsk?.();
+          else if (val === "download") onDownload?.();
+          else if (val === "upload") onUpload?.();
+          else if (val.startsWith("direction:")) onDirection?.(val.slice(10));
+          else if (val === "related") onOpenRelated?.();
           else if (val === "reading_list") onAddReadingList?.();
           else if (val === "copy") onCopy();
           else if (val === "remove") onRemove();
@@ -516,9 +540,22 @@ export function PaperActions({
         <option disabled value="">
           论文操作
         </option>
+        {onReview && <option value="review">版本与修订</option>}
+        {onAsk && <option value="ask">问这篇</option>}
+        {onDownload && <option value="download">获取 PDF</option>}
+        {onUpload && <option value="upload">上传 PDF</option>}
         {onOpenRelated && <option value="related">引文脉络</option>}
         {onAddReadingList && <option value="reading_list">加入精读清单</option>}
         <option value="copy">复制 BibTeX</option>
+        {directions && directions.length > 0 && (
+          <optgroup label="归类方向">
+            {directions.map(({ id, name }) => (
+              <option key={id} value={"direction:" + id}>
+                {assignedDirections?.includes(id) ? "移出" : "加入"}「{name}」
+              </option>
+            ))}
+          </optgroup>
+        )}
         {groups && groups.length > 0 && onToggleGroup && (
           <optgroup label="分组管理">
             {groups.map(({ id, name }) => (

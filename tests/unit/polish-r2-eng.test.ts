@@ -18,6 +18,7 @@ import {
   PUT as writeNotes,
   PATCH as patchNotes,
 } from "@/app/api/papers/[id]/notes/route";
+import { POST as replacePaperPdf } from "@/app/api/papers/[id]/download/route";
 import { POST as importPaper } from "@/app/api/papers/import/route";
 import { GET as readPdf } from "@/app/api/papers/[id]/pdf/route";
 import { GET as readGraph } from "@/app/api/scholars/graph/route";
@@ -90,6 +91,17 @@ function upload(title: string, bytes: Buffer) {
   );
 }
 
+// Replacements are explicit per-paper operations. Import no longer uses the
+// title of an unrelated file as permission to delete the existing one.
+function replaceAttachment(id: string, bytes: Buffer) {
+  const body = new FormData();
+  body.set("file", new File([new Uint8Array(bytes)], "paper.pdf"));
+  return replacePaperPdf(
+    new Request("http://localhost/api/papers/" + id + "/download", { method: "POST", body }),
+    context(id),
+  );
+}
+
 function oversizedStream(prefix?: Uint8Array) {
   const chunk = new Uint8Array(1024 * 1024);
   let index = 0;
@@ -120,17 +132,18 @@ it("fences two SQLite connections, preserves historical rows, and limits raw req
       .run();
   }
   const initial = await readNotes(new Request("http://localhost"), context(id));
+  const libraryScope = initial.headers.get("X-Note-Library");
   expect(await initial.json()).toMatchObject({
     note: { id: "older-b", revision: 1 },
   });
   vi.mocked(db.repository).mockReturnValueOnce(repo).mockReturnValueOnce(other);
   const responses = await Promise.all([
     writeNotes(
-      jsonRequest("PUT", { markdown: "Tab A", expectedRevision: 1 }),
+      jsonRequest("PUT", { libraryScope, markdown: "Tab A", expectedRevision: 1 }),
       context(id),
     ),
     patchNotes(
-      jsonRequest("PATCH", { markdown: "Tab B", expectedRevision: 1 }),
+      jsonRequest("PATCH", { libraryScope, markdown: "Tab B", expectedRevision: 1 }),
       context(id),
     ),
   ]);
@@ -155,10 +168,7 @@ it("fences two SQLite connections, preserves historical rows, and limits raw req
     jsonRequest("PUT", { markdown: "legacy client" }),
     context(id),
   );
-  expect(await legacy.json()).toMatchObject({
-    revision: 3,
-    markdown: "legacy client",
-  });
+  expect(legacy.status).toBe(428);
   other.db
     .update(notes)
     .set({ markdown: "legacy direct writer" })
@@ -169,7 +179,7 @@ it("fences two SQLite connections, preserves historical rows, and limits raw req
     context(id),
   );
   expect(await afterLegacy.json()).toMatchObject({
-    note: { revision: 4, markdown: "legacy direct writer" },
+    note: { revision: 3, markdown: "legacy direct writer" },
   });
 });
 
@@ -202,9 +212,11 @@ it("reopens a legacy database and assigns revision one to existing notes in plac
 
 it("serializes first-note creation for revision zero across connections", async () => {
   const { id } = paper();
+  const initial = await readNotes(new Request("http://localhost"), context(id));
+  const libraryScope = initial.headers.get("X-Note-Library");
   vi.mocked(db.repository).mockReturnValueOnce(other);
   const request = () =>
-    jsonRequest("PUT", { markdown: "first", expectedRevision: 0 });
+    jsonRequest("PUT", { libraryScope, markdown: "first", expectedRevision: 0 });
   const [a, b] = await Promise.all([
     writeNotes(request(), context(id)),
     writeNotes(request(), context(id)),
@@ -285,7 +297,7 @@ it("atomically replaces an attachment with an image-only scan and serves descrip
 
   const oldOpen = await request();
   const slab = fixturePdf();
-  const replacement = await upload("Stable attachment", slab);
+  const replacement = await replaceAttachment(original.id, slab);
   expect(replacement.status).toBe(200);
   const { paper: scan } = await replacement.json();
   expect(scan.id).toBe(original.id);
@@ -317,8 +329,8 @@ it("does not publish or leak the losing file during concurrent PDF replacements"
   const original = await upload("Concurrent PDF", fixturePdf("Base"));
   const { paper: saved } = await original.json();
   const results = await Promise.all([
-    upload("Concurrent PDF", fixturePdf("Replacement A")),
-    upload("Concurrent PDF", fixturePdf("Replacement B")),
+    replaceAttachment(saved.id, fixturePdf("Replacement A")),
+    replaceAttachment(saved.id, fixturePdf("Replacement B")),
   ]);
   expect(results.map(({ status }) => status).sort()).toEqual([200, 400]);
   const updated = repo.getPaper(saved.id)!;

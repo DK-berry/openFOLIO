@@ -5,6 +5,7 @@ import {
   papers,
   radarEntries,
   radarItems,
+  scholars,
   venues,
 } from "@/server/db/schema";
 
@@ -83,7 +84,7 @@ test.beforeAll(() => {
         .onConflictDoNothing()
         .run();
 
-      // Seed co-authored pairs matching the seeded scholar roster to form a dense connected graph
+      // A new public library has no preloaded scholars.
       const coauthorPairs: Array<[string, string, number]> = [
         ["Dana Márquez", "Robin Gray", 4],
         ["Dana Márquez", "Sam Rowan", 4],
@@ -92,6 +93,17 @@ test.beforeAll(() => {
         ["Sam Rowan", "Robin Fields", 5],
         ["Qi Liu", "Enhong Chen", 12],
       ];
+
+      const authors = [...new Set(coauthorPairs.flatMap(([a, b]) => [a, b]))];
+      tx.insert(scholars)
+        .values(authors.map((displayName, index) => ({
+          id: `p4-author-${index}`,
+          displayName,
+          source: "manual" as const,
+          openAlexId: `manual:p4-${index}`,
+        })))
+        .onConflictDoNothing()
+        .run();
 
       // Seed 360 backfill papers (exceeding 340 representative overview cap)
       const venueCycle = [
@@ -109,7 +121,7 @@ test.beforeAll(() => {
 
       const backfillSeed = Array.from({ length: 360 }, (_, idx) => {
         const v = venueCycle[idx % venueCycle.length]!;
-        const year = 2015 + (idx % 12);
+        const year = 2000 + (idx % 12);
         const authors =
           idx < coauthorAuthors.length
             ? coauthorAuthors[idx]!
@@ -231,7 +243,7 @@ test("verifies all 4 P4-R2 closure fixes in production build with 0 errors and 0
     pageErrors.push(err.message);
   });
 
-  // 1. P0 #5: /backfill 十年演进图 with real /api/backfill/timeline?mode=overview
+  // 1. P0 #5: /backfill 演进图谱 with real /api/backfill/timeline?mode=overview
   const overviewPromise = page.waitForResponse(
     (res) =>
       res.url().includes("/api/backfill/timeline") &&
@@ -239,7 +251,7 @@ test("verifies all 4 P4-R2 closure fixes in production build with 0 errors and 0
       res.status() === 200,
   );
   await page.goto("/backfill");
-  await page.getByRole("button", { name: "十年演进图" }).click();
+  await page.getByRole("button", { name: "演进图谱" }).click();
   await overviewPromise;
 
   await expect(page.getByText("无法载入数据")).toHaveCount(0);
@@ -248,14 +260,14 @@ test("verifies all 4 P4-R2 closure fixes in production build with 0 errors and 0
   const nodeCount = await page.locator("[data-timeline-node]").count();
   expect(nodeCount).toBe(340);
 
-  const milestone = page.locator('[data-timeline-milestone="2015"]');
+  const milestone = page.locator('[data-timeline-milestone="2000"]');
   await expect(milestone).toBeVisible();
-  await expect(milestone).toContainText("2015 补档起点");
+  await expect(milestone).toContainText("2000 补档起点");
 
-  // Verify 0 overlap between 2015 timeline milestone pill and all scatter dots
+  // Verify 0 overlap between 2000 timeline milestone pill and all scatter dots
   const timelineGeometry = await page.evaluate(() => {
     const pillRect = document
-      .querySelector('[data-timeline-milestone="2015"] rect[rx="10"]')
+      .querySelector('[data-timeline-milestone="2000"] rect[rx="10"]')
       ?.getBoundingClientRect();
     const dotRects = [
       ...document.querySelectorAll("[data-timeline-node] circle"),
@@ -338,7 +350,8 @@ test("verifies all 4 P4-R2 closure fixes in production build with 0 errors and 0
   expect(await page.locator("kbd").count()).toBe(0);
 
   // 3. P2 #5: /scholars 合作图谱 0 overlap between ALL edge weight badges & scholar names
-  await page.goto("/scholars?view=graph");
+  await page.goto("/scholars");
+  await page.getByRole("button", { name: "合作图谱", exact: true }).click();
   await expect(page.locator('[data-scholar-graph-svg="true"]')).toBeVisible();
   const graphMetrics = await page.evaluate(() => {
     const badges = [
@@ -394,6 +407,7 @@ test("verifies all 4 P4-R2 closure fixes in production build with 0 errors and 0
 
   // 4. P2 #8: /scholars 刊会发文排行 & /triage 卡片头无重复刊会缩写前缀
   await page.goto("/scholars");
+  await page.getByRole("button", { name: "刊会统计", exact: true }).click();
   const venueTable = page.getByRole("table", { name: "刊会发文排行" });
   await expect(venueTable).toBeVisible();
   await expect(venueTable).toContainText("LANGX");

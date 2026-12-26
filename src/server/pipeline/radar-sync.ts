@@ -1,3 +1,7 @@
+import { incompatible, matchesWork } from "@/shared/identifiers";
+import { combineEvidence, openAlexEvidence } from "@/shared/publication-status";
+import { recordRadarEvidence } from "../papers/radar-evidence";
+import { exactTitle, strong } from "../papers/identity";
 import { sources as adapters } from "../connectors/source-capabilities";
 import { contextProfile } from "@/server/ai/research-context";
 import { archiveYear } from "@/shared/backfill-range";
@@ -33,7 +37,12 @@ import {
 } from "@/shared";
 import { repository, type Repository } from "../db";
 import { radarItems, radarEntries, scholars, venues } from "../db/schema";
-import { computeUniqueKey, normalizeDoi, normalizeTitle } from "../connectors/dedupe";
+import {
+  computeUniqueKey,
+  distinctKey,
+  normalizeDoi,
+  normalizeTitle,
+} from "../connectors/dedupe";
 import { hasVerifiedVenueScope } from "../connectors/venue-scope";
 import {
   abortable,
@@ -43,6 +52,7 @@ import {
 } from "../connectors/types";
 import { getConnector, radarHooks, type ScholarWork } from "../connectors/registry";
 import { coarseFilter, scoreCandidates } from "../ai/scorer";
+import type { PatrolCheckpoints } from "./patrol-checkpoints";
 
 const candidate = normalizedPaperCandidate.extend({
   rawSource: normalizedPaperCandidate.shape.rawSource.default("manual"),
@@ -135,6 +145,7 @@ export type Execution = {
   stats: ReturnType<typeof initialStats>;
   report: (phase?: JobProgress["phase"], immediate?: boolean) => void;
   commit: (work: (tx: Transaction) => void, next: Checkpoint) => void;
+  patrol?: PatrolCheckpoints;
   networkAborted?: boolean;
   networkAbortReason?: string | null;
 };
@@ -376,6 +387,7 @@ export async function openAlexByIssn(
       abstract: reconstructAbstract(work.abstract_inverted_index),
       externalUrl: doi ? "https://doi.org/" + doi : work.id,
       rawSource: "openalex",
+      evidence: doi ? openAlexEvidence(work, doi, new Date().toISOString()) : undefined,
     });
     return row.success ? [row.data] : [];
   });
@@ -417,13 +429,28 @@ async function collect(
     return venue;
   });
   if (plan.followed) sources.unshift(undefined);
-  // Each member consumes its own rows and retains its own progress/checkpoint.
+  // Preserve original plan indices for query rotation, merge order and ties.
+  // Rebuild provider batches with only the outstanding members.
+  const results: Candidate[][] = [];
+  const outstanding = sources.flatMap((venue, index) => {
+    const saved = ctx.patrol?.source(index);
+    if (!saved) return [{ venue, index }];
+    results[index] = saved.rows;
+    p.scanned += saved.scanned;
+    ctx.stats.overLimit += saved.overLimit;
+    p.completedVenues++;
+    return [];
+  });
+  if (ctx.patrol) {
+    p.reusedVenues = p.completedVenues;
+    p.remainingVenues = outstanding.length;
+  }
   const groups = new Map<string, Venue[]>();
   const batches = new Map<string, Venue[]>();
   // Keep journals together for ISSN-scoped recovery. Dispatch the first
   // member of each batch before the others so workers do useful I/O in parallel.
   const priority = (v?: Venue) => (v?.kind === "journal" ? 0 : 1);
-  for (const v of [...sources].sort((a, b) => priority(a) - priority(b))) {
+  for (const v of outstanding.map(({ venue }) => venue).sort((a, b) => priority(a) - priority(b))) {
     if (
       !v?.enabled ||
       v.abbr === "CSCW" ||
@@ -455,7 +482,6 @@ async function collect(
   let consecutiveNetworkErrors = 0;
   let networkAborted = false;
   const countedFailedBatches = new Set<Venue[]>();
-  const results: Candidate[][] = [];
   async function batch(group: Venue[], onScanned: (n: number) => void) {
     const apiKey = String(group[0]!.connectorConfig.apiKey ?? "");
     try {
@@ -509,8 +535,8 @@ async function collect(
       return [];
     });
   }
-  const order = sources
-    .map((v, index) => {
+  const order = outstanding
+    .map(({ venue: v, index }) => {
       const batch = v ? batches.get(v.id) : undefined;
       const rank = !batch ? -1 : batch[0] === v ? priority(v) : 3;
       return { index, rank };
@@ -518,7 +544,7 @@ async function collect(
     .sort((a, b) => a.rank - b.rank);
   let next = 0;
   async function worker() {
-    while (next < sources.length && !networkAborted && !ctx.signal.aborted) {
+    while (next < order.length && !networkAborted && !ctx.signal.aborted) {
       const { index } = order[next++]!;
       const venue = sources[index];
       const followed = index === 0 && plan.followed;
@@ -531,10 +557,13 @@ async function collect(
       p.currentVenue = active.values().next().value ?? null;
       ctx.report("fetch", index === 0);
       let scanned = 0;
+      let discarded = 0;
+      let incomplete = false;
       const onScanned = (n: number, overLimit = 0) => {
         if (signal.aborted || !active.has(index)) return;
         p.scanned += n - scanned;
         scanned = n;
+        discarded += overLimit;
         ctx.stats.overLimit += overLimit;
         ctx.report();
       };
@@ -615,7 +644,7 @@ async function collect(
           if (page.partial && !page.candidates.length) throw page.error;
           rows = page.candidates;
           onScanned(page.scanned);
-          if (page.partial) p.partial = true;
+          if (page.partial) incomplete = p.partial = true;
         } else if (venue.abbr === "CSCW" && connector === openAlexConnector) {
           try {
             const page = await fetchCrossrefVenueSweep(venue, {
@@ -629,7 +658,7 @@ async function collect(
             if (page.partial && !page.candidates.length) throw page.error;
             rows = page.candidates;
             onScanned(page.scanned);
-            if (page.partial) p.partial = true;
+            if (page.partial) incomplete = p.partial = true;
           } catch {
             rows = await openAlexByIssn(
               [PACMHCI_ISSN],
@@ -684,7 +713,7 @@ async function collect(
               )
                 throw page.error;
               if (page.partial && !/分页达到上限/.test(String(page.error)))
-                p.partial = true;
+                incomplete = p.partial = true;
               rows = page.candidates;
               onScanned(page.scanned);
             } else if (error instanceof OpenAlexQuotaError)
@@ -694,6 +723,7 @@ async function collect(
           if (!scanned) onScanned(rows.length);
         }
         consecutiveNetworkErrors = 0;
+        discarded += Math.max(0, rows.length - limit);
         ctx.stats.overLimit += Math.max(0, rows.length - limit);
         results[index] = z
           .array(normalizedPaperCandidate)
@@ -754,11 +784,22 @@ async function collect(
         active.delete(index);
         p.completedVenues++;
         p.currentVenue = active.values().next().value ?? null;
-        if (!ctx.signal.aborted) ctx.report("fetch", true);
+        if (!ctx.signal.aborted) {
+          // A provider may return usable rows alongside an incomplete page
+          // or a failed subgroup. Publish them, but leave the source pending.
+          if (ctx.patrol && results[index] && !incomplete &&
+              !p.failedVenues.some((failure) => failure.id === sourceId)) {
+            p.remainingVenues = (p.remainingVenues ?? p.totalVenues) - 1;
+            ctx.patrol.saveSource(index, { rows: results[index], scanned, overLimit: discarded });
+          } else {
+            ctx.report("fetch", true);
+          }
+        }
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(4, sources.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(4, order.length) }, worker));
+  if (p.remainingVenues) p.partial = true;
   return results.flat();
 }
 
@@ -773,6 +814,16 @@ type Ranked = { candidate: Candidate; score: Score };
 function isPublisherDoi(doi?: string) {
   const norm = normalizeDoi(doi);
   return Boolean(norm && !norm.startsWith("10.48550/arxiv."));
+}
+
+function samePublication(a: Pick<Candidate, "title" | "uniqueKey"> & {
+  doi?: string | null; arxivId?: string | null; externalUrl?: string | null;
+  venueId?: string | null; publishedAt?: string | null;
+}, b: Candidate) {
+  if (strong(a) || strong(b)) return matchesWork(a, b);
+  const sameEdition = !!a.venueId && a.venueId === b.venueId && !!a.publishedAt &&
+    a.publishedAt.slice(0, 4) === (b.publishedAt?.slice(0, 4) ?? String(b.year));
+  return exactTitle(a.title) === exactTitle(b.title) && (a.externalUrl === b.externalUrl || sameEdition);
 }
 
 function mergeCandidates(previous: Candidate, row: Candidate): Candidate {
@@ -820,6 +871,7 @@ function mergeCandidates(previous: Candidate, row: Candidate): Candidate {
   return {
     ...previous,
     ...row,
+    evidence: combineEvidence(previous.evidence, row.evidence),
     uniqueKey: preferRowKey ? row.uniqueKey : previous.uniqueKey,
     title: previous.title || row.title,
     authors,
@@ -842,7 +894,7 @@ function mergeCandidates(previous: Candidate, row: Candidate): Candidate {
   };
 }
 
-function deduplicateCandidates(rows: Candidate[]): Candidate[] {
+export function deduplicateCandidates(rows: Candidate[]): Candidate[] {
   const byKey = new Map<string, Candidate>();
   const byTitle = new Map<string, Candidate>();
   const list: Candidate[] = [];
@@ -856,7 +908,10 @@ function deduplicateCandidates(rows: Candidate[]): Candidate[] {
     if (norm) byTitle.set(norm, merged);
   };
 
-  for (const row of rows) {
+  for (const candidate of rows) {
+    const collision = byKey.get(candidate.uniqueKey);
+    const row = collision && !samePublication(collision, candidate)
+      ? { ...candidate, uniqueKey: distinctKey(candidate) } : candidate;
     const existingByKey = byKey.get(row.uniqueKey);
     if (existingByKey) {
       replaceInList(existingByKey, mergeCandidates(existingByKey, row));
@@ -870,13 +925,11 @@ function deduplicateCandidates(rows: Candidate[]): Candidate[] {
       row.rawSource === "manual" &&
       !existingByTitle.scholarIds?.length &&
       !row.scholarIds?.length;
-    const distinctPublisherDois =
+    if (
       existingByTitle &&
-      isPublisherDoi(existingByTitle.doi) &&
-      isPublisherDoi(row.doi) &&
-      normalizeDoi(existingByTitle.doi) !== normalizeDoi(row.doi);
-
-    if (existingByTitle && !bothManualWithoutScholar && !distinctPublisherDois) {
+      !bothManualWithoutScholar &&
+      samePublication(existingByTitle, row)
+    ) {
       replaceInList(existingByTitle, mergeCandidates(existingByTitle, row));
       continue;
     }
@@ -1001,7 +1054,8 @@ function publish(
         .where(and(eq(radarEntries.stream, "latest"), eq(radarEntries.day, asOf)))
         .get()!.n
     : Infinity;
-  for (const { candidate: c, score } of items) {
+  for (const { candidate, score } of items) {
+    let c = candidate;
     // Connector hooks can bypass candidate parsing. Recheck URLs before writing.
     httpUrl.parse(c.externalUrl);
     httpUrl.optional().parse(c.oaPdfUrl);
@@ -1018,22 +1072,25 @@ function publish(
       ? Math.min(95, score.aiScore + 8)
       : score.aiScore;
     if (minScore !== undefined && boostedScore < minScore) continue;
-    if (
-      curated &&
-      (slots <= 0 || (!scholarQualified && boostedScore < (balanced ? 45 : 80)))
-    )
-      continue;
+    if (curated && !scholarQualified && boostedScore < (balanced ? 45 : 80)) continue;
+    if (slots <= 0 && !ctx.patrol?.hasScore(c)) continue;
     const effectiveScore: Score = { ...score, aiScore: boostedScore };
     let existing = tx
       .select()
       .from(radarItems)
       .where(eq(radarItems.uniqueKey, c.uniqueKey))
       .get();
+    if (existing && !samePublication(existing, c)) {
+      c = { ...c, uniqueKey: distinctKey(c) };
+      existing = tx.select().from(radarItems).where(eq(radarItems.uniqueKey, c.uniqueKey)).get();
+    }
     const isTacl = !!taclId && (c.venueId === taclId || c.venueAbbr === "TACL");
     if (!existing && isTacl) {
       const byTitle = taclByTitle.get(normalizeTitle(c.title));
       if (
         byTitle &&
+        !incompatible(byTitle, c) &&
+        exactTitle(byTitle.title) === exactTitle(c.title) &&
         (!byTitle.doi || !c.doi || normalizeDoi(byTitle.doi) === normalizeDoi(c.doi))
       ) {
         existing = byTitle;
@@ -1042,14 +1099,11 @@ function publish(
     if (!existing && curated) {
       const norm = normalizeTitle(c.title);
       const byTitle = norm ? existingByTitle.get(norm) : undefined;
-      const distinctDois =
-        byTitle &&
-        isPublisherDoi(byTitle.doi ?? undefined) &&
-        isPublisherDoi(c.doi) &&
-        normalizeDoi(byTitle.doi) !== normalizeDoi(c.doi);
-      if (byTitle && !distinctDois) existing = byTitle;
+      if (byTitle && samePublication(byTitle, c)) existing = byTitle;
     }
+    if (existing) recordRadarEvidence(tx, existing.id, c);
     if (curated && existing?.triageStatus === "dismissed") continue;
+    if (ctx.patrol && existing && existing.triageStatus !== "new") continue;
     const prior =
       existing &&
       tx
@@ -1062,10 +1116,20 @@ function publish(
           ),
         )
         .get();
-    if (curated && prior) {
-      p.duplicates++;
+    if (curated && prior && existing) {
+      if (!existing.aiTldr && !existing.aiTransferNote &&
+          ctx.patrol?.canUpgrade(c, existing, prior)) {
+        tx.update(radarItems).set(effectiveScore).where(eq(radarItems.id, existing.id)).run();
+        tx.update(radarEntries)
+          .set({ score: effectiveScore.aiScore, directionIds: effectiveScore.matchedDirectionIds })
+          .where(eq(radarEntries.id, prior.id)).run();
+        p.updated++;
+      } else {
+        p.duplicates++;
+      }
       continue;
     }
+    if (slots <= 0) continue;
     const matchedVenue =
       (c.venueId ? venueById.get(c.venueId) : undefined) ??
       (c.venueSourceId
@@ -1112,9 +1176,11 @@ function publish(
     const itemId =
       existing?.id ??
       tx.insert(radarItems).values(values).returning({ id: radarItems.id }).get().id;
+    if (!existing) recordRadarEvidence(tx, itemId, c);
+    let inserted: typeof radarItems.$inferSelect | undefined;
     if (!existing && curated) {
       const norm = normalizeTitle(title);
-      const inserted = tx
+      inserted = tx
         .select()
         .from(radarItems)
         .where(eq(radarItems.id, itemId))
@@ -1163,6 +1229,13 @@ function publish(
         tx.update(radarItems)
           .set({
             ...updateValues,
+            authors: authors.length ? authors : existing.authors,
+            abstract: abstract?.trim() || existing.abstract,
+            publishedAt: values.publishedAt || existing.publishedAt,
+            doi: doi || existing.doi,
+            arxivId: arxivId || existing.arxivId,
+            oaPdfUrl: oaPdfUrl || existing.oaPdfUrl,
+            citationCount: citationCount ?? existing.citationCount,
             authorProfiles: authorProfiles?.length
               ? authorProfiles
               : existing.authorProfiles,
@@ -1220,7 +1293,12 @@ function publish(
       tx.update(radarEntries).set(entry).where(eq(radarEntries.id, prior.id)).run();
       p.updated++;
     } else {
-      tx.insert(radarEntries).values(entry).run();
+      if (inserted && ctx.patrol?.needsScore(c)) {
+        const stored = tx.insert(radarEntries).values(entry).returning().get();
+        ctx.patrol.rememberFallback(c, inserted, stored);
+      } else {
+        tx.insert(radarEntries).values(entry).run();
+      }
       p.inserted++;
       slots--;
     }
@@ -1283,6 +1361,7 @@ export async function processBatch(
   p.duplicates += allowedRows.length - deduped.length;
   const before = p.scored;
   ctx.report("score");
+  ctx.patrol?.checkInputs();
   const result = await scoreCandidates(
     deduped,
     directions,
@@ -1290,6 +1369,7 @@ export async function processBatch(
     options.useLlm,
     {
       signal: options.deadline,
+      scores: ctx.patrol?.scores,
       onScored: (n) => {
         p.scored = before + n;
         ctx.report();

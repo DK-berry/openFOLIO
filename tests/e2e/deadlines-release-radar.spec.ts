@@ -131,8 +131,9 @@ test.describe("Item 36: Deadlines & Release Radar Apple HIG UI + /triage arrival
             },
           };
         }
-        if (item.id === "icml-2027" || item.id === "clim-2027") {
-          return { ...item, isTracked: true };
+        if (item.id === "icml-2027") {
+          // Priority is a user preference, never seeded by the public catalog.
+          return { ...item, isTracked: true, domainCore: true };
         }
         return item;
       });
@@ -294,9 +295,9 @@ test.describe("Item 36: Deadlines & Release Radar Apple HIG UI + /triage arrival
       .locator('[data-deadlines-stage-tabs="true"] [data-stage-filter="all"]')
       .click();
     await page.locator('[data-deadlines-rank-select="true"]').selectOption("priority");
-    await expect(page.locator('[data-deadline-card="clim-2027"]')).toBeVisible();
+    await expect(page.locator('[data-deadline-card="icml-2027"]')).toBeVisible();
     await expect(
-      page.locator('[data-rank-badge="clim-2027"]'),
+      page.locator('[data-rank-badge="icml-2027"]'),
     ).toHaveText("优先来源");
 
     // Search with zero matches shows clean empty state with reset

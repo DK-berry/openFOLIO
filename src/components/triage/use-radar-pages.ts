@@ -3,6 +3,8 @@ import useSWRInfinite from "swr/infinite";
 import { TaggedRadarListSchema } from "@/server/deadlines/schemas";
 import { RADAR_PAGE_SIZE, radarPageMeta } from "@/shared/radar-feed-contract";
 import type { z } from "zod";
+import { useDesk } from "../desk/provider";
+import { privateLookup } from "../library/library-session";
 import { formatHttpErrorMessage } from "../api";
 
 export type TaggedRadarFeedItem = z.infer<typeof TaggedRadarListSchema>[number];
@@ -32,8 +34,9 @@ export function parseRadarFeedMetaHeader(
   }
 }
 
-async function fetchPage(url: string): Promise<Page> {
-  const response = await fetch(url);
+async function fetchPage(url: string, session: string): Promise<Page> {
+  const { path, headers } = await privateLookup(session, url);
+  const response = await fetch(path, { headers, cache: "no-store" });
   let json: unknown;
   let hasJson = false;
   try {
@@ -51,7 +54,9 @@ async function fetchPage(url: string): Promise<Page> {
     );
   }
   if (!hasJson) {
-    throw new Error(`服务端返回了无效响应（HTTP ${response.status}），请稍后重试`);
+    throw new Error(
+      `服务端返回了无效响应（HTTP ${response.status}），请稍后重试`,
+    );
   }
   const items = TaggedRadarListSchema.parse(json);
   return {
@@ -64,6 +69,7 @@ async function fetchPage(url: string): Promise<Page> {
 }
 
 export function useRadarPages(url: string | null, refreshFirstPage = false) {
+  const { session } = useDesk();
   const key = useCallback(
     (index: number, previous: Page | null) => {
       if (!url || index === 0) return url;
@@ -73,7 +79,7 @@ export function useRadarPages(url: string | null, refreshFirstPage = false) {
     [url],
   );
 
-  return useSWRInfinite(key, fetchPage, {
+  return useSWRInfinite(key, (path: string) => fetchPage(path, session), {
     revalidateFirstPage: refreshFirstPage,
     revalidateOnFocus: false,
     shouldRetryOnError: false,

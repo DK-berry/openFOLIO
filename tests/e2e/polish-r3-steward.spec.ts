@@ -29,12 +29,14 @@ test("streams before completion, stops upstream, and keeps the real model after 
   const release = Promise.withResolvers<void>();
   const cancelled = Promise.withResolvers<void>();
   const requests: string[] = [];
+  const models: string[] = [];
   const upstream = createServer(async (incoming, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of incoming) chunks.push(chunk);
     const payload = JSON.parse(Buffer.concat(chunks).toString());
     const prompt = payload.messages.at(-1).content as string;
     requests.push(prompt);
+    models.push(payload.model);
     const stopping = prompt === "测试停止";
     response.writeHead(200, { "content-type": "text/event-stream" });
     const delta = (content: string) =>
@@ -68,6 +70,9 @@ test("streams before completion, stops upstream, and keeps the real model after 
         },
         activeChatProvider: "openai",
         activeChatModel: "gpt-4o",
+        // Without an explicit routing config the deep endpoint comes from the reader.
+        activeReaderProvider: "openai",
+        activeReaderModel: "gpt-4o",
       },
     });
     expect(configured.ok()).toBe(true);
@@ -80,6 +85,29 @@ test("streams before completion, stops upstream, and keeps the real model after 
     const footer = page.locator("[data-assistant-model-label]");
     await expect(pill).toHaveText("GPT-4o");
 
+    // Sampling only after the history request misses a one-commit duplicate.
+    const handoff = await page
+      .locator('[data-steward-panel] [role="log"]')
+      .evaluateHandle((log) => {
+        const peak = { questions: 0, answers: 0 };
+        const observer = new MutationObserver(() => {
+          const text = log.textContent ?? "";
+          peak.questions = Math.max(
+            peak.questions,
+            text.split("测试流式").length - 1,
+          );
+          peak.answers = Math.max(
+            peak.answers,
+            text.split("流式首段").length - 1,
+          );
+        });
+        observer.observe(log, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+        return { peak, observer };
+      });
     await prompt.fill("测试流式");
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page.locator("[data-steward-streaming]")).toHaveText(
@@ -92,6 +120,12 @@ test("streams before completion, stops upstream, and keeps the real model after 
       page.getByText("流式首段和最终内容", { exact: true }),
     ).toBeVisible();
     await expect(footer).toHaveText("gpt-4o-2024-08-06 · 在线");
+    expect(
+      await handoff.evaluate(({ peak, observer }) => {
+        observer.disconnect();
+        return peak;
+      }),
+    ).toEqual({ questions: 1, answers: 1 });
 
     await prompt.fill("测试停止");
     await prompt.press("Enter");
@@ -136,6 +170,7 @@ test("streams before completion, stops upstream, and keeps the real model after 
     await expect(footer).toHaveCount(2);
     expect(new URL(page.url()).pathname).toBe("/triage");
     expect(requests).toEqual(["测试流式", "测试停止"]);
+    expect(models).toEqual(["gpt-4o", "gpt-4o"]);
     expect(errors).toEqual([]);
   } finally {
     release.resolve();

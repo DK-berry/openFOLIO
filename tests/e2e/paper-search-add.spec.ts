@@ -149,7 +149,7 @@ for (const { width, height, theme } of [
       expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(1);
       expect(Math.abs(box.y + box.height / 2 - height / 2)).toBeLessThan(1);
       await dialog
-        .getByLabel("论文题目、DOI 或 arXiv ID")
+        .getByLabel("论文题目、DOI、PMID 或 arXiv ID")
         .fill("Index layouts");
       await dialog.getByLabel("期刊 / 会议（可选）").fill("ESWA");
       const year = dialog.getByLabel("年份（可选）");

@@ -24,7 +24,17 @@ async function inspect() {
     const document = await task.promise;
     const { numPages: pageCount } = document;
     if (pageCount < 1 || pageCount > 1000) throw new Error("PDF page limit");
-    if (workerData.mode === "validate") {
+    if (workerData.mode === "page") {
+      const page = await document.getPage(workerData.page);
+      const { items } = await page.getTextContent();
+      let text = "";
+      for (const item of items) {
+        if (!("str" in item)) continue;
+        text += item.str + (item.hasEOL ? "\n" : "");
+        if (text.length > 256000) throw new Error("PDF page text limit");
+      }
+      parentPort.postMessage(text);
+    } else if (workerData.mode === "validate") {
       for (let number = 1; number <= pageCount; number++) {
         const page = await document.getPage(number);
         await page.getOperatorList();

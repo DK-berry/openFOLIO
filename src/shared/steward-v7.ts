@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { directionReview } from "./steward-directions";
 import {
   chatTurn,
   chatHistory,
@@ -46,11 +47,13 @@ export const toolActivityItem = toolTraceItemSchema.extend({
   displayItems: z.array(toolDisplayItemSchema).max(20).optional(),
 });
 export const chatTurnV7 = chatTurn.extend({
+  directionReviews: z.array(directionReview).optional(),
   steps: z.array(planStepSchema).max(10).optional(),
   artifactIds: z.array(z.string()).optional(),
   toolActivities: z.array(toolActivityItem).optional(),
 });
 export const chatHistoryV7 = chatHistory.extend({
+  recoveredDirections: z.array(z.object({ messageId: z.uuid(), review: directionReview })).optional(),
   turns: z.array(z.object({ runId: z.uuid(), turnId: z.string(), turn: chatTurnV7 })),
 });
 export const chatEventV7 = z.discriminatedUnion("type", [

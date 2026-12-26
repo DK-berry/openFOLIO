@@ -13,6 +13,52 @@ async function openAssistant(page: Page) {
   return prompt;
 }
 
+test("a changed library cancels a pending turn and removes the old conversation until reload", async ({
+  page,
+  request,
+}) => {
+  const marker = "合成会话样本";
+  await request.delete(historyApi);
+  try {
+    expect((await request.post(historyApi, { data: { message: marker } })).ok()).toBe(true);
+    await page.goto("/library");
+    const prompt = await openAssistant(page);
+    const panel = page.locator("[data-steward-panel]");
+    await expect(panel).toContainText(marker);
+    const probed = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let posted = false;
+    await page.route("**/api/collections", async (route) => {
+      if (route.request().method() !== "HEAD") return route.continue();
+      const response = await route.fetch();
+      probed.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    });
+    await page.route("**/api/steward/chat**", (route) => {
+      if (route.request().method() !== "GET") posted = true;
+      return route.fulfill({ status: 403, body: "" });
+    });
+    try {
+      await prompt.fill("待发送的合成消息");
+      await prompt.press("Enter");
+      await probed.promise;
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await expect(panel.getByRole("alert")).toContainText("文库已切换，请刷新");
+    } finally {
+      release.resolve();
+    }
+    await expect(prompt).toHaveCount(0);
+    await expect(panel).not.toContainText(marker);
+    await panel.getByRole("button", { name: "关闭助手" }).click();
+    await page.getByRole("button", { name: /^(?:openFOLIO )?助手$/ }).click();
+    await expect(panel.getByRole("alert")).toContainText("文库已切换，请刷新");
+    expect(posted).toBe(false);
+  } finally {
+    await request.delete(historyApi);
+  }
+});
+
 test("openFOLIO 助手 recommends real papers, applies changes, and remembers the conversation", async ({
   page,
   request,
@@ -97,6 +143,8 @@ test("openFOLIO 助手 recommends real papers, applies changes, and remembers th
     await chat
       .getByRole("button", { name: "看看今天最值得读的新论文" })
       .click();
+    const idle = page.getByRole("button", { name: "发送消息" });
+    await expect(idle).toBeVisible();
     await expect(
       chat.getByText(
         `${recommended.title}（Assistant-E2E Conference · 2025 · 96 分）`,
@@ -113,14 +161,10 @@ test("openFOLIO 助手 recommends real papers, applies changes, and remembers th
       /list_radar_items|模型工具调用|本地指令/,
     );
 
-    const details = chat.getByText("查看执行明细", { exact: true });
-    await expect(
-      chat.getByRole("link", { name: recommended.title }),
-    ).toHaveCount(0);
+    const details = chat.getByRole("button", { name: /检索雷达/ });
+    await expect(details).toHaveAttribute("aria-expanded", "false");
     await details.click();
-    await expect(
-      chat.getByRole("link", { name: recommended.title }),
-    ).toBeVisible();
+    await expect(chat.locator("[data-tool-pill-details]")).toContainText(recommended.title);
 
     await page.evaluate(() => {
       window.addEventListener(
@@ -134,7 +178,14 @@ test("openFOLIO 助手 recommends real papers, applies changes, and remembers th
     const triagePrompt = "把低于 65 分的论文全部略过";
     await prompt.fill(triagePrompt);
     await prompt.press("Enter");
-    const triageReceipt = chat.getByText("已略过 1 篇论文", { exact: true });
+    const approve = page.getByRole("button", { name: "允许执行" });
+    await expect(approve).toBeVisible();
+    expect(await (await request.get(`/api/radar/${skipped.id}`)).json()).toMatchObject({
+      triageStatus: "new",
+    });
+    await approve.click();
+    await expect(idle).toBeVisible();
+    const triageReceipt = chat.locator("p").filter({ hasText: "已略过 1 篇论文" });
     await expect(triageReceipt).toBeVisible();
     await expect(page.locator("body")).toHaveAttribute(
       "data-assistant-mutation",
@@ -149,11 +200,13 @@ test("openFOLIO 助手 recommends real papers, applies changes, and remembers th
 
     await prompt.fill("只保留顶会来源");
     await page.getByRole("button", { name: "发送消息" }).click();
-    await expect(
-      chat.getByText("已只保留顶会来源（1 个会议启用，1 个来源暂停）", {
-        exact: true,
-      }),
-    ).toBeVisible();
+    await approve.click();
+    await expect(idle).toBeVisible();
+    const venues: { enabled: boolean }[] = await (await request.get("/api/venues")).json();
+    const enabled = venues.filter((v) => v.enabled).length;
+    await expect(chat).toContainText(
+      `已只保留顶会来源（${enabled} 个会议启用，${venues.length - enabled} 个来源暂停）`,
+    );
     await page.getByRole("button", { name: "管理设置" }).click();
     await page
       .getByRole("navigation", { name: "工作台" })
@@ -176,7 +229,7 @@ test("openFOLIO 助手 recommends real papers, applies changes, and remembers th
     await clear.click();
     const dialog = page.getByRole("dialog", { name: "清空聊天记录" });
     await expect(
-      dialog.getByText("清空聊天记录？已做的修改不会撤销。"),
+      dialog.getByText("清空后将无法从对话撤销文献方向修改。"),
     ).toBeVisible();
     await dialog.getByRole("button", { name: "取消" }).click();
     await expect(triageReceipt).toBeVisible();

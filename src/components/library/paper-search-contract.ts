@@ -1,3 +1,5 @@
+import { normalizeDoi } from "@/shared/identifiers";
+import { evidenceList } from "@/shared/publication-status";
 import { z } from "zod";
 import {
   count,
@@ -10,6 +12,7 @@ import {
 } from "@/shared";
 
 const publication = {
+  evidence: evidenceList.optional(),
   title: label.refine((value) => /[\p{L}\p{N}]/u.test(value)),
   authors: z.array(label).max(300).default([]),
   abstract: z.string().trim().max(80_000).optional(),
@@ -17,9 +20,7 @@ const publication = {
     .string()
     .trim()
     .max(512)
-    .regex(
-      /^(?:(?:doi:\s*|https?:\/\/(?:www\.|dx\.)?doi\.org\/))?10\.\d{4,9}\/\S+$/i,
-    )
+    .refine(value => Boolean(normalizeDoi(value)), "DOI 无效")
     .optional(),
   arxivId: z
     .string()

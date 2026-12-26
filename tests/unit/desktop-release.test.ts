@@ -2,6 +2,29 @@ import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { POST } from "@/app/api/desktop/route";
 
+it("offers a newer release but never offers the installed or previous minor version", async () => {
+  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  vi.stubGlobal("openfolio", { keys: {} });
+  vi.stubEnv("OPENFOLIO_UPDATE_REPO", "DK-berry/openFOLIO");
+  const network = vi.fn();
+  vi.stubGlobal("fetch", network);
+  try {
+    for (const tag of ["v0.9.0", `v${version}`, "v999.0.0"]) {
+      network.mockResolvedValueOnce(Response.json({ tag_name: tag }));
+      const result = await POST(new Request("http://localhost/api/desktop", {
+        method: "POST",
+        body: JSON.stringify({ action: "check_update" }),
+      }));
+      expect(await result.json()).toMatchObject({
+        current: version, latest: tag.slice(1), available: tag === "v999.0.0",
+      });
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
 it("keeps the desktop opt-in and disables update traffic when the channel is empty", async () => {
   vi.stubGlobal("openfolio", { keys: {} });
   vi.stubEnv("OPENFOLIO_UPDATE_REPO", "");

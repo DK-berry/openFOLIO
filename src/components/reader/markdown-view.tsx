@@ -37,7 +37,7 @@ function isTableSeparator(line: string): boolean {
 
 function renderInline(
   text: string,
-  onJump: (page: number, quote?: string) => void,
+  link: (page: number) => (() => void) | undefined,
   keyPrefix: string,
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -50,16 +50,21 @@ function renderInline(
       nodes.push(text.slice(lastIndex, match.index));
     }
     if (match[1] && match[2]) {
-      const pageNum = Number.parseInt(match[2], 10);
+      const pageNum = Number(match[2]);
+      const open =
+        Number.isSafeInteger(pageNum) && /^[1-9]/.test(match[2])
+          ? link(pageNum)
+          : undefined;
       nodes.push(
         <button
           key={`${keyPrefix}-p-${match.index}`}
           type="button"
           className={styles.citePill}
-          onClick={() => onJump(pageNum, text.slice(0, 140))}
-          title={`跳转到第 ${pageNum} 页`}
+          disabled={!open}
+          onClick={open}
+          title={open ? `跳转到第 ${pageNum} 页` : "没有可核对的原文位置"}
         >
-          [p.{pageNum} ↗]
+          {open ? `[p.${pageNum} ↗]` : `[p.${match[2]}]`}
         </button>,
       );
     } else if (match[3] && match[4]) {
@@ -89,13 +94,17 @@ function renderInline(
 
 export function MarkdownView({
   markdown,
-  onJumpToPage,
+  onJumpToPage: jump,
+  allowedPages,
   streaming = false,
 }: {
   markdown: string;
-  onJumpToPage: (page: number, quote?: string) => void;
+  onJumpToPage: (page: number) => void;
+  allowedPages?: number[];
   streaming?: boolean;
 }) {
+  const onJumpToPage = (page: number) =>
+    allowedPages && !allowedPages.includes(page) ? undefined : () => jump(page);
   const normalized = streaming
     ? markdown.replace(/\[(?:p\.?|P)\d*$/, "")
     : markdown;

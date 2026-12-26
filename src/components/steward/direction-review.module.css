@@ -1,0 +1,137 @@
+.picker,
+.receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.picker {
+  margin: 0 14px 2px;
+  max-height: 52dvh;
+  min-height: 0;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+.receipt {
+  margin-top: 10px;
+  background: var(--surface-subtle);
+}
+.head,
+.tools,
+.actions,
+.diff,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.head {
+  font-weight: 600;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.head > svg,
+.diff > :last-child,
+.tools button,
+.receipt summary {
+  color: var(--accent);
+}
+.head > span,
+.picker small,
+.receipt small,
+.diff {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.head > span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.tools {
+  justify-content: space-between;
+}
+.tools button,
+.receipt summary {
+  cursor: pointer;
+}
+.tools button {
+  padding: 3px 5px;
+}
+.rows {
+  min-height: 0;
+  max-height: 29dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--line);
+}
+.receipt .rows {
+  margin-top: 6px;
+}
+.row {
+  align-items: flex-start;
+  padding: 9px 5px;
+}
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+.picker .row {
+  cursor: pointer;
+}
+.picker .row:hover {
+  background: var(--fill);
+}
+.row:has(input:checked) {
+  background: var(--tint);
+}
+.row input {
+  accent-color: var(--accent);
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+.change {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.change strong {
+  font-weight: 550;
+}
+.diff {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.diff svg {
+  flex: none;
+}
+.change small[data-conflict="true"],
+.receipt [role="alert"] {
+  color: var(--amber);
+}
+.actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.receipt button {
+  align-self: flex-start;
+}
+
+@media (max-height: 740px) {
+  .picker {
+    margin-top: 10px;
+    flex: 1 1 0;
+    max-height: none;
+  }
+  .picker .rows {
+    flex: 1 1 auto;
+    max-height: none;
+  }
+}

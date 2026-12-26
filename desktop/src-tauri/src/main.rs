@@ -4,7 +4,6 @@ mod job;
 mod library;
 mod proxy;
 mod update;
-use library::active_library;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -156,6 +155,8 @@ fn smoke_failure(phase: &str, start: Instant) {
     );
 }
 
+const LIBRARY_ERROR: &str = "document.body.textContent='无法安全打开文库。请完全退出所有版本，检查磁盘空间、文库和附件是否完整后重试。请勿删除原库或入口文件。'";
+
 fn start(
     app: &tauri::AppHandle,
     port: u16,
@@ -171,8 +172,8 @@ fn start(
         return Err("Absolute data path required".into());
     }
     fs::create_dir_all(&data)?;
-    let library_root = data;
-    let data = active_library(&library_root)?;
+    let original = data;
+    let (library_root, data) = library::plan(&original)?;
     let test =
         env::var_os("OPENFOLIO_DATA_DIR").is_some() && env::var_os("OPENFOLIO_SMOKE").is_some();
     let mut cmd = Command::new(root.join(if cfg!(windows) { "node.exe" } else { "node" }));
@@ -204,8 +205,11 @@ fn start(
             cmd.env(name, value);
         }
     }
-    proxy::apply(&mut cmd, &data);
-    cmd.env("OPENFOLIO_LIBRARY_ROOT", &library_root)
+    if !test {
+        proxy::apply(&mut cmd, &data);
+    }
+    cmd.env("OPENFOLIO_ORIGINAL_ROOT", &original)
+        .env("OPENFOLIO_LIBRARY_ROOT", &library_root)
         .env("FOLIO_DATA_DIR", &data)
         .env("PORT", port.to_string())
         .env("HOSTNAME", "127.0.0.1")
@@ -214,6 +218,7 @@ fn start(
         .env("OPENFOLIO_BUILD", BUILD);
     if test {
         cmd.env("OPENFOLIO_SMOKE", "1")
+            .env("FOLIO_DISABLE_LLM", "1")
             .env("FOLIO_DISABLE_SCHEDULERS", "1")
             .stderr(Stdio::inherit());
     }
@@ -285,9 +290,8 @@ fn start(
         let updates = Arc::new(update::State::default());
         let mut startup = Some(token);
         let origin = format!("http://127.0.0.1:{port}");
-        if updates.cleanup(&data).is_err() {
-            eprintln!("Update cache cleanup deferred");
-        }
+        let mut health = None;
+        let mut activated = false;
         let mut reader = BufReader::new(output);
         let mut phase = "control";
         while let Ok(Some(msg)) = read_control(&mut reader) {
@@ -314,11 +318,39 @@ fn start(
                         .get(format!("{origin}/api/health"))
                         .bearer_auth(&token)
                         .send()
-                        .is_ok_and(|r| r.status().is_success())
+                        .is_ok_and(|r| {
+                            r.status().is_success()
+                                && r.text()
+                                    .ok()
+                                    .and_then(|body| serde_json::from_str::<Value>(&body).ok())
+                                    .is_some_and(|body| {
+                                        body["ok"] == true && body["database"] == "sqlite"
+                                    })
+                        })
                     {
                         break;
                     }
                     let health_ms = started.elapsed().as_millis();
+                    phase = "library";
+                    health = Some((listening_ms, health_ms));
+                    if writeln!(
+                        &mut *input.lock().unwrap(),
+                        "{}",
+                        json!({"v":2,"kind":"healthy"})
+                    )
+                    .is_err()
+                    {
+                        break;
+                    }
+                }
+                Some("activated") => {
+                    let Some((listening_ms, health_ms)) = health.take() else {
+                        break;
+                    };
+                    activated = true;
+                    if updates.cleanup(&data).is_err() {
+                        eprintln!("Update cache cleanup deferred");
+                    }
                     phase = "navigate";
                     let Some(win) = handle.get_webview_window("main") else {
                         break;
@@ -343,7 +375,7 @@ fn start(
                 Some(
                     "choose_library" | "check_update" | "download_update" | "verify_update"
                     | "cancel_update" | "install_update",
-                ) if msg["v"] == 2 && msg["seq"].is_u64() => {
+                ) if activated && msg["v"] == 2 && msg["seq"].is_u64() => {
                     let (updates, data, input, handle) =
                         (updates.clone(), data.clone(), input.clone(), handle.clone());
                     thread::spawn(move || {
@@ -393,8 +425,7 @@ fn start(
             return;
         }
         if let Some(win) = handle.get_webview_window("main") {
-            let _ =
-                win.eval("document.body.textContent='本地引擎无法启动，请重新打开 openFOLIO。'");
+            let _ = win.eval(LIBRARY_ERROR);
         }
     });
     Ok(engine)
@@ -429,6 +460,7 @@ fn setup(app: &mut tauri::App, started: Instant) -> Result<()> {
         smoke_phase("window", started);
     }
     WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+        .incognito(smoke)
         .initialization_script(init)
         .initialization_script(if smoke { include_str!("smoke.js") } else { "" })
         .on_navigation(move |url| {
@@ -460,8 +492,17 @@ fn setup(app: &mut tauri::App, started: Instant) -> Result<()> {
     if smoke {
         smoke_phase("spawn", started);
     }
-    let engine = start(app.handle(), port, token, started, window_ms)?;
-    app.manage(Mutex::new(Some(engine)));
+    let engine = match start(app.handle(), port, token, started, window_ms) {
+        Ok(engine) => Some(engine),
+        Err(e) if smoke => return Err(e),
+        Err(_) => {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.eval(LIBRARY_ERROR);
+            }
+            None
+        }
+    };
+    app.manage(Mutex::new(engine));
     Ok(())
 }
 fn main() {
@@ -530,16 +571,28 @@ fn disposable_vault_round_trip() {
 fn restored_library_is_selected_only_with_a_local_database() {
     let root = std::env::temp_dir().join(random());
     fs::create_dir(&root).unwrap();
-    assert_eq!(active_library(&root).unwrap(), root);
-    let marker = root.join("active-library");
-    fs::write(&marker, "../invalid").unwrap();
-    assert!(active_library(&root).is_err());
+    fs::write(root.join("active-library"), "../invalid").unwrap();
+    let (base, initial) = library::plan(&root).unwrap();
+    assert_eq!(initial, base);
+    assert_eq!(base.parent().unwrap(), root.join("v0.10"));
+    fs::create_dir_all(&base).unwrap();
+    fs::create_dir(root.join("v0.10/entry")).unwrap();
+    assert!(library::plan(&root).is_err());
+    let current = root.join("v0.10/entry/current");
+    fs::write(&current, "../invalid").unwrap();
+    assert!(library::plan(&root).is_err());
+    fs::write(&current, base.file_name().unwrap().to_str().unwrap()).unwrap();
+    assert!(library::plan(&root).is_err());
+    let marker = base.join("active-library");
+    fs::write(&marker, "base").unwrap();
+    fs::write(base.join("app.db"), []).unwrap();
+    assert_eq!(library::plan(&root).unwrap().1, base);
     let id = "restored-00000000-0000-4000-8000-000000000000";
-    fs::write(&marker, id).unwrap();
-    let restored = root.join(id);
+    fs::write(base.join("next-library"), id).unwrap();
+    let restored = base.join(id);
     fs::create_dir(&restored).unwrap();
-    assert!(active_library(&root).is_err());
+    assert!(library::plan(&root).is_err());
     fs::write(restored.join("app.db"), []).unwrap();
-    assert_eq!(active_library(&root).unwrap(), restored);
+    assert_eq!(library::plan(&root).unwrap().1, restored);
     fs::remove_dir_all(&root).unwrap();
 }

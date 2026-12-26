@@ -313,7 +313,15 @@ export async function scoreCandidates<
   directions: Direction[],
   profile: ResearchProfile | undefined,
   useLlm = true,
-  budget?: { signal: AbortSignal; onScored?: (count: number) => void },
+  budget?: {
+    signal: AbortSignal;
+    onScored?: (count: number) => void;
+    scores?: {
+      checkInputs: () => void;
+      read: (candidate: T) => ReturnType<typeof heuristic> | undefined;
+      save: (candidate: T, score: ReturnType<typeof heuristic>) => void;
+    };
+  },
   { enrich = false, balanced=false }: { enrich?: boolean;balanced?:boolean } = {},
 ) {
   const enabled = directions.filter((d) => d.enabled);
@@ -517,6 +525,7 @@ export async function scoreCandidates<
             ...anchored.map((m) => m.floor),
           ),
         };
+        budget?.scores?.save(entry.candidate, entry.score);
         accepted.add(index);
         llmAccepted.add(entry);
         stats.llmScored++;
@@ -535,14 +544,24 @@ export async function scoreCandidates<
           )
           .slice(0, 20)
       : survivors;
-    for (let start = 0; start < top.length; start += BATCH_SIZE) {
-      batches.push(top.slice(start, start + BATCH_SIZE));
+    // Rank the whole set first. Restored scores consume the same budget slots.
+    const pending = top.filter((entry) => {
+      const restored = budget?.scores?.read(entry.candidate);
+      if (!restored) return true;
+      entry.score = restored;
+      llmAccepted.add(entry);
+      stats.llmScored++;
+      return false;
+    });
+    for (let start = 0; start < pending.length; start += BATCH_SIZE) {
+      batches.push(pending.slice(start, start + BATCH_SIZE));
     }
     let nextBatch = 0;
     const worker = async () => {
       while (true) {
         const index = nextBatch++;
         if (index >= batches.length || budget?.signal.aborted) return;
+        budget?.scores?.checkInputs();
         await scoreBatch(batches[index]!);
         budget?.onScored?.(stats.llmScored);
       }

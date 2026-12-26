@@ -1,0 +1,505 @@
+"use client";
+
+import Link from "next/link";
+import { leaveWorkspace } from "../reader/return-point";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  ArrowUpRight,
+  Minus,
+  Play,
+  X,
+} from "lucide-react";
+import { excerptContext, type DeskChange, type DeskEntry } from "@/shared/desk";
+import { useDesk, type ReaderHere } from "./provider";
+import { ContinueReading, Leaves } from "./controls";
+import { beginPresentation } from "./audience-session";
+import { SourcePage } from "./source-page";
+import styles from "./desk.module.css";
+
+function Label({ item }: { item: DeskEntry }) {
+  return (
+    <span className={styles.label}>
+      {item.citation}
+      {item.anchor && ` · 第 ${item.anchor.page} 页`}
+      {item.status && ` · ${item.status}`}
+    </span>
+  );
+}
+
+type ContextMemory = Map<string, { before: string; after: string }>;
+function Excerpt({ item, memory }: { item: DeskEntry; memory: ContextMemory }) {
+  const { session } = useDesk();
+  const [expanded, setExpanded] = useState(() => memory.has(item.id));
+  const [context, setContext] = useState(() => memory.get(item.id));
+  const [failed, setFailed] = useState(false);
+  const text = item.anchor?.selection?.text;
+  useEffect(() => {
+    if (!expanded || context) return;
+    const controller = new AbortController();
+    void fetch("/api/desk", {
+      method: "POST",
+      signal: controller.signal,
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Library-Session": session,
+      },
+      body: JSON.stringify({ id: item.id }),
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const data = excerptContext.parse(await response.json());
+        if (!controller.signal.aborted) {
+          memory.set(item.id, data);
+          setContext(data);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [context, expanded, item.id, session, memory]);
+  if (item.changed)
+    return <p className={styles.caution}>原 PDF 已更换，原位置不再可用</p>;
+  const detail = item.anchor ? (text ? "上下文" : "本页开头") : "摘要";
+  return (
+    <>
+      {(text || expanded) && (
+        <blockquote>
+          {expanded && <span>{context?.before}</span>}
+          {text && <strong>{text}</strong>}
+          {expanded && <span>{context?.after}</span>}
+        </blockquote>
+      )}
+      {expanded && !context?.before && !context?.after && (
+        <p className={styles.hint}>
+          {failed
+            ? "无法核对原文"
+            : context
+              ? "没有可用的" + detail
+              : "正在读取…"}
+        </p>
+      )}
+      <button
+        className={styles.expand}
+        aria-expanded={expanded}
+        onClick={() => {
+          setFailed(false);
+          if (expanded) memory.delete(item.id);
+          else if (context) memory.set(item.id, context);
+          setExpanded(!expanded);
+        }}
+      >
+        {expanded ? "收起" : "展开"}
+        {detail}
+      </button>
+    </>
+  );
+}
+
+export function DeskSheet({
+  here,
+  restore,
+}: {
+  here?: ReaderHere;
+  restore?: number;
+}) {
+  const { data, error, close, edit, busy, refresh, session } = useDesk();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [message, setMessage] = useState("");
+  const [memory] = useState<ContextMemory>(() => new Map());
+  const [undo, setUndo] = useState<string>();
+  const [source, setSource] = useState<string>();
+  const back = useRef<HTMLButtonElement>(null);
+  const dismiss = useRef<HTMLButtonElement>(null);
+  const returnPoint = useRef<{ id: string; offset: number } | null>(null);
+  const play = useRef<HTMLButtonElement>(null);
+  const [current, setCurrent] = useState<string>();
+  const lastScroll = useRef<number | undefined>(restore);
+  const pending = useRef<string | undefined>(undefined);
+  const initialized = useRef(false);
+  const userScroll = useRef(false);
+  const focus = data?.items.some((item) => item.id === current)
+    ? current
+    : data?.focus;
+  const original = data?.items.find((e) => e.id === source && !e.changed);
+  const available = data?.items.filter((e) => !e.changed) ?? [];
+
+  // Another window may remove the source. Undo must not reopen the preview.
+  if (source && !original) {
+    setSource(undefined);
+    setCurrent(undefined);
+  }
+
+  useLayoutEffect(() => {
+    if (source) {
+      back.current?.focus({ preventScroll: true });
+      return;
+    }
+    const point = returnPoint.current;
+    const host = list.current;
+    if (!point || !host) return;
+    returnPoint.current = null;
+    userScroll.current = false;
+    const button = host.querySelector<HTMLButtonElement>(
+      `[data-desk-id="${point.id}"] [data-source-jump]`,
+    );
+    if (button) {
+      // Restore the button's position even if entries above it have moved.
+      host.scrollTop +=
+        button.getBoundingClientRect().top -
+        host.getBoundingClientRect().top -
+        point.offset;
+      button.focus({ preventScroll: true });
+    } else {
+      const heading = host.querySelector<HTMLElement>(
+        '[aria-current="true"] h3',
+      );
+      (heading ?? dismiss.current)?.focus();
+    }
+  }, [source]);
+
+  useEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 5000);
+    return () => {
+      modal.close();
+      clearInterval(timer);
+    };
+  }, [refresh]);
+
+  const locate = useCallback((id: string) => {
+    const host = list.current;
+    const row = host?.querySelector<HTMLElement>(`[data-desk-id="${id}"]`);
+    userScroll.current = false;
+    if (host && row)
+      host.scrollTop +=
+        row.getBoundingClientRect().top - host.getBoundingClientRect().top - 20;
+  }, []);
+  useEffect(() => {
+    if (!data || original) return;
+    const frame = requestAnimationFrame(() => {
+      if (lastScroll.current !== undefined && list.current) {
+        userScroll.current = false;
+        list.current.scrollTop = lastScroll.current;
+        lastScroll.current = undefined;
+        // The sheet can open before its first snapshot supplies the play button.
+        if (
+          document.activeElement === dismiss.current ||
+          document.activeElement === dialog.current ||
+          document.activeElement === document.body
+        )
+          play.current?.focus({ preventScroll: true });
+      } else if (!initialized.current && data.focus) locate(data.focus);
+      initialized.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [data, original, locate]);
+
+  async function change(action: DeskChange) {
+    setMessage("");
+    userScroll.current = false;
+    try {
+      const next = await edit(action);
+      if (action.action === "remove") {
+        memory.delete(action.id);
+        setUndo(action.id);
+        setCurrent(next.focus ?? undefined);
+        setMessage("已移除引用");
+      }
+      if (action.action === "undo") {
+        setUndo(undefined);
+        requestAnimationFrame(() => locate(action.id));
+      }
+      if (action.action === "move")
+        requestAnimationFrame(() => locate(action.id));
+      if (action.action === "add")
+        setMessage(
+          next.revision === data?.revision ? "已在手边" : "已放到手边",
+        );
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "无法保存，请重试");
+    }
+  }
+
+  const remember = useCallback((id: string) => {
+    setCurrent(id);
+    pending.current = id;
+  }, []);
+  useEffect(() => {
+    if (busy || !pending.current) return;
+    const id = pending.current;
+    pending.current = undefined;
+    if (id !== data?.focus && data?.items.some((e) => e.id === id))
+      void edit({ action: "focus", id }).catch(() =>
+        setMessage("停留位置未保存"),
+      );
+  }, [busy, current, data, edit]);
+
+  function scroll() {
+    const host = list.current;
+    if (!host || !initialized.current || !userScroll.current || source) return;
+    const line = host.getBoundingClientRect().top + host.clientHeight * 0.28;
+    const entries = Array.from(
+      host.querySelectorAll<HTMLElement>("[data-desk-id]"),
+    );
+    const visible = (
+      host.scrollTop > 0 &&
+      host.scrollHeight - host.scrollTop - host.clientHeight < 2
+        ? entries.at(-1)
+        : entries.find((e) => e.getBoundingClientRect().bottom > line)
+    )?.dataset.deskId;
+    if (visible && visible !== focus) remember(visible);
+  }
+
+  function returnToSheet() {
+    if (source) setSource(undefined);
+    else close();
+  }
+  return createPortal(
+    <dialog
+      ref={dialog}
+      className={styles.sheet}
+      aria-label="手边"
+      onCancel={(e) => {
+        e.preventDefault();
+        returnToSheet();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) returnToSheet();
+      }}
+    >
+      {original?.anchor && original.paperId ? (
+        <section className={styles.original}>
+          <header>
+            <button ref={back} onClick={returnToSheet}>
+              <ArrowLeft />
+              返回连读
+            </button>
+            <strong>{original.title}</strong>
+            <Label item={original} />
+          </header>
+          <SourcePage
+            key={original.id}
+            paperId={original.paperId}
+            anchor={original.anchor}
+          />
+        </section>
+      ) : (
+        <section className={styles.document}>
+          <header>
+            <Leaves size={24} />
+            <h2>手边</h2>
+            {data?.items.length ? (
+              <small>连读 · {data.items.length} 份</small>
+            ) : null}
+            <div className={styles.spacer} />
+            {available.length > 0 && (
+              <button
+                ref={play}
+                className={styles.play}
+                onClick={() => {
+                  try {
+                    beginPresentation(
+                      session,
+                      available.map((item) => item.id),
+                      list.current?.scrollTop ?? 0,
+                    );
+                  } catch {
+                    setMessage("当前窗口无法安全开启演示");
+                  }
+                }}
+              >
+                <Play />
+                演示
+              </button>
+            )}
+            <button ref={dismiss} onClick={close} aria-label="收起手边">
+              <X />
+            </button>
+          </header>
+          {here && (
+            <div className={styles.here}>
+              <button
+                disabled={busy || !data}
+                onClick={() =>
+                  void change({
+                    action: "add",
+                    source: { paperId: here.paperId },
+                  })
+                }
+              >
+                放到手边 · 本篇
+              </button>
+              {here.page && (
+                <button
+                  disabled={busy || !data}
+                  onClick={() =>
+                    void change({
+                      action: "add",
+                      source: { paperId: here.paperId, anchor: here.page },
+                    })
+                  }
+                >
+                  放到手边 · 第 {here.page.page} 页
+                </button>
+              )}
+            </div>
+          )}
+          {data?.recent && data.recent.paperId !== here?.paperId && (
+            <div className={styles.mobileResume}>
+              <ContinueReading />
+            </div>
+          )}
+          <div
+            className={styles.flow}
+            ref={list}
+            onScroll={scroll}
+            onWheel={() => {
+              userScroll.current = true;
+            }}
+            onTouchMove={() => {
+              userScroll.current = true;
+            }}
+            onPointerDown={(e) => {
+              userScroll.current = e.target === e.currentTarget;
+            }}
+          >
+            {error ? (
+              <div className={styles.empty}>
+                {error}
+                <button onClick={() => void refresh()}>重试</button>
+              </div>
+            ) : !data ? (
+              <div className={styles.empty} role="status">
+                正在打开手边…
+              </div>
+            ) : !data.items.length ? (
+              <div className={styles.empty}>
+                <Leaves size={44} />
+                <h3>把要一起读的内容放在这里</h3>
+                <p>在论文旁或 PDF 选文上点「放到手边」。</p>
+              </div>
+            ) : (
+              data.items.map((item, index) => (
+                <article
+                  className={styles.entry}
+                  key={item.id}
+                  data-desk-id={item.id}
+                  aria-current={focus === item.id}
+                  onPointerDown={(e) => {
+                    if (!(e.target as HTMLElement).closest("button,a"))
+                      remember(item.id);
+                  }}
+                >
+                  <div className={styles.meta}>
+                    <b>{String(index + 1).padStart(2, "0")}</b>
+                    <Label item={item} />
+                    <div className={styles.spacer} />
+                    <button
+                      aria-label="上移"
+                      title="上移"
+                      disabled={busy || !index}
+                      onClick={() =>
+                        void change({ action: "move", id: item.id, by: -1 })
+                      }
+                    >
+                      <ArrowUp />
+                    </button>
+                    <button
+                      aria-label="下移"
+                      title="下移"
+                      disabled={busy || index === data.items.length - 1}
+                      onClick={() =>
+                        void change({ action: "move", id: item.id, by: 1 })
+                      }
+                    >
+                      <ArrowDown />
+                    </button>
+                    <button
+                      aria-label="移除"
+                      title="仅移除引用"
+                      disabled={busy}
+                      onClick={() =>
+                        void change({ action: "remove", id: item.id })
+                      }
+                    >
+                      <Minus />
+                    </button>
+                  </div>
+                  <h3 tabIndex={-1}>{item.title}</h3>
+                  <Excerpt
+                    key={String(item.changed)}
+                    item={item}
+                    memory={memory}
+                  />
+                  {item.anchor && item.paperId ? (
+                    <button
+                      data-source-jump=""
+                      className={styles.jump}
+                      onClick={(event) => {
+                        returnPoint.current = {
+                          id: item.id,
+                          offset:
+                            event.currentTarget.getBoundingClientRect().top -
+                            list.current!.getBoundingClientRect().top,
+                        };
+                        remember(item.id);
+                        setSource(item.id);
+                      }}
+                    >
+                      回到原文
+                      <ArrowUpRight />
+                    </button>
+                  ) : (
+                    item.paperId && (
+                      <Link
+                        className={styles.jump}
+                        prefetch={false}
+                        href={"/reader/" + encodeURIComponent(item.paperId)}
+                        onNavigate={() => {
+                          if (item.paperId)
+                            leaveWorkspace(session, item.paperId, true);
+                          if (item.id !== focus)
+                            void edit({ action: "focus", id: item.id }).catch(
+                              () => {},
+                            );
+                          close();
+                        }}
+                      >
+                        精读
+                        <ArrowUpRight />
+                      </Link>
+                    )
+                  )}
+                </article>
+              ))
+            )}
+          </div>
+          {(message || undo) && (
+            <div className={styles.notice} role="status">
+              {message}
+              {undo && (
+                <button
+                  disabled={busy}
+                  onClick={() => void change({ action: "undo", id: undo })}
+                >
+                  撤销移除
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+    </dialog>,
+    document.body,
+  );
+}

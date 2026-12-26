@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { failure, getId, InvalidInput, multipartBody, optionalJson, type Context } from "@/server/http";
 import { repository } from "@/server/db";
@@ -6,6 +7,7 @@ import {
   isValidPdfBuffer,
   MAX_PDF_BYTES,
   PdfDownloadInProgress,
+  PdfConflict,
   PdfTooLarge,
   pdfFailureMessage,
   storeAndParsePaperPdf,
@@ -24,6 +26,8 @@ const downloadResponseSchema = z.strictObject({
 });
 
 export async function POST(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   let paperId: string;
   try {
     paperId = await getId(context);
@@ -93,7 +97,7 @@ export async function POST(request: Request, context: Context) {
     if (error instanceof InvalidInput)
       return failure(error.status, "INVALID_INPUT", error.message, error.issues);
     if (error instanceof PdfTooLarge) return failure(413, "INVALID_INPUT", error.message);
-    if (error instanceof PdfDownloadInProgress) return failure(409, "CONFLICT", error.message);
+    if (error instanceof PdfConflict || error instanceof PdfDownloadInProgress) return failure(409, "CONFLICT", error.message);
     return failure(400, "INVALID_INPUT", pdfFailureMessage(error));
   }
 }

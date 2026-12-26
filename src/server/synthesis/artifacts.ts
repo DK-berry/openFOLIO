@@ -3,7 +3,7 @@ import { z } from "zod";
 import { researchArtifactSchema, type ResearchArtifact } from "@/shared/steward-v7";
 import type { Repository } from "../db";
 import { writePaperNote, mainNote } from "../db/note-write";
-import { endpoint, body, getId, type Context, InvalidInput } from "../v7-http";
+import { libraryEndpoint, body, getId, type Context, InvalidInput } from "../v7-http";
 
 const select =
   "SELECT id,kind,title,summary,markdown,paper_ids_json AS papers,pinned,created_at AS createdAt FROM research_artifacts";
@@ -57,17 +57,17 @@ export function createArtifact(
     return item;
   })();
 }
-export const list = () =>
-  endpoint((repo) => ({
+export const list = (r: Request) =>
+  libraryEndpoint(r, (repo) => ({
     items: repo.client
       .prepare(select + " ORDER BY pinned DESC,created_at DESC,id")
       .all()
       .map(parse),
   }));
-export const get = (_: Request, c: Context) =>
-  endpoint(async (repo) => artifactById(repo, await getId(c)));
+export const get = (r: Request, c: Context) =>
+  libraryEndpoint(r, async (repo) => artifactById(repo, await getId(c)));
 export const patch = (r: Request, c: Context) =>
-  endpoint(async (repo) => {
+  libraryEndpoint(r, async (repo) => {
     const id = await getId(c),
       v = await body(
         r,
@@ -90,8 +90,8 @@ export const patch = (r: Request, c: Context) =>
       );
     return artifactById(repo, id);
   });
-export const remove = (_: Request, c: Context) =>
-  endpoint(async (repo) => {
+export const remove = (r: Request, c: Context) =>
+  libraryEndpoint(r, async (repo) => {
     const id = await getId(c);
     if (
       repo.client.prepare("DELETE FROM research_artifacts WHERE id=?").run(id).changes
@@ -107,7 +107,7 @@ export function csvCell(v: string) {
   );
 }
 export const download = (r: Request, c: Context) =>
-  endpoint(async (repo) => {
+  libraryEndpoint(r, async (repo) => {
     const item = artifactById(repo, await getId(c));
     if (!item) return;
     const format = z
@@ -144,7 +144,7 @@ export const download = (r: Request, c: Context) =>
     );
   });
 export const saveNote = (r: Request, c: Context) =>
-  endpoint(async (repo) => {
+  libraryEndpoint(r, async (repo) => {
     const id = await getId(c),
       { paperId, expectedRevision } = await body(
         r,

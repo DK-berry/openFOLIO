@@ -1,3 +1,4 @@
+import { checkLookup } from "@/server/library-session";
 import { z } from "zod";
 import { getId, respond, type Context } from "@/server/http";
 import {
@@ -143,6 +144,8 @@ async function citationLinks(
 }
 
 export function GET(request: Request, context: Context) {
+  const rejected = checkLookup(request);
+  if (rejected) return rejected;
   return respond(response, async (repo) => {
     const paperId = await getId(context);
     const paper = repo.getPaper(paperId);

@@ -1,3 +1,6 @@
+import { AUDIENCE_BOOT } from "@/components/desk/audience-session";
+import { DeskProvider } from "@/components/desk/provider";
+import { librarySession } from "@/server/library-session";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
 import {
@@ -19,12 +22,26 @@ export default async function RootLayout({
 }) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="zh-CN" data-theme="light" suppressHydrationWarning>
+    <html
+      lang="zh-CN"
+      data-library-session={librarySession}
+      data-theme="light"
+      suppressHydrationWarning
+    >
       <head>
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script
+          nonce={nonce}
+          dangerouslySetInnerHTML={{ __html: AUDIENCE_BOOT }}
+        />
+        <script
+          nonce={nonce}
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
       </head>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <DeskProvider session={librarySession}>{children}</DeskProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

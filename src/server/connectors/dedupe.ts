@@ -1,4 +1,6 @@
-import { arxivIdentifier, doiId } from "@/shared";
+import { combineEvidence } from "@/shared/publication-status";
+import { normalizeArxivId, normalizeDoi, identifiers, incompatible } from "@/shared/identifiers";
+export { normalizeArxivId, normalizeDoi, extractArxivId } from "@/shared/identifiers";
 import { createHash } from "node:crypto";
 import { normalizedPaperCandidate, type NormalizedPaperCandidate } from "./types";
 
@@ -10,73 +12,11 @@ export type UniqueKeyInput = {
   title?: string | null;
 };
 
-const DOI_PREFIXES = [
-  /^doi:\s*/i,
-  /^https?:\/\/(?:dx\.)?doi\.org\//i,
-  /^https?:\/\/(?:www\.)?doi\.org\//i,
-];
-
-/** Normalize a DOI to its bare lowercase form (without URL / doi: prefix). */
-export function normalizeDoi(raw?: string | null): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  let value = raw.trim();
-  if (!value) return undefined;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const prefix of DOI_PREFIXES) {
-      const next = value.replace(prefix, "");
-      if (next !== value) {
-        value = next;
-        changed = true;
-      }
-    }
-  }
-  value = value
-    .replace(/^['"<]+|['">]+$/g, "")
-    .replace(/[.,;]+$/g, "")
-    .toLowerCase();
-  return doiId.safeParse(value).success ? value : undefined;
-}
-
-/** Normalize an arXiv identifier (without URL, arXiv: prefix or version suffix). */
-export function normalizeArxivId(raw?: string | null): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  let value = raw.trim();
-  if (!value) return undefined;
-  value = value.replace(/^arxiv:\s*/i, "");
-  const url = URL.parse(value);
-  if (url) {
-    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password ||
-        !["arxiv.org", "www.arxiv.org", "export.arxiv.org"].includes(url.hostname))
-      return undefined;
-    const match = /^\/(?:abs|pdf|html)\/(.+)$/.exec(url.pathname);
-    if (!match?.[1]) return undefined;
-    value = match[1].replace(/\/+$/g, "").replace(/\.pdf$/i, "");
-  }
-  value = value.replace(/v\d+$/i, "");
-  value = value.trim().toLowerCase();
-  return arxivIdentifier.safeParse(value).success ? value : undefined;
-}
-
-/** Extract an arXiv id from a URL, DOI (10.48550/arXiv.*) or prefixed string. */
-export function extractArxivId(raw?: string | null): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const value = raw.trim();
-  if (!value) return undefined;
-  const url = URL.parse(value);
-  if (url && ["arxiv.org", "www.arxiv.org", "export.arxiv.org"].includes(url.hostname))
-    return normalizeArxivId(value);
-  const doi = normalizeDoi(value);
-  const doiMatch = doi?.match(/^10\.48550\/arxiv\.(.+)$/);
-  if (doiMatch?.[1]) return normalizeArxivId(doiMatch[1]);
-  if (/^arxiv:/i.test(value)) return normalizeArxivId(value);
-  if (
-    /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?$/i.test(value)
-  ) {
-    return normalizeArxivId(value);
-  }
-  return undefined;
+// Keep existing public key syntax even when a DOI collides on a second identifier.
+export function distinctKey(row: UniqueKeyInput & { uniqueKey?: string; externalUrl?: string | null }) {
+  const { doi, arxivId } = identifiers(row);
+  const parts = doi || arxivId ? [doi, arxivId] : [row.title, row.externalUrl];
+  return "title:version-" + createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
 /** Normalize a title for deterministic hashing (case/punctuation/space-insensitive). */
@@ -203,6 +143,7 @@ function mergeGroup(
     authors,
     externalUrl: base.externalUrl,
     rawSource: base.rawSource,
+    evidence: combineEvidence(...group.map(row => row.evidence)),
     ...(abstract !== undefined ? { abstract } : {}),
     ...(publishedAt !== undefined ? { publishedAt } : {}),
     ...(year !== undefined ? { year } : {}),
@@ -224,13 +165,14 @@ export function dedupeCandidates(
 ): NormalizedPaperCandidate[] {
   const groups = new Map<string, NormalizedPaperCandidate[]>();
   for (const candidate of candidates) {
-    const key =
+    let key =
       candidate.uniqueKey ||
       computeUniqueKey({
         doi: candidate.doi,
         arxivId: candidate.arxivId,
         title: candidate.title,
       });
+    if (groups.get(key)?.some((other) => incompatible(candidate, other))) key = distinctKey(candidate);
     const bucket = groups.get(key);
     if (bucket) bucket.push(candidate);
     else groups.set(key, [candidate]);

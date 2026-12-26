@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { PaperReview, PublicationHint } from "../library/paper-review";
 import { useSearchParams } from "next/navigation";
 import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -38,21 +40,23 @@ import {
   PAPER_IMPORTANCE,
   type PaperImportance,
 } from "@/shared";
-import {
-  noteConflict,
-  revisionedNote,
-  revisionedNoteEnvelope,
-} from "@/app/api/papers/[id]/notes/contract";
+import { EMPTY_NOTE, useLibraryNote } from "./library-note";
 import { elsevierDoi } from "@/shared/elsevier-doi";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
-import { request, useResource } from "../api";
+import { libraryFetch, request, useResource } from "../api";
 import { Feedback, LoadError, Loading, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import { AiInspector, type InspectorTab } from "./ai-inspector";
 import { annotationMarkdown } from "./annotation-format";
 import { NoteStudio, appendMarkdown, useNoteDraft } from "./note-studio";
-import { readPageText, searchPage } from "./pdf-content";
-import { PdfViewer } from "./pdf-viewer";
+import { returnHref } from "./return-point";
+import { DeskButton } from "../desk/controls";
+import { useDesk } from "../desk/provider";
+import { useReadingPosition } from "./use-reading-position";
+import { type ReaderSettings, pdfDigest } from "@/shared/desk";
+import { currentSource } from "@/shared/reader-source";
+import { readPageText, citationRects } from "./pdf-content";
+import { PdfViewer, type PreviewControls } from "./pdf-viewer";
 import { ReaderDrawer, type DrawerTab } from "./reader-drawer";
 import {
   READER_READ_STATUS_OPTIONS,
@@ -69,6 +73,7 @@ import {
   type InteractionMode,
   type JumpTarget,
   type PageRect,
+  type OpenSource,
   type Passage,
   type SelectionContext,
 } from "./types";
@@ -91,6 +96,7 @@ function friendlyReaderPdfError(raw?: string): string {
   if (/未获取到这篇论文的 PDF/.test(raw)) {
     return raw;
   }
+  if (/文库已切换|PDF 版本不同/.test(raw)) return raw;
   if (/SHA-256|校验/i.test(raw)) {
     return "PDF 文件处理失败，请重试或换一个文件";
   }
@@ -99,8 +105,6 @@ function friendlyReaderPdfError(raw?: string): string {
   }
   return "自动下载没成功，可以点「上传 PDF」手动添加";
 }
-
-const EMPTY_NOTE = { revision: 0, markdown: "" };
 
 const PAPER_TONE_KEY = "folio:reader-paper-tone";
 const PAPER_TONE_EVENT = "folio:reader-paper-tone-change";
@@ -137,8 +141,11 @@ function subscribeNoop() {
   return () => {};
 }
 
-function ReaderInner({ paperId }: { paperId: string }) {
+type ReaderProps = { paperId: string; libraryScope: string };
+
+function ReaderInner({ paperId, libraryScope }: ReaderProps) {
   const toast = useToast();
+  const { session } = useDesk();
   const searchParams = useSearchParams();
   const fromParam = searchParams.get("from");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -164,25 +171,26 @@ function ReaderInner({ paperId }: { paperId: string }) {
     writePaperTone(paperTone === "soft" ? "original" : "soft");
   }
 
+  const returnPath = useSyncExternalStore(
+    subscribeNoop, () => returnHref(session, paperId), () => null,
+  );
   const backTarget = resolveReaderBackTarget(
-    fromParam,
+    returnPath ?? fromParam,
     referrerBack,
     currentOrigin,
   );
 
-  const paperRes = useResource(`/api/papers/${paperId}`, paper);
+  const [reviewing, setReviewing] = useState(false);
+  const paperRes = useResource(`/api/papers/${paperId}`, paper, session);
   const briefRes = useResource(
     `/api/papers/${paperId}/brief`,
-    briefPayloadSchema,
+    briefPayloadSchema,session,
   );
   const highlightsRes = useResource(
     `/api/papers/${paperId}/highlights`,
-    highlightListSchema,
+    highlightListSchema,session,
   );
-  const noteRes = useResource(
-    `/api/papers/${paperId}/notes`,
-    revisionedNoteEnvelope,
-  );
+  const noteRes = useLibraryNote(paperId, libraryScope);
 
   const [zoomMode, setZoomMode] = useState<"fit" | "manual">("fit");
   const [fitScale, setFitScale] = useState(1);
@@ -217,6 +225,29 @@ function ReaderInner({ paperId }: { paperId: string }) {
     new Map(),
   );
   const jumpNonce = useRef(0);
+  const previewControls = useRef<PreviewControls>(null);
+  const checking = useRef<AbortController | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const [preview, setPreview] = useState<{
+    from: number;
+    message: string;
+  } | null>(null);
+  const preferences = useMemo(() => ({
+    zoom: zoomMode === "fit" ? null : manualScale,
+    drawer: drawerTab, left: drawerOpen, right: inspectorOpen,
+    studio: studioTab, inspector: activeTab,
+  }), [activeTab, drawerOpen, drawerTab, inspectorOpen, manualScale, studioTab, zoomMode]);
+  const restoreSettings = useCallback((saved: ReaderSettings) => {
+    setZoomMode(saved.zoom === null ? "fit" : "manual");
+    setManualScale(saved.zoom ?? 1);
+    setDrawerTab(saved.drawer);
+    setDrawerOpen(saved.right && !window.matchMedia(LEFT_DEFAULT).matches ? false : saved.left);
+    setInspectorOpen(saved.right);
+    setStudioTab(saved.studio);
+    setActiveTab(saved.inspector);
+  }, []);
+  const version = paperHasPdf ? pdfDigest.safeParse(paperRes.data?.metadata.pdfSha256).data : null;
+  const reading = useReadingPosition(paperId, version ?? null, preferences, restoreSettings, Boolean(preview));
   const [selectedPassage, setSelectedPassage] = useState<Passage | null>(null);
   const [busyPdf, setBusyPdf] = useState(false);
   const [generatingBrief, setGeneratingBrief] = useState(false);
@@ -274,11 +305,17 @@ function ReaderInner({ paperId }: { paperId: string }) {
 
   const handleJumpToPage = useCallback((page: number, rects?: PageRect[]) => {
     if (!Number.isSafeInteger(page) || page < 1) return;
+    checking.current?.abort();
     const nonce = ++jumpNonce.current;
     setJumpTarget({ page, rects, nonce });
+    setPreview((previous) => previous && { ...previous, message: "临时查看" });
     return nonce;
   }, []);
   const handleDocLoaded = useCallback((next: PDFDocumentProxy | null) => {
+    checking.current?.abort();
+    returnFocus.current = null;
+    setJumpTarget(null);
+    setPreview(null);
     setDoc(next);
     if (next) setCurrentPage(1);
   }, []);
@@ -304,27 +341,6 @@ function ReaderInner({ paperId }: { paperId: string }) {
     handleJumpToPage(h.page, rects);
   }
 
-  const mutateNote = noteRes.mutate;
-  const saveNote = useCallback(
-    async (markdown: string, expectedRevision: number) => {
-      const response = await fetch(`/api/papers/${paperId}/notes`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ markdown, expectedRevision }),
-      });
-      const json = await response.json();
-      if (response.status === 409) {
-        const { note } = noteConflict.parse(json);
-        await mutateNote({ note }, false);
-        return { conflict: note ?? { markdown: "", revision: 0 } };
-      }
-      if (!response.ok) throw new Error(apiError.parse(json).error.message);
-      const saved = revisionedNote.parse(json);
-      await mutateNote({ note: saved }, false);
-      return { saved };
-    },
-    [mutateNote, paperId],
-  );
   const [savingImportance, setSavingImportance] = useState(false);
 
   async function updateImportance(importance: PaperImportance) {
@@ -348,7 +364,9 @@ function ReaderInner({ paperId }: { paperId: string }) {
   const studio = useNoteDraft(
     paperId,
     noteRes.data && (noteRes.data.note ?? EMPTY_NOTE),
-    saveNote,
+    noteRes.save,
+    libraryScope,
+    noteRes.changed,
   );
 
   const readStatusSeqRef = useRef(0);
@@ -422,7 +440,7 @@ function ReaderInner({ paperId }: { paperId: string }) {
       const form = new FormData();
       form.append("file", file);
       if (source) form.append("source", source);
-      const response = await fetch(`/api/papers/${paperId}/download`, {
+      const response = await libraryFetch(`/api/papers/${paperId}/download`, {
         method: "POST",
         body: form,
       });
@@ -522,7 +540,7 @@ function ReaderInner({ paperId }: { paperId: string }) {
     form.append("rects", JSON.stringify([draft.rect]));
     let created: Highlight;
     try {
-      const response = await fetch(`/api/papers/${paperId}/highlights/area`, {
+      const response = await libraryFetch(`/api/papers/${paperId}/highlights/area`, {
         method: "POST",
         body: form,
       });
@@ -598,7 +616,7 @@ function ReaderInner({ paperId }: { paperId: string }) {
 
   async function insertAnnotation(created: Highlight) {
     const existing = noteRes.data ?? (await noteRes.mutate());
-    if (!existing) {
+    if (!existing || noteRes.changed) {
       toast("标注已保存，笔记暂时无法打开", true);
       return;
     }
@@ -625,7 +643,7 @@ function ReaderInner({ paperId }: { paperId: string }) {
 
   async function copyBibtex() {
     try {
-      const response = await fetch(
+      const response = await libraryFetch(
         `/api/papers/${paperId}/export?format=bibtex`,
       );
       if (!response.ok) throw new Error("BibTeX unavailable");
@@ -644,27 +662,107 @@ function ReaderInner({ paperId }: { paperId: string }) {
     setInspectorOpen(true);
   }
 
-  function jumpFromAi(page: number, quote?: string) {
-    const nonce = handleJumpToPage(page);
-    if (!doc || !quote?.trim() || page < 1 || page > doc.numPages) return;
-    void doc
-      .getPage(page)
-      .then(readPageText)
-      .then((text) => {
-        const match = searchPage(text, quote)[0];
-        if (match)
-          setJumpTarget((target) =>
-            target && target.nonce === nonce
-              ? { ...target, rects: match.rects }
-              : target,
-          );
-      })
-      .catch(() => {});
-  }
+  const jumpFromAi: OpenSource = async (source, page, citation) => {
+    const paper = paperRes.data;
+    if (
+      !paper ||
+      !currentSource(paper, source) ||
+      !source.pages.includes(page) ||
+      !doc ||
+      page < 1 ||
+      page > doc.numPages ||
+      (typeof paper.metadata.pageCount === "number" &&
+        paper.metadata.pageCount !== doc.numPages)
+    ) {
+      toast("无法在当前 PDF 核对该页，请重新打开论文", true);
+      return;
+    }
+    const from = previewControls.current?.begin();
+    if (!from) {
+      toast("正在恢复阅读位置，请稍后重试");
+      return;
+    }
+    if (!preview && document.activeElement instanceof HTMLElement)
+      returnFocus.current = document.activeElement;
+    checking.current?.abort();
+    const controller = new AbortController();
+    checking.current = controller;
+    const nonce = ++jumpNonce.current;
+    setJumpTarget(null);
+    setPreview({ from, message: "核对引文中…" });
+    if (!wideRight) setInspectorOpen(false);
+    try {
+      const rects = citation?.context
+        ? await doc
+            .getPage(page)
+            .then(readPageText)
+            .then((data) => citationRects(data, citation))
+            .catch(() => [])
+        : [];
+      controller.signal.throwIfAborted();
+      const check = await fetch(
+        `/api/papers/${encodeURIComponent(paperId)}/pdf?v=${source.pdfSha256}`,
+        {
+          method: "HEAD",
+          headers: { "X-Library-Session": session },
+          cache: "no-store",
+          signal: controller.signal,
+        },
+      );
+      if (
+        !check.ok ||
+        !check.headers.get("content-type")?.startsWith("application/pdf")
+      )
+        throw new Error();
+      if (controller.signal.aborted) return;
+      setJumpTarget({ page, rects, nonce, preview: true });
+      setPreview({
+        from,
+        message: rects.length
+          ? "查看原句"
+          : citation
+            ? "原句无法唯一定位，仅显示该页"
+            : "仅定位到页",
+      });
+    } catch {
+      if (!controller.signal.aborted)
+        setPreview({ from, message: "附件已变更或不可用，请重新打开" });
+    }
+  };
+
+  const returnToReading = useCallback(() => {
+    checking.current?.abort();
+    setJumpTarget(null);
+    previewControls.current?.restore();
+    setPreview(null);
+    if (!wideRight) setInspectorOpen(true);
+    const trigger = returnFocus.current;
+    returnFocus.current = null;
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected && checking.current?.signal.aborted)
+        trigger.focus({ preventScroll: true });
+    });
+  }, [wideRight]);
+
+  useEffect(() => {
+    if (!preview) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !event.isComposing
+      )
+        returnToReading();
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [preview, returnToReading]);
 
   const back = (
     <Link
       href={backTarget.href}
+      replace={Boolean(returnPath)}
+      aria-label={backTarget.title}
       className={styles.backLink}
       title={backTarget.title}
     >
@@ -709,11 +807,14 @@ function ReaderInner({ paperId }: { paperId: string }) {
 
   return (
     <div className={styles.shell} data-paper-tone={paperTone}>
+      {reviewing && <PaperReview paper={currentPaper} readerScope={libraryScope}
+        close={() => setReviewing(false)} onChange={updated => void paperRes.mutate(updated, false)} />}
       <header className={styles.topbar}>
         {back}
         <h1 className={styles.docTitle} title={currentPaper.title}>
           {currentPaper.title}
         </h1>
+        <PublicationHint paper={currentPaper} always onOpen={() => setReviewing(true)} />
         {hasPdf &&
           (browserPdfMatch === "doi" || browserPdfMatch === "title") && (
             <span
@@ -822,14 +923,15 @@ function ReaderInner({ paperId }: { paperId: string }) {
                 onSubmit={(event) => {
                   event.preventDefault();
                   const parsed = Number(pageDraft ?? currentPage);
-                  if (parsed >= 1 && Number.isSafeInteger(parsed))
-                    handleJumpToPage(Math.min(totalPages || parsed, parsed));
+                  if (totalPages > 0 && parsed >= 1 && Number.isSafeInteger(parsed))
+                    handleJumpToPage(Math.min(totalPages, parsed));
                   setPageDraft(null);
                 }}
               >
                 <input
                   aria-label="当前页码"
                   inputMode="numeric"
+                  disabled={!totalPages}
                   className={styles.pageInput}
                   value={pageDraft ?? String(currentPage)}
                   onChange={(event) => setPageDraft(event.target.value)}
@@ -850,6 +952,8 @@ function ReaderInner({ paperId }: { paperId: string }) {
         )}
 
         <div className={styles.rightTools}>
+          <DeskButton paperId={paperId} page={version && totalPages && reading.initial
+            ? { version, page: currentPage } : undefined} />
           {hasPdf && (
             <button
               type="button"
@@ -1109,37 +1213,51 @@ function ReaderInner({ paperId }: { paperId: string }) {
           onUpdate={handleUpdateHighlightAnnotation}
           onDelete={handleDeleteHighlight}
         />
-        <PdfViewer
-          paper={currentPaper}
-          scale={scale}
-          mode={mode}
-          currentPage={currentPage}
-          highlights={highlights}
-          searchRects={searchRects}
-          jumpTarget={jumpTarget}
-          busyPdf={busyPdf}
-          onDocLoaded={handleDocLoaded}
-          onFitScaleChange={setFitScale}
-          onCurrentPageChange={setCurrentPage}
-          onCreateHighlight={handleCreateHighlight}
-          onSaveClip={handleCreateClip}
-          onAskSelection={(selection) =>
-            ask({
-              page: selection.page,
-              text: selection.text,
-              question: "请结合论文上下文解释这段原文，并说明它在方法或结论中的作用。",
-              askImmediately: true,
-            })
-          }
-          onSelectHighlight={(h) => {
-            setDrawerTab("annotations");
-            setDrawerOpen(true);
-            if (!wideRight) setInspectorOpen(false);
-            jumpHighlight(h);
-          }}
-          onDownloadOa={handleDownloadOa}
-          onUploadPdf={handleUploadPdf}
-        />
+        <div className={styles.readingPane}>
+          {!reading.initial ? <Loading /> : <PdfViewer
+            reading={reading}
+            previewControls={previewControls}
+            paper={currentPaper}
+            scale={scale}
+            mode={mode}
+            currentPage={currentPage}
+            highlights={highlights}
+            searchRects={searchRects}
+            jumpTarget={jumpTarget}
+            busyPdf={busyPdf}
+            onDocLoaded={handleDocLoaded}
+            onFitScaleChange={setFitScale}
+            onCurrentPageChange={setCurrentPage}
+            onCreateHighlight={handleCreateHighlight}
+            onSaveClip={handleCreateClip}
+            onAskSelection={(selection) =>
+              ask({
+                page: selection.page,
+                text: selection.text,
+                question:
+                  "请结合论文上下文解释这段原文，并说明它在方法或结论中的作用。",
+                askImmediately: true,
+              })
+            }
+            onSelectHighlight={(h) => {
+              setDrawerTab("annotations");
+              setDrawerOpen(true);
+              if (!wideRight) setInspectorOpen(false);
+              jumpHighlight(h);
+            }}
+            onDownloadOa={handleDownloadOa}
+            onUploadPdf={handleUploadPdf}
+          />}
+          {preview && (
+            <div className={styles.previewBar}>
+              <span role="status">{preview.message}</span>
+              <button type="button" onClick={returnToReading}>
+                <ArrowLeft size={14} aria-hidden="true" />
+                返回阅读 · 第 {preview.from} 页
+              </button>
+            </div>
+          )}
+        </div>
         <aside
           className={styles.inspectorPane}
           style={{ width: inspectorWidth }}
@@ -1193,7 +1311,7 @@ function ReaderInner({ paperId }: { paperId: string }) {
             </div>
           </header>
           <div className={styles.studioPanel} hidden={studioTab !== "notes"}>
-            {noteRes.error ? (
+            {noteRes.error && !noteRes.changed && !noteRes.data ? (
               <LoadError retry={() => void noteRes.mutate()} />
             ) : (
               <NoteStudio
@@ -1230,11 +1348,15 @@ function ReaderInner({ paperId }: { paperId: string }) {
   );
 }
 
-export function ReaderShell({ paperId }: { paperId: string }) {
+export function ReaderShell({ paperId, libraryScope }: ReaderProps) {
   return (
     <Feedback>
       <Suspense fallback={<Loading />}>
-        <ReaderInner key={paperId} paperId={paperId} />
+        <ReaderInner
+          key={JSON.stringify([libraryScope, paperId])}
+          paperId={paperId}
+          libraryScope={libraryScope}
+        />
       </Suspense>
     </Feedback>
   );

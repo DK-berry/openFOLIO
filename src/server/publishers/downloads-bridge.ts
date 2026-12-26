@@ -1,3 +1,4 @@
+import { radarEvidence } from "../papers/radar-evidence";
 import { inspectPdf, withPdfBudget } from "../pipeline/pdf-worker";
 import {
   constants,
@@ -328,7 +329,8 @@ function findUnsavedMatch(
     externalUrl: radar?.externalUrl ?? hint!.sourceUrl,
     oaPdfUrl: radar?.oaPdfUrl ?? null,
     citationCount: radar?.citationCount ?? null,
-    metadata: { source: "connector-download", originalFileName: filename },
+    metadata: { source: "connector-download", originalFileName: filename,
+      ...(radar && { publicationEvidence: radarEvidence(repo.db, radar.id) }) },
   };
   return {
     candidate,
@@ -692,7 +694,7 @@ export async function scanAndImportDownloadedPdfs(
               buffer,
               identity.firstPageText.trim()
                 ? { verifyDownload: "browser" }
-                : {},
+                : { preservePdf: true },
             );
         const record: ImportedDownloadRecord = {
           paperId: stored.paper.id,

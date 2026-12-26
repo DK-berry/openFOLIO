@@ -35,8 +35,9 @@ notarize() {
   xcrun stapler validate "$2"
 }
 mkdir "$stage/root"
-app="$stage/root/openFOLIO.app"
-ditto src-tauri/target/release/bundle/macos/openFOLIO.app "$app"
+name="$(node -p "require('./src-tauri/tauri.conf.json').productName").app"
+app="$stage/root/$name"
+ditto "src-tauri/target/release/bundle/macos/$name" "$app"
 engine="$app/Contents/Resources/engine"
 while IFS= read -r -d '' native; do sign --options runtime "$native"; done < <(find "$engine" \( -name '*.node' -o -name '*.dylib' \) -print0)
 echo '<plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>' > "$stage/node.plist"

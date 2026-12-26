@@ -1,3 +1,4 @@
+import { evidenceList } from "@/shared/publication-status";
 import { z } from "zod";
 import {
   authorProfile,
@@ -27,6 +28,7 @@ export const normalizedPaperCandidate = radarItem
     oaPdfUrl: httpUrl.optional(),
     citationCount: count.optional(),
     rawSource: label,
+    evidence: evidenceList.optional(),
   });
 export const connectorValidation = z.strictObject({
   ok: z.boolean(),

@@ -10,16 +10,18 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronRight, PanelLeft, Sparkles } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronRight, PanelLeft, Sparkles } from "lucide-react";
 import { z } from "zod";
 import { PAPER_COUNT_URL, paperCount, profile } from "@/shared";
 import { RADAR_BACKFILL_COUNT, RADAR_LATEST_COUNT, radarCounts } from "@/shared/radar-feed-contract";
 import { useResource } from "../api";
 import { Feedback } from "../ui/feedback";
 import { pages, primaryPages, settingsPages } from "./navigation";
+import { DeskButton, ReadingRail } from "../desk/controls";
 import { Resizer } from "./resizer";
 import { paperContext, type PaperContext } from "../steward/chat-contract";
 import { Steward } from "../steward/panel";
+import { useStewardClient } from "../steward/session";
 import { SyncJobProvider } from "../sync/sync-context";
 import { SyncBanner } from "../sync/sync-banner";
 import {
@@ -151,6 +153,10 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [stewardInitial, setStewardInitial] = useState("");
   const [focusedPaper, setFocusedPaper] = useState<PaperContext | null>(null);
+  const steward = useStewardClient(() => {
+    setStewardInitial("");
+    setFocusedPaper(null);
+  });
   const [left, setLeft] = useState(220);
   const [right, setRight] = useState(380);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
@@ -347,6 +353,11 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                 ))}
               </div>
 
+              <Link className="nav-link deadline-link" prefetch={false}
+                onClick={() => {if (screen==="phone") setNav(false);}} href="/venues?tab=deadlines">
+                <CalendarDays/>截稿与放榜
+              </Link>
+              <ReadingRail />
               <div className="nav-settings-group">
                 <div className="nav-divider" />
                 <button
@@ -423,6 +434,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
             <h1>{path === "/scholars" || path === "/insights" ? "学术洞察" : currentPage?.name}</h1>
             <div ref={setToolbarSlot} className="toolbar-slot" />
             <div className="toolbar-global-actions">
+              {!sidebar && <DeskButton />}
               <TasksWatchPopover
                 onNavigate={(target) => router.push(target)}
                 onAskSteward={(prompt) => {
@@ -493,6 +505,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
           <aside className="inspector" style={{ width: right }}>
             <Resizer side="right" width={right} setWidth={setRight} />
             <Steward
+              client={steward}
               initial={stewardInitial}
               close={() => setAssistantOpen(false)}
               go={go}

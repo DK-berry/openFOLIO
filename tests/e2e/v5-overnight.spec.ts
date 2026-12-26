@@ -1,3 +1,5 @@
+import { maxYear } from "@/shared/backfill-range";
+import { mockDeepSeekRouting, mockStewardHistory } from "../fixtures/steward-history";
 import { expect, test, type Page } from "@playwright/test";
 
 const NOW = "2026-12-16T04:00:00.000Z";
@@ -450,6 +452,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
     const stewardCapture: { body: Record<string, unknown> | null } = {
       body: null,
     };
+    const recordTurn = await mockStewardHistory(page);
     await page.route("**/api/steward/chat", async (route) => {
       if (route.request().method() === "POST") {
         const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -457,7 +460,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({
+          body: recordTurn({
             userMessage: {
               id: "u-v5-1",
               conversationId: "local",
@@ -487,7 +490,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
               label: "DeepSeek",
               mode: "llm",
             },
-            toolTrace: [
+            toolActivities: [
               {
                 tool: "search_library_papers",
                 labelZh: "检索精读库",
@@ -508,6 +511,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
       await route.fallback();
     });
 
+    await mockDeepSeekRouting(page);
     let activeChatOverride: {
       provider: string;
       model: string;
@@ -785,10 +789,10 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
       .getByRole("textbox", { name: "发消息给助手" })
       .fill("对比我收藏的论文局限性");
     await page.getByRole("button", { name: "发送消息" }).click();
-    await expect(page.locator('[data-tool-trace="true"]')).toContainText(
+    await expect(page.getByRole("group", { name: "工具执行记录" })).toContainText(
       "检索精读库",
     );
-    await expect(page.locator('[data-tool-trace="true"]')).toContainText(
+    await expect(page.getByRole("group", { name: "工具执行记录" })).toContainText(
       "检查 83 刊覆盖率",
     );
     await expect(
@@ -800,7 +804,8 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
       stewardStream.locator("strong", { hasText: "核心共识" }),
     ).toBeVisible();
     await expect(stewardStream).not.toContainText("**核心共识**");
-    expect(stewardCapture.body?.provider).toBe("deepseek");
+    expect(stewardCapture.body?.version).toBe(7);
+    expect(stewardCapture.body?.channel).toBe("deepseek_api");
     expect(stewardCapture.body?.model).toBe("deepseek-reasoner");
     await page.screenshot({
       path: testInfo.outputPath("v5-04-steward-multimodel.png"),
@@ -811,7 +816,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
     // =========================================================================
     // GATE 5: /settings AI Multi-Model Config + PDF Connector
     // =========================================================================
-    await page.goto("/settings");
+    await page.goto("/settings?tab=models");
     await expect(
       page.locator('[data-settings-anchor-tabs="true"]'),
     ).toBeVisible();
@@ -826,17 +831,21 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
       page.locator('[data-model-provider-card="gemini"]'),
     ).toBeVisible();
 
+    const provider = page.locator('[data-model-provider-card="deepseek"] button[aria-expanded]');
+    if (await provider.getAttribute("aria-expanded") === "false") await provider.click();
     await page.locator('[data-test-model-btn="deepseek"]').click();
     await expect(
       page.locator('[data-model-provider-card="deepseek"] [role="status"]'),
     ).toBeVisible();
 
+    await page.locator('[data-settings-tab="publishers"]').click();
     const pubSection = page.locator('#publishers');
     await expect(pubSection).toBeVisible();
-    await expect(pubSection.getByRole("heading", { name: "PDF 获取与 Edge 插件" })).toBeVisible();
+    await expect(pubSection.getByRole("heading", { name: "PDF 获取与浏览器插件" })).toBeVisible();
     await expect(pubSection.getByRole("button", { name: "复制插件目录路径" })).toBeEnabled();
     await expect(pubSection.getByLabel("学校图书馆入口网址")).toBeVisible();
 
+    await page.locator('[data-settings-tab="models"]').click();
     await page
       .locator('[data-settings-models="true"]')
       .scrollIntoViewIfNeeded();
@@ -844,6 +853,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
       path: testInfo.outputPath("v5-05-settings-models.png"),
       animations: "disabled",
     });
+    await page.locator('[data-settings-tab="publishers"]').click();
     await page
       .locator('#publishers')
       .scrollIntoViewIfNeeded();
@@ -869,7 +879,7 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
     await page.goto("/venues");
     await expect(
       page.locator('[data-venue-coverage-summary="true"]'),
-    ).toContainText("已深度覆盖");
+    ).toContainText("本年度扫描 · 覆盖 0/13 · 命中 0 篇");
     await expect(
       page.locator('[data-venue-coverage-filters="true"]'),
     ).toBeVisible();
@@ -896,13 +906,13 @@ test("V5.0 Editorial UX: Structured Abstract, Library 8-Direction Pills, Archiva
     const backfillSwitcher = page.locator('[data-backfill-mode-toggle="true"]');
     await expect(backfillSwitcher).toContainText("刷流");
     await expect(backfillSwitcher).toContainText("列表");
-    await expect(backfillSwitcher).toContainText("十年演进图");
+    await expect(backfillSwitcher).toContainText("演进图谱");
     await page.locator("summary").filter({ hasText: "补档管理" }).click();
     await expect(
       page.locator('[data-exhaustive-backfill-btn="true"]'),
-    ).toContainText("全刊零遗漏补档 (2026)");
+    ).toContainText(`当年全刊补档 (${maxYear()})`);
     await expect(page.locator('[data-deep-backfill-btn="true"]')).toContainText(
-      "2015–2026 深度补档",
+      `2000–${maxYear()} 全量补档`,
     );
     await expect(page.locator('[data-recalibrate-btn="true"]')).toContainText(
       "重校相关性",

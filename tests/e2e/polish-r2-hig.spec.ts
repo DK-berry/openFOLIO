@@ -51,7 +51,7 @@ async function pressForbiddenShortcuts(page: Page) {
 }
 
 test.describe("Folio Round 2 Apple HIG Edge Details (PR-2C)", () => {
-  test("Settings anchor jump aligns target heading cleanly and scrolls previous Save button completely out of view", async ({
+  test("Settings tabs align the heading and remove the previous group’s Save button", async ({
     page,
   }) => {
     const { consoleErrors, consoleWarnings, pageErrors } =
@@ -164,84 +164,53 @@ test.describe("Folio Round 2 Apple HIG Edge Details (PR-2C)", () => {
 
     await page.setViewportSize(viewports[0]!);
     await page.goto("/settings");
-    await expect(page.locator("#models h2")).toBeVisible();
+    const tab = (group: string) => page.locator(`[data-settings-tab="${group}"]`);
+    const scroller = page.locator('[data-settings-scroll="true"]');
+    await tab("publishers").click();
     await expect(page.locator("#publishers")).toBeVisible();
-    // Anchor tab reflects updated copy and never resurrects legacy publisher login phrasing
-    await expect(page.locator('[data-settings-tab="publishers"]')).toHaveText(
-      "PDF 获取与插件",
-    );
+    await expect(tab("publishers")).toContainText("PDF 与插件");
     await expect(page.locator('[data-settings-anchor-bar="true"]')).not.toContainText(
       "出版商机构权限",
     );
-    // Settings switches reuse the global Apple .switch style
-    await expect(
-      page.locator("#publishers button.switch[role='switch']"),
-    ).toHaveCount(1);
+    await expect(page.locator("#publishers button.switch[role='switch']")).toHaveCount(1);
 
-    // Manual scroll from top to bottom updates Scroll-Spy active anchor
-    const scroller = page.locator('[data-settings-scroll="true"]');
-    await scroller.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-      el.dispatchEvent(new Event("scroll"));
-    });
-    await expect(page.locator('[data-settings-tab="backup"]')).toHaveAttribute(
-      "aria-current",
-      "true",
-    );
-    await scroller.evaluate((el) => {
-      el.scrollTop = 0;
-      el.dispatchEvent(new Event("scroll"));
-    });
-    await expect(
-      page.locator('[data-settings-tab="appearance"]'),
-    ).toHaveAttribute("aria-current", "true");
+    // Each settings group owns its own scroll position. Scrolling in a
+    // group must not accidentally activate one of the other tabs.
+    for (const group of ["backup", "appearance"]) {
+      await tab(group).click();
+      await expect(tab(group)).toHaveAttribute("aria-current", "page");
+      await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(0);
+      await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await waitForScrollToSettle(page, '[data-settings-scroll="true"]');
+      await expect(tab(group)).toHaveAttribute("aria-current", "page");
+    }
 
     for (const vp of viewports) {
       await page.setViewportSize(vp);
       for (const theme of themes) {
         await setTheme(page, theme);
 
-        // Reset to top via appearance tab
-        await page.locator('[data-settings-tab="appearance"]').click();
+        await tab("research").click();
+        const save = page.getByRole("button", { name: "保存画像" });
+        await save.scrollIntoViewIfNeeded();
+        await expect(save).toBeInViewport();
+        await tab("models").click();
         await waitForScrollToSettle(page, '[data-settings-scroll="true"]');
-
-        // Jump to AI 模型配置
-        await page.locator('[data-settings-tab="models"]').click();
-        await waitForScrollToSettle(page, '[data-settings-scroll="true"]');
-
-        const scrollMarginTop = await page
-          .locator("#models")
-          .evaluate((el) => parseFloat(getComputedStyle(el).scrollMarginTop));
-        expect(scrollMarginTop).toBeGreaterThanOrEqual(96);
-
-        const scrollerBox = await page
-          .locator('[data-settings-scroll="true"]')
-          .boundingBox();
-        const anchorBarBox = await page
-          .locator('[data-settings-anchor-bar="true"]')
-          .boundingBox();
-        const modelsHeadingBox = await page
-          .locator("#models h2")
-          .boundingBox();
-        const saveProfileBtnBox = await page
-          .getByRole("button", { name: "保存画像" })
-          .boundingBox();
-
-        expect(scrollerBox).not.toBeNull();
-        expect(anchorBarBox).not.toBeNull();
-        expect(modelsHeadingBox).not.toBeNull();
-        expect(saveProfileBtnBox).not.toBeNull();
-
-        const anchorBottom = anchorBarBox!.y + anchorBarBox!.height;
-
-        // Target heading is neatly aligned right below the sticky anchor bar
-        expect(modelsHeadingBox!.y).toBeGreaterThanOrEqual(anchorBottom + 8);
-        expect(modelsHeadingBox!.y).toBeLessThanOrEqual(anchorBottom + 36);
-
-        // Previous section's "保存画像" button is completely scrolled out above the sticky bar & scrollport top
-        const saveBtnBottom = saveProfileBtnBox!.y + saveProfileBtnBox!.height;
-        expect(saveBtnBottom).toBeLessThanOrEqual(anchorBottom);
-        expect(saveBtnBottom).toBeLessThanOrEqual(scrollerBox!.y + 2);
+        await expect(tab("models")).toHaveAttribute("aria-current", "page");
+        await expect(save).toHaveCount(0);
+        const heading = page.locator("#models h2");
+        await expect(heading).toBeInViewport({ ratio: 1 });
+        const title = (await heading.boundingBox())!;
+        const pane = (await scroller.boundingBox())!;
+        const nav = (await page.locator('[data-settings-anchor-bar="true"]').boundingBox())!;
+        expect(title.y).toBeGreaterThanOrEqual(pane.y + 8);
+        expect(title.y).toBeLessThanOrEqual(pane.y + 36);
+        if (vp.width === 1440) {
+          expect(title.x).toBeGreaterThanOrEqual(nav.x + nav.width);
+        } else {
+          expect(title.y).toBeGreaterThanOrEqual(nav.y + nav.height + 8);
+          expect(title.y).toBeLessThanOrEqual(nav.y + nav.height + 36);
+        }
       }
     }
 

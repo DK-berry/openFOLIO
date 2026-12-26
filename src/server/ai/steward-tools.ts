@@ -1,3 +1,4 @@
+import { radarTarget } from "@/server/papers/radar-evidence";
 import { calibrate } from "../deadlines/ccf-7th";
 import { stewardHref } from "@/shared/steward-navigation";
 import { isDeepStrictEqual } from "node:util";
@@ -224,9 +225,9 @@ const triageStatus = {
 const triageLabel = { save: "收藏", dismiss: "略过", restore: "恢复" };
 
 function saveRadarPaper(db: ToolDatabase, row: typeof radarItems.$inferSelect) {
+  const { key: uniqueKey, evidence } = radarTarget(db, row);
   const {
     id,
-    uniqueKey,
     title,
     authors,
     abstract,
@@ -259,6 +260,7 @@ function saveRadarPaper(db: ToolDatabase, row: typeof radarItems.$inferSelect) {
       citationCount,
       metadata: {
         source: "triage",
+        publicationEvidence: evidence,
         venueId,
         editionId,
         aiScore,

@@ -558,7 +558,7 @@ function PatrolStrip() {
           )}
         </div>
 
-        <div className="patrol-actions">
+        <div className="patrol-actions flex-wrap max-w-full">
           <button
             type="button"
             className="chip-toggle"
@@ -580,11 +580,21 @@ function PatrolStrip() {
             type="button"
             className="secondary"
             disabled={isSyncingLatest}
-            onClick={() => void triggerPatrol()}
+            onClick={() => void triggerPatrol({ retryId: data.retryJob?.jobId })}
           >
             <Play size={13} />
-            立即巡检一次
+            {data.retryJob ? "补跑未完成项" : "立即巡检一次"}
           </button>
+          {data.retryJob && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={isSyncingLatest}
+              onClick={() => void triggerPatrol({ fresh: true })}
+            >
+              重新巡检全部
+            </button>
+          )}
         </div>
       </div>
 

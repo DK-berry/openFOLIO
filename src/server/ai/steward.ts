@@ -13,6 +13,9 @@ import {
   type Intent,
   harnessTools,
   harnessDefinitions,
+  directionRequest,
+  isDirectionPreview,
+  type DirectionRequest,
   legacyResources,
   maxCalls,
   planActions,
@@ -969,6 +972,12 @@ async function runModel(
       if (input && typeof input === "object" && "confirmed" in input)
         input.confirmed = false;
       const output = await runTool(call.function.name, input, invalidJson);
+      // End the model loop at a local review. Never send a selection or receipt upstream.
+      if (
+        call.function.name === "recalibrate_relevance" ||
+        (call.function.name === "update_library_paper" && input && typeof input === "object" &&
+          ("directionIds" in input || "directionNames" in input))
+      ) return output.summary;
       messages.push({
         role: "tool",
         tool_call_id: call.id,
@@ -1423,6 +1432,9 @@ export type TurnOptions = {
   channel?:ModelEndpointRef["channel"];
   effort?:ModelEndpointRef["effort"];
   authorize?:(name:string,args:unknown,signal:AbortSignal)=>Promise<boolean>;
+  reviewDirections?: (
+    name: string, args: unknown, request: DirectionRequest, signal: AbortSignal, messageId: string,
+  ) => Promise<{ ok: boolean; summary: string; written: number }>;
   onResult?:(name:string,result:unknown)=>void;
   paperContext?: PaperContext;
   provider?: AiModelProviderId;
@@ -1639,25 +1651,50 @@ export function createSteward(
               : {
                   rawArguments: invalidJson ?? z.json().parse(input ?? null),
                 };
-            const label = toolDisplayName(name);
+            const previewOnly = isDirectionPreview(name, toolInput);
+            const label = previewOnly ? "审阅文献方向" : toolDisplayName(name);
             emit?.({ type: "tool_start", tool: redact(name), labelZh: label });
             const trace = (writer: Storage, output: ToolResult) =>
               save(writer, conversationId, "tool", redact(output.summary), {
                 toolName: redact(name),
-                toolInput: fields.parse(redactJson(toolInput)),
+                toolInput: previewOnly ? null : fields.parse(redactJson(toolInput)),
                 toolResult: z.json().parse(redactJson(output)),
               });
 
             let output: ToolResult;
             let stored: StewardMessage;
             try {
-              if(options.authorize&&!await options.authorize(name,toolInput,signal))throw new Error("操作未获授权");
+              // A preview cannot execute the harness. Its only write path consumes
+              // a v7 grant bound to the proposal and the user's selection.
+              if (!previewOnly && options.authorize &&
+                  !(await options.authorize(name, toolInput, signal)))
+                throw new Error("操作未获授权");
               signal.throwIfAborted();
               // The pipeline commits its own work after network I/O. Keep SQLite
               // transactions synchronous and persist the refresh result afterward.
               const tool = harnessTools.get(name);
-              if (repo && tool && parsed.success) {
+              if (previewOnly) {
+                const proposal = repo && directionRequest(repo, name, toolInput);
+                if (proposal && proposal !== "missing" && "error" in proposal) {
+                  output = toolFailure(proposal.error);
+                } else if (!proposal || !options.reviewDirections) {
+                  output = toolFailure("请使用新版助手逐篇确认研究方向");
+                } else {
+                  const review = await options.reviewDirections(name, toolInput, proposal, signal, userMessage.id);
+                  output = { ok: review.ok, data: null, summary: review.summary, mutated: review.written > 0 };
+                  if (review.written) resources.add("papers");
+                }
+                stored = trace(db, output);
+              } else if (repo && tool && parsed.success) {
                 const result = await tool.execute(repo, parsed.data);
+                if (name === "recalibrate_relevance" && result.ok && options.reviewDirections) {
+                  // Recalibration already committed under its own grant. Declining the
+                  // second grant must not misreport or repeat the radar operation.
+                  options.onResult?.(name, result);
+                  const review = await options.reviewDirections(name, toolInput, "missing", signal, userMessage.id);
+                  result.summary += "。" + review.summary;
+                  if (review.written) resources.add("papers");
+                }
                 output = result;
                 uiActions.push(...(result.uiActions ?? []));
                 result.resources?.forEach((r) => resources.add(r));
@@ -1715,9 +1752,10 @@ export function createSteward(
             emit?.({
               type: "tool_done",
               ...toolTraceItem(redact(name), safeOutput),
+              labelZh: label,
             });
             mutated ||= output.mutated;
-            if (output.mutated && !("resources" in output))
+            if (!previewOnly && output.mutated && !("resources" in output))
               legacyResources(name).forEach((r) => resources.add(r));
             signal.throwIfAborted();
             return safeOutput;
@@ -1753,8 +1791,9 @@ export function createSteward(
           } else if (
             repo &&
             intent &&
-            isV3Tool(intent.name) &&
-            plan.length === 1
+            ((isV3Tool(intent.name) && plan.length === 1) ||
+              plan.some(({ name, args }) =>
+                name === "recalibrate_relevance" || isDirectionPreview(name, args)))
           ) {
             reply = await runPlan();
           } else if (model) {

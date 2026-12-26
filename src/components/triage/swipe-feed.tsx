@@ -42,6 +42,7 @@ import {
   dispatchOpenScholar,
   useScholarDrawer,
 } from "../scholars/scholar-context";
+import { PutAside } from "../desk/controls";
 import { useToast } from "../ui/feedback";
 import { cleanAcademicTitle, EditorialAbstract } from "./editorial-abstract";
 import {
@@ -368,7 +369,10 @@ export function SwipeFeed({
 
     function onWheel(event: WheelEvent) {
       if (!track || totalSlides <= 1) return;
-      if (Math.abs(event.deltaY) < 18 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+      if (
+        Math.abs(event.deltaY) < 18 ||
+        Math.abs(event.deltaX) > Math.abs(event.deltaY)
+      ) {
         return;
       }
       // If wheel originated inside an inner scrollable body that still has room in the scroll direction, let it scroll naturally
@@ -612,10 +616,7 @@ export function SwipeFeed({
               aria-label={`第 ${idx + 1} 篇论文：${item.title}`}
             >
               <div className={styles.stage}>
-                <article
-                  className={styles.storyCard}
-                  data-story-card="true"
-                >
+                <article className={styles.storyCard} data-story-card="true">
                   {/* 1. Prominent Venue & Credibility Bar */}
                   <div className={styles.eyebrowRow} data-venue-bar="true">
                     <div className={styles.eyebrowLeft}>
@@ -992,6 +993,12 @@ export function SwipeFeed({
                     </button>
                   )}
 
+                  <PutAside
+                    variant="rail"
+                    className={styles.railAction}
+                    source={{ radarId: item.id }}
+                    disabled={actionsDisabled}
+                  />
                   {/* 3. Ask Assistant about this paper */}
                   <button
                     type="button"

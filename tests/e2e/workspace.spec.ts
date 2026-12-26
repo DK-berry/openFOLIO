@@ -27,19 +27,23 @@ test("all workspace routes load cleanly with zero shortcuts and default-closed a
     [
       "/",
       "待审阅",
-      /待审阅队列已清空|待审阅队列已全部看完|当前高相关精选已看完/,
+      "欢迎来到 openFOLIO，开启你的第一轮论文雷达",
     ],
     ["/backfill", "历史补档", /还没有历史补档论文|当前补档论文已全部审阅完/],
     ["/library", "我的文献", "还没有收藏论文"],
-    ["/venues", "会议与期刊", "还没有关注的会议/期刊"],
-    ["/directions", "研究兴趣", "还没有研究兴趣"],
+    ["/venues", "会议与期刊", "学术期刊"],
+    ["/directions", "研究兴趣", "当前启用 0 / 1 个研究兴趣"],
     ["/settings", "偏好与设置", "外观主题"],
   ] as const) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
-    await expect(
-      page.getByRole("heading", { level: 2, name: ready }),
-    ).toBeVisible();
+    if (path === "/directions") {
+      await expect(page.getByText(ready, { exact: true })).toBeVisible();
+      await expect(page.getByRole("switch")).toHaveCount(1);
+      await expect(page.getByRole("switch")).not.toBeChecked();
+    } else {
+      await expect(page.getByRole("heading", { level: 2, name: ready })).toBeVisible();
+    }
 
     // Zero kbd badges anywhere
     await expect(page.locator("kbd")).toHaveCount(0);
@@ -111,12 +115,22 @@ test("all workspace routes load cleanly with zero shortcuts and default-closed a
   await expect(page.locator("aside.inspector")).toBeVisible();
   await page.getByLabel("发消息给助手").fill("查看学术源");
   await page.getByLabel("发消息给助手").press("Enter");
-  await expect(page.getByRole("status").getByText("查看关注来源")).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "工具执行记录" })
+      .getByRole("button", { name: /已完成 查看来源 · 找到 12 个学术源/ }),
+  ).toBeVisible();
+  await expect(page.locator("aside.inspector")).toContainText("找到 12 个学术源。");
   await page.getByLabel("关闭助手").click();
   await expect(page.locator("aside.inspector")).toHaveCount(0);
 });
 
 test("create, pause and confirm removal of a source", async ({ page }) => {
+  const venueIds = async () => {
+    const response = await page.request.get("/api/venues");
+    expect(response.ok()).toBe(true);
+    return (await response.json() as { id: string }[]).map(row => row.id).sort();
+  };
+  const before = await venueIds();
   await page.goto("/venues");
   await page.getByRole("button", { name: "添加会议/期刊" }).click();
   await page.getByLabel("简称").fill("CLIM");
@@ -132,7 +146,8 @@ test("create, pause and confirm removal of a source", async ({ page }) => {
   await expect(toggle).not.toBeChecked();
   await page.getByLabel("删除 CLIM").click();
   await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
-  await expect(page.getByText("还没有关注的会议/期刊")).toBeVisible();
+  await expect(toggle).toHaveCount(0);
+  await expect.poll(venueIds).toEqual(before);
 });
 
 test("click save transfers a real radar item into the library", async ({

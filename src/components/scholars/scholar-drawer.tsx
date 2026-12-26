@@ -1,5 +1,6 @@
 "use client";
 
+import { libraryFetch } from "../api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSWRConfig } from "swr";
@@ -388,7 +389,7 @@ function ScholarDrawerContent({
         payload.publishedAt = work.publishedAt.slice(0, 10);
       }
 
-      const res = await fetch("/api/papers/import", {
+      const res = await libraryFetch("/api/papers/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

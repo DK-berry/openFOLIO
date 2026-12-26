@@ -1,3 +1,6 @@
+import {
+  check, durable, lockLibrary, managed, pointer, requestSwitch, sync,
+} from "../import-legacy/storage";
 import { clipExtension } from "@/server/clips/storage";
 import { safeDownloadJob } from "@/server/pipeline/pdf";
 import Database from "better-sqlite3";
@@ -322,7 +325,7 @@ async function validateTarget(input: string) {
     canonicalPath(resolve(/* turbopackIgnore: true */ databasePath())),
   ]);
   if (
-    [source, projectData].some(
+    [source, projectData, ...(process.env.OPENFOLIO_ORIGINAL_ROOT ? [process.env.OPENFOLIO_ORIGINAL_ROOT] : [])].some(
       (dir) => contains(dir, canonicalTarget) || contains(canonicalTarget, dir),
     ) ||
     contains(canonicalTarget, db)
@@ -572,6 +575,10 @@ async function makeSnapshot(path: string) {
     if (snapshot.prepare("SELECT 1 FROM pragma_table_info('papers') WHERE name = 'metadata_json'").get())
       snapshot.exec(`UPDATE papers SET metadata_json = json_set(metadata_json, '$.pdfError', 'PDF 下载与解析失败')
         WHERE json_type(metadata_json, '$.pdfError') = 'text'`);
+    // Reading and presentation state stays on this device. Older snapshots may lack these tables.
+    for (const name of ["desk_entries", "desk_state", "reader_workspace", "paper_reading_positions"]) {
+      if (tables.get(name)) snapshot.exec(`DELETE FROM ${name}`);
+    }
     // Drop deleted pages before the snapshot leaves the machine.
     snapshot.exec("VACUUM");
     if (snapshot.pragma("integrity_check", { simple: true }) !== "ok") {
@@ -839,7 +846,7 @@ async function readBackupPreferences() {
 const restore = `# 恢复 openFOLIO 文库
 
 桌面版请在「偏好与设置 → 数据备份」选择包含 Folio-Backups 的目录，选中加密快照并确认恢复。需要原系统凭据库中的备份密钥。换机前请先通过系统的安全迁移工具迁移凭据并验证可恢复性，保留旧设备与文库。
-校验通过后完全退出并重新打开应用。默认目录为 macOS ~/Library/Application Support/openFOLIO 或 Windows %APPDATA%/openFOLIO。新文库位于其下的 restored-*，包含 app.db、pdfs、parsed 和 clips。旧库不会被覆盖。退出应用后移走 active-library 文件可回到最初文库。请重新确认下载监听、备份和模型设置。
+校验通过后完全退出并重新打开应用。默认目录为 macOS ~/Library/Application Support/openFOLIO 或 Windows %APPDATA%/openFOLIO。新版文库位于其下的 v0.10 目录，包含独立的 app.db、pdfs、parsed 和 clips。旧版仍打开原库，两边的新增内容独立保存，不会自动合并。请勿手动移动入口文件。请重新确认下载监听、备份和模型设置。
 `;
 
 function snapshotName(date: Date) {
@@ -1041,10 +1048,12 @@ export async function restoreDesktopBackup(name: string) {
   if (state.run || state.saving) throw new BackupError("备份正在使用", 409);
   state.saving = true;
   let output: string | undefined;
+  let gate: Database.Database | undefined;
   try {
     const {config, snapshots} = await getBackupStatus();
     if (!config.targetDir || !snapshots.some(s=>s.name===name)) throw Error();
     const root = process.env.OPENFOLIO_LIBRARY_ROOT || getDataDir();
+    if (managed(root)) gate = lockLibrary(root);
     const id = "restored-" + randomUUID();
     const folder = join(/*turbopackIgnore: true*/ root, id);
     await mkdir(folder,{mode:0o700});
@@ -1081,30 +1090,36 @@ export async function restoreDesktopBackup(name: string) {
     }
     const db=new Database(dbFile,{fileMustExist:true});
     try {
-      if(db.pragma("integrity_check",{simple:true})!=="ok")throw Error();
+      check(db);
       db.transaction(()=>{
-        for(const [column,kind] of [["pdf_path","pdfs"],["parsed_md_path","parsed"]]){
-          if(!db.prepare("SELECT 1 FROM pragma_table_info('papers') WHERE name=?").get(column))continue;
-          const rows=db.prepare(`SELECT DISTINCT ${column} AS path FROM papers WHERE ${column} IS NOT NULL`).all() as {path:string}[];
-          const update=db.prepare(`UPDATE papers SET ${column}=? WHERE ${column}=?`);
+        for(const [table,column,kind] of [["papers","pdf_path","pdfs"],["papers","parsed_md_path","parsed"],["highlights","image_path","clips"]]){
+          if(!db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name=?").get(table,column))continue;
+          const rows=db.prepare(`SELECT DISTINCT ${column} AS path FROM ${table} WHERE ${column} IS NOT NULL`).all() as {path:string}[];
+          const update=db.prepare(`UPDATE ${table} SET ${column}=? WHERE ${column}=?`);
           for(const row of rows){
             const path=row.path.replaceAll("\\","/");
             const pos=path.lastIndexOf("/"+kind+"/");
             const relative=path.slice(pos+1);
-            if(pos<0 || !paths.has(relative))throw Error();
-            update.run(join(folder,relative),row.path);
+            if(!relative.startsWith(kind + "/") || !paths.has(relative))throw Error();
+            update.run(kind === "clips" ? relative : join(folder,relative),row.path);
           }
         }
       })();
     } finally {db.close();}
     // A restored copy must not silently re-enable a download watcher.
     await rm(join(folder,"downloads-bridge.json"),{force:true});
-    await atomicWrite(join(/*turbopackIgnore: true*/ root,"active-library"),id);
+    if (gate) {
+      durable(join(folder, ".previous-library"), pointer(root) || "base");
+      sync(dbFile);
+      sync(folder);
+      requestSwitch(root, id);
+    } else await atomicWrite(join(/*turbopackIgnore: true*/ root,"active-library"),id);
     output=undefined;
     return {restartRequired:true,library:id};
   } catch {
     throw new BackupError("恢复失败，请核对原系统密钥和快照完整性。当前文库未更改。");
   } finally {
+    gate?.close();
     state.saving=false;
     if(output)await rm(output,{recursive:true,force:true}).catch(()=>undefined);
   }

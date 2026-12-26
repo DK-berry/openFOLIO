@@ -11,7 +11,9 @@ export type PopoverPlacement = {
   caretOffsetPx: number;
 };
 
-const POPOVER_HALF_WIDTH_EST = 166;
+// Reserve the CSS maximum for both the text and screenshot toolbars.
+// A clipped action can scroll the pane on focus, dismissing its own toolbar.
+const POPOVER_HALF_WIDTH_EST = 380 / 2;
 const EDGE_MARGIN_PX = 12;
 const ABOVE_CLEARANCE_PX = 64;
 
@@ -70,11 +72,11 @@ export function computeSelectionPopoverPlacement(input: {
     if (paneMinCenter <= paneMaxCenter) {
       minCenterPx = Math.max(EDGE_MARGIN_PX, paneMinCenter);
       maxCenterPx = Math.min(pageWidth - EDGE_MARGIN_PX, paneMaxCenter);
-      if (minCenterPx > maxCenterPx) {
-        const mid = (visibleLeftOnPage + visibleRightOnPage) / 2;
-        minCenterPx = mid;
-        maxCenterPx = mid;
-      }
+    }
+    if (paneMinCenter > paneMaxCenter || minCenterPx > maxCenterPx) {
+      const mid = (visibleLeftOnPage + visibleRightOnPage) / 2;
+      minCenterPx = mid;
+      maxCenterPx = mid;
     }
   }
 

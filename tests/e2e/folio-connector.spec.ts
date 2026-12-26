@@ -223,7 +223,7 @@ test("isolated Folio settings and connector import work across themes and widths
 
   const card = page.locator("#publishers");
   await expect(
-    card.getByRole("heading", { name: "PDF 获取与 Edge 插件" }),
+    card.getByRole("heading", { name: "PDF 获取与浏览器插件" }),
   ).toBeVisible();
   await expect(
     card.getByRole("heading", { name: "openFOLIO Connector（Edge / Chrome）" }),

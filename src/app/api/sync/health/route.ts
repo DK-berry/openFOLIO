@@ -41,7 +41,13 @@ export async function GET() {
       successAt: repo.db
         .select({ at: jobs.updatedAt })
         .from(jobs)
-        .where(and(latest, eq(jobs.status, "succeeded")))
+        .where(
+          and(
+            latest,
+            eq(jobs.status, "succeeded"),
+            sql`coalesce(json_extract(${jobs.payload}, '$.partial'), 0) = 0`,
+          ),
+        )
         .orderBy(newest)
         .get()?.at,
       news:

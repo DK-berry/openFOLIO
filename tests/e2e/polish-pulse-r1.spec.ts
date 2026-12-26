@@ -84,7 +84,7 @@ test.beforeAll(() => {
         fact,
         "别急着为「GPU」鼓掌，通稿讲愿景，落地还要看成本、复现与真实留存。",
       );
-      add(today, "荷兰高校合作发布实验助理实验", 4);
+      add(today, "研究团队开源多模态模型推理基准", 4);
       add(today, "Claude 开始测试跨语言语音接口", 5);
       add(
         today,
@@ -154,7 +154,7 @@ for (const [width, height] of [
     await expect(serendipity).toContainText("给你的研究启发");
     await expect(serendipity.locator("p")).toHaveText([/。$/, /。$/]);
     await expect(
-      page.getByRole("heading", { name: "今日 AI 与学术热点" }),
+      page.getByRole("heading", { name: "今日学术与前沿热点" }),
     ).toBeVisible();
     await expect(cards(page)).toHaveCount(5);
 
@@ -363,12 +363,30 @@ test("refreshes Shanghai day keys at midnight and when the window regains focus"
     "true",
   );
   await expect(cards(page)).toHaveText(/Anthropic 公布新一轮模型评测/);
+  const nextDay = offsetDay(2);
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const refreshPath = `/api/news?day=${nextDay}`;
+  await page.route("**" + refreshPath, async (route) => {
+    started.resolve();
+    await finish.promise;
+    await route.continue();
+  }, { times: 1 });
   await page.clock.setFixedTime(midnight + 86400_000);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(dayButton(page, offsetDay(2))).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  try {
+    await expect(dayButton(page, nextDay)).toHaveAttribute("aria-pressed", "true");
+    await started.promise;
+    await page.clock.runFor(40);
+    await expect(page.getByText("正在载入…")).toBeVisible();
+    // Today's in-flight refresh must not conceal a cached archive.
+    await dayButton(page, tomorrow).click();
+    await expect(cards(page)).toHaveText(/Anthropic 公布新一轮模型评测/);
+  } finally {
+    finish.resolve();
+  }
+  await dayButton(page, nextDay).click();
+  await expect(dayButton(page, nextDay)).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("今日快报尚未生成")).toBeVisible();
   expect(errors).toEqual([]);
 });

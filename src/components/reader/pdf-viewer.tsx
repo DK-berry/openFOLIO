@@ -2,7 +2,10 @@
 
 import {
   useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
   useMemo,
+  type Ref,
   useRef,
   useState,
   type ComponentProps,
@@ -17,6 +20,8 @@ import {
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { Highlight, Paper } from "@/shared";
 import { elsevierDoi } from "@/shared/elsevier-doi";
+import { useDesk } from "../desk/provider";
+import type { useReadingPosition } from "./use-reading-position";
 import { useToast } from "../ui/feedback";
 import { formatReaderAbstract } from "./abstract-format";
 import { PdfPage } from "./pdf-page";
@@ -38,7 +43,7 @@ export function createRetryableLoader<T>(loader: () => Promise<T>) {
   };
 }
 
-const loadPdfJs = createRetryableLoader<PdfJsModule>(() =>
+export const loadPdfJs = createRetryableLoader<PdfJsModule>(() =>
   import("pdfjs-dist").then((mod) => {
     if (!mod.GlobalWorkerOptions.workerSrc) {
       mod.GlobalWorkerOptions.workerSrc = new URL(
@@ -58,7 +63,14 @@ type Loaded = {
   sizes: Geometry[];
 };
 
+export type PreviewControls = {
+  begin: () => number | undefined;
+  restore: () => void;
+};
+
 export function PdfViewer({
+  previewControls,
+  reading,
   paper,
   scale,
   mode,
@@ -80,6 +92,8 @@ export function PdfViewer({
   ComponentProps<typeof PdfPage>,
   "onCreateHighlight" | "onAskSelection" | "onSelectHighlight" | "onSaveClip"
 > & {
+  previewControls: Ref<PreviewControls>;
+  reading: ReturnType<typeof useReadingPosition>;
   paper: Paper;
   scale: number;
   mode: InteractionMode;
@@ -94,6 +108,8 @@ export function PdfViewer({
   onDownloadOa: () => Promise<void>;
   onUploadPdf: (file: File, source?: "browser") => Promise<void>;
 }) {
+  const { session } = useDesk();
+  const { initial, save } = reading;
   const scrollRef = useRef<HTMLDivElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const browserPdfRef = useRef<HTMLInputElement>(null);
@@ -113,7 +129,7 @@ export function PdfViewer({
     typeof paper.metadata.pdfSha256 === "string"
       ? paper.metadata.pdfSha256
       : paper.pdfPath;
-  const pdfVersion = (revision && revision.trim()) || "default";
+  const pdfVersion = typeof revision === "string" && /^[a-f0-9]{64}$/.test(revision) ? revision : null;
   const loadKey = `${paper.id}:${revision}:${retryNonce}`;
   const pdf = hasPdf && loaded?.key === loadKey ? loaded : null;
   const loadError = hasPdf && errorKey === loadKey;
@@ -122,9 +138,21 @@ export function PdfViewer({
     page: 1,
     offset: 0,
   });
-  const lastSavedPosRef = useRef<string>("");
+  // The viewport can move freely during inspection. Only this frozen reading
+  // position is eligible for the throttled, pagehide and unmount writes.
+  const origin = useRef<{
+    key: string;
+    reading: { page: number; offset: number };
+    x: number;
+    y: number;
+  } | null>(null);
+  const lastJump = useRef<JumpTarget | null>(null);
   const restoredKeyRef = useRef<string | null>(null);
   const navLockUntilRef = useRef<number>(0);
+  const programmatic = useRef<{top:number;left:number} | null>(null);
+  function rememberScroll(view:HTMLElement) {
+    programmatic.current = { top:view.scrollTop, left:view.scrollLeft };
+  }
   const byPage = useMemo(() => {
     const grouped = new Map<number, Highlight[]>();
     for (const h of highlights) {
@@ -144,7 +172,8 @@ export function PdfViewer({
         const pdfjs = await loadPdfJs();
         if (cancelled) return;
         task = pdfjs.getDocument({
-          url: `/api/papers/${paper.id}/pdf?v=${encodeURIComponent(revision ?? "")}`,
+          url: `/api/papers/${paper.id}/pdf` + (pdfVersion ? "?v=" + pdfVersion : ""),
+          httpHeaders: { "X-Library-Session": session },
           verbosity: pdfjs.VerbosityLevel.ERRORS,
         });
         const doc = await task.promise;
@@ -219,9 +248,55 @@ export function PdfViewer({
       if (task) void task.destroy().catch(() => {});
       onDocLoaded(null);
     };
-  }, [hasPdf, loadKey, onDocLoaded, paper.id, revision]);
+  }, [hasPdf, loadKey, onDocLoaded, paper.id, pdfVersion, session]);
 
   const pdfKey = pdf?.key ?? null;
+  useImperativeHandle(
+    previewControls,
+    () => ({
+      begin() {
+        const view = scrollRef.current;
+        if (!view || !pdfKey || restoredKeyRef.current !== pdfKey) return;
+        if (origin.current?.key === pdfKey) return origin.current.reading.page;
+        const page = positionRef.current.page;
+        const card = view
+          .querySelector<HTMLElement>(`[data-pdf-page="${page}"]`)
+          ?.getBoundingClientRect();
+        if (!card?.height || !card.width) return;
+        const bounds = view.getBoundingClientRect();
+        // Keep signed offsets: the first line can be below the viewport edge,
+        // and a zoomed page can be horizontally scrolled.
+        const x = (bounds.left - card.left) / card.width;
+        const y = (bounds.top - card.top) / card.height;
+        origin.current = { key: pdfKey, reading: positionRef.current, x, y };
+        return page;
+      },
+      restore() {
+        const saved = origin.current;
+        const view = scrollRef.current;
+        if (!view || !saved || saved.key !== pdfKey) return;
+        const { page } = saved.reading;
+        const card = view
+          .querySelector<HTMLElement>(`[data-pdf-page="${page}"]`)
+          ?.getBoundingClientRect();
+        if (!card) return;
+        const bounds = view.getBoundingClientRect();
+        navLockUntilRef.current = 0;
+        view.scrollTo({
+          top: view.scrollTop + card.top - bounds.top + saved.y * card.height,
+          left:
+            view.scrollLeft + card.left - bounds.left + saved.x * card.width,
+          behavior: "instant",
+        });
+        rememberScroll(view);
+        positionRef.current = saved.reading;
+        origin.current = null;
+        onCurrentPageChange(page);
+      },
+    }),
+    [pdfKey, onCurrentPageChange],
+  );
+
   const widestPage = useMemo(
     () => (pdf ? Math.max(...pdf.sizes.map(({ width }) => width)) : 0),
     [pdf],
@@ -285,7 +360,9 @@ export function PdfViewer({
         pageTop + offset * cardRect.height,
       ),
     );
+    navLockUntilRef.current = 0;
     scroller.scrollTop = nextTop;
+    rememberScroll(scroller);
   }, [scale, pdfKey]);
 
   useEffect(() => {
@@ -293,36 +370,7 @@ export function PdfViewer({
     if (!scroller || !pdfKey || pageCount === 0) return;
     const visible = new Set<HTMLElement>();
     let frame = 0;
-    let saveTimer: ReturnType<typeof setTimeout> | null = null;
-    const positionUrl = `/api/papers/${encodeURIComponent(paper.id)}/position`;
-
-    function flushPosition(keepalive = false) {
-      if (restoredKeyRef.current !== pdfKey) return;
-      const { page, offset } = positionRef.current;
-      const roundedOffset = Math.max(0, Math.min(1, Number(offset.toFixed(4))));
-      const sig = `${pdfVersion}:${page}:${roundedOffset}`;
-      if (sig === lastSavedPosRef.current) return;
-      lastSavedPosRef.current = sig;
-      void fetch(positionUrl, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pdfVersion,
-          page,
-          offset: roundedOffset,
-        }),
-        keepalive,
-      }).catch(() => {});
-    }
-
-    function scheduleSave() {
-      if (saveTimer) return;
-      saveTimer = setTimeout(() => {
-        saveTimer = null;
-        flushPosition(false);
-      }, 1200);
-    }
-
+    let moved = false;
     function report() {
       if (!scroller) return;
       if (
@@ -343,6 +391,7 @@ export function PdfViewer({
           max = pixels;
           page = Number(node.dataset.pdfPage);
           bestNode = node;
+
         }
       }
       if (max > 0 && bestNode) {
@@ -355,9 +404,18 @@ export function PdfViewer({
         );
         positionRef.current = { page, offset };
         onCurrentPageChange(page);
-        if (restoredKeyRef.current === pdfKey) {
-          scheduleSave();
+        const previous = programmatic.current;
+        if (moved && origin.current?.key !== pdfKey && (!previous ||
+          Math.abs(scroller.scrollTop - previous.top) > 1 || Math.abs(scroller.scrollLeft - previous.left) > 1)) {
+          programmatic.current = null;
+          const overflow = scroller.scrollWidth - scroller.clientWidth;
+          const horizontal = overflow > 0 ? Math.max(0, Math.min(1, scroller.scrollLeft / overflow)) : 0;
+          // The most visible sheet can start below the viewport edge.
+          // Preserve the preceding lines without changing legacy offsets.
+          const lead = Math.max(0, Math.min(1, (nodeBounds.top - top) / scroller.clientHeight));
+          save({ page, offset, horizontal, lead });
         }
+        moved = false;
       }
     }
     const observer = new IntersectionObserver(
@@ -373,117 +431,48 @@ export function PdfViewer({
     );
     function handleScroll() {
       cancelAnimationFrame(frame);
+      moved = true;
       frame = requestAnimationFrame(report);
     }
-    function handleVisibility() {
-      if (document.visibilityState === "hidden") flushPosition(true);
-    }
-    function handlePageHide() {
-      flushPosition(true);
-    }
     scroller.addEventListener("scroll", handleScroll, { passive: true });
-    document.addEventListener("visibilitychange", handleVisibility);
-    window.addEventListener("pagehide", handlePageHide);
-    scroller
-      .querySelectorAll("[data-pdf-page]")
-      .forEach((el) => observer.observe(el));
+    scroller.querySelectorAll("[data-pdf-page]").forEach(el => observer.observe(el));
     return () => {
       observer.disconnect();
       scroller.removeEventListener("scroll", handleScroll);
-      document.removeEventListener("visibilitychange", handleVisibility);
-      window.removeEventListener("pagehide", handlePageHide);
       cancelAnimationFrame(frame);
-      if (saveTimer) {
-        clearTimeout(saveTimer);
-        saveTimer = null;
-      }
-      flushPosition(true);
+      if (origin.current?.key === pdfKey) origin.current = null;
     };
-  }, [pdfKey, pageCount, onCurrentPageChange, paper.id, pdfVersion]);
+  }, [pdfKey, pageCount, onCurrentPageChange, save]);
 
-  // Restore saved page-by-page + offset reading position once per loaded PDF version
-  // AFTER ResizeObserver has stabilized fitScale so repeated reloads stay pixel-exact.
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    if (
-      !pdf ||
-      !scroller ||
-      !pdfKey ||
-      fitReadyKey !== pdfKey ||
-      restoredKeyRef.current === pdfKey
-    ) {
+  // fitReadyKey already waits for the measured layout. Restore within that
+  // commit: a second queued frame can overwrite a page jump made meanwhile.
+  useLayoutEffect(() => {
+    const view = scrollRef.current;
+    if (!initial || !pdfKey || !view || fitReadyKey !== pdfKey || restoredKeyRef.current === pdfKey) return;
+    const { page, offset, horizontal, lead = 0 } = initial;
+    const card = view.querySelector<HTMLElement>(`[data-pdf-page="${page}"]`)?.getBoundingClientRect();
+    restoredKeyRef.current = pdfKey;
+    if (!card) {
+      jumpToast.current("此版 PDF 无法恢复原位置，请重新定位", true);
       return;
     }
-    let cancelled = false;
-    fetch(
-      `/api/papers/${encodeURIComponent(paper.id)}/position?pdfVersion=${encodeURIComponent(pdfVersion)}`,
-      { cache: "no-store" },
-    )
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          raw: {
-            position?: { page: number; offset: number; pdfVersion: string } | null;
-          } | null,
-        ) => {
-          if (cancelled || restoredKeyRef.current === pdfKey) return;
-          const saved = raw?.position;
-          if (!saved || saved.page < 1) {
-            lastSavedPosRef.current = `${pdfVersion}:1:0`;
-            restoredKeyRef.current = pdfKey;
-            return;
-          }
-          const targetPage = Math.min(pdf.sizes.length, saved.page);
-          const targetOffset = Math.max(0, Math.min(1, saved.offset ?? 0));
-          positionRef.current = { page: targetPage, offset: targetOffset };
-          lastSavedPosRef.current = `${pdfVersion}:${targetPage}:${Number(targetOffset.toFixed(4))}`;
-          onCurrentPageChange(targetPage);
-          requestAnimationFrame(() => {
-            if (cancelled || !scrollRef.current) return;
-            const node = scrollRef.current.querySelector<HTMLElement>(
-              `[data-pdf-page="${targetPage}"]`,
-            );
-            if (!node) {
-              restoredKeyRef.current = pdfKey;
-              return;
-            }
-            const scrollerRect = scrollRef.current.getBoundingClientRect();
-            const cardRect = node.getBoundingClientRect();
-            const pageTop =
-              cardRect.top - scrollerRect.top + scrollRef.current.scrollTop;
-            const top = Math.max(
-              0,
-              Math.min(
-                scrollRef.current.scrollHeight - scrollRef.current.clientHeight,
-                pageTop + targetOffset * cardRect.height,
-              ),
-            );
-            navLockUntilRef.current = performance.now() + 260;
-            scrollRef.current.scrollTo({ top, behavior: "instant" });
-            requestAnimationFrame(() => {
-              if (!cancelled) {
-                positionRef.current = { page: targetPage, offset: targetOffset };
-                onCurrentPageChange(targetPage);
-                restoredKeyRef.current = pdfKey;
-              }
-            });
-            if (targetPage > 1) {
-              jumpToast.current(`已续读至第 ${targetPage} 页`);
-            }
-          });
-        },
-      )
-      .catch(() => {
-        if (!cancelled) restoredKeyRef.current = pdfKey;
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [pdf, pdfKey, fitReadyKey, paper.id, pdfVersion, onCurrentPageChange]);
+    positionRef.current = { page, offset };
+    onCurrentPageChange(page);
+    const top = card.top - view.getBoundingClientRect().top + view.scrollTop + offset * card.height - lead * view.clientHeight;
+    navLockUntilRef.current = 0;
+    view.scrollTo({
+      top: page === 1 && !offset ? 0 : top,
+      left: horizontal * (view.scrollWidth - view.clientWidth),
+      behavior: "instant",
+    });
+    rememberScroll(view);
+  }, [initial, pdfKey, fitReadyKey, onCurrentPageChange]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
-    if (!pdf || !scroller || !jumpTarget) return;
+    if (!pdf || !scroller || !jumpTarget || lastJump.current === jumpTarget) return;
+    lastJump.current = jumpTarget;
+    if (jumpTarget.preview && origin.current?.key !== pdfKey) return;
     const page = Math.min(pdf.sizes.length, Math.max(1, jumpTarget.page));
     const target = scroller.querySelector<HTMLElement>(
       `[data-pdf-page="${page}"]`,
@@ -522,23 +511,19 @@ export function PdfViewer({
       ),
     );
     const instant =
+      restoredKeyRef.current !== pdfKey ||
+      jumpTarget.preview ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
       Math.abs(top - scroller.scrollTop) > scroller.clientHeight * 1.5;
-    navLockUntilRef.current = performance.now() + (instant ? 180 : 950);
+    navLockUntilRef.current = instant ? 0 : performance.now() + 950;
     scroller.scrollTo({ top, left, behavior: instant ? "instant" : "smooth" });
-    positionRef.current = { page, offset: 0 };
+    if (instant) rememberScroll(scroller);
+    const offset = Math.max(0, Math.min(1, (top - pageTop) / Math.max(1, card.height)));
+    positionRef.current = { page, offset };
     onCurrentPageChange(page);
-    if (pdfKey) {
+    if (pdfKey && origin.current?.key !== pdfKey) {
       restoredKeyRef.current = pdfKey;
-      const sig = `${pdfVersion}:${page}:0`;
-      if (sig !== lastSavedPosRef.current) {
-        lastSavedPosRef.current = sig;
-        void fetch(`/api/papers/${encodeURIComponent(paper.id)}/position`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pdfVersion, page, offset: 0 }),
-        }).catch(() => {});
-      }
+      save({ page, offset, horizontal: left / Math.max(1, scroller.scrollWidth - scroller.clientWidth) }, true);
     }
     let dismiss: ReturnType<typeof setTimeout> | undefined;
     let frame = 0;
@@ -550,6 +535,7 @@ export function PdfViewer({
         return;
       }
       navLockUntilRef.current = 0;
+      if (!instant) rememberScroll(scroller);
       setPulse({
         ...jumpTarget,
         page,
@@ -563,7 +549,7 @@ export function PdfViewer({
       cancelAnimationFrame(frame);
       clearTimeout(dismiss);
     };
-  }, [pdf, jumpTarget, pdfKey, pdfVersion, paper.id, onCurrentPageChange]);
+  }, [pdf, jumpTarget, pdfKey, save, onCurrentPageChange]);
 
   if (!hasPdf) {
     const canDownloadPdf = Boolean(
@@ -922,6 +908,7 @@ export function PdfViewer({
               >
                 {Math.abs(page - currentPage) <= 2 && (
                   <PdfPage
+                    paper={paper}
                     pdfjs={pdf.pdfjs}
                     doc={pdf.doc}
                     page={page}

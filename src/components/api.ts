@@ -4,6 +4,8 @@ import useSWR from "swr";
 
 export type RequestOptions = {
   signal?: AbortSignal;
+  headers?: Record<string, string>;
+  fetcher?: typeof libraryFetch;
 };
 
 async function readResponseJson(
@@ -56,6 +58,46 @@ export function formatHttpErrorMessage(status: number, json?: unknown): string {
   return `请求失败（HTTP ${status}），请重试`;
 }
 
+export const libraryChangedMessage = "文库已切换，请刷新后重试";
+
+export class LibraryChanged extends Error {
+  constructor() {
+    super(libraryChangedMessage);
+  }
+}
+
+// A stale tab must not send a PDF, selection or edit to an engine which
+// reused the previous port. The bodyless probe guards disclosure. The route
+// checks the original session as well in case the server changes afterward.
+export async function libraryFetch(path: string, init: RequestInit = {}) {
+  if (
+    typeof document === "undefined" ||
+    !/^\/api\/(papers|radar|collections|steward)(?:[/?#]|$)/.test(path)
+  )
+    return fetch(path, init);
+  const session = document.documentElement.dataset.librarySession;
+  const headers = new Headers(init.headers);
+  const owner = headers.get("X-Library-Session");
+  if (!session || (owner !== null && owner !== session)) throw new LibraryChanged();
+  if (init.method && !["GET", "HEAD"].includes(init.method.toUpperCase())) {
+    const head = await fetch("/api/collections", {
+      method: "HEAD",
+      cache: "no-store",
+      signal: init.signal,
+      redirect: "error",
+    });
+    if (
+      !head.ok ||
+      head.headers.get("X-Library-Session") !== session ||
+      document.documentElement.dataset.librarySession !== session
+    )
+      throw new LibraryChanged();
+    init.signal?.throwIfAborted();
+  }
+  headers.set("X-Library-Session", session);
+  return fetch(path, { ...init, headers, redirect: "error" });
+}
+
 export async function request<T>(
   path: string,
   schema: z.ZodType<T>,
@@ -63,9 +105,12 @@ export async function request<T>(
   data?: unknown,
   options?: RequestOptions,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await (options?.fetcher ?? libraryFetch)(path, {
     method,
-    headers: data !== undefined ? { "Content-Type": "application/json" } : undefined,
+    headers:
+      data !== undefined
+        ? { ...options?.headers, "Content-Type": "application/json" }
+        : options?.headers,
     body: data !== undefined ? JSON.stringify(data) : undefined,
     signal: options?.signal,
   });
@@ -76,14 +121,27 @@ export async function request<T>(
     );
   }
   if (!body.ok) {
-    throw new Error(`服务端返回了无效响应（HTTP ${response.status}），请稍后重试`);
+    throw new Error(
+      `服务端返回了无效响应（HTTP ${response.status}），请稍后重试`,
+    );
   }
   return schema.parse(body.value);
 }
 
-export function useResource<T>(path: string | null, schema: z.ZodType<T>) {
-  return useSWR(path, (url) => request(url, schema), {
-    keepPreviousData: false,
-    shouldRetryOnError: false,
-  });
+export function useResource<T>(
+  path: string | null,
+  schema: z.ZodType<T>,
+  session?: string,
+) {
+  const options = session
+    ? { headers: { "X-Library-Session": session } }
+    : undefined;
+  return useSWR(
+    path,
+    (url) => request(url, schema, "GET", undefined, options),
+    {
+      keepPreviousData: false,
+      shouldRetryOnError: false,
+    },
+  );
 }

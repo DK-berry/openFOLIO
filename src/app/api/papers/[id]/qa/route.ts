@@ -1,26 +1,44 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { qaStreamEventSchema, type QaStreamEvent } from "@/shared/qa-stream";
 import { endpoint } from "@/server/v7-http";
 import { contextProfile } from "@/server/ai/research-context";
 import { z } from "zod";
-import { body, getId, respond, InvalidInput, type Context } from "@/server/http";
+import {
+  body,
+  getId,
+  respond,
+  InvalidInput,
+  type Context,
+} from "@/server/http";
 import { readParsedDocument } from "@/server/pipeline/pdf";
-import { answerPaperQuestion, qaResultSchema } from "@/server/ai/reader";
+import {
+  answerPaperQuestion,
+  qaResultSchema,
+  sameAttachment,
+} from "@/server/ai/reader";
 
 const qaInputSchema = z.strictObject({
   question: z.string().trim().min(1).max(2000),
   selectedText: z.string().trim().max(4000).optional(),
   selectedPage: z.int().positive().optional(),
+  pdfSha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   useLlm: z.boolean().optional(),
   stream: z.boolean().optional(),
 });
 
 export function POST(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(qaResultSchema, async (repo) => {
     const paperId = await getId(context);
     const paper = repo.getPaper(paperId);
     if (!paper) return;
     const checkCancelled = () => {
-      if (request.signal.aborted) throw new InvalidInput("请求已取消", undefined, 499);
+      if (request.signal.aborted)
+        throw new InvalidInput("请求已取消", undefined, 499);
     };
     checkCancelled();
     const input = await body(request, qaInputSchema).catch((error) => {
@@ -40,15 +58,32 @@ export function POST(request: Request, context: Context) {
             !params.some((p) => /^\s*q\s*=\s*0(?:\.0*)?\s*$/.test(p))
           );
         });
+    const checkAttachment = () => {
+      if (
+        (input.pdfSha256 && input.pdfSha256 !== paper.metadata.pdfSha256) ||
+        !sameAttachment(paper, repo.getPaper(paperId))
+      ) {
+        throw new InvalidInput(
+          "附件已变更，请重新打开论文后提问",
+          undefined,
+          409,
+        );
+      }
+    };
+    checkAttachment();
     const start = {
       ...input,
       paper,
       parsed: readParsedDocument(paper),
       profile: contextProfile(repo),
     };
-    const commit = (result: z.infer<typeof qaResultSchema>, signal: AbortSignal) => {
+    const commit = (
+      result: z.infer<typeof qaResultSchema>,
+      signal: AbortSignal,
+    ) => {
       const id = crypto.randomUUID();
       signal.throwIfAborted();
+      checkAttachment();
       repo.client
         .prepare(
           "INSERT INTO paper_qa_turns(id,paper_id,question,selected_text,selected_page,result_json,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -89,7 +124,11 @@ export function POST(request: Request, context: Context) {
             const data = qaStreamEventSchema.parse(frame);
             controller.enqueue(
               encoder.encode(
-                "event: " + data.type + "\ndata: " + JSON.stringify(data) + "\n\n",
+                "event: " +
+                  data.type +
+                  "\ndata: " +
+                  JSON.stringify(data) +
+                  "\n\n",
               ),
             );
           };
@@ -113,6 +152,7 @@ export function POST(request: Request, context: Context) {
                 },
               }),
             );
+            checkAttachment();
             if (draft !== result.answer)
               send({
                 type: "delta",
@@ -123,12 +163,15 @@ export function POST(request: Request, context: Context) {
               send({ type: "citation", citation });
             const turnId = commit(result, signal);
             send({ type: "done", turnId, result });
-          } catch {
+          } catch (error) {
             if (!signal.aborted)
               send({
                 type: "error",
                 code: "QA_FAILED",
-                message: "回答未完成，请稍后重试。",
+                message:
+                  error instanceof InvalidInput
+                    ? error.message
+                    : "回答未完成，请稍后重试。",
               });
           } finally {
             if (!disconnect.signal.aborted) controller.close();
@@ -150,7 +193,9 @@ export function POST(request: Request, context: Context) {
   });
 }
 
-export function GET(_request: Request, context: Context) {
+export function GET(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return endpoint(async (repo) => {
     const paperId = await getId(context);
     if (!repo.getPaper(paperId)) return;
@@ -160,14 +205,22 @@ export function GET(_request: Request, context: Context) {
       )
       .all(paperId) as { result_json: string; id: string }[];
     return {
-      turns: rows.map(({ result_json, ...row }) => ({
-        ...row,
-        result: qaResultSchema.parse(JSON.parse(result_json)),
-      })),
+      turns: rows.flatMap(({ result_json, ...row }) => {
+        try {
+          return [
+            { ...row, result: qaResultSchema.parse(JSON.parse(result_json)) },
+          ];
+        } catch {
+          // A damaged legacy row must not hide other completed turns.
+          return [];
+        }
+      }),
     };
   });
 }
-export function DELETE(_request: Request, context: Context) {
+export function DELETE(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return endpoint(async (repo) => {
     const id = await getId(context);
     if (!repo.getPaper(id)) return;

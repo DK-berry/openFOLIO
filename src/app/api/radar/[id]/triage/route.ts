@@ -1,3 +1,5 @@
+import { checkBrowserLibrary } from "@/server/library-session";
+import { radarTarget } from "@/server/papers/radar-evidence";
 import { rememberFeedback } from "@/server/ai/memory";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -49,6 +51,8 @@ const response = z.strictObject({
 });
 
 export function POST(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(response, async (repo) => {
     const radarItemId = await getId(context);
     const { action, undoPaperId, importance } = await body(request, input);
@@ -82,8 +86,8 @@ export function POST(request: Request, context: Context) {
           tx.delete(papers).where(eq(papers.id, paper.id)).run();
         }
         if (triageStatus === "saved") {
+          const { key: uniqueKey, evidence } = radarTarget(tx, original);
           const {
-            uniqueKey,
             title,
             authors,
             abstract,
@@ -121,6 +125,7 @@ export function POST(request: Request, context: Context) {
               updatedAt: now,
               metadata: {
                 source: "triage",
+                publicationEvidence: evidence,
                 venueId,
                 editionId,
                 aiScore,

@@ -1,4 +1,6 @@
-import {contextProfile} from "@/server/ai/research-context";
+import { publicationStatus } from "@/shared/publication-status";
+import { resolvePaper } from "../papers/identity";
+import { radarTarget } from "@/server/papers/radar-evidence";
 import {
   resolveStewardPage, stewardHref, stewardNavigation, stewardPageIds, stewardPages,
   stewardSettingsAnchors,
@@ -41,7 +43,7 @@ import { syncDirectionTerms } from "../db/seed";
 import { refreshDailyNews, saveSerendipityPaper } from "../news";
 import { getNewsPreferences, recordInteraction } from "../news/personalization";
 import { scheduleUpdate, updateNewsSchedule } from "../news/scheduler";
-import { readParsedDocument, downloadAndParsePaperPdf } from "../pipeline/pdf";
+import { downloadAndParsePaperPdf } from "../pipeline/pdf";
 import { enqueueBackfill } from "../pipeline/ports";
 import {
   getPatrolStatus,
@@ -61,7 +63,8 @@ import {
 import { extractMatrix, synthesize } from "../synthesis";
 import { getModelsPayload, updateModelsConfig } from "./models";
 import { chatJson, chatText, resolveAiConfig } from "./provider";
-import { buildBibtex, generatePaperBrief } from "./reader";
+import { buildBibtex } from "./reader";
+import { getOrGeneratePaperBrief } from "./paper-brief";
 import { coarseFilter } from "./scorer";
 import { executeStewardSqlTool, toolFailure } from "./steward-tools";
 
@@ -243,6 +246,50 @@ function libraryPaper(repo: Repository, ref: z.infer<typeof paperReference>) {
   return id ? repo.getPaper(id) : undefined;
 }
 const paperReference = z.strictObject(libraryRef);
+const libraryUpdate = z.strictObject({
+  ...libraryRef,
+  status: z.enum(["unread", "reading", "read", "archived"]).optional(),
+  directionIds: z.array(id).optional(),
+  directionNames: z.array(label).optional(),
+});
+
+export type DirectionRequest = { paperId: string; directionIds: string[] } | "missing";
+
+// These inputs can only produce a proposal. They never fall through to a write tool.
+export function isDirectionPreview(name: string, args: Record<string, unknown>) {
+  return (
+    (name === "update_library_paper" &&
+      ("directionIds" in args || "directionNames" in args)) ||
+    (name === "recalibrate_relevance" && args.previewOnly === true)
+  );
+}
+
+export function directionRequest(
+  repo: Repository,
+  name: string,
+  input: unknown,
+): DirectionRequest | { error: string } {
+  if (name === "recalibrate_relevance")
+    return z.strictObject({ previewOnly: z.literal(true) }).safeParse(input).success
+      ? "missing" : { error: "预览参数无效" };
+  const args = libraryUpdate.safeParse(input).data;
+  if (!args || (!args.directionIds && !args.directionNames))
+    return { error: "请核对文献和研究方向" };
+  if (args.status) return { error: "请分开提交阅读状态和研究方向" };
+  const paper = libraryPaper(repo, args);
+  if (!paper) return { error: choosePaper };
+  const all = repo.listDirections();
+  const ids = new Set(args.directionIds);
+  for (const name of args.directionNames ?? []) {
+    const matches = all.filter((d) => d.name.toLowerCase() === name.toLowerCase());
+    if (matches.length !== 1) return { error: "找不到唯一的研究方向，请核对名称" };
+    ids.add(matches[0].id);
+  }
+  if ([...ids].some((id) => !all.some((d) => d.id === id && d.enabled)))
+    return { error: "请核对方向是否存在并已启用" };
+  return { paperId: paper.id, directionIds: [...ids] };
+}
+
 const permanent = 100 * 365 * 86400000;
 async function importMetadata(doi: string | null, arxivId: string | null) {
   if (process.env.FOLIO_DISABLE_LLM === "1") return;
@@ -252,7 +299,7 @@ async function importMetadata(doi: string | null, arxivId: string | null) {
       {},
       AbortSignal.timeout(8000),
     );
-    const item = parseCrossrefWork(raw);
+    const item = parseCrossrefWork(raw, true);
     if (item?.doi === doi) return item;
   }
   if (arxivId) {
@@ -282,11 +329,7 @@ const paperActions = {
         (tx) => {
           const item = repo.getRadar(id);
           if (!item) return toolFailure(choosePaper);
-          const existing = tx
-            .select()
-            .from(papers)
-            .where(eq(papers.uniqueKey, item.uniqueKey))
-            .get();
+          const { key: uniqueKey, paper: existing, evidence } = radarTarget(tx, item, args.action === "save");
           const status = {
             save: "saved",
             dismiss: "dismissed",
@@ -331,7 +374,6 @@ const paperActions = {
           }
           if (goal === "saved") {
             const {
-              uniqueKey,
               title,
               authors,
               abstract,
@@ -355,9 +397,6 @@ const paperActions = {
                   .set({
                     radarItemId: id,
                     oaPdfUrl: existing.oaPdfUrl ?? oaPdfUrl,
-                    directionIds: existing.directionIds.length
-                      ? existing.directionIds
-                      : matchedDirectionIds,
                   })
                   .where(eq(papers.id, existing.id))
                   .returning()
@@ -381,6 +420,7 @@ const paperActions = {
                     updatedAt: now,
                     metadata: {
                       source: "triage",
+                      publicationEvidence: evidence,
                       harnessSave: true,
                       venueId,
                       editionId,
@@ -432,36 +472,14 @@ const paperActions = {
   ),
   update_library_paper: action(
     "更新文献",
-    z.strictObject({
-      ...libraryRef,
-      status: z.enum(["unread", "reading", "read", "archived"]).optional(),
-      directionIds: z.array(id).optional(),
-      directionNames: z.array(label).optional(),
-    }),
+    libraryUpdate,
     (repo, args) => {
+      if (args.directionIds || args.directionNames)
+        return toolFailure("请在助手中逐篇确认研究方向");
+      if (!args.status) return toolFailure("请选择阅读状态或研究方向");
       const paper = libraryPaper(repo, args);
       if (!paper) return toolFailure(choosePaper);
-      const { status, directionIds, directionNames } = args;
-      if (!status && !directionIds && !directionNames)
-        return toolFailure("请选择阅读状态或研究方向");
-      const ids = new Set(directionIds);
-      if (directionIds || directionNames) {
-        const all = repo.listDirections();
-        if (directionIds?.some((id) => !all.some((d) => d.id === id)))
-          return toolFailure("请核对研究方向编号");
-        for (const name of directionNames ?? []) {
-          const rows = all.filter(
-            (d) => d.name.toLowerCase() === name.toLowerCase(),
-          );
-          if (rows.length !== 1)
-            return toolFailure("找不到唯一的方向「" + name + "」");
-          ids.add(rows[0].id);
-        }
-      }
-      const updated = repo.updatePaper(paper.id, {
-        readStatus: status,
-        ...((directionIds || directionNames) && { directionIds: [...ids] }),
-      });
+      const updated = repo.updatePaper(paper.id, { readStatus: args.status });
       return success(
         "已更新《" + updated.title + "》",
         {
@@ -500,23 +518,13 @@ const paperActions = {
           ? "DOI:" + doi
           : externalUrl;
       const uniqueKey = computeUniqueKey({ doi, arxivId, title });
-      const find = () =>
-        repo.db
-          .select()
-          .from(papers)
-          .where(
-            or(
-              eq(papers.uniqueKey, uniqueKey),
-              eq(papers.externalUrl, externalUrl),
-            ),
-          )
-          .get();
-      const existing = find();
+      const find = () => resolvePaper(repo.db, { uniqueKey, title, doi, arxivId, externalUrl });
+      const { paper: existing, key } = find();
       const remote = existing
         ? undefined
         : await importMetadata(doi, arxivId).catch(() => undefined);
       const input = paperInput.parse({
-        uniqueKey,
+        uniqueKey: key,
         title: remote?.title ?? title,
         authors: remote?.authors ?? [],
         abstract: remote?.abstract ?? null,
@@ -526,7 +534,7 @@ const paperActions = {
         doi,
         arxivId,
         oaPdfUrl: arxivId ? "https://arxiv.org/pdf/" + arxivId + ".pdf" : null,
-        metadata: { source: "manual_import" },
+        metadata: { source: "manual_import", publicationEvidence: remote?.evidence ?? [] },
       });
       const created = existing
         ? undefined
@@ -536,7 +544,7 @@ const paperActions = {
             .onConflictDoNothing()
             .returning()
             .get();
-      const paper = existing ?? created ?? find();
+      const paper = existing ?? created ?? find().paper;
       if (!paper) return toolFailure("导入失败，请检查标识符");
       return success(
         (created ? "已导入文献：" : "已在文献库中：") + paper.title,
@@ -562,7 +570,9 @@ const paperActions = {
             ]
               .filter(Boolean)
               .join(". ");
-      return success(citation, { citation, format: args.format });
+      const warning = publicationStatus(paper).text;
+      return success(warning ? "引用前核对 · " + warning + "\n" + citation : citation,
+        { citation, format: args.format, ...(warning && { warning }) });
     },
   ),
   download_paper_pdf: action("下载全文", paperReference, async (repo, args) => {
@@ -623,33 +633,14 @@ const paperActions = {
     async (repo, args) => {
       const paper = libraryPaper(repo, args);
       if (!paper) return toolFailure(choosePaper);
-      if (paper.briefMd && paper.transferMd)
-        return success(paper.briefMd, {
-          briefMd: paper.briefMd,
-          transferMd: paper.transferMd,
-          cached: true,
-        });
-      const { briefMd, transferMd, mode, generatedAt, tokens } =
-        await generatePaperBrief({
-          paper,
-          parsed: readParsedDocument(paper),
-          profile: contextProfile(repo),
-        });
-      repo.db
-        .update(papers)
-        .set({
-          briefMd,
-          transferMd,
-          metadata: {
-            ...repo.getPaper(paper.id)?.metadata,
-            briefMode: mode,
-            briefGeneratedAt: generatedAt,
-            briefTokens: tokens,
-          },
-        })
-        .where(eq(papers.id, paper.id))
-        .run();
-      return success(briefMd, { briefMd, transferMd, mode }, ["papers"]);
+      const result = await getOrGeneratePaperBrief(repo, paper);
+      if (!result) return toolFailure("附件已变更，请重新生成简报");
+      const { briefMd, transferMd, mode, cached } = result;
+      return success(
+        briefMd,
+        { briefMd, transferMd, mode, cached },
+        cached ? [] : ["papers"],
+      );
     },
   ),
 };
@@ -666,7 +657,6 @@ function recalibrate(repo: Repository) {
         updated: 0,
         highBefore: 0,
         highAfter: 0,
-        synced: 0,
       };
       const rows = tx
         .select({
@@ -719,37 +709,10 @@ function recalibrate(repo: Repository) {
         totals.highBefore += high;
         if (score >= 80) totals.highAfter += count;
       }
-      const saved = tx
-        .select({ paper: papers, linked: radarItems.matchedDirectionIds })
-        .from(papers)
-        .leftJoin(radarItems, eq(papers.radarItemId, radarItems.id))
-        .where(sql`json_array_length(${papers.directionIds})=0`)
-        .all();
-      for (const { paper, linked } of saved) {
-        const directionIds = linked?.length
-          ? linked
-          : coarseFilter(
-              {
-                title: paper.title,
-                abstract: paper.abstract ?? undefined,
-                uniqueKey: paper.uniqueKey,
-                authors: paper.authors,
-                externalUrl: paper.externalUrl,
-                rawSource: "library",
-              },
-              directions,
-            )?.matches.map((m) => m.direction.id);
-        if (directionIds?.length)
-          totals.synced += tx
-            .update(papers)
-            .set({ directionIds })
-            .where(eq(papers.id, paper.id))
-            .run().changes;
-      }
       return success(
-        `重校 ${totals.updated} 条，高相关 ${totals.highBefore} → ${totals.highAfter}，清理 ${totals.pruned} 条，补齐 ${totals.synced} 篇文献方向`,
+        `重校 ${totals.updated} 条，高相关 ${totals.highBefore} → ${totals.highAfter}，清理 ${totals.pruned} 条`,
         totals,
-        ["radar", "papers", "directions"],
+        ["radar", "directions"],
       );
     },
     { behavior: "immediate" },
@@ -1296,6 +1259,8 @@ export function legacyResources(name: string) {
 }
 
 function parseAction(text: string): Intent | undefined {
+  if (/^(?:预览|补齐)(?:文库|文献)(?:研究)?方向$/.test(text))
+    return { name: "recalibrate_relevance", args: { previewOnly: true } };
   if (/^(?:重新校准|重校|重新评估)(?:论文)?相关性$/.test(text))
     return { name: "recalibrate_relevance", args: {} };
   const years=text.match(/^(?:启动|开始|执行)?\s*(\d{4})\s*年?\s*(?:[-至到–]\s*(\d{4})\s*年?)?\s*(?:历史|全量)?补档(仅补缺口)?$/);

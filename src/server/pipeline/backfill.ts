@@ -1,4 +1,4 @@
-import { offsetDay } from "./radar-sync";
+import { deduplicateCandidates, offsetDay } from "./radar-sync";
 import { sources as adapters } from "../connectors/source-capabilities";
 import { contextProfile } from "@/server/ai/research-context";
 import {
@@ -1383,7 +1383,7 @@ function recovery(
         candidates.push({ ...row, venueId: venue.id });
       }
     }
-    const unique = [...new Map(candidates.map((row) => [row.uniqueKey, row])).values()];
+    const unique = deduplicateCandidates(candidates);
     if (!slice.directionId || classic)
       unique.sort((a, b) =>
         slice.sort === "publication_date:desc"

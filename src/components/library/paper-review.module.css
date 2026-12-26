@@ -1,0 +1,89 @@
+.hint,
+.warning {
+  display: inline-block;
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--accent);
+  background: var(--tint);
+  padding: 2px 7px;
+  border-radius: 7px;
+  white-space: nowrap;
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.warning {
+  background: var(--orange-tint);
+}
+.warning,
+.status {
+  color: var(--orange);
+}
+.panel {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.panel section {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.panel p {
+  margin: 4px 0;
+}
+.panel small {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+.panel a,
+.panel button {
+  color: var(--accent);
+}
+.panel button {
+  min-height: 32px;
+  padding: 4px 9px;
+  font-size: 13px;
+}
+.panel button:hover {
+  background: var(--tint);
+  border-radius: 8px;
+}
+.panel textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+.panel ul {
+  list-style: none;
+  padding: 0;
+  max-height: 30dvh;
+  overflow: auto;
+}
+.panel li {
+  padding: 7px 0;
+}
+.panel li + li {
+  border-top: 1px solid var(--line);
+}
+.line {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+}
+.value {
+  white-space: pre-wrap;
+  max-height: 10rem;
+  overflow: auto;
+}
+.offer {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--tint);
+}

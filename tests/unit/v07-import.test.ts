@@ -79,6 +79,10 @@ it("imports a six-migration database, maps legacy groups, rebuilds FTS, and neve
       db.client.exec("DROP TRIGGER " + name);
     db.client.exec("DROP VIEW feed_source");
     const extras = [
+      "desk_entries",
+      "desk_state",
+      "reader_workspace",
+      "library_views",
       "read_model_revision",
       "radar_feed_facts",
       "radar_feed_directions",
@@ -112,7 +116,7 @@ it("imports a six-migration database, maps legacy groups, rebuilds FTS, and neve
       "automation_receipts",
     ];
     db.client.exec(
-      "DROP VIEW steward_artifacts;" +
+      "DROP VIEW steward_artifacts; DROP TRIGGER desk_pdf_changed;" +
         extras.map((name) => "DROP TABLE " + name + ";").join("") +
         "DELETE FROM __drizzle_migrations WHERE created_at>1797490000000",
     );

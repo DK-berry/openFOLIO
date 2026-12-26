@@ -1,3 +1,4 @@
+import { maxYear } from "@/shared/backfill-range";
 import { expect, test } from "@playwright/test";
 
 const NOW = "2026-12-15T06:00:00.000Z";
@@ -469,7 +470,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
     await expect(nav).toContainText("学术洞察");
     await expect(nav).toContainText("我的文献");
     await expect(nav).toContainText("历史补档");
-    await expect(nav).toContainText("2015–2026");
+    await expect(nav).toContainText(`2000–${maxYear()}`);
 
     // Card Anatomy checks on Slide 1
     const slide1 = page.locator('[data-active-slide="true"]');
@@ -556,7 +557,7 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
     // 3. Verify «学术洞察» (/scholars) — SVG Graph, Edge Shared Works, Missing-Link Reminder & Inline Editor
     await page.getByRole("link", { name: /学术洞察/ }).click();
     await page.getByRole("button", { name: "合作图谱", exact: true }).click();
-    await expect(page).toHaveURL(/\/scholars$/);
+    await expect(page).toHaveURL(/\/scholars\?view=graph$/);
     await expect(page.locator("kbd")).toHaveCount(0);
 
     const graph = page.locator('[data-scholar-graph="true"]');
@@ -694,16 +695,16 @@ test("V4 AI-Era Research Paradigm UI overhaul across Review Inbox, 10-item News,
     await relatedDrawer.getByRole("button", { name: "关闭引文脉络" }).click();
     await expect(relatedDrawer).toHaveCount(0);
 
-    // 4b. Verify «历史补档» (/backfill) — Litmaps-inspired 2015–2026 十年演进图
+    // 4b. Verify «历史补档» (/backfill) — Litmaps-inspired 演进图谱
     await page.getByRole("link", { name: /历史补档/ }).click();
     await expect(page).toHaveURL(/\/backfill$/);
     await expect(page.locator("kbd")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "十年演进图" }).click();
+    await page.getByRole("button", { name: "演进图谱" }).click();
     const timeline = page.locator('[data-evolution-timeline="true"]');
     await expect(timeline).toBeVisible();
     await expect(timeline.locator('[data-timeline-svg="true"]')).toBeVisible();
-    await expect(timeline).toContainText("2015 补档起点");
+    await expect(timeline).toContainText("2000 补档起点");
     await expect(timeline.locator('[data-timeline-xtick="2026"]')).toBeVisible();
     await expect(timeline.locator('[data-timeline-ytick="1000"]')).toBeVisible();
     await expect(

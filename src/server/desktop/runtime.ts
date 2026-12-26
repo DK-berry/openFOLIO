@@ -14,6 +14,7 @@ declare global {
         };
         persist: (id: string, key: BoundKey | null) => Promise<void>;
         connector: string;
+        ready?: (activate: () => Promise<void>) => void;
         native?: (
           op: string,
           args?: Record<string, unknown>,

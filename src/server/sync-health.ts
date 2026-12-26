@@ -137,7 +137,13 @@ export function aggregateSyncHealth(s: Snapshot, now = Date.now()): SyncHealth {
   const patrolIssues = failures
     .slice(0, 5)
     .map((f) => fault(f.abbr, "fetch", "来源采集未完成"));
-  if (Number(p?.llmFailedBatches) > 0)
+  const pending = z.object({
+    remainingVenues: z.number().optional(),
+    remainingScores: z.number().optional(),
+  }).safeParse(p?.progress).data;
+  if (pending?.remainingScores && (p?.partial || job?.status === "failed"))
+    patrolIssues.push(fault("文献评分", "score", pending.remainingScores + " 篇待补评分"));
+  else if (Number(p?.llmFailedBatches) > 0)
     patrolIssues.push(
       fault("文献评分", "score", p?.llmFailedBatches + " 个批次使用备用评分"),
     );
@@ -159,7 +165,7 @@ export function aggregateSyncHealth(s: Snapshot, now = Date.now()): SyncHealth {
   const waitingAutoCatchup =
     !jobIsActive &&
     Boolean(patrolState?.nextRetryAt) &&
-    (deferredOffline || jobNetworkAborted);
+    (deferredOffline || jobNetworkAborted || patrolState?.lastJobId === job?.id);
 
   if (tickFailed) {
     patrolIssues.unshift(fault("巡检", "schedule", "巡检未能启动"));
@@ -211,6 +217,9 @@ export function aggregateSyncHealth(s: Snapshot, now = Date.now()): SyncHealth {
         ? "因休眠/断网暂缓，等待自动补跑"
         : jobNetworkAborted && waitingAutoCatchup
           ? "因休眠/断网中断，等待自动补跑"
+          : job?.status === "succeeded" && p?.partial
+            ? `部分完成，待补 ${pending?.remainingVenues ?? failures.length} 个来源、${pending?.remainingScores ?? 0} 篇评分` +
+              (waitingAutoCatchup ? "，等待自动补跑" : "")
           : job?.status === "succeeded"
             ? "上次新增 " +
               Number(p?.inserted ?? 0) +

@@ -35,6 +35,8 @@ import { POST as cleanup } from "@/app/api/desktop/import/cleanup/route";
 import { rememberFeedback, memoryState } from "@/server/ai/memory";
 import { decide, patchMemory, settings } from "@/server/ai/memory-api";
 import { resolveAiConfig } from "@/server/ai/provider";
+import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
+import { buildFixturePdf } from "../fixtures/reader-pdf";
 
 let root: string, repo: db.Repository;
 const context = (id = "p") => ({ params: Promise.resolve({ id }) });
@@ -209,6 +211,7 @@ function controlledStream() {
   };
 }
 it("streams split UTF-8 and escaped JSON on the deep Ollama route before committing a complete turn", async () => {
+  await storeAndParsePaperPdf(repo, "p", buildFixturePdf(["A controlled measurement."]));
   desktop();
   const stream = controlledStream();
   const response = await qa.POST(

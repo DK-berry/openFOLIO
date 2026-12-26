@@ -6,6 +6,8 @@ const pdfJsFiles = [
 ];
 const config: NextConfig = {
   output: "standalone",
+  // The embedded server runs inside a signed, read-only application bundle.
+  experimental: { isrFlushToDisk: process.env.OPENFOLIO_DESKTOP_BUILD !== "1" },
   images: { unoptimized: process.env.OPENFOLIO_DESKTOP_BUILD === "1" },
   devIndicators: false,
   serverExternalPackages: ["better-sqlite3"],
@@ -13,6 +15,7 @@ const config: NextConfig = {
   outputFileTracingIncludes: {
     "/api/*": ["./src/server/db/migrations/**/*"],
     "/api/papers/\\[id\\]/download": pdfJsFiles,
+    "/api/desk": pdfJsFiles,
     "/api/radar/\\[id\\]/triage": pdfJsFiles,
   },
 };

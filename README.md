@@ -38,6 +38,12 @@
 
 ---
 
+## New in 0.10.0
+
+Save filtered library views, resume a PDF, and arrange papers, pages or excerpts on the [reading desk](docs/reading-desk.md). Check citations against the current attachment and [review publication notices](docs/source-integrity.md) before exporting. Approve Steward changes paper by paper and [retry unfinished patrol work](docs/patrol-resume.md).
+
+**Upgrading from 0.9.0?** Save drafts, quit the old app and keep it with a verified copy of the entire original library. Allow room for a full library copy and a temporary SQLite snapshot. Install **openFOLIO 0.10** separately and verify that it uses `openFOLIO/v0.10/`. Changes do not merge. Before rolling back, save a separate copy of the new library. Never downgrade a database in place. [Read the bilingual release notes and rollback guide](CHANGELOG.md#upgrade-and-rollback) before opening an installer.
+
 ## Why openFOLIO?
 
 Researchers lose hours every week juggling journal feeds, conference proceedings, static reference managers, browser PDF tabs, and opaque cloud AI chats. Your reading queue fragments, deadlines slip, and notes end up locked inside proprietary silos.
@@ -46,7 +52,7 @@ Researchers lose hours every week juggling journal feeds, conference proceedings
 
 | Capability | openFOLIO | Traditional Reference Managers | Cloud AI PDF Readers |
 | :--- | :--- | :--- | :--- |
-| **Storage &amp; Ownership** | Local SQLite + OS Keychain + encrypted `.folio` snapshots; lossless migration from prior libraries | Local DB often tied to proprietary sync storage quotas | Cloud-hosted; requires login and uploads PDFs by default |
+| **Storage &amp; Ownership** | Local SQLite, OS credential storage, encrypted `.folio` snapshots and verified copy import | Local DB often tied to proprietary sync storage quotas | Cloud-hosted; requires login and uploads PDFs by default |
 | **Autonomous Research Assistant** | **Steward 2.0**: live step checklist, human-readable tool pills, docked Research Artifacts canvas (`.md` / `.csv` / save-to-notes), and explicit approval gates | None or ad-hoc plugins | Black-box single-document chat |
 | **Transparent Research Memory** | Inspectable preference list with sources, dates, per-item toggle/edit/forget + Undo, confirmation suggestions, and read-only prompt preview | None | Hidden personalization or none |
 | **Fast / Deep 8-Channel Routing** | Mix **4 official CLI logins** (Antigravity, Codex, Gemini, Claude), **3 Keychain APIs** (DeepSeek, Gemini, OpenAI), and **local Ollama**; full app works offline with no AI | Manual single-provider plugins | Locked to vendor cloud models |
@@ -123,10 +129,10 @@ Manage preferences across a **macOS Sequoia 5-group layout** with unified Apple 
 
 ### 1. Download Desktop Installer &amp; Verify SHA-256
 
-Get the official installer from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) and verify its digest against `SHA256SUMS.txt`:
+For a first installation, get the official installer from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) and verify its digest against `SHA256SUMS.txt`:
 
-- **macOS 13+ (Apple Silicon)**: Open `openFOLIO_<version>_arm64.dmg`, drag **openFOLIO** into `Applications`, and launch.
-- **Windows 10 / 11 (x64)**: Run `openFOLIO-<version>-windows-x86_64-setup.exe` (uses the system **WebView2 Runtime**; if absent, the bootstrapper may fetch WebView2 online).
+- **macOS 13+ (Apple Silicon)**: Open `openFOLIO_<version>_arm64.dmg`, drag **openFOLIO 0.10** into `Applications`, and launch that copy.
+- **Windows 10 / 11 (x64)**: Run `openFOLIO-<version>-windows-x86_64-setup.exe` in its own **openFOLIO 0.10** directory. Setup may fetch **WebView2 Runtime** if it is missing.
 
 > [!NOTE]
 > **First-launch OS prompts on community / unsigned builds**: Until full notarization and Authenticode signing are enabled on a release tag, macOS Gatekeeper or Windows SmartScreen may warn about an unidentified developer. Always verify the release tag and `SHA-256` checksum from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) first—on macOS, allow openFOLIO via **System Settings → Privacy &amp; Security → Open Anyway**; on Windows, select **More info → Run anyway** only for a verified release. Never disable system-wide security protections.
@@ -137,9 +143,9 @@ Get the official installer from [GitHub Releases](https://github.com/DK-berry/op
 2. **Pick your AI setup**—reuse an authorized local CLI account, save a Keychain-hosted API key / local Ollama model, or skip AI entirely.
 3. **Confirm verified venues**—optionally replace the balanced 6-field starter catalog in one click and enter your daily triage stream.
 
-### 3. In-App One-Click Updates
+### 3. Check for updates
 
-When a new release is available, a quiet capsule appears at the bottom of the sidebar—no disruptive popups. Opening the **Update Sheet** shows bilingual formatted release notes, real-time download speed &amp; progress, and an independent **SHA-256 verification** check performed by both the Tauri shell and local engine before launching the installer. Your local library, notes, and OS Keychain credentials remain intact.
+Open the update sheet to review release notes and download progress. The desktop shell and local engine each verify SHA-256 before opening the installer. Check the release's signing status separately. Stop if prompted to replace the old application. For rollback, keep the new library and reopen the original with its matching app.
 
 ---
 
@@ -169,9 +175,10 @@ We never collect analytics, device IDs, or usage telemetry, and we never claim "
 
 | Data / Feature | Where It Lives / Goes | Default Behavior |
 | :--- | :--- | :--- |
-| **SQLite DB, PDFs, Highlights, Notes, Memory** | Strictly local disk (`~/Library/Application Support/openFOLIO` on macOS, `%APPDATA%\openFOLIO` on Windows) | Local-only; openFOLIO operates zero cloud servers |
+| **SQLite DB, PDFs, Highlights, Notes, Memory** | In your active local library. The default 0.9.0 data root is `~/Library/Application Support/openFOLIO` on macOS or `%APPDATA%\openFOLIO` on Windows | Local-only; openFOLIO operates zero cloud servers |
 | **API Keys &amp; Backup Master Keys** | Desktop: macOS Keychain / Windows Credential Manager | Never written to disk in plaintext in desktop mode; self-hosted Web dev mode recommends environment variables or an explicitly confirmed local `0600` config |
-| **Encrypted `.folio` Backups &amp; Lossless Migration** | User-selected local folder or cloud-sync folder (iCloud Drive / OneDrive / Google Drive) | Opt-in; SHA-256 + `SQLite integrity_check` verified before atomic switch with one-click rollback |
+| **Encrypted `.folio` Backups** | User-selected local folder or cloud-sync folder (iCloud Drive / OneDrive / Google Drive) | Opt-in. Desk items and reading positions stay on the device. Keep a complete local copy for rollback. |
+| **Publication check** | Crossref receives the selected DOI | Triggered for one paper. Review the publisher’s notice before citing. |
 | **Venue Radar, Search &amp; Deadlines** | Public OpenAlex, Crossref, OpenReview, or official conference feeds | On-demand / user-configured sync; sends only venue IDs, ISSNs, or queries—never bypasses paywalls |
 | **Cloud AI / Official CLIs / Local Ollama** | Sends the selected prompt, abstract, or PDF excerpt to the provider you chose | Opt-in; choose local **Ollama** or No-AI mode to keep prompts 100% local |
 | **Update Checks &amp; Downloads Watcher** | Reads public GitHub Release metadata &amp; `SHA256SUMS.txt` when triggered; watcher inspects only local PDFs | Both **manual / off by default** on new desktop libraries |

@@ -172,6 +172,7 @@
   background: var(--emerald);
 }
 
+.progressFill[data-state="stalled"],
 .progressFill[data-state="failed"] {
   background: #d97706;
 }
@@ -183,6 +184,9 @@
   color: var(--muted);
   display: flex;
   flex-wrap: wrap;
+  max-height: 30vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   gap: 6px 12px;
 }
 
@@ -220,7 +224,7 @@
   background: var(--surface);
 }
 
-@media (max-width: 680px) {
+@media (max-width: 860px) {
   .bannerWrap {
     padding: 4px 10px 0;
   }
@@ -229,9 +233,8 @@
     border-radius: 11px;
   }
   .row {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     min-height: 36px;
-    max-height: 40px;
     padding: 4px 10px;
     gap: 6px;
   }
@@ -239,18 +242,22 @@
     display: none;
   }
   .copy {
-    flex: 1 1 auto;
+    flex: 1 1 240px;
+    white-space: normal;
+    overflow-wrap: anywhere;
     min-width: 0;
     font-size: 12px;
   }
   .actions {
+    max-width: 100%;
+    flex-wrap: wrap;
     margin-left: auto;
     gap: 4px;
   }
   .pillBtn,
   .ghostBtn,
   .warnBtn {
-    height: 24px;
+    height: 32px;
     padding: 0 7px;
     font-size: 11px;
   }

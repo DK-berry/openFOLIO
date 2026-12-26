@@ -505,6 +505,32 @@ describe("PR-P3 Steward starters, targeted refresh, and smart scroll", () => {
       true,
     );
     expect(matchesRefreshScope("/api/radar?stream=latest", [])).toBe(true);
+    for (const scopes of [
+      ["papers"],
+      ["library"],
+      ["matrix"],
+      ["directions"],
+      [],
+    ]) {
+      expect(matchesRefreshScope("/api/library-views#current", scopes)).toBe(
+        true,
+      );
+      expect(
+        matchesRefreshScope(
+          ["/api/library-views/test/preview", "current", {}],
+          scopes,
+        ),
+      ).toBe(true);
+      expect(matchesRefreshScope("/api/library-views-extra", scopes)).toBe(
+        false,
+      );
+    }
+    expect(matchesRefreshScope("/api/library-views#current", ["news"])).toBe(
+      false,
+    );
+    expect(matchesRefreshScope([{}, "/api/library-views"], ["library"])).toBe(
+      false,
+    );
     expect(matchesRefreshScope("/api/steward/chat", [])).toBe(false);
   });
 

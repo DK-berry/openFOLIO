@@ -226,7 +226,7 @@ it("saves artifacts to notes exactly once, rejects revision conflicts, and quote
   expect(mainNote(repo.db, id)?.revision).toBe(1);
   expect((await parse(artifacts.patch(req({ pinned: true }), c))).pinned).toBe(true);
   await parse(artifacts.remove(req(), c));
-  expect((await parse(artifacts.list())).items).toEqual([]);
+  expect((await parse(artifacts.list(req()))).items).toEqual([]);
 });
 it("maps every supported channel without allowing command arguments and preserves v1", async () => {
   vi.stubEnv("FOLIO_DISABLE_LLM", "0");
@@ -376,7 +376,7 @@ it("deduplicates digest slots and observation receipts across repeated wakes", a
   const weekly = rules.rules(repo).find((r) => r.id === "weekly_digest")!;
   await rules.executeRule(repo, weekly, "slot");
   await rules.executeRule(repo, weekly, "slot");
-  expect((await parse(artifacts.list())).items).toHaveLength(1);
+  expect((await parse(artifacts.list(req()))).items).toHaveLength(1);
 });
 const events = async (r: Response) =>
   (await r.text())

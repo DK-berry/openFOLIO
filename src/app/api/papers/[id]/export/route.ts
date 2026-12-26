@@ -1,3 +1,4 @@
+import { checkLookup } from "@/server/library-session";
 import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { failure, getId, parse, type Context } from "@/server/http";
@@ -103,6 +104,8 @@ function safeDownloadStem(title: string): string {
 }
 
 export async function GET(request: Request, context: Context) {
+  const rejected = checkLookup(request);
+  if (rejected) return rejected;
   let paperId: string;
   let format: z.infer<typeof exportQuerySchema>["format"];
   try {

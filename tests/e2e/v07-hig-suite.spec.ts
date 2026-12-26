@@ -109,10 +109,16 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
   test("A + B + C: Steward 2.0 checklist/pills/artifacts/grant, Transparent Memory, and Dual-Role 8-channel Routing", async ({
     page,
     request,
-    context,
   }, testInfo) => {
     test.setTimeout(90_000);
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: async () => {} },
+      });
+    });
+    await page.route("**/api/models/ollama/tags", (route) =>
+      route.fulfill({ json: { reachable: false, models: [] } }),
+    );
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
@@ -487,19 +493,20 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
       await panel.locator(`[data-save-note-paper="${paper.id}"]`).click();
       await expect.poll(() => saveNoteCalled).toBe(true);
 
-      // Export links & Copy MD
-      await expect(
-        panel.locator('[data-artifact-export-md="true"]'),
-      ).toHaveAttribute(
-        "href",
-        `/api/steward/artifacts/${artifactId}/export?format=md`,
-      );
-      await expect(
-        panel.locator('[data-artifact-export-csv="true"]'),
-      ).toHaveAttribute(
-        "href",
-        `/api/steward/artifacts/${artifactId}/export?format=csv`,
-      );
+      // Downloads need the page binding in the request header.
+      const owner = await page.locator("html").getAttribute("data-library-session");
+      for (const format of ["md", "csv"]) {
+        await page.route(
+          `**/api/steward/artifacts/${artifactId}/export?format=${format}`,
+          (route) => {
+            const bound = owner && route.request().headers()["x-library-session"] === owner;
+            return route.fulfill({ status: bound ? 200 : 403, body: "synthetic" });
+          },
+        );
+        const download = page.waitForEvent("download");
+        await panel.locator(`[data-artifact-export-${format}="true"]`).click();
+        expect((await download).suggestedFilename()).toBe(sampleArtifact.title + "." + format);
+      }
       await panel.locator('[data-artifact-copy="true"]').click();
 
       await page.screenshot({
@@ -815,6 +822,16 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
       await page.goto(`/reader/${paper.id}`);
 
       // Attach a real 5-page synthetic PDF
+      const pageInput = page.getByLabel("当前页码", { exact: true });
+      const releasePdf = Promise.withResolvers<void>();
+      await page.route(
+        (url) => url.pathname === `/api/papers/${paper.id}/pdf`,
+        async (route) => {
+          await releasePdf.promise;
+          await route.continue();
+        },
+        { times: 1 },
+      );
       const fileInput = page.getByLabel("选择浏览器下载的论文 PDF");
       await fileInput.setInputFiles({
         name: "biomed-resume.pdf",
@@ -827,7 +844,13 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
           "Page 5: Conclusion and reproducibility notes.",
         ]),
       });
-      await expect(page.getByText("本篇 PDF 已核对")).toBeVisible();
+      try {
+        await expect(page.getByText("本篇 PDF 已核对")).toBeVisible();
+        await expect(pageInput).toBeVisible({ timeout: 15_000 });
+        await expect(pageInput).toBeDisabled();
+      } finally {
+        releasePdf.resolve();
+      }
 
       // Verify "加入精读清单" lightweight button works from Reader
       const readerAddTaskBtn = page.getByRole("button", { name: "加入精读清单" });
@@ -836,8 +859,8 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
 
       // Jump to page 3 in the real PDF viewer -> triggers throttled PUT /api/papers/[id]/position
       // -> reload page -> confirm GET /api/papers/[id]/position resumes at page 3!
-      const pageInput = page.getByLabel("当前页码", { exact: true });
-      await expect(pageInput).toBeVisible({ timeout: 15_000 });
+      await expect(pageInput).toBeEditable({ timeout: 15_000 });
+      await expect(page.locator("[data-total-pages]")).toHaveAttribute("data-total-pages", "5");
       const putPosPromise = page.waitForResponse(
         (res) => {
           if (

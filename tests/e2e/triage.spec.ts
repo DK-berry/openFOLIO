@@ -144,7 +144,7 @@ test("default TikTok-style swipe feed, story anatomy, actions, responsive QA, an
       authors: ["Wei Chen", "Sample Author Two", "S. Patel", "L. Zhang"],
       publishedAt: "2026-03-14",
       abstract:
-        "Search engines can improve average accuracy while losing recall for rare queries. We introduce a comparison model combining request latency, retrieval depth, and independent relevance judgments across three multilingual text collections.",
+        "Search engines can improve average accuracy while losing recall for rare queries. We introduce a comparison model combining request latency, retrieval depth, and independent relevance judgments across three multilingual text collections. We repeat each measurement on a separate index and report the confidence interval for every collection.",
       externalUrl: "https://example.org/paper-1",
       oaPdfUrl: "https://example.org/paper-1.pdf",
       aiScore: 95,
@@ -227,7 +227,7 @@ test("default TikTok-style swipe feed, story anatomy, actions, responsive QA, an
 
     // English abstract is directly visible and expands/collapses cleanly
     await expect(
-      activeSlide.getByText("latent comparison model"),
+      activeSlide.getByText("comparison model combining request latency"),
     ).toBeVisible();
     const abstractBtn = activeSlide.getByRole("button", {
       name: "展开完整摘要",

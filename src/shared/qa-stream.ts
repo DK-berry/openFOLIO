@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { citationSchema as citation, readerSource } from "./reader-source";
 
-const citation = z.object({ page: z.int().positive(), quote: z.string().min(1) });
 export const qaResponseSchema = z.strictObject({
   answer: z.string().min(1),
   citations: z.array(citation),
+  source: readerSource.nullable().optional(),
+  selection: citation.optional(),
+  omittedCitations: z.int().nonnegative().optional(),
   mode: z.enum(["llm", "offline"]),
   tokens: z.int().nonnegative(),
 });

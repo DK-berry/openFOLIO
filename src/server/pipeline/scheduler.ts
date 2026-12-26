@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { InvalidInput } from "../http";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import {
+  isIncompletePatrol,
   patrolStatus,
   patrolTime,
   type JobTicket,
@@ -10,7 +12,7 @@ import {
 } from "@/shared";
 import type { Repository } from "../db";
 import { v3Cache } from "../db/schema";
-import { activeJobs, enqueueRadarSync, getJob } from "./job-runner";
+import { activeJobs, enqueueRadarSync, getJob, retryLatest } from "./job-runner";
 import {
   checkNetworkPreflight,
   type NetworkPreflightProbe,
@@ -121,18 +123,20 @@ export function getPatrolStatus(
   const state = getPatrolState(repo);
   const active = activeJobs(repo).find((j) => j.stream === "latest") ?? null;
 
+  const job = state.lastJobId ? getJob(repo, state.lastJobId) : undefined;
   let lastSummary: string | null = null;
   if (state.deferredReason === "network_offline" && !active) {
     lastSummary = "因休眠或断网暂缓巡检，联网后将自动补跑。";
   } else if (state.lastJobId) {
-    const job = getJob(repo, state.lastJobId);
     if (job) {
       if (job.status === "succeeded") {
         lastSummary =
           `上次巡检扫描 ${job.scanned} 篇 · 新增 ${job.inserted} 篇高相关` +
           (job.partial
-            ? ` · 部分完成（${job.failedVenues.length} 个来源失败）`
+            ? ` · 部分完成，待补 ${job.remainingVenues ?? job.failedVenues.length} 个来源、${job.remainingScores ?? 0} 篇评分`
             : "");
+      } else if (job.lastError === "已取消") {
+        lastSummary = "上次巡检已取消";
       } else if (job.status === "failed") {
         if (
           state.nextRetryAt &&
@@ -143,8 +147,8 @@ export function getPatrolStatus(
         } else {
           lastSummary =
             job.lastError === "任务恢复失败，请重新启动。"
-              ? "上次后台巡检被中断，点击「立即巡检一次」即可重试。"
-              : "上次后台巡检未完成，可点击「立即巡检一次」重试。";
+              ? "上次后台巡检被中断，可补跑未完成项。"
+              : "上次后台巡检未完成，可补跑未完成项。";
         }
       } else {
         lastSummary = `巡检进行中（已完成 ${job.completedVenues}/${job.totalVenues} 源）`;
@@ -184,6 +188,7 @@ export function getPatrolStatus(
     nextPatrolAt,
     lastSummary,
     activeJob: active,
+    retryJob: !active && job && canResume(job) ? job : null,
   });
 }
 
@@ -205,15 +210,51 @@ export function updatePatrolConfig(
   return getPatrolStatus(repo, nowMs);
 }
 
-export function triggerPatrol(repo: Repository, nowMs = Date.now()): JobTicket {
-  const ticket = enqueueRadarSync(repo, { stream: "latest" });
+function canResume(job: NonNullable<ReturnType<typeof getJob>>) {
+  return !job.continuedBy && isIncompletePatrol(job);
+}
+
+function track(repo: Repository, ticket: JobTicket, nowMs: number) {
   const state = getPatrolState(repo);
+  if (ticket.jobId === state.lastJobId) return ticket;
   writePatrolState(repo, {
     ...state,
     lastPatrolAt: new Date(nowMs).toISOString(),
     lastJobId: ticket.jobId,
+    activeSlotKey: state.deferredSlotKey ?? state.activeSlotKey,
+    nextRetryAt: null,
+    deferredReason: null,
+    deferredAt: null,
+    deferredSlotKey: null,
   });
   return ticket;
+}
+
+export function triggerPatrol(
+  repo: Repository,
+  nowMs = Date.now(),
+  fresh = false,
+): JobTicket {
+  return repo.enqueueTransaction(() => {
+    const { lastJobId } = getPatrolState(repo);
+    const last = lastJobId && getJob(repo, lastJobId);
+    if (!fresh && last && canResume(last)) {
+      const retry = retryLatest(repo, last.jobId);
+      if (!retry)
+        throw new InvalidInput("无法核对原巡检范围，请重新选择来源。", undefined, 409);
+      return track(repo, retry, nowMs);
+    }
+    return track(repo, enqueueRadarSync(repo, { stream: "latest" }), nowMs);
+  });
+}
+
+export function retryPatrol(repo: Repository, id: string) {
+  return repo.enqueueTransaction(() => {
+    const ticket = retryLatest(repo, id);
+    // A scoped radar refresh must not settle a separate scheduled patrol.
+    if (ticket && getPatrolState(repo).lastJobId === id) track(repo, ticket, Date.now());
+    return ticket;
+  });
 }
 
 function resolveDueSlotKey(
@@ -249,13 +290,10 @@ function isPatrolSlotActionable(
   }
   if (state.activeSlotKey === slotKey) {
     const job = state.lastJobId ? getJob(repo, state.lastJobId) : undefined;
-    if (!job || job.status === "pending" || job.status === "running") {
+    if (!job || !canResume(job)) {
       return { actionable: false, isRetry: false };
     }
-    if (job.status === "succeeded") {
-      return { actionable: false, isRetry: false };
-    }
-    // Job failed: allow up to PATROL_MAX_SLOT_CATCHUPS automatic retries with backoff.
+    // Failed and partially published jobs share the slot retry budget.
     if (state.slotRetryCount >= PATROL_MAX_SLOT_CATCHUPS) {
       return { actionable: false, isRetry: false };
     }
@@ -340,7 +378,11 @@ function enqueueDuePatrol(
     return null;
   }
 
-  const ticket = enqueueRadarSync(repo, { stream: "latest" }, "auto");
+  const ticket =
+    decision.isRetry && state.lastJobId
+      ? retryLatest(repo, state.lastJobId, "auto")
+      : enqueueRadarSync(repo, { stream: "latest" }, "auto");
+  if (!ticket) return null;
   writePatrolState(repo, {
     ...state,
     lastPatrolAt: new Date(nowMs).toISOString(),

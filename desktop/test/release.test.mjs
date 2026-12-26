@@ -126,6 +126,11 @@ test("CI build paths are rejected without flagging PostCSS regex literals", () =
 test("desktop version agrees across package locks, shell, API and About", () => {
 	const file = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 	const version = JSON.parse(file("../../package.json")).version;
+	const shell = JSON.parse(file("../src-tauri/tauri.conf.json"));
+	// Keep NSIS shortcuts/install paths and macOS app identities separate from 0.9.
+	assert.equal(shell.productName, "openFOLIO 0.10");
+	assert.equal(shell.identifier, "org.openfolio.desktop.v010");
+	assert.equal(shell.bundle.windows.nsis.installMode, "currentUser");
 	if (process.env.GITHUB_REF_TYPE === "tag")
 		assert.equal(process.env.GITHUB_REF_NAME, `v${version}`);
 	for (const path of [

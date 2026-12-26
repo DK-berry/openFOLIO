@@ -79,10 +79,20 @@ export const jobProgress = z.strictObject({
   updated: count,
   failedVenues: z.array(venueFailure),
   partial: z.boolean(),
+  remainingVenues: count.optional(),
+  remainingScores: count.optional(),
+  reusedVenues: count.optional(),
+  reusedScores: count.optional(),
+  continuedBy: id.optional(),
   updatedAt: timestamp,
   lastError: z.string().nullable(),
   result: fields.nullable(),
 });
+export function isIncompletePatrol(job: JobProgress) {
+  return job.stream === "latest" && job.lastError !== "已取消" &&
+    (job.status === "failed" || (job.status === "succeeded" && job.partial));
+}
+
 export const backfillStatus = z.strictObject({
   total: count,
   byYear: z.strictObject({

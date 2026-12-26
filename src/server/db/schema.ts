@@ -181,6 +181,13 @@ const paperId = () =>
   text()
     .notNull()
     .references(() => papers.id, { onDelete: "cascade" });
+export const libraryViews = sqliteTable("library_views", {
+  id: key(),
+  name: text().notNull().unique(),
+  // Parse each row independently, including malformed JSON from old backups.
+  criteriaJson: text().notNull(),
+  ...timestamps(),
+});
 export const paperCollections = sqliteTable("paper_collections", {
   id: key(),
   name: text().notNull(),

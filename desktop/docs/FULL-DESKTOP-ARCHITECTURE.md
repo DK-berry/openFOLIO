@@ -1,8 +1,8 @@
-# openFOLIO 0.7.0 全引擎桌面架构
+# openFOLIO 0.10.0 全引擎桌面架构
 
 ## 运行路径
 
-桌面端使用 Tauri 启动内置的 Node.js 引擎，在独立的数据目录中管理本地文库。应用不会自动打开或迁移其他文库。
+桌面端使用 Tauri 启动内置的 Node.js 引擎。安装名称为 `openFOLIO 0.10`，应用标识为 `org.openfolio.desktop.v010`。保留旧版安装与原始文库，按[升级与回退说明](../../CHANGELOG.md#安全升级与成对回退)分别使用各自的文库。
 
 ```text
 Tauri 2 主进程 ── stdin/stdout 管道 ── Node boot.cjs → standalone server.js
@@ -15,7 +15,7 @@ Tauri 2 主进程 ── stdin/stdout 管道 ── Node boot.cjs → standalone
 
 1. Rust 通过 127.0.0.1:0 选择端口，拒绝 3210，以系统随机源生成每次启动独立的 256 位 OPENFOLIO_SESSION_TOKEN。窗口先显示包内启动页。释放临时端口后才启动内置 Node，只有管道收到该子进程的绑定通知才开始认证健康检查。若绑定失败则停止进入工作区。
 2. Node 从白名单环境和私有管道取得配置。boot.cjs 在加载 Next 前安装 HTTP 请求保护，校验 Host、Origin、会话和扩展权限。Rust 直连检查 GET /api/health，成功后窗口在专用启动页以一次性交换取得 HttpOnly 同源会话。凭据不进入 URL、localStorage、命令行或构建文件。WebView 不开放系统命令。外部 HTTP(S) 链接由系统处理，本地阅读器在工作区打开。
-3. 根目录 src/instrumentation.ts 启动数据库、任务队列、定时巡检、热点、下载桥和备份。数据库执行 src/server/db/migrations 与 drizzle 的迁移及原有增量初始化。默认目录为 macOS 的 ~/Library/Application Support/openFOLIO 和 Windows 的 %APPDATA%\\openFOLIO。OPENFOLIO_DATA_DIR 仅接受绝对路径。使用新目录会创建 app.db，附件与设置也随目录隔离。
+3. 默认数据根目录为 macOS 的 `~/Library/Application Support/openFOLIO` 和 Windows 的 `%APPDATA%\openFOLIO`。`OPENFOLIO_DATA_DIR` 可指定绝对路径。首次启动在根目录下的 `v0.10/` 创建独立文库。若存在旧库，读取旧版当前选择并复制 SQLite 数据、附件和可迁移设置，迁移仅作用于副本。检查源文件一致性并通过健康检查后，才发布 `entry/current`。完成激活后开放工作区并启动后台任务。旧版入口保持不变。
 4. macOS 在独立进程组中启动 Node。壳退出或被 SIGKILL 时，监护管道关闭并清理整个组。Windows 在发送启动配置前将 Node 加入带 KILL_ON_JOB_CLOSE 的 Job Object。Node 也在控制管道 EOF 时退出。推理 CLI 继承生命周期，显式发起的官方登录终端由用户控制。
 5. macOS 读取 scutil 的静态 HTTPS/HTTP 代理。Windows 优先读用户 Internet Settings，再读 WinHTTP。系统未提供时尝试 HTTPS_PROXY。设置可指定无凭据 HTTP(S) 地址、direct 或自动模式，重启生效。引擎与 CLI 获得 HTTP_PROXY、HTTPS_PROXY、ALL_PROXY 和 NO_PROXY=127.0.0.1,localhost,::1。Node 使用 NODE_USE_ENV_PROXY，健康检查显式禁用代理。暂不解析 PAC 脚本。
 
@@ -72,8 +72,8 @@ desktop/build.mjs 通过 engine-files.mjs 统一 Windows 和 POSIX 分隔符，�
 ## 恢复与回滚
 
 1. 新设备先通过系统工具迁移凭据服务 org.openfolio.desktop.engine.v1 的 backup 项。迁移能力依系统而异。原凭据丢失时不能恢复，验证前保留原机和文库。
-2. 在设置选择原备份位置并保存，选择加密快照。校验在本机完成，生成独立 restored-* 目录。只有认证、清单摘要、附件和 SQLite 完整性全部通过后才原子写入 active-library。每次恢复前请备份当前库，并记下已有的 active-library 内容。
-3. 完全退出并重新启动，核对笔记、附件和剪藏。下载监听默认关闭。原目录及旧恢复副本保留。需要回滚时退出，恢复上一次 active-library 文件，或移走它回到最初文库。不要在运行中改动 app.db。
+2. 备份当前库，在设置中选择备份位置和加密快照。校验在本机完成，生成独立的 `restored-*` 目录。待切换请求写入 `next-library`，重启并通过健康检查后才更新新版目录内的 `active-library`。
+3. 完全退出并重新启动，核对笔记、附件和剪藏。下载监听默认关闭。不要移动入口文件。回退版本前另存完整新版文库副本，再用原版应用打开原版文库。两版独立保存，不能就地降级。
 
 ## 打包核对
 

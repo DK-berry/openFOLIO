@@ -1,3 +1,4 @@
+import { openAlexEvidence } from "@/shared/publication-status";
 import {maxYear} from "@/shared/backfill-range";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
@@ -455,6 +456,7 @@ function mapWork(raw: unknown): NormalizedPaperCandidate | undefined {
       authors,
       externalUrl,
       rawSource: "openalex",
+      evidence: doi ? openAlexEvidence(work, doi, new Date().toISOString()) : undefined,
       ...(authorProfiles.length ? { authorProfiles } : {}),
       ...(abstract ? { abstract } : {}),
       ...(publishedAt ? { publishedAt } : {}),

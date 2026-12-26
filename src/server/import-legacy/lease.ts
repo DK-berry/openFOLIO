@@ -5,6 +5,11 @@ import { dirname, join, relative, resolve } from "node:path";
 const leaseName = ".library-use.sqlite";
 
 function localFile(path: string) {
+  for (const suffix of ["-journal", "-wal", "-shm"]) {
+    const sidecar = lstatSync(path + suffix, { throwIfNoEntry: false });
+    if (sidecar && (!sidecar.isFile() || sidecar.nlink !== 1))
+      throw Error("Unsafe library lock");
+  }
   const st = lstatSync(path, { throwIfNoEntry: false });
   if (st && (!st.isFile() || st.nlink !== 1)) throw Error("Unsafe library lock");
   return !!st;

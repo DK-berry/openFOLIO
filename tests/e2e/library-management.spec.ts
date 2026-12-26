@@ -2,8 +2,6 @@ import { mkdir, readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fixturePdf } from "../fixtures/polish-r2-pdf";
 
-const SCREENSHOT_DIR = "/tmp/folio-item28/screenshots";
-
 async function assertColumnAligned(
   rows: Locator,
   selector: string,
@@ -95,7 +93,8 @@ for (const { width, height, theme } of [
     page,
     request,
     context,
-  }) => {
+  }, info) => {
+    const SCREENSHOT_DIR = process.env.FOLIO_LIBRARY_E2E_DIR ?? info.outputPath("screenshots");
     await mkdir(SCREENSHOT_DIR, { recursive: true });
 
     const paperIds: string[] = [];

@@ -334,6 +334,9 @@ test("read a three-zone PDF, navigate bookmarks and search, save crops and notes
     await page.mouse.up();
     const insert = page.getByRole("button", { name: "插入笔记", exact: true });
     await expect(insert).toBeVisible();
+    await expect(page.locator('[data-popover-mode="crop"]')).toBeInViewport({
+      ratio: 1,
+    });
     const upload = page.waitForResponse(
       (response) =>
         response.url().endsWith("/highlights/area") &&

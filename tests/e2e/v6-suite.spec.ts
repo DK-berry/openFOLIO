@@ -1,3 +1,4 @@
+import { mockStewardHistory } from "../fixtures/steward-history";
 import { expect, test, type Page } from "@playwright/test";
 
 const NOW = "2026-12-16T06:00:00.000Z";
@@ -47,10 +48,10 @@ test("V6.0 Wave 2C Frontend Suite: PDF Connector, Scholars CRUD, Community/Seren
     // =========================================================================
     // 1. PDF acquisition settings
     // =========================================================================
-    await page.goto("/settings");
+    await page.goto("/settings?tab=publishers");
     await setThemeLive(page, "light");
     const pubSection = page.locator("#publishers");
-    await expect(pubSection.getByRole("heading", { name: "PDF 获取与 Edge 插件" })).toBeVisible();
+    await expect(pubSection.getByRole("heading", { name: "PDF 获取与浏览器插件" })).toBeVisible();
     await expect(pubSection.getByRole("button", { name: "复制插件目录路径" })).toBeEnabled();
     await expect(pubSection.getByRole("switch", { name: "自动监听下载目录" })).toBeVisible();
 
@@ -423,6 +424,7 @@ test("V6.0 Wave 2C Frontend Suite: PDF Connector, Scholars CRUD, Community/Seren
     // 4. Assistant Harness Client UI Executor (Live set_theme + navigate)
     // =========================================================================
     let stewardTurn = 0;
+    const recordTurn = await mockStewardHistory(page);
     await page.route("**/api/steward/chat", async (route) => {
       if (route.request().method() === "GET") {
         await route.fulfill({
@@ -439,7 +441,7 @@ test("V6.0 Wave 2C Frontend Suite: PDF Connector, Scholars CRUD, Community/Seren
           await route.fulfill({
             status: 200,
             contentType: "application/json",
-            body: JSON.stringify({
+            body: recordTurn({
               userMessage: {
                 id: "u-v6-1",
                 conversationId: "local",
@@ -470,7 +472,7 @@ test("V6.0 Wave 2C Frontend Suite: PDF Connector, Scholars CRUD, Community/Seren
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({
+          body: recordTurn({
             userMessage: {
               id: "u-v6-2",
               conversationId: "local",
@@ -511,7 +513,7 @@ test("V6.0 Wave 2C Frontend Suite: PDF Connector, Scholars CRUD, Community/Seren
 
     await page.getByRole("button", { name: "助手" }).click();
     await expect(
-      page.getByRole("button", { name: "切换到浅色主题" }),
+      page.getByRole("button", { name: "总结今日最值得关注的 3 条动态" }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "总结今日热点与锐评" }),
@@ -570,11 +572,8 @@ test("V6.0 Wave 2C Frontend Suite: PDF Connector, Scholars CRUD, Community/Seren
     const venue = (await venueRes.json()) as { id: string };
     createdVenueId = venue.id;
     await page.goto("/backfill?year=2026&venue=icml");
-    await expect(
-      page
-        .locator('[aria-label="按年份区间或经典筛选"]')
-        .getByRole("button", { name: "2026" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("起始年份")).toHaveValue("2026");
+    await expect(page.getByLabel("结束年份")).toHaveValue("2026");
     await expect(page.getByLabel("按刊会筛选补档")).toHaveValue(venue.id);
   } finally {
     if (createdScholarId) {

@@ -1,3 +1,4 @@
+import { checkBrowserLibrary, checkLookup } from "@/server/library-session";
 import { lookup } from "node:dns/promises";
 import { get } from "node:https";
 import { BlockList, isIP } from "node:net";
@@ -22,6 +23,8 @@ import { downloadAndParsePaperPdf } from "@/server/pipeline/pdf";
 export const runtime = "nodejs";
 
 export function GET(request: Request) {
+  const rejected = checkLookup(request);
+  if (rejected) return rejected;
   return respond(paperSearchResponse, async (repo) => {
     const query = paperSearchQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
     if (!query.success) {
@@ -131,6 +134,8 @@ const fetchPublicPdf: typeof fetch = async (input, init) => {
 };
 
 export function POST(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(
     paperSearchAddResponse.extend({ paper: storedPaper }),
     async (repo) => {

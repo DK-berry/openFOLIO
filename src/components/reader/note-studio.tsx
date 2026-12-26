@@ -24,28 +24,33 @@ type NoteVersion = { markdown: string; revision: number };
 type Draft = NoteVersion & { key: string; editedAt: number };
 type SaveResult = { saved: NoteVersion } | { conflict: NoteVersion };
 
-function recoverDraft(prefix: string, saved: NoteVersion): Draft | null {
-  let latest: Draft | null = null;
+function localDrafts(prefix: string, legacy = false) {
+  const drafts: Draft[] = [];
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key?.startsWith(prefix)) continue;
-      const value = JSON.parse(localStorage.getItem(key) ?? "null");
-      if (
-        !value ||
-        typeof value.markdown !== "string" ||
-        !Number.isSafeInteger(value.revision) ||
-        !Number.isFinite(value.editedAt) ||
-        value.markdown === saved.markdown
-      )
-        continue;
-      if (!latest || latest.editedAt < value.editedAt)
-        latest = { ...value, key };
+      // Match the entire paper ID, including IDs that themselves contain ":".
+      const suffix = /^(\d+):[a-zA-Z0-9_-]+$/.exec(key.slice(prefix.length));
+      if (!suffix) continue;
+      try {
+        const value = JSON.parse(localStorage.getItem(key) ?? "null");
+        if (
+          typeof value?.markdown === "string" &&
+          (legacy || value.key === key) &&
+          Number.isSafeInteger(value.revision) &&
+          value.revision === Number(suffix[1]) &&
+          Number.isFinite(value.editedAt)
+        )
+          drafts.push({ ...value, key });
+      } catch {
+        // One damaged entry must not hide other recoverable drafts.
+      }
     }
   } catch {
     // The editor remains usable when browser storage is unavailable.
   }
-  return latest;
+  return drafts.sort((a, b) => b.editedAt - a.editedAt);
 }
 
 function writeDraft(next: Draft | null, previous: Draft | null) {
@@ -65,9 +70,17 @@ function writeDraft(next: Draft | null, previous: Draft | null) {
 export function useNoteDraft(
   paperId: string,
   saved: NoteVersion | undefined,
-  save: (markdown: string, expectedRevision: number) => Promise<SaveResult>,
+  save: (
+    markdown: string,
+    expectedRevision: number,
+    signal: AbortSignal,
+  ) => Promise<SaveResult>,
+  libraryScope: string,
+  changed: boolean,
 ) {
-  const prefix = `folio:note-draft:${paperId}:`;
+  const prefix = `folio:note-draft-v2:${libraryScope}:${encodeURIComponent(paperId)}:`;
+  const legacyPrefix = `folio:note-draft:${paperId}:`;
+  const [legacy, setLegacy] = useState<Draft[]>([]);
   const [draft, setCurrent] = useState<Draft | null>(null);
   const draftRef = useRef<Draft | null>(null);
   const owner = useRef<string | null>(null);
@@ -76,7 +89,8 @@ export function useNoteDraft(
   const [conflict, setConflict] = useState<NoteVersion | null>(null);
   const [confirmed, setConfirmed] = useState<NoteVersion | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const pending = useRef(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
   const base =
     confirmed && confirmed.revision >= (saved?.revision ?? 0)
       ? confirmed
@@ -94,29 +108,32 @@ export function useNoteDraft(
   }, []);
 
   useEffect(() => {
-    if (!saved || loaded) return;
+    if (!saved || loaded || changed) return;
     // Restore once when the server revision is available, before editing.
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
       if (!draftRef.current) {
-        const restored = recoverDraft(prefix, saved);
+        const restored = localDrafts(prefix).find(
+          (entry) => entry.markdown !== saved.markdown,
+        ) ?? null;
         draftRef.current = restored;
         setCurrent(restored);
       }
+      setLegacy(localDrafts(legacyPrefix, true));
       setLoaded(true);
     });
     return () => {
       active = false;
     };
-  }, [loaded, prefix, saved]);
+  }, [loaded, prefix, legacyPrefix, saved, changed]);
 
   function setDraft(
     change: string | ((current: string | null) => string),
     fallback?: NoteVersion,
   ) {
     const currentBase = base ?? fallback;
-    if (!currentBase) return;
+    if (!currentBase || changed) return;
     owner.current ??=
       globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
     const current = draftRef.current;
@@ -138,15 +155,18 @@ export function useNoteDraft(
     async (overwrite?: NoteVersion) => {
       const submitted = draftRef.current;
       if (!submitted) return true;
-      if (pending.current || (conflictVersion && !overwrite)) return false;
-      pending.current = true;
+      if (changed || pending.current || (conflictVersion && !overwrite)) return false;
+      const controller = new AbortController();
+      pending.current = controller;
       setSaving(true);
       setFailure(null);
       try {
         const result = await save(
           submitted.markdown,
           overwrite?.revision ?? submitted.revision,
+          controller.signal,
         );
+        if (controller.signal.aborted) return false;
         if ("conflict" in result) {
           setConflict(result.conflict);
           return false;
@@ -166,22 +186,22 @@ export function useNoteDraft(
         setConflict(null);
         return draftRef.current === null;
       } catch {
-        setFailure(submitted.markdown);
+        if (!controller.signal.aborted) setFailure(submitted.markdown);
         return false;
       } finally {
-        pending.current = false;
-        setSaving(false);
+        pending.current = null;
+        if (!controller.signal.aborted) setSaving(false);
       }
     },
-    [conflictVersion, prefix, replaceDraft, save],
+    [changed, conflictVersion, prefix, replaceDraft, save],
   );
 
   useEffect(() => {
-    if (!draft || saving || failure === draft.markdown || conflictVersion)
+    if (changed || !draft || saving || failure === draft.markdown || conflictVersion)
       return;
     const timer = setTimeout(() => void persist(), 700);
     return () => clearTimeout(timer);
-  }, [conflictVersion, draft, failure, persist, saving]);
+  }, [changed, conflictVersion, draft, failure, persist, saving]);
 
   return {
     markdown,
@@ -196,7 +216,9 @@ export function useNoteDraft(
       setConflict(null);
       setFailure(null);
     },
-    ready: loaded,
+    ready: loaded && !changed,
+    changed,
+    legacy,
     saving,
     status: saving
       ? "正在保存…"
@@ -338,6 +360,7 @@ export function NoteStudio({
   onZoomClip: (h: Highlight) => void;
 }) {
   const [showPreview, setShowPreview] = useState(true);
+  const [showLegacy, setShowLegacy] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const { markdown, setDraft } = studio;
 
@@ -393,8 +416,46 @@ export function NoteStudio({
     if (sections.length) append(sections.join("\n\n---\n\n"), "---\n\n");
   }
 
+  if (studio.changed)
+    return (
+      <section className={styles.inspectorBody} role="alert">
+        <p>文库已切换或版本不兼容，笔记已停止保存。请先复制未保存的内容，再刷新页面。</p>
+        {studio.dirty && (
+          <textarea
+            aria-label="未保存的笔记"
+            className={styles.noteEditor}
+            value={markdown}
+            readOnly
+          />
+        )}
+      </section>
+    );
+
   return (
     <section className={styles.inspectorBody} aria-label="结构化笔记工作区">
+      {studio.legacy.length > 0 && (
+        <div>
+          <p>有旧草稿无法确认所属文库。请核对后手动复制，原稿会保留。</p>
+          <button
+            className={styles.popBtn}
+            type="button"
+            aria-expanded={showLegacy}
+            onClick={() => setShowLegacy(!showLegacy)}
+          >
+            {showLegacy ? "收起旧草稿" : "查看旧草稿"}
+          </button>
+          {showLegacy && studio.legacy.map((draft, index) => (
+            <label key={draft.key}>
+              旧草稿 {index + 1} · {new Date(draft.editedAt).toLocaleString()}
+              <textarea
+                className={styles.noteEditor}
+                value={draft.markdown}
+                readOnly
+              />
+            </label>
+          ))}
+        </div>
+      )}
       <div
         className={styles.templateStrip}
         role="group"

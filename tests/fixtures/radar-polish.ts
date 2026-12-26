@@ -3,7 +3,7 @@ import { directionInput, venueInput } from "@/shared";
 import { shanghaiDay, type Repository } from "@/server/db";
 
 export const radarFixtureSize = 12_918;
-export const fixtureTransfer = "在课后无辅助试验中复现三组实验的迁移差异。";
+export const fixtureTransfer = "在独立复测中比较三组光谱实验的迁移差异。";
 export const fixtureDigest =
   "多光谱组的四周复测比单光谱组高出十二个百分点。";
 export const fakeDigest = "图分析新进展：cat";

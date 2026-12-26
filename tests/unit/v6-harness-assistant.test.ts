@@ -1,3 +1,7 @@
+import * as reader from "@/server/ai/reader";
+import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
+import { getOrGeneratePaperBrief, readPaperBrief } from "@/server/ai/paper-brief";
+import { buildFixturePdf } from "../fixtures/reader-pdf";
 import * as database from "@/server/db";
 import { POST as chat } from "@/app/api/steward/chat/route";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -5,7 +9,7 @@ import { createSteward } from "@/server/ai/steward";
 import { chatTurn } from "@/components/steward/chat-contract";
 import { openRepository, shanghaiDay, type Repository } from "@/server/db";
 import { listScholars } from "@/server/social";
-import { radarInput, directionInput } from "@/shared";
+import { radarInput, directionInput, paperInput } from "@/shared";
 import { getPatrolStatus } from "@/server/pipeline/scheduler";
 import { getNewsSchedule } from "@/server/news/scheduler";
 
@@ -119,21 +123,19 @@ it("executes dependent LLM calls sequentially and delivers the literal citation"
       externalUrl: "https://example.org/feedback",
     }),
   );
-  const direction = repo.addDirection(
-    directionInput.parse({ slug: "climate", name: "实验" }),
-  );
+  repo.addDirection(directionInput.parse({ slug: "climate", name: "实验" }));
   const { steward, request } = scripted(
     ["triage_paper", { radarItemId: item.id, action: "save" }],
     [
       "update_library_paper",
-      { titleQuery: "Feedback", status: "read", directionNames: ["实验"] },
+      { titleQuery: "Feedback", status: "read" },
     ],
     ["export_paper_citation", { titleQuery: "Feedback", format: "bibtex" }],
   );
   const turn = await steward.turn("收藏、标记读完并导出引用");
   expect(turn.toolTrace.map((t) => t.ok)).toEqual([true, true, true]);
   expect(repo.listPapers()).toMatchObject([
-    { radarItemId: item.id, readStatus: "read", directionIds: [direction.id] },
+    { radarItemId: item.id, readStatus: "read", directionIds: [] },
   ]);
   expect(turn.assistantMessage.content).toContain("@article{");
   expect(turn.assistantMessage.content).toContain("Feedback in field studies");
@@ -146,6 +148,12 @@ it("executes dependent LLM calls sequentially and delivers the literal citation"
   expect(
     JSON.parse(String(request.mock.calls[1][1]?.body)).messages.at(-1),
   ).toMatchObject({ role: "tool", content: expect.stringContaining(item.id) });
+  const mixed = scripted(["update_library_paper", {
+    titleQuery: "Feedback", status: "archived", directionNames: ["实验"],
+  }]);
+  expect((await mixed.steward.turn("更改分类和阅读状态")).mutated).toBe(false);
+  expect(repo.listPapers()).toMatchObject([{ readStatus: "read", directionIds: [] }]);
+  expect(mixed.request).toHaveBeenCalledTimes(1);
   const undo = await createSteward(repo).turn(
     "撤销收藏《Feedback in field studies》",
   );
@@ -503,4 +511,85 @@ it("returns the extended contract through POST without exposing a different conv
     ],
   });
   expect(createSteward(repo).history().messages).toHaveLength(0);
+});
+
+it("rejects a steward brief if its attachment changes before generation completes", async ({
+  onTestFinished,
+}) => {
+  const root = mkdtempSync(join(tmpdir(), "brief-handoff-"));
+  vi.stubEnv("FOLIO_DATA_DIR", root);
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const paper = repo.addPaper(
+    paperInput.parse({
+      title: "Sample comparison",
+      uniqueKey: "title:comparison",
+      externalUrl: "https://example.test/comparison",
+      authors: [],
+    }),
+  );
+  const first = await storeAndParsePaperPdf(
+    repo,
+    paper.id,
+    buildFixturePdf(
+      Array.from({ length: 15 }, (_, i) => "First document page " + (i + 1) + "."),
+    ),
+  );
+  const started = Promise.withResolvers<reader.BriefResult>();
+  const release = Promise.withResolvers<void>();
+  const generate = reader.generatePaperBrief;
+  vi.spyOn(reader, "generatePaperBrief").mockImplementationOnce(async (input) => {
+    const old = await generate(input);
+    started.resolve(old);
+    await release.promise;
+    return old;
+  });
+  vi.spyOn(database, "repository").mockReturnValue(repo);
+  const response = chat(
+    new Request("http://localhost/api/steward/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: `生成《${paper.title}》的简报` }),
+    }),
+  );
+  const original = await started.promise;
+  expect(original.source).toMatchObject({
+    pdfSha256: first.paper.metadata.pdfSha256,
+    pages: expect.arrayContaining([15]),
+  });
+  const next = await storeAndParsePaperPdf(
+    repo,
+    paper.id,
+    buildFixturePdf(["Current summary.", "Current notes."]),
+  );
+  const current = await getOrGeneratePaperBrief(repo, next.paper, { useLlm: false });
+  expect(current?.source).toEqual({
+    paperId: paper.id,
+    pdfSha256: next.paper.metadata.pdfSha256,
+    pages: [1, 2],
+  });
+  release.resolve();
+  const result = await response;
+  expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({
+    mutated: false,
+    toolCalls: [
+      {
+        toolName: "generate_paper_brief",
+        toolResult: {
+          ok: false,
+          summary: expect.stringContaining("附件已变更"),
+          data: null,
+        },
+      },
+    ],
+    assistantMessage: { content: expect.stringContaining("附件已变更") },
+  });
+  const latest = repo.getPaper(paper.id)!;
+  expect(readPaperBrief(latest)).toMatchObject({
+    briefMd: current!.briefMd,
+    transferMd: current!.transferMd,
+    generatedAt: current!.generatedAt,
+    source: current!.source,
+  });
+  expect(latest.briefMd).not.toContain("First document");
 });

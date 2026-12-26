@@ -1,3 +1,5 @@
+import { incompatible } from "@/shared/identifiers";
+import { radarEvidence } from "@/server/papers/radar-evidence";
 import { InvalidInput, multipartBody, parse } from "@/server/http";
 import { httpUrl, paperImportInput } from "@/shared";
 import { revalidatePath } from "next/cache";
@@ -14,6 +16,7 @@ import {
   importPaperPdf,
   MAX_PDF_BYTES,
   PdfTooLarge,
+  PdfConflict,
   sha256Hex,
   storeAndParsePaperPdf,
 } from "@/server/pipeline/pdf";
@@ -88,6 +91,7 @@ export async function POST(request: Request) {
           .select({
             id: papers.id,
             doi: papers.doi,
+            arxivId: papers.arxivId,
             title: papers.title,
             uniqueKey: papers.uniqueKey,
             radarItemId: papers.radarItemId,
@@ -127,13 +131,13 @@ export async function POST(request: Request) {
       matched = "radar";
     }
 
-    if (!existing && !radar && title) {
+    if (!existing && !radar && title && !doi && !extractArxivId(sourceUrl)) {
       const normalized = normalizeTitle(title);
       const matches = saved.filter(
         (paper) => normalizeTitle(paper.title) === normalized,
       );
       const only = matches.length === 1 ? matches[0] : undefined;
-      if (only && (!doi || !only.doi || normalizeDoi(only.doi) === doi)) {
+      if (only && !only.doi && !only.arxivId) {
         existing = repo.getPaper(only.id);
         matched = "title";
       }
@@ -147,6 +151,8 @@ export async function POST(request: Request) {
         .slice(0, 2048) ||
       "未命名论文";
     const arxivId = extractArxivId(doi) ?? extractArxivId(sourceUrl);
+    if ((existing && incompatible(existing, { doi, arxivId })) || (radar && incompatible(radar, { doi, arxivId })))
+      return fail(409, "标识与已有论文冲突，请核对版本");
     const candidate: PaperInput & { radarItemId?: string } = radar
       ? {
           uniqueKey: radar.uniqueKey,
@@ -161,7 +167,7 @@ export async function POST(request: Request) {
           externalUrl: radar.externalUrl,
           oaPdfUrl: radar.oaPdfUrl,
           citationCount: radar.citationCount,
-          metadata: {},
+          metadata: { publicationEvidence: radarEvidence(repo.db, radar.id) },
         }
       : {
           // Exact title matching above is intentionally stricter than the library's
@@ -199,6 +205,7 @@ export async function POST(request: Request) {
       ? await storeAndParsePaperPdf(repo, existing.id, bytes, {
           radarId,
           expectedDoi: doi,
+          preservePdf: true,
           verifyDownload: matched !== "paperId" && existing.pdfPath ? "connector" : undefined,
         })
       : await importPaperPdf(repo, { ...validated, ...(radarItemId && { radarItemId }) },
@@ -222,6 +229,7 @@ export async function POST(request: Request) {
       { headers },
     );
   } catch (error) {
+    if (error instanceof PdfConflict) return fail(409, error.message);
     if (error instanceof InvalidInput) return fail(error.status, error.message);
     if (error instanceof PdfTooLarge) return fail(413, error.message);
     if (

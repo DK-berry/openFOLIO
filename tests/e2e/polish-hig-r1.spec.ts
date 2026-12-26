@@ -1,3 +1,4 @@
+import { mockDeepSeekRouting } from "../fixtures/steward-history";
 import { expect, test, type Page } from "@playwright/test";
 
 function attachErrorGuards(page: Page) {
@@ -28,6 +29,7 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
 
     let activeReaderModel = "deepseek-chat";
     let activeReaderProvider = "deepseek";
+    const routing = await mockDeepSeekRouting(page);
 
     const paperId = "hig-reader-no-pdf-1";
     const mockPaper = {
@@ -78,8 +80,14 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
     await page.route(`**/api/papers/${paperId}/highlights`, (route) =>
       route.fulfill({ json: [] }),
     );
+    await page.route(`**/api/papers/${paperId}/qa`, (route) =>
+      route.fulfill({ json: { turns: [] } }),
+    );
     await page.route(`**/api/papers/${paperId}/notes`, (route) =>
-      route.fulfill({ json: { note: null } }),
+      route.fulfill({
+        headers: { "X-Note-Library": route.request().headers()["x-note-library"] },
+        json: { note: null },
+      }),
     );
     await page.route("**/api/models", async (route) => {
       if (route.request().method() === "PUT") {
@@ -188,6 +196,10 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
       .locator('[data-model-option="deepseek:deepseek-reasoner"]')
       .click();
     await expect(modelBtn).toContainText("DeepSeek Reasoner");
+    expect(activeReaderProvider).toBe("deepseek");
+    expect(activeReaderModel).toBe("deepseek-reasoner");
+    expect(routing.deep).toEqual({ channel: "deepseek_api", model: "deepseek-reasoner" });
+    expect(routing.fast).toEqual({ channel: "deepseek_api", model: "deepseek-chat" });
 
     // Dark theme check
     await setTheme(page, "dark");
@@ -532,13 +544,15 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
     expect(scrimDisplay).toBe("none");
     await page.getByRole("button", { name: "关闭助手" }).click();
 
-    // 4. Settings anchor scroll-margin-top >= 72px and clean jump without previous button peeking
+    // 4. Tabbed settings replace the old scrolling page. Verify actual
+    // top clearance and that the previous group's controls are gone.
     await page.goto("/settings");
     await page.locator('[data-settings-tab="models"]').click();
-    const scrollMarginTop = await page
-      .locator("#models")
-      .evaluate((el) => parseFloat(getComputedStyle(el).scrollMarginTop));
-    expect(scrollMarginTop).toBeGreaterThanOrEqual(72);
+    const models = page.locator("#models h2");
+    await expect(models).toBeInViewport({ ratio: 1 });
+    expect((await models.boundingBox())!.y).toBeGreaterThanOrEqual(72);
+    await expect(page.getByRole("heading", { name: "外观主题" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "保存画像" })).toHaveCount(0);
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -551,8 +565,8 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
 
     const mockBackfill = [
       {
-        id: "bf-2015-1",
-        uniqueKey: "doi:10.5555/dkt-2015-hig",
+        id: "bf-2000-1",
+        uniqueKey: "doi:10.5555/dkt-2000-hig",
         venueId: null,
         editionId: null,
         venueFullName: "Advances in Neural Information Processing Systems",
@@ -571,9 +585,9 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
           },
         ],
         abstract: "DKT seminal work",
-        publishedAt: "2015-12-01",
-        publicationDate: "2015-12-01",
-        doi: "10.5555/dkt-2015-hig",
+        publishedAt: "2000-12-01",
+        publicationDate: "2000-12-01",
+        doi: "10.5555/dkt-2000-hig",
         arxivId: null,
         externalUrl: "https://example.com/dkt",
         oaPdfUrl: null,
@@ -681,8 +695,8 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/backfill");
 
-    // Open 十年演进图
-    await page.getByRole("button", { name: "十年演进图" }).click();
+    // Open 演进图谱
+    await page.getByRole("button", { name: "演进图谱" }).click();
     const timeline = page.locator('[data-evolution-timeline="true"]');
     await expect(timeline).toBeVisible();
     await expect(timeline).toHaveAttribute("data-timeline-mode", "multi_year");
@@ -692,22 +706,23 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
       timeline.locator('[data-timeline-overflow-strip="true"]'),
     ).toHaveCount(0);
 
-    // 2015 timeline milestone pill does NOT overlap top count label
-    const count2015Box = await timeline
-      .locator('[data-timeline-col-count="2015"]')
+    // 2000 timeline milestone pill does NOT overlap top count label
+    const count2000Box = await timeline
+      .locator('[data-timeline-col-count="2000"]')
       .boundingBox();
     const milestoneBox = await timeline
-      .locator('[data-timeline-milestone="2015"] rect')
+      .locator('[data-timeline-milestone="2000"] rect')
       .nth(1)
       .boundingBox();
-    expect(count2015Box).not.toBeNull();
+    expect(count2000Box).not.toBeNull();
     expect(milestoneBox).not.toBeNull();
     expect(milestoneBox!.y).toBeGreaterThanOrEqual(
-      count2015Box!.y + count2015Box!.height - 1,
+      count2000Box!.y + count2000Box!.height - 1,
     );
 
     // Select single year 2024 -> switches to 12-month axis with full horizontal spread
-    await page.getByRole("button", { name: "2024", exact: true }).click();
+    await page.locator('[data-coverage-toggle="true"]').click();
+    await page.locator('[data-coverage-year="2024"]').click();
     await expect(timeline).toHaveAttribute("data-timeline-mode", "single_year");
     await expect(timeline.locator('[data-timeline-xtick="2024-01"]')).toBeVisible();
     await expect(timeline.locator('[data-timeline-xtick="2024-12"]')).toBeVisible();

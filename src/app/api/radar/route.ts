@@ -1,3 +1,4 @@
+import { checkLookup, lookupQuery } from "@/server/library-session";
 import {archiveQuery} from "@/server/analytics/backfill-status";
 import { createHash } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
@@ -46,12 +47,14 @@ function decodeCursor(cursor: string) {
   }
 }
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
+  const rejected=checkLookup(request);
+  if (rejected) return rejected;
   let meta: unknown;
   return respond(taggedList, (repo) => {
     const { cursor, limit, arrivalTag, ...scope } = parse(
       filters,
-      archiveQuery(request),
+      { ...archiveQuery(request), ...lookupQuery(request) },
     );
     const pageSize =
       limit ?? (cursor || scope.relevance ? RADAR_PAGE_SIZE : undefined);

@@ -8,7 +8,8 @@ import {
   type NormalizedPaperCandidate,
   type SourceConnector,
 } from "./types";
-import { computeUniqueKey, extractArxivId } from "./dedupe";
+import { arxivRelation } from "@/shared/publication-status";
+import { computeUniqueKey, extractArxivId, normalizeDoi } from "./dedupe";
 
 const API_QUERY_URL = "https://export.arxiv.org/api/query";
 type FetchInput = BaseFetchInput & {
@@ -337,12 +338,14 @@ function mapEntry(entry: XmlNode): NormalizedPaperCandidate | undefined {
 
   try {
     const uniqueKey = computeUniqueKey({ arxivId, title });
+    const journalDoi = normalizeDoi(deepText(firstChild(entry, "doi")));
     return normalizedPaperCandidate.parse({
       uniqueKey,
       title,
       authors,
       externalUrl,
       rawSource: "arxiv",
+      ...(arxivId && journalDoi && { evidence: [arxivRelation(arxivId, journalDoi)] }),
       ...(abstract ? { abstract } : {}),
       ...(publishedAt ? { publishedAt } : {}),
       ...(year !== undefined && Number.isInteger(year) ? { year } : {}),

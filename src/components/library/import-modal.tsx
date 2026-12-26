@@ -1,5 +1,7 @@
 "use client";
 
+import { libraryFetch } from "../api";
+import { PublicationHint } from "./paper-review";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
@@ -114,7 +116,7 @@ export function ImportModal({
     setSearchError("");
     setSearching(true);
     try {
-      const response = await fetch(`/api/papers/search?${query}`, {
+      const response = await libraryFetch(`/api/papers/search?${query}`, {
         cache: "no-store",
         signal: controller.signal,
       });
@@ -142,7 +144,7 @@ export function ImportModal({
 
   async function saveMetadata(fields: Record<string, unknown>) {
     return readResponse(
-      await fetch("/api/papers/search", {
+      await libraryFetch("/api/papers/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...fields, ...choices }),
@@ -163,6 +165,7 @@ export function ImportModal({
     url,
     openAccessPdfUrl,
     citationCount,
+    evidence,
   }: PaperSearchCandidate) {
     if (adding) return;
     setAdding(uniqueKey);
@@ -178,6 +181,7 @@ export function ImportModal({
         url,
         openAccessPdfUrl,
         citationCount,
+        evidence,
       });
       setAdded((current) => ({ ...current, [uniqueKey]: result.paper.id }));
       await onImported(result.paper);
@@ -205,13 +209,13 @@ export function ImportModal({
         if (!file) throw new Error("请先选择一个 PDF 文件");
         form.set("file", file);
         const result = await readResponse(
-          await fetch("/api/papers/import", { method: "POST", body: form }),
+          await libraryFetch("/api/papers/import", { method: "POST", body: form }),
           importResult,
         );
         toast(
           result.created
             ? `已添加论文并整理 PDF（共 ${result.parsedPagesCount} 页）`
-            : "文献库中已有这篇论文，已更新记录",
+            : "文献库中已有这篇论文，已保留原件",
         );
         await onImported(result.paper, openAfter);
       } else {
@@ -421,6 +425,11 @@ export function ImportModal({
                       <li key={result.uniqueKey} className={modal.result}>
                         <div>
                           <h3>{result.title}</h3>
+                          <PublicationHint paper={{
+                            doi: result.doi ?? null, arxivId: result.arxivId ?? null,
+                            uniqueKey: result.uniqueKey, metadata: { publicationEvidence: result.evidence ?? [] },
+                          }} />
+                          {(result.doi || result.arxivId) && <p>{[result.doi, result.arxivId && "arXiv " + result.arxivId].filter(Boolean).join(" · ")}</p>}
                           {authorLine && <p>{authorLine}</p>}
                           {(publication || safeOaUrl || hasRadarOnly) && (
                             <p className={modal.publication}>
@@ -564,6 +573,10 @@ export function ImportModal({
                           value={pdfTitle}
                           onChange={(event) => setPdfTitle(event.target.value)}
                         />
+                      </label>
+                      <label>
+                        DOI
+                        <input name="doi" maxLength={512} placeholder="可选，用于核对已有版本" />
                       </label>
                       <label>
                         论文作者

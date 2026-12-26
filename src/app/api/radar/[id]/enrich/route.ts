@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import {contextProfile} from "@/server/ai/research-context";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -14,7 +15,9 @@ const enrichResponse = z.strictObject({
   mode: z.enum(["llm", "rules"]),
 });
 
-export function POST(_request: Request, context: Context) {
+export function POST(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(enrichResponse, async (repo) => {
     const radarItemId = await getId(context);
     const existing = repo.getRadar(radarItemId);

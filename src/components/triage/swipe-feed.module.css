@@ -90,6 +90,8 @@
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  /* Replacing the loading slide must not move the virtual window. */
+  overflow-anchor: none;
   scroll-snap-type: y mandatory;
   scroll-behavior: smooth;
   overscroll-behavior-y: contain;
@@ -853,4 +855,23 @@
   .completionCard {
     padding: 28px 20px;
   }
+}
+
+.railAction[data-put-aside] > span:first-child {
+  height:40px;
+  width:40px;
+  display:grid;
+  place-items:center;
+  color:var(--accent);
+}
+.railAction[data-put-aside] svg { width:23px; height:23px; }
+.railAction[data-put-aside] > span:last-child { white-space:nowrap; font-size:11px; }
+@media(max-height:780px){
+  .actionRail { gap:6px; }
+  .railCircle { width:40px;height:40px; }
+}
+@container(max-width:720px) {
+  .actionRail {padding-inline:4px;gap:0;}
+  .railAction[data-put-aside] > span:first-child {height:38px;}
+  .railAction[data-put-aside] > span:last-child,.railLabel {font-size:10px;white-space:nowrap;}
 }

@@ -1,5 +1,6 @@
 import { chatHistoryV7, chatTurnV7 } from "@/shared/steward-v7";
-import { startRun } from "@/server/ai/orchestrator";
+import { directionHistory, recoveredDirections } from "@/server/ai/direction-review";
+import { cancelDirectionReviews, startRun } from "@/server/ai/orchestrator";
 import { modelEndpointRef } from "@/shared/model-routing";
 import { z } from "zod";
 import { id } from "@/shared";
@@ -13,6 +14,7 @@ import {
 } from "@/components/steward/chat-contract";
 import { createSteward, StewardTurnConflict } from "@/server/ai/steward";
 import { body, failure, respond, parse } from "@/server/http";
+import { checkBrowserLibrary } from "@/server/library-session";
 
 export const runtime = "nodejs";
 
@@ -33,7 +35,15 @@ function conversation(request: Request) {
   };
 }
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
+  const response = await history(request);
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
+function history(request: Request) {
   if (
     new URL(request.url).searchParams.get("version") === "7" ||
     request.headers.get("x-folio-events") === "v7"
@@ -53,13 +63,16 @@ export function GET(request: Request) {
       }[];
       const turns = completed.reverse().flatMap(({ runId, turnId, result }) => {
         const turn = chatTurnV7.safeParse(JSON.parse(result)).data;
-        return turn
-          ? [{ runId, turnId, turn: { ...turn, toolCalls: [], uiActions: [] } }]
-          : [];
+        if (!turn) return [];
+        const reviews = turn.toolActivities?.some(
+          ({ tool }) => tool === "update_library_paper" || tool === "recalibrate_relevance",
+        ) ? directionHistory(repo, runId) : {};
+        return [{ runId, turnId, turn: { ...turn, ...reviews, toolCalls: [], uiActions: [] } }];
       });
       return {
         ...history,
         turns,
+        recoveredDirections: recoveredDirections(repo, scope.conversationId ?? "local"),
         messages: history.messages
           .filter((m) => m.role === "user" || m.role === "assistant")
           .map((m) => ({ ...m, toolName: null, toolInput: null, toolResult: null })),
@@ -120,7 +133,7 @@ function streamingResponse(
   return new Response(stream, {
     headers: {
       "Content-Type": mediaType + "; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
+      "Cache-Control": "no-store, no-transform",
       "X-Accel-Buffering": "no",
       Vary: "Accept",
     },
@@ -128,6 +141,8 @@ function streamingResponse(
 }
 
 export async function POST(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   const accept = request.headers
     .get("accept")
     ?.split(",")
@@ -195,8 +210,12 @@ export async function POST(request: Request) {
   return liveResponse ?? conflict ?? json;
 }
 
-export function DELETE(request: Request) {
-  return respond(clearedChat, (repo) =>
-    createSteward(repo, conversation(request)).clear(),
-  );
+export async function DELETE(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
+  return respond(clearedChat, (repo) => {
+    const scope = conversation(request);
+    cancelDirectionReviews(repo, scope.conversationId ?? "local");
+    return createSteward(repo, scope).clear();
+  });
 }

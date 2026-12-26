@@ -1,6 +1,6 @@
 # 安全与隐私
 
-请通过 [DK-berry/openFOLIO 私密安全报告](https://github.com/DK-berry/openFOLIO/security/advisories/new) 或 dovahkiin-berry@dotmail.com 私报漏洞。私报页面未开放时请用邮件。提供应用版本、安装来源、操作系统、预期行为和脱敏的最小复现。不要在公开 Issue、截图或附件中提交论文、文库、原始日志、个人路径、配对码、API 密钥、浏览器资料或证书。维护者先在隔离文库核实影响，再协调补丁和披露。
+请优先通过 [GitHub 私密安全报告](https://github.com/DK-berry/openFOLIO/security/advisories/new) 联系维护者。若该入口不可用，可在项目中仅请求开放私密联系渠道，等维护者确认渠道后再私下发送详情。提供应用版本、安装来源、操作系统、预期行为和脱敏的最小复现。不要在公开 Issue、截图或附件中提交论文、文库、原始日志、个人路径、配对码、API 密钥、浏览器资料或证书。维护者先在隔离文库核实影响，再协调补丁和披露。
 
 目前为预览阶段，请优先复核最新构建。更新检查仅查询公开的 GitHub Releases，不能替代系统签名验证。请保留原库，升级前验证备份可恢复性。
 

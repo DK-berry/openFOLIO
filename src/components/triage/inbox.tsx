@@ -46,7 +46,10 @@ import {
   radarCounts,
 } from "@/shared/radar-feed-contract";
 import { useRadarPages, type TaggedRadarFeedItem } from "./use-radar-pages";
-import { request, useResource } from "../api";
+import { scopedRequest } from "../library/library-session";
+import { libraryFetch, request, useResource } from "../api";
+import { useDesk } from "../desk/provider";
+import { readReturnPoint, saveReturnPoint, forgetReturnPoint } from "../reader/return-point";
 import { ToolbarPortal } from "../layout/workspace";
 import { useSyncJobs } from "../sync/sync-context";
 import { Empty, LoadError, Loading, useToast } from "../ui/feedback";
@@ -180,6 +183,12 @@ export function Inbox({
   refreshLabel,
 }: InboxProps = {}) {
   const router = useRouter();
+  const { session } = useDesk();
+  const [origin] = useState(() => {
+    const saved=readReturnPoint(session);
+    if (saved && saved.route === (streamMode === "backfill" ? "backfill" : "triage")) return saved;
+  });
+  const restored = useRef(false);
   const { mutate } = useSWRConfig();
   const toast = useToast();
   const { startLatestSync, isSyncingLatest } = useSyncJobs();
@@ -225,7 +234,7 @@ export function Inbox({
   const storedViewMode = useSyncExternalStore(
     subscribeViewMode,
     getViewModeSnapshot,
-    () => "swipe",
+    () => "swipe" as const,
   );
   const viewMode = controlledViewMode ?? storedViewMode;
 
@@ -243,12 +252,12 @@ export function Inbox({
   const [patches, setPatches] = useState<
     Map<string, Partial<TaggedRadarFeedItem>>
   >(() => new Map());
-  const [swipeAnchor, setSwipeAnchor] = useState<string | null>(null);
+  const [swipeAnchor, setSwipeAnchor] = useState<string | null>(origin?.item ?? null);
   const keepSwipeAnchor = useCallback((id: string | null) => {
     if (id) setSwipeAnchor(id);
   }, []);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(origin?.item ?? null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(origin?.detail ?? false);
   const [pending, setPending] = useState(false);
   const [busyPdf, setBusyPdf] = useState(false);
   const [enrichingId, setEnrichingId] = useState<string | null>(null);
@@ -293,9 +302,9 @@ export function Inbox({
   countsParams.delete("status");
   countsParams.delete("limit");
   countsParams.set("groupStatuses", "1");
-  const statusCounts = useResource(
+  const statusCounts = useSWR(
     `/api/radar/counts?${countsParams}`,
-    radarCounts,
+    (path:string) => scopedRequest(session, path, radarCounts),
   );
 
   if (scoreMode === "top") params.set("minScore", "80");
@@ -310,7 +319,7 @@ export function Inbox({
     streamMode === "latest"
       ? `/api/radar/counts?stream=${stream}&status=new&groupDirections=1`
       : null,
-    (url: string) => request(url, radarCounts),
+    (url: string) => scopedRequest(session, url, radarCounts),
   );
   const scopeRef = useRef(radarUrl);
   useEffect(() => {
@@ -330,13 +339,19 @@ export function Inbox({
       const raw = window.sessionStorage.getItem(routeStorageKey);
       if (raw) {
         const saved = JSON.parse(raw) as {
+          session?: string;
           status?: string;
           direction?: string;
           scoreMode?: ScoreMode;
           latestScope?: LatestScope;
           query?: string;
         };
+        if (session !== saved.session) {
+          stateHydratedRef.current = true;
+          return;
+        }
         frame = requestAnimationFrame(() => {
+          if (origin && !controlledViewMode) setStoredViewMode(origin.mode);
           if (saved.status && ["new", "saved", "dismissed"].includes(saved.status)) {
             setStatus(saved.status);
           }
@@ -362,19 +377,19 @@ export function Inbox({
       stateHydratedRef.current = true;
     }
     return () => cancelAnimationFrame(frame);
-  }, [routeStorageKey, externalDirection]);
+  }, [routeStorageKey, externalDirection, session, origin, controlledViewMode]);
 
   useEffect(() => {
     if (!stateHydratedRef.current || typeof window === "undefined") return;
     try {
       window.sessionStorage.setItem(
         routeStorageKey,
-        JSON.stringify({ status, direction, scoreMode, latestScope, query }),
+        JSON.stringify({ session, status, direction, scoreMode, latestScope, query }),
       );
     } catch {
       // Ignore sessionStorage errors
     }
-  }, [routeStorageKey, status, direction, scoreMode, latestScope, query]);
+  }, [routeStorageKey, session, status, direction, scoreMode, latestScope, query]);
 
   function patchRadar(id: string, patch: Partial<TaggedRadarFeedItem>) {
     setPatches((previous) => {
@@ -422,6 +437,35 @@ export function Inbox({
         : "smooth",
     });
   }, [pageIndex, radarUrl, viewMode]);
+
+  useEffect(() => {
+    const pages = radar.data;
+    if (!origin || restored.current || !pages?.length || !stateHydratedRef.current || isValidating) return;
+    const found = pages.findIndex(p => p.items.some(i => i.id===origin.item));
+    if (found<0 && hasMore && pages.length<=origin.page+1) {
+      loadMore();
+      return;
+    }
+    const frame=requestAnimationFrame(()=>{
+      if (found>=0 && viewMode==="list" && found!==pageIndex) {
+        setListPage({url:radarUrl,index:found});
+        return;
+      }
+      restored.current=true;
+      forgetReturnPoint();
+      if (found<0) return;
+      if (viewMode==="swipe") setFocusItemId(origin.item);
+      else {
+        setSelectedId(origin.item);
+        const host=queueRef.current;
+        const row = host?.querySelector<HTMLElement>(`[data-queue-id="${CSS.escape(origin.item)}"]`);
+        if (host && row) host.scrollTo({top:host.scrollTop + row.getBoundingClientRect().top - host.getBoundingClientRect().top - origin.top,behavior:"instant"});
+      }
+      const body=document.querySelector<HTMLElement>(viewMode==="list" ? "[data-detail-body]" : '[data-active-slide=true] [data-card-body]');
+      if (body) body.scrollTop=origin.body;
+    });
+    return ()=>cancelAnimationFrame(frame);
+  }, [origin, radar.data, hasMore, loadMore, isValidating, viewMode, pageIndex,radarUrl]);
 
   const resetSwipeSession = useCallback(() => {
     setSessionStats({ saved: 0, dismissed: 0 });
@@ -746,6 +790,7 @@ export function Inbox({
           const rating = updated.paper
             ? PAPER_IMPORTANCE[updated.paper.importance]
             : undefined;
+          toast("");
           setUndo({
             item,
             action,
@@ -819,6 +864,21 @@ export function Inbox({
     }
   }
 
+  function readItem(item:RadarFeedItem,paperId:string) {
+    const host=queueRef.current;
+    const row=host?.querySelector<HTMLElement>(`[data-queue-id="${CSS.escape(item.id)}"]`);
+    const body=document.querySelector<HTMLElement>(viewMode==="list" ? "[data-detail-body]" : '[data-active-slide=true] [data-card-body]');
+    const route=streamMode==="backfill" ? "backfill" : "triage";
+    saveReturnPoint({
+      session,route,paper:paperId,item:item.id,mode:viewMode,detail:mobileDetailOpen,
+      page:Math.max(0,pages.findIndex(p=>p.items.some(i=>i.id===item.id))),
+      scroll:host?.scrollTop ?? 0,
+      top:host && row ? row.getBoundingClientRect().top-host.getBoundingClientRect().top:0,
+      body:body?.scrollTop ?? 0,
+    });
+    router.push("/reader/"+encodeURIComponent(paperId));
+  }
+
   async function handleDownloadAndRead(item: RadarFeedItem) {
     if (pending || busyPdf) return;
     setBusyPdf(true);
@@ -863,13 +923,7 @@ export function Inbox({
         );
       }
 
-      const returnPath =
-        typeof window !== "undefined"
-          ? `${window.location.pathname}${window.location.search}`
-          : streamMode === "backfill"
-            ? "/backfill"
-            : "/triage";
-      router.push(`/reader/${paperId}?from=${encodeURIComponent(returnPath)}`);
+      readItem(item, paperId);
     } catch {
       toast("收藏或获取 PDF 失败，请重试", true);
     } finally {
@@ -906,7 +960,7 @@ export function Inbox({
 
       const form = new FormData();
       form.append("file", file);
-      const response = await fetch(`/api/papers/${paperId}/download`, {
+      const response = await libraryFetch(`/api/papers/${paperId}/download`, {
         method: "POST",
         body: form,
       });
@@ -920,13 +974,7 @@ export function Inbox({
       const parsed = downloadResultSchema.parse(json);
       await revalidatePapers();
       toast(`PDF 已就绪（共 ${parsed.pageCount} 页），正在打开阅读器`);
-      const returnPath =
-        typeof window !== "undefined"
-          ? `${window.location.pathname}${window.location.search}`
-          : streamMode === "backfill"
-            ? "/backfill"
-            : "/triage";
-      router.push(`/reader/${paperId}?from=${encodeURIComponent(returnPath)}`);
+      readItem(item, paperId);
     } catch (error) {
       toast(
         error instanceof Error
@@ -945,13 +993,7 @@ export function Inbox({
     try {
       const paperId = await resolveLibraryPaperId(item, item.savedPaper?.id);
       if (paperId) {
-        const returnPath =
-          typeof window !== "undefined"
-            ? `${window.location.pathname}${window.location.search}`
-            : streamMode === "backfill"
-              ? "/backfill"
-              : "/triage";
-        router.push(`/reader/${paperId}?from=${encodeURIComponent(returnPath)}`);
+        readItem(item, paperId);
       } else {
         toast("请前往「我的文献」打开这篇论文");
         router.push("/library");
@@ -974,6 +1016,7 @@ export function Inbox({
           <button
             type="button"
             aria-current={isSelected ? "true" : undefined}
+            data-queue-id={item.id}
             className={styles.queueItem}
             onClick={() => {
               setLowSelection(undefined);

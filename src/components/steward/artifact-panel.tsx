@@ -18,7 +18,7 @@ import {
 import { z } from "zod";
 import { paperList } from "@/shared";
 import { researchArtifactSchema, type ResearchArtifact } from "@/shared/steward-v7";
-import { request, useResource } from "../api";
+import { useStewardResource, type StewardClient } from "./session";
 import { useToast } from "../ui/feedback";
 import { ARTIFACT_KIND_META } from "./artifact-card";
 import { MarkdownTableView } from "./markdown-table";
@@ -30,6 +30,7 @@ const saveNoteResponse = z.object({
 });
 
 export function ArtifactPanel({
+  client,
   artifact,
   dockWidth = 380,
   onClose,
@@ -37,6 +38,7 @@ export function ArtifactPanel({
   onAskArtifact,
   onNavigate,
 }: {
+  client: StewardClient;
   artifact: ResearchArtifact;
   dockWidth?: number;
   onClose: () => void;
@@ -53,7 +55,8 @@ export function ArtifactPanel({
   const [savingPaperId, setSavingPaperId] = useState<string | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
-  const papersRes = useResource(
+  const papersRes = useStewardResource(
+    client,
     savePopoverOpen ? "/api/papers" : null,
     paperList,
   );
@@ -116,7 +119,7 @@ export function ArtifactPanel({
     if (pinBusy) return;
     setPinBusy(true);
     try {
-      const updated = await request(
+      const updated = await client.request(
         `/api/steward/artifacts/${encodeURIComponent(artifact.id)}`,
         researchArtifactSchema,
         "PATCH",
@@ -125,7 +128,7 @@ export function ArtifactPanel({
       onUpdated?.(updated);
       toast(updated.pinned ? "已置顶此研究产物" : "已取消置顶");
     } catch {
-      toast("更新置顶状态失败，请重试", true);
+      if (!client.signal.aborted) toast("更新置顶状态失败，请重试", true);
     } finally {
       setPinBusy(false);
     }
@@ -135,7 +138,7 @@ export function ArtifactPanel({
     if (savingPaperId) return;
     setSavingPaperId(paperId);
     try {
-      await request(
+      await client.request(
         `/api/steward/artifacts/${encodeURIComponent(artifact.id)}/save-note`,
         saveNoteResponse,
         "POST",
@@ -144,12 +147,32 @@ export function ArtifactPanel({
       setSavePopoverOpen(false);
       toast(`已存入《${paperTitle.slice(0, 28)}》精读笔记`);
     } catch (error) {
+      if (client.signal.aborted) return;
       toast(
         error instanceof Error ? error.message : "存入笔记失败，请重试",
         true,
       );
     } finally {
       setSavingPaperId(null);
+    }
+  }
+
+  async function download(format: "md" | "csv") {
+    try {
+      const response = await client.fetch(
+        `/api/steward/artifacts/${encodeURIComponent(artifact.id)}/export?format=${format}`,
+      );
+      if (!response.ok) throw new Error();
+      const file = await response.blob();
+      if (client.signal.aborted) return;
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(file);
+      link.href = url;
+      link.download = artifact.title.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60) + "." + format;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      if (!client.signal.aborted) toast("导出研究产物失败，请重试", true);
     }
   }
 
@@ -237,9 +260,9 @@ export function ArtifactPanel({
             <span>{copied ? "已复制" : "复制"}</span>
           </button>
 
-          <a
-            href={`/api/steward/artifacts/${encodeURIComponent(artifact.id)}/export?format=md`}
-            download={`${artifact.title.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60)}.md`}
+          <button
+            type="button"
+            onClick={() => void download("md")}
             className={styles.artifactToolBtn}
             title="导出 Markdown (.md)"
             aria-label="导出 .md"
@@ -247,11 +270,11 @@ export function ArtifactPanel({
           >
             <Download aria-hidden="true" />
             <span>.md</span>
-          </a>
+          </button>
 
-          <a
-            href={`/api/steward/artifacts/${encodeURIComponent(artifact.id)}/export?format=csv`}
-            download={`${artifact.title.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60)}.csv`}
+          <button
+            type="button"
+            onClick={() => void download("csv")}
             className={styles.artifactToolBtn}
             title="导出表格 (.csv)"
             aria-label="导出 .csv"
@@ -259,7 +282,7 @@ export function ArtifactPanel({
           >
             <Table2 aria-hidden="true" />
             <span>.csv</span>
-          </a>
+          </button>
 
           <div ref={popoverRef} className={styles.saveNotePopoverWrap}>
             <button

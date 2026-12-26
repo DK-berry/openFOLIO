@@ -24,6 +24,87 @@
   flex: 0 1 210px;
 }
 
+.savedBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 6px;
+  padding: 8px clamp(12px, 2cqw, 20px) 0;
+  font-size: 12px;
+  background: var(--surface);
+}
+
+.savedBar .filterTrigger {
+  max-width: min(44cqw, 270px);
+}
+
+.savedBar svg,
+.viewList .menuIconBtn {
+  flex-shrink: 0;
+}
+
+.saveButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-weight: 500;
+}
+
+.saveButton:hover {
+  background: var(--tint);
+}
+
+.viewList {
+  max-height: 62vh;
+  overflow-y: auto;
+}
+
+.viewChoice {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  text-align: left;
+  padding: 9px 8px;
+  font-size: 13px;
+}
+
+.viewChoice > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.viewChoice small,
+.viewChoice strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewChoice small {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.viewEdit {
+  overflow-wrap: anywhere;
+}
+
+.viewEdit input {
+  min-width: 0;
+}
+
+.viewEdit p + p {
+  margin-top: 6px;
+}
+
 /* ── Unified Main Control Bar ──────────────────────────────────────────── */
 
 .controlBar {
@@ -470,7 +551,7 @@
 }
 
 .tableFrame {
-  --table-cols: 36px minmax(260px, 1fr) 64px 148px 88px 96px 84px 104px;
+  --table-cols: 36px minmax(260px, 1fr) 64px 148px 88px 96px 80px 130px;
   --table-gap: 12px;
   --table-pad-x: 14px;
   border: 1px solid var(--line);
@@ -1529,7 +1610,7 @@
   }
 
   .tableFrame {
-    --table-cols: 24px minmax(285px, 1.6fr) 42px 92px 56px 68px 48px 76px;
+    --table-cols: 24px minmax(285px, 1.6fr) 42px 80px 56px 68px 48px 113px;
     --table-gap: 6px;
     --table-pad-x: 10px;
   }
@@ -1615,33 +1696,50 @@
     min-width: 110px;
     max-width: none;
   }
-  .tableShell {
-    overflow-x: auto;
+}
+@container (max-width: 796px) {
+  .tableRow {
+    grid-template-columns:24px minmax(0,1fr) 62px 72px 116px;
+    grid-template-areas:
+      "pick title title title title"
+      "year category stars status pdf"
+      ". actions actions actions actions";
+    row-gap:6px;
+    padding-block:12px;
   }
-  .tableFrame {
-    min-width: 700px;
+  .tableHeader {display:flex;gap:12px;}
+  .tableHeader .colStatus,.tableHeader .colPdf,.tableHeader .colActions {display:none;}
+  .tableHeader .colSelect {width:24px;}
+  .tableRow .colSelect {grid-area:pick;}
+  .tableRow .colTitle {grid-area:title;}
+  .tableRow .colYear {grid-area:year;}
+  .tableRow .colCategory {grid-area:category;}
+  .tableRow .colImportance {grid-area:stars;}
+  .tableRow .colStatus {grid-area:status;}
+  .tableRow .colPdf {grid-area:pdf;justify-content:center;}
+  .tableRow .colActions {grid-area:actions;gap:12px;}
+  .colActions .readActionBtn {height:36px;min-width:70px;color:var(--accent);background:var(--tint);border:0;font-size:13px;}
+  .colActions .iconSelect {height:36px;width:36px;}
+  .colActions button[data-put-aside] {margin-right:auto;}
+  .colActions button[data-put-aside]::after {content:"放到手边";}
+  .rowTitle {font-size:14px;-webkit-line-clamp:3;}
+}
+@container (max-width: 540px) {
+  .tableRow {
+    grid-template-columns:26px minmax(42px,1fr) 50px 66px 62px;
+    column-gap:5px;
   }
-  .tableHeader .colActions,
-  .tableRow .colActions {
-    position: sticky;
-    right: 0;
-    padding-left: 8px;
-    background: var(--surface);
-    box-shadow: -8px 0 12px -10px rgba(15, 23, 42, 0.22);
-    z-index: 2;
-  }
-  .tableHeader .colActions {
-    height: 100%;
-    background: var(--surface-subtle);
-    border-left: 1px solid var(--line);
-    box-shadow: -6px 0 10px -8px rgba(15, 23, 42, 0.16);
-  }
-  .tableRow:hover .colActions {
-    background: color-mix(in srgb, var(--fill) 100%, var(--surface));
-  }
-  .tableRow[data-selected="true"] .colActions {
-    background: color-mix(in srgb, var(--tint) 100%, var(--surface));
-  }
+  .tableHeader {gap:8px;}
+  .colYear span {font-size:11px;}
+  .controlBar { row-gap:6px; }
+  .controlFilters { gap:4px; }
+  .controlFilters .filterTrigger { min-width:0; max-width:86px; gap:4px; padding-inline:6px; }
+  .controlFilters .triggerIcon,.controlFilters [data-filter-control="more"] .filterTrigger span { display:none; }
+  .controlFilters [data-filter-control="more"] .filterTrigger { width:34px; justify-content:center; }
+  .controlFilters .filterSelectInput { max-width:102px; padding-left:6px; }
+  .controlFilters .sortSelect { max-width:84px; padding-left:5px; }
+  .controlFilters .sortDirBtn { width:26px; }
+  .tableRow {padding-block:10px;row-gap:4px;}
 }
 
 @container (max-width: 560px) {

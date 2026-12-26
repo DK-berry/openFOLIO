@@ -18,7 +18,7 @@ import { POST as connectorImport } from "@/app/api/connector/import/route";
 import { GET as listJobs } from "@/app/api/jobs/route";
 import { GET as listPapers } from "@/app/api/papers/route";
 import { DELETE as deletePaper } from "@/app/api/papers/[id]/route";
-import { PUT as putNote } from "@/app/api/papers/[id]/notes/route";
+import { GET as getNote, PUT as putNote } from "@/app/api/papers/[id]/notes/route";
 import {
   DELETE as deleteImport,
   POST as importPaper,
@@ -30,6 +30,8 @@ import {
   updateModelsConfig,
 } from "@/server/ai/models";
 import { chatText } from "@/server/ai/provider";
+import Database from "better-sqlite3";
+import { editDesk, snapshot } from "@/server/db/desk";
 import { runBackup, updateBackupSettings } from "@/server/backup";
 import { storeClip } from "@/server/clips/storage";
 import arxivConnector from "@/server/connectors/arxiv";
@@ -360,9 +362,11 @@ it("keeps deletion routes consistent and protects same-timestamp collection memb
 
 it("prevents HTTP and MCP note writers from silently overwriting newer revisions", async () => {
   const { id } = paper();
+  const initialRead = await getNote(new Request("http://localhost"), context(id));
+  const libraryScope = initialRead.headers.get("X-Note-Library");
   const initial = await (
     await putNote(
-      json({ markdown: "first", expectedRevision: 0 }, "PUT"),
+      json({ libraryScope, markdown: "first", expectedRevision: 0 }, "PUT"),
       context(id),
     )
   ).json();
@@ -380,7 +384,7 @@ it("prevents HTTP and MCP note writers from silently overwriting newer revisions
     note: { revision: 2, markdown: "second" },
   });
   const stale = await putNote(
-    json({ markdown: "stale", expectedRevision: 1 }, "PUT"),
+    json({ libraryScope, markdown: "stale", expectedRevision: 1 }, "PUT"),
     context(id),
   );
   expect(stale.status).toBe(409);
@@ -390,7 +394,7 @@ it("prevents HTTP and MCP note writers from silently overwriting newer revisions
   expect(
     (
       await putNote(
-        json({ markdown: "third", expectedRevision: 2 }, "PUT"),
+        json({ libraryScope, markdown: "third", expectedRevision: 2 }, "PUT"),
         context(id),
       )
     ).status,
@@ -520,6 +524,7 @@ it("advances the Downloads scan past the 30 already inspected files", async () =
 it("verifies PDF and clips before updating the latest backup", async () => {
   const saved = paper();
   await storeAndParsePaperPdf(repo, saved.id, pdf);
+  await editDesk(repo, snapshot(repo).revision, { action:"add",source:{paperId:saved.id} });
   const image = Buffer.from("89504e470d0a1a0a", "hex");
   const imagePath = storeClip(saved.id, image);
   repo.db
@@ -544,6 +549,13 @@ it("verifies PDF and clips before updating the latest backup", async () => {
     expect.objectContaining({ path: imagePath, bytes: image.length }),
   );
   const latest = join(target, "database", "app-latest.sqlite");
+  const copy = new Database(latest, { readonly:true });
+  try {
+    expect(copy.prepare("SELECT count(*) FROM desk_entries").pluck().get()).toBe(0);
+    expect(snapshot(repo).items).toHaveLength(1);
+  } finally {
+    copy.close();
+  }
   const before = readFileSync(latest);
   rmSync(join(process.env.FOLIO_DATA_DIR!, imagePath));
   await expect(runBackup()).rejects.toThrow("完整性校验失败");

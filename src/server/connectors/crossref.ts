@@ -1,3 +1,4 @@
+import { crossrefEvidence } from "@/shared/publication-status";
 import { sources as adapters } from "../connectors/source-capabilities";
 import { cleanAcademicTitle, cleanAcademicAbstract } from "@/shared/abstract-structure";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -174,6 +175,9 @@ export function crossrefRequest(
 
 const parts = z.object({ "date-parts": z.array(z.array(z.number())) }).nullish();
 const work = z.object({
+  "updated-by": z.unknown().optional(),
+  "update-to": z.unknown().optional(),
+  relation: z.unknown().optional(),
   DOI: z.string(),
   URL: z.string().optional(),
   title: z.array(z.string()),
@@ -187,6 +191,7 @@ const work = z.object({
   "published-print": parts,
   "published-online": parts,
   issued: parts,
+  published: parts,
   "is-referenced-by-count": z.number().optional(),
   author: z
     .array(
@@ -213,6 +218,7 @@ function publication(item: Work, range?: Options) {
     item["published-print"],
     item["published-online"],
     item.issued,
+    item.published,
   ]) {
     const [y, m, d] = field?.["date-parts"][0] ?? [];
     if (!y || y < 1000 || y > 9999) continue;
@@ -228,23 +234,23 @@ function publication(item: Work, range?: Options) {
   return { year, publishedAt: year?.toString() };
 }
 
-export function parseCrossrefWork(raw: unknown): CandidatePaper | undefined {
+export function parseCrossrefWork(raw: unknown, includePreprints = false): CandidatePaper | undefined {
   const item = work.safeParse(raw).data;
   if (!item) return;
-  return candidateFromWork(item);
+  return candidateFromWork(item, undefined, includePreprints);
 }
 
-function candidateFromWork(item: Work, range?: Options): CandidatePaper | undefined {
+function candidateFromWork(item: Work, range?: Options, includePreprints = false): CandidatePaper | undefined {
   const title = plain(item.title[0] ?? "");
   const doi = normalizeDoi(item.DOI);
   if (!title || isFrontMatter(title) || !doi || !/^10\.\d{4,9}\/.+/.test(doi)) return;
   const externalUrl = "https://doi.org/" + doi;
   const containers = item["container-title"].map(plain);
-  if (
+  if (!includePreprints && (
     item.type === "posted-content" ||
     isBannedHostOrVenue(containers.join(" "), externalUrl) ||
     isBannedHostOrVenue(item.publisher, item.URL)
-  )
+  ))
     return;
   const authorProfiles = item.author
     .map((a, i) => {
@@ -270,6 +276,7 @@ function candidateFromWork(item: Work, range?: Options): CandidatePaper | undefi
     citationCount: item["is-referenced-by-count"],
     abstract: item.abstract ? cleanAcademicAbstract(item.abstract) : undefined,
     rawSource: "crossref",
+    evidence: crossrefEvidence(item, doi, new Date().toISOString()),
   }).data;
 }
 

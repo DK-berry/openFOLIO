@@ -1,10 +1,14 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { cleanAcademicTitle, cleanAcademicAbstract } from "@/shared/abstract-structure";
 import { deletePaper } from "@/server/db/delete-paper";
-import { eq } from "drizzle-orm";
+import { resolvePaper } from "@/server/papers/identity";
+import { lookupDoiMetadata } from "@/server/papers/crossref-lookup";
+import { offerChanges } from "@/server/papers/review";
+import { arxivRelation, type Evidence } from "@/shared/publication-status";
 import { z } from "zod";
 import { body, failure, InvalidInput, multipartBody, parse, respond } from "@/server/http";
 import { repository } from "@/server/db";
-import { papers } from "@/server/db/schema";
+
 import {
   computeUniqueKey,
   extractArxivId,
@@ -15,6 +19,7 @@ import {
   importPaperPdf,
   MAX_PDF_BYTES,
   PdfTooLarge,
+  PdfConflict,
 } from "@/server/pipeline/pdf";
 import { httpUrl, id as idSchema, paperImportInput } from "@/shared";
 import { storedPaper } from "@/server/db/publication-links";
@@ -47,6 +52,7 @@ const importResponseSchema = z.strictObject({
 });
 
 type ResolvedMetadata = {
+  evidence?: Evidence[];
   title?: string;
   authors?: string[];
   abstract?: string | null;
@@ -86,6 +92,8 @@ async function lookupArxivMetadata(
     const entryMatch = /<entry>([\s\S]*?)<\/entry>/i.exec(xml);
     if (!entryMatch?.[1]) return null;
     const entry = entryMatch[1];
+    if (extractArxivId(/<id>([^<]+)<\/id>/i.exec(entry)?.[1]) !== arxivId) return null;
+    const journalDoi = normalizeDoi(/<arxiv:doi[^>]*>([^<]+)<\/arxiv:doi>/i.exec(entry)?.[1]);
     const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(entry);
     const summaryMatch = /<summary[^>]*>([\s\S]*?)<\/summary>/i.exec(entry);
     const publishedMatch = /<published[^>]*>(\d{4}-\d{2}-\d{2})/i.exec(entry);
@@ -96,76 +104,13 @@ async function lookupArxivMetadata(
     if (!title) return null;
     return {
       title,
+      evidence: journalDoi ? [arxivRelation(arxivId, journalDoi)] : [],
       authors,
       abstract: summaryMatch?.[1] ? cleanAcademicAbstract(summaryMatch[1]) : null,
       publishedAt: publishedMatch?.[1] ?? null,
       arxivId,
       externalUrl: `https://arxiv.org/abs/${arxivId}`,
       oaPdfUrl: `https://arxiv.org/pdf/${arxivId}.pdf`,
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function lookupDoiMetadata(
-  doi: string,
-): Promise<ResolvedMetadata | null> {
-  try {
-    const res = await fetch(
-      `https://api.crossref.org/works/${encodeURIComponent(doi)}`,
-      {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "Folio/1.0",
-        },
-        signal: AbortSignal.timeout(8_000),
-      },
-    );
-    if (!res.ok) return null;
-    const json = (await res.json()) as {
-      message?: {
-        title?: string[];
-        author?: Array<{ given?: string; family?: string; name?: string }>;
-        abstract?: string;
-        URL?: string;
-        published?: { "date-parts"?: number[][] };
-        "is-referenced-by-count"?: number;
-        link?: Array<{ URL?: string; "content-type"?: string }>;
-      };
-    };
-    const msg = json.message;
-    if (!msg) return null;
-    const title = msg.title?.[0]?.trim();
-    const authors = (msg.author ?? [])
-      .map((a) =>
-        [a.given, a.family].filter(Boolean).join(" ").trim() ||
-        a.name?.trim() ||
-        "",
-      )
-      .filter(Boolean);
-    const parts = msg.published?.["date-parts"]?.[0];
-    const publishedAt =
-      parts && parts[0]
-        ? `${String(parts[0]).padStart(4, "0")}-${String(parts[1] ?? 1).padStart(2, "0")}-${String(parts[2] ?? 1).padStart(2, "0")}`
-        : null;
-    const pdfLink = msg.link?.find(
-      (l) =>
-        l["content-type"]?.toLowerCase() === "application/pdf" &&
-        validHttpUrl(l.URL),
-    )?.URL;
-    return {
-      title,
-      authors,
-      abstract: msg.abstract ? cleanAcademicAbstract(msg.abstract) : null,
-      publishedAt,
-      doi,
-      externalUrl: validHttpUrl(msg.URL) ?? `https://doi.org/${doi}`,
-      oaPdfUrl: validHttpUrl(pdfLink) ?? null,
-      citationCount:
-        typeof msg["is-referenced-by-count"] === "number"
-          ? Math.max(0, Math.trunc(msg["is-referenced-by-count"]))
-          : null,
     };
   } catch {
     return null;
@@ -191,6 +136,8 @@ function titleFromFilename(fileName: string): string {
 }
 
 export async function POST(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   const repo = repository();
   const contentType = request.headers
     .get("content-type")
@@ -265,9 +212,14 @@ export async function POST(request: Request) {
         fileEntry.stream(),
       );
 
+      const existing = !created && repo.getPaper(updated.id);
       return Response.json(
         importResponseSchema.parse({
-          paper: updated,
+          paper: !existing ? updated : offerChanges(repo.db, existing, {
+            title: rawTitle ? cleanAcademicTitle(rawTitle) : undefined,
+            authors,
+            abstract: abstract ? cleanAcademicAbstract(abstract) : null,
+          }, "导入"),
           created,
           parsedPagesCount: parsed.pageCount,
         }),
@@ -297,8 +249,10 @@ export async function POST(request: Request) {
       const idText = input.identifier.trim();
       const extractedArxiv = extractArxivId(idText);
       if (extractedArxiv) {
+        if (arxivId && arxivId !== extractedArxiv) throw new InvalidInput("arXiv 编号冲突");
         arxivId ??= extractedArxiv;
       } else if (looksLikeDoi(idText)) {
+        if (doi && doi !== normalizeDoi(idText)) throw new InvalidInput("DOI 冲突");
         doi ??= normalizeDoi(idText);
       } else {
         const parsedUrl = validHttpUrl(idText);
@@ -320,14 +274,14 @@ export async function POST(request: Request) {
 
     let remote: ResolvedMetadata | null = null;
     const shouldLookup = input.lookupRemote !== false;
-    if (shouldLookup && arxivId) {
+    if (shouldLookup && arxivId && !doi) {
       remote = await lookupArxivMetadata(arxivId);
     } else if (shouldLookup && doi) {
       remote = await lookupDoiMetadata(doi);
     }
 
-    const finalDoi = doi ?? remote?.doi ?? null;
-    const finalArxivId = arxivId ?? remote?.arxivId ?? null;
+    const finalDoi = doi ?? remote?.doi ?? (!arxivId ? normalizeDoi(externalUrl) : null) ?? null;
+    const finalArxivId = arxivId ?? remote?.arxivId ?? (!finalDoi ? extractArxivId(externalUrl) : null) ?? null;
     const finalExternalUrl =
       externalUrl ??
       remote?.externalUrl ??
@@ -370,16 +324,16 @@ export async function POST(request: Request) {
       title: finalTitle,
     });
 
-    const existing = repo.db
-      .select()
-      .from(papers)
-      .where(eq(papers.uniqueKey, uniqueKey))
-      .get();
-
+    const { paper: existing, key } = resolvePaper(repo.db, {
+      uniqueKey, doi: finalDoi, arxivId: finalArxivId, title: finalTitle, externalUrl: finalExternalUrl,
+    });
     if (existing) {
+      let reviewed = existing;
+      if (remote) reviewed = offerChanges(repo.db, existing, remote, finalDoi ? "Crossref" : "arXiv", remote.evidence);
+      reviewed = offerChanges(repo.db, reviewed, input, "导入");
       return Response.json(
         importResponseSchema.parse({
-          paper: existing,
+          paper: reviewed,
           created: false,
           parsedPagesCount:
             typeof existing.metadata.pageCount === "number"
@@ -391,7 +345,7 @@ export async function POST(request: Request) {
     }
 
     const inserted = repo.addPaper(parse(paperImportInput, {
-      uniqueKey,
+      uniqueKey: key,
       title: cleanAcademicTitle(finalTitle) || finalTitle,
       authors: finalAuthors,
       abstract: finalAbstract ? cleanAcademicAbstract(finalAbstract) || null : null,
@@ -403,6 +357,7 @@ export async function POST(request: Request) {
       citationCount: remote?.citationCount ?? null,
       metadata: {
         source: "manual_import",
+        ...(remote?.evidence?.length && { publicationEvidence: remote.evidence }),
         importedVia: finalArxivId ? "arxiv" : finalDoi ? "doi" : "url",
       },
     }));
@@ -416,6 +371,7 @@ export async function POST(request: Request) {
       { status: 201 },
     );
   } catch (error) {
+    if (error instanceof PdfConflict) return failure(409, "CONFLICT", error.message);
     if (error instanceof PdfTooLarge)
       return failure(413, "INVALID_INPUT", error.message);
     if (error instanceof InvalidInput)
@@ -433,6 +389,8 @@ const deleteQuerySchema = z.strictObject({
 });
 
 export async function DELETE(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   let paperId: string;
   try {
     const params = Object.fromEntries(new URL(request.url).searchParams);

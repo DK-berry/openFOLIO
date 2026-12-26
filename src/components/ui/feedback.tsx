@@ -17,7 +17,7 @@ export const useToast = () => useContext(ToastContext);
 export function Feedback({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<{ text: string; error?: boolean }>();
   const showToast = useCallback((text: string, error?: boolean) => {
-    setToast({ text, error });
+    setToast(text ? { text, error } : undefined);
   }, []);
   useEffect(() => {
     if (!toast) return;

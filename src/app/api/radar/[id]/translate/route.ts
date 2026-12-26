@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { chatText, resolveAiConfig } from "@/server/ai/provider";
 import { getId, respond, type Context } from "@/server/http";
@@ -11,7 +12,9 @@ const result = z.strictObject({
   mode: z.enum(["offline", "llm"]).optional(),
 });
 
-export function POST(_request: Request, context: Context) {
+export function POST(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(result, async (repo) => {
     const id = await getId(context);
     const item = repo.getRadar(id);

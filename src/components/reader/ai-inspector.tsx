@@ -14,7 +14,9 @@ import {
   X,
 } from "lucide-react";
 import { z } from "zod";
+import { currentSource, withoutVerdict } from "@/shared/reader-source";
 import { type Paper } from "@/shared";
+import { PublicationHint } from "../library/paper-review";
 import { modelRoutingStatus } from "@/shared/model-routing";
 import {
   qaResponseSchema,
@@ -26,6 +28,7 @@ import {
   formatEndpointLabel,
 } from "../settings/model-routing-utils";
 import { stewardModelsResponse } from "../steward/chat-contract";
+import { useStewardClient } from "../steward/session";
 import { useToast } from "../ui/feedback";
 import {
   isNearScrollBottom,
@@ -34,8 +37,13 @@ import {
   StewardPanel,
 } from "../steward/panel";
 import { MarkdownView } from "./markdown-view";
-import { type BriefPayload, type Passage, type QaTurn } from "./types";
-import { request, useResource } from "../api";
+import {
+  type BriefPayload,
+  type OpenSource,
+  type Passage,
+  type QaTurn,
+} from "./types";
+import { libraryFetch, request, useResource } from "../api";
 import styles from "./reader.module.css";
 
 const qaHistorySchema = z.object({
@@ -101,6 +109,7 @@ async function streamPaperQa(
     question: string;
     selectedText?: string;
     selectedPage?: number;
+    pdfSha256?: string;
   },
   signal: AbortSignal,
   onEvent: (event: QaStreamEvent) => void,
@@ -109,7 +118,7 @@ async function streamPaperQa(
   fallbackResult?: z.infer<typeof qaResponseSchema>;
   errorMessage?: string;
 }> {
-  const response = await fetch(`/api/papers/${encodeURIComponent(paperId)}/qa`, {
+  const response = await libraryFetch(`/api/papers/${encodeURIComponent(paperId)}/qa`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -211,11 +220,12 @@ export function AiInspector({
   onGenerateBrief: (force: boolean) => Promise<void>;
   selectedPassage: Passage | null;
   onClearSelectedPassage: (passage: Passage) => void;
-  onJumpToPage: (page: number, quote?: string) => void;
+  onJumpToPage: OpenSource;
 }) {
   const toast = useToast();
   const router = useRouter();
   const [stewardOpen, setStewardOpen] = useState(false);
+  const steward = useStewardClient();
   const modelsRes = useResource("/api/models", stewardModelsResponse);
   const routingRes = useResource("/api/models/routing", modelRoutingStatus);
   const activeReaderModel = resolveActiveModel("reader", modelsRes.data);
@@ -246,6 +256,7 @@ export function AiInspector({
   const [waitingMs, setWaitingMs] = useState(0);
   const [scrollPaused, setScrollPaused] = useState(false);
 
+  const historyGeneration = useRef(0);
   const automaticallyAsked = useRef<Passage | null>(null);
   const qaAbortRef = useRef<AbortController | null>(null);
   const qaFeedRef = useRef<HTMLDivElement>(null);
@@ -254,25 +265,30 @@ export function AiInspector({
 
   useEffect(() => {
     let cancelled = false;
+    const generation = historyGeneration.current;
     request(
       `/api/papers/${encodeURIComponent(paper.id)}/qa`,
       qaHistorySchema,
       "GET",
     )
       .then((res) => {
-        if (cancelled) return;
-        setTurnsState({
-          paperId: paper.id,
-          items: res.turns.map((row) => ({
-            id: row.id,
-            question: row.question,
-            selectedText: row.selectedText ?? undefined,
-            selectedPage: row.selectedPage ?? undefined,
-            answer: row.result.answer,
-            citations: row.result.citations,
-            mode: row.result.mode,
-            status: "done",
-          })),
+        if (cancelled || generation !== historyGeneration.current) return;
+        setTurnsState((current) => {
+          const live = current.paperId === paper.id ? current.items : [];
+          const ids = new Set(live.map((turn) => turn.id));
+          const history = res.turns
+            .filter((row) => !ids.has(row.id))
+            .map(
+              (row): QaTurn => ({
+                id: row.id,
+                question: row.question,
+                selectedText: row.selectedText ?? undefined,
+                selectedPage: row.selectedPage ?? undefined,
+                ...row.result,
+                status: "done",
+              }),
+            );
+          return { paperId: paper.id, items: [...history, ...live] };
         });
       })
       .catch(() => {});
@@ -319,6 +335,7 @@ export function AiInspector({
         qaClearSchema,
         "DELETE",
       );
+      historyGeneration.current++;
       setTurns([]);
       toast("已清空本篇论文的问答记录");
     } catch {
@@ -346,7 +363,7 @@ export function AiInspector({
     overridePassage?: { text: string; page: number } | null,
   ) {
     const promptText = (override ?? question).trim();
-    if (!promptText || asking) return;
+    if (!promptText || asking || clearingQa) return;
     setAsking(true);
     setWaitingMs(0);
     stickToBottomRef.current = true;
@@ -367,7 +384,7 @@ export function AiInspector({
       {
         id: tempTurnId,
         question: promptText,
-        selectedText: passage?.text.slice(0, 220),
+        selectedText: passage?.text.slice(0, 4000),
         selectedPage: passage?.page,
         answer: "",
         citations: [],
@@ -393,6 +410,10 @@ export function AiInspector({
         paper.id,
         {
           question: promptText,
+          ...(paper.pdfStatus === "ready" &&
+          typeof paper.metadata.pdfSha256 === "string"
+            ? { pdfSha256: paper.metadata.pdfSha256 }
+            : {}),
           ...(passage
             ? {
                 selectedText: passage.text.slice(0, 4000),
@@ -450,18 +471,18 @@ export function AiInspector({
             );
           } else if (event.type === "done") {
             setTurns((prev) =>
-              prev.map((turn) =>
-                turn.id === tempTurnId
-                  ? {
-                      ...turn,
-                      id: event.turnId || turn.id,
-                      answer: event.result.answer,
-                      citations: event.result.citations,
-                      mode: event.result.mode,
-                      status: "done",
-                    }
-                  : turn,
-              ),
+              prev
+                .filter((turn) => turn.id !== event.turnId)
+                .map((turn) =>
+                  turn.id === tempTurnId
+                    ? {
+                        ...turn,
+                        id: event.turnId || turn.id,
+                        ...event.result,
+                        status: "done",
+                      }
+                    : turn,
+                ),
             );
           } else if (event.type === "error") {
             const msg = sanitizeReaderError(new Error(event.message));
@@ -495,9 +516,7 @@ export function AiInspector({
             turn.id === tempTurnId
               ? {
                   ...turn,
-                  answer: res.answer,
-                  citations: res.citations,
-                  mode: res.mode,
+                  ...res,
                   ttftMs: Math.round(performance.now() - startedAtMs),
                   status: "done",
                 }
@@ -556,10 +575,10 @@ export function AiInspector({
   });
 
   useEffect(() => {
-    if (selectedPassage?.askImmediately && !asking) {
+    if (selectedPassage?.askImmediately && !asking && !clearingQa) {
       askAboutPassage(selectedPassage);
     }
-  }, [asking, selectedPassage]);
+  }, [asking, selectedPassage, clearingQa]);
 
   function disengageAutoScroll() {
     if (!stickToBottomRef.current) return;
@@ -580,6 +599,7 @@ export function AiInspector({
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <StewardPanel
+          client={steward}
           initial=""
           focusedPaper={{
             id: paper.id,
@@ -598,6 +618,15 @@ export function AiInspector({
     );
   }
 
+  const briefSource = currentSource(paper, brief?.source);
+  const briefLinks = {
+    allowedPages: briefSource?.pages ?? [],
+    onJumpToPage: (page: number) =>
+      briefSource && onJumpToPage(briefSource, page),
+  };
+  const briefHint = briefSource
+    ? "页码只定位取材页，结论请对照原文判断。"
+    : "无当前版本的来源，页码仅作文本展示。";
   const persistedCount = turns.filter((t) => t.status === "done").length;
 
   return (
@@ -650,8 +679,8 @@ export function AiInspector({
                   <strong>AI 摘要</strong>
                   <small>
                     {brief.mode === "llm"
-                      ? `${activeModelLabel} · 点击页码跳到原文`
-                      : "离线生成（未连接 AI） · 点击页码跳到原文"}
+                      ? activeModelLabel
+                      : "离线生成（未连接 AI）"}
                   </small>
                 </div>
                 <button
@@ -668,9 +697,10 @@ export function AiInspector({
                   重新生成
                 </button>
               </div>
+              <p className={styles.evidenceHint}>{briefHint}</p>
               <MarkdownView
-                markdown={brief.briefMd}
-                onJumpToPage={onJumpToPage}
+                markdown={withoutVerdict(brief.briefMd)}
+                {...briefLinks}
               />
             </>
           ) : (
@@ -721,9 +751,10 @@ export function AiInspector({
                   重新生成
                 </button>
               </div>
+              <p className={styles.evidenceHint}>{briefHint}</p>
               <MarkdownView
-                markdown={brief.transferMd}
-                onJumpToPage={onJumpToPage}
+                markdown={withoutVerdict(brief.transferMd)}
+                {...briefLinks}
               />
             </>
           ) : (
@@ -794,7 +825,8 @@ export function AiInspector({
                   <Sparkles size={28} className="accent" />
                   <h2>问问这篇论文</h2>
                   <p className="muted">
-                    直接提问或在 PDF 中划选句子点「问 AI 这段话」，回答支持实时流式呈现，每个页码都可一键回跳原文。
+                    直接提问或在 PDF 中划选句子点「问 AI
+                    这段话」，回答实时呈现，完成后可查看有出处的引文。
                   </p>
                   <div className={styles.quickPrompts}>
                     {QUICK_QUESTIONS.map((q) => (
@@ -835,6 +867,19 @@ export function AiInspector({
                     const isError = turn.status === "error";
                     const hasPartialAnswer = turn.answer.trim().length > 0;
                     const ttftText = formatTtft(turn.ttftMs);
+                    const source =
+                      turn.status === "done"
+                        ? currentSource(paper, turn.source)
+                        : null;
+                    const checked = turn.citations.filter((cite) =>
+                      source?.pages.includes(cite.page),
+                    );
+                    const selection =
+                      turn.selection &&
+                      turn.selection.page === turn.selectedPage &&
+                      source?.pages.includes(turn.selection.page)
+                        ? turn.selection
+                        : undefined;
 
                     return (
                       <div
@@ -847,16 +892,19 @@ export function AiInspector({
                           <button
                             type="button"
                             className={styles.qaSelectedQuote}
+                            disabled={!source || !selection}
                             onClick={() =>
-                              onJumpToPage(
-                                turn.selectedPage ?? 1,
-                                turn.selectedText,
-                              )
+                              source &&
+                              selection &&
+                              onJumpToPage(source, selection.page, selection)
                             }
-                            title={`跳转到第 ${turn.selectedPage ?? 1} 页`}
                           >
-                            引用第 {turn.selectedPage ?? 1} 页：
-                            {turn.selectedText}
+                            {selection
+                              ? `选区 · 第 ${selection.page} 页`
+                              : "提问时的选区"}
+                            ：
+                            {selection?.quote ??
+                              turn.selectedText.slice(0, 220)}
                           </button>
                         )}
 
@@ -906,9 +954,22 @@ export function AiInspector({
                               )}
                             </div>
                             <MarkdownView
-                              markdown={turn.answer}
+                              markdown={withoutVerdict(turn.answer)}
                               streaming={isStreaming}
-                              onJumpToPage={onJumpToPage}
+                              allowedPages={checked.map((cite) => cite.page)}
+                              onJumpToPage={(page) => {
+                                const matches = checked.filter(
+                                  (cite) => cite.page === page,
+                                );
+                                if (source)
+                                  onJumpToPage(
+                                    source,
+                                    page,
+                                    matches.length === 1
+                                      ? matches[0]
+                                      : undefined,
+                                  );
+                              }}
                             />
                           </>
                         )}
@@ -929,10 +990,10 @@ export function AiInspector({
                                   removeDraftTurn(turn.id);
                                   void submitQuestion(
                                     turn.question,
-                                    turn.selectedText
+                                    turn.selectedText && turn.selectedPage
                                       ? {
                                           text: turn.selectedText,
-                                          page: turn.selectedPage ?? 1,
+                                          page: turn.selectedPage,
                                         }
                                       : null,
                                   );
@@ -962,10 +1023,10 @@ export function AiInspector({
                                 removeDraftTurn(turn.id);
                                 void submitQuestion(
                                   turn.question,
-                                  turn.selectedText
+                                  turn.selectedText && turn.selectedPage
                                     ? {
                                         text: turn.selectedText,
-                                        page: turn.selectedPage ?? 1,
+                                        page: turn.selectedPage,
                                       }
                                     : null,
                                 );
@@ -976,22 +1037,47 @@ export function AiInspector({
                           </div>
                         )}
 
-                        {turn.citations.length > 0 && !isConnecting && (
+                        {turn.status === "done" && (
                           <div className={styles.citationList}>
-                            {turn.citations.map((cite, idx) => (
-                              <button
-                                key={`${turn.id}-cite-${idx}`}
-                                type="button"
-                                className={styles.citationRow}
-                                onClick={() =>
-                                  onJumpToPage(cite.page, cite.quote)
-                                }
-                              >
-                                <span className={styles.citePill}>
-                                  p.{cite.page}
-                                </span>
-                                <span>{cite.quote}</span>
-                              </button>
+                            {checked.length > 0 && <PublicationHint paper={paper} />}
+                            <p className={styles.evidenceHint}>
+                              {checked.length
+                                ? "仅核对引文位置，回答是否符合原文需另行判断。"
+                                : turn.source && !source
+                                  ? "附件版本不符，原引文已停用。"
+                                  : "无可核对的原文引文。"}
+                              {!!turn.omittedCitations &&
+                                ` 已略去 ${turn.omittedCitations} 条无法核对或重复的引用。`}
+                            </p>
+                            {checked.map((cite, idx) => (
+                              <div key={idx}>
+                                <button
+                                  type="button"
+                                  className={styles.citationRow}
+                                  onClick={() =>
+                                    source &&
+                                    onJumpToPage(source, cite.page, cite)
+                                  }
+                                >
+                                  <span className={styles.citePill}>
+                                    p.{cite.page}
+                                  </span>
+                                  <span>
+                                    {cite.quote}
+                                    {!cite.context && "（仅定位到页）"}
+                                  </span>
+                                </button>
+                                {cite.context &&
+                                  (cite.context.before ||
+                                    cite.context.after) && (
+                                    <details className={styles.citationContext}>
+                                      <summary>查看上下文</summary>
+                                      {cite.context.before}
+                                      <strong>{cite.quote}</strong>
+                                      {cite.context.after}
+                                    </details>
+                                  )}
+                              </div>
                             ))}
                           </div>
                         )}

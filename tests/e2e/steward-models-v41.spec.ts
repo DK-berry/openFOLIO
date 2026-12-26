@@ -74,8 +74,13 @@ test("guides a fresh chat and shares discovery and role selections with the read
         response.write(
           `data: ${JSON.stringify({ model, choices: [{ delta: { content } }] })}\n\n`,
         );
+      // The reader streams a JSON answer, while steward chat streams plain text.
       delta(
-        prompt === routePrompt ? "开始梳理 IR/GA 文献。" : "实验采用跨域测试。",
+        response_format
+          ? JSON.stringify({ answer: "精读模型已回答。", citations: [] })
+          : prompt === routePrompt
+            ? "开始梳理 IR/GA 文献。"
+            : "实验采用跨域测试。",
       );
       if (prompt === routePrompt) await release.promise;
       if (prompt === routePrompt) delta("已列出研究切入点。");
@@ -149,7 +154,7 @@ test("guides a fresh chat and shares discovery and role selections with the read
     for (const title of [
       "挑文献与归纳方向",
       "关注学者与科研雷达",
-      "精读库检索与研究建议",
+      "精读库对比与产物简报",
       "后台巡检与补档调度",
     ])
       await expect(
@@ -217,22 +222,28 @@ test("guides a fresh chat and shares discovery and role selections with the read
     expect(requests.at(-1)?.model).toBe("gateway/custom-reader");
 
     await page.getByRole("button", { name: "openFOLIO 助手", exact: true }).click();
+    // Both selectors write the deep route. The reader's latest choice must
+    // also govern the next steward turn.
+    await expect(chatPill).toHaveText("gateway/custom-reader");
     await panel.getByRole("button", { name: "能做什么" }).click();
     await guide.getByRole("button", { name: readerPrompt }).click();
     await expect(
       panel.locator("[data-assistant-model-label]").last(),
-    ).toContainText("gateway/custom-chat");
+    ).toContainText("gateway/custom-reader");
     await expect(panel.getByText("实验采用跨域测试。")).toBeVisible();
     expect(
       requests.find(({ prompt }) => prompt === readerPrompt),
     ).toMatchObject({
-      model: "gateway/custom-chat",
+      model: "gateway/custom-reader",
       prompt: readerPrompt,
       system: expect.stringContaining(paper.title),
     });
 
     await page.goto("/settings?tab=models");
     const settings = page.locator('[data-model-provider-card="deepseek"]');
+    const summary = settings.locator("button[aria-expanded]");
+    if ((await summary.getAttribute("aria-expanded")) === "false")
+      await summary.click();
     await settings.getByRole("button", { name: "拉取 API 最新模型" }).click();
     await expect(page.getByText("已拉取 2 个模型")).toBeVisible();
     await expect(
@@ -243,12 +254,14 @@ test("guides a fresh chat and shares discovery and role selections with the read
     await settings
       .getByLabel("DeepSeek 自定义模型 ID")
       .fill("gateway/settings-custom");
-    await settings.getByRole("button", { name: "设为精读默认" }).click();
+    await settings.getByRole("button", { name: "保存凭据" }).click();
     await expect
       .poll(
         async () =>
           (await (await request.get("/api/models")).json()).activeReader.model,
       )
+      .toBe("gateway/settings-custom");
+    expect((await (await request.get("/api/models")).json()).activeChat.model)
       .toBe("gateway/settings-custom");
     expect(discovered).toBe(3);
     expect(errors).toEqual([]);

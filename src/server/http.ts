@@ -14,6 +14,18 @@ export class InvalidInput extends Error {
     super(message);
   }
 }
+export function localDecision(r: Request) {
+  const url = new URL(r.url),
+    host = r.headers.get("host") ?? url.host,
+    origin = r.headers.get("origin");
+  if (
+    !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host) ||
+    (origin && origin !== `${url.protocol}//${host}`) ||
+    r.headers.get("sec-fetch-site") === "cross-site"
+  )
+    throw new InvalidInput("请在本机应用内操作", undefined, 403);
+}
+
 export function parse<T>(schema: z.ZodType<T>, data: unknown): T {
   const result = schema.safeParse(data);
   if (!result.success)

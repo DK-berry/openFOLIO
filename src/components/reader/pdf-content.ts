@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import { quoteRange, type Citation } from "@/shared/reader-source";
 import type { PageRect } from "./types";
 
 export type OutlineItem = {
@@ -289,25 +290,59 @@ function runRect(
 
 export function areaText(page: PageText, area: PageRect) {
   const margin = 42 / page.viewport.height;
-  const local = page.runs
-    .filter((run) => {
-      const rect = runRect(page, run);
-      return (
-        rect.x < area.x + area.width + 0.06 &&
-        rect.x + rect.width > area.x - 0.06 &&
-        rect.y < area.y + area.height + margin &&
-        rect.y + rect.height > area.y - margin
-      );
-    })
-    .map(({ item }) => item.str + (item.hasEOL ? "\n" : ""))
-    .join("")
-    .trim();
-  return local
-    ? `框选附近的文字和图注：${local.slice(0, 900)}\n\n本页正文：${page.text.trim()}`.slice(
-        0,
-        4000,
-      )
-    : page.text.trim().slice(0, 4000);
+  const nearby = page.runs.filter((run) => {
+    const rect = runRect(page, run);
+    return (
+      rect.x < area.x + area.width + 0.06 &&
+      rect.x + rect.width > area.x - 0.06 &&
+      rect.y < area.y + area.height + margin &&
+      rect.y + rect.height > area.y - margin
+    );
+  });
+  // Send an actual contiguous passage. The question and server retrieval
+  // supply the crop instructions and broader page context separately.
+  const first = nearby[0];
+  const last = nearby.at(-1);
+  if (!first || !last) return page.text.trim().slice(0, 4000);
+  const end = Math.min(first.offset + 900, last.offset + last.item.str.length);
+  return page.text.slice(first.offset, end).trim();
+}
+
+export function citationRects(data: PageText, citation: Citation): PageRect[] {
+  if (citation.page !== data.page) return [];
+  const range = quoteRange(data.text, citation);
+  if (!range) return [];
+  const lines: PageRect[] = [];
+  for (const run of data.runs) {
+    const { offset, item } = run;
+    if (
+      offset >= range.end ||
+      offset + item.str.length <= range.start ||
+      !item.str.trim()
+    )
+      continue;
+    const start = Math.max(0, range.start - offset) / item.str.length;
+    const end = Math.min(item.str.length, range.end - offset) / item.str.length;
+    const rect = runRect(data, run, start, end);
+    if (!rect.width || !rect.height) continue;
+    // PDF.js often separates symbols and subscripts into individual runs.
+    // Join neighbors on the same line without spanning columns or line wraps.
+    const last = lines.at(-1);
+    const gap = last ? rect.x - (last.x + last.width) : Infinity;
+    if (
+      last &&
+      gap >= -0.005 &&
+      gap < 0.014 &&
+      Math.abs(last.y + last.height / 2 - rect.y - rect.height / 2) <
+        Math.max(last.height, rect.height) * 0.65
+    ) {
+      const bottom = Math.max(last.y + last.height, rect.y + rect.height);
+      last.y = Math.min(last.y, rect.y);
+      last.height = bottom - last.y;
+      last.width = Math.max(last.width, rect.x + rect.width - last.x);
+    } else lines.push(rect);
+  }
+  return lines;
 }
 
 export function searchPage(data: PageText, query: string): SearchMatch[] {

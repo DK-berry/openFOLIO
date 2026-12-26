@@ -267,7 +267,7 @@ describe("Frontend hardening invariants & navigation consistency", () => {
 
   it("keys ReaderShell by paperId and provides reader route error boundary", () => {
     const pageSrc = readRepoFile("src/app/reader/[id]/page.tsx");
-    expect(pageSrc).toContain("<ReaderShell key={id} paperId={id} />");
+    expect(pageSrc).toContain("<ReaderShell key={id} paperId={id} libraryScope={libraryScope} />");
 
     const errSrc = readRepoFile("src/app/reader/[id]/error.tsx");
     expect(errSrc).toContain('"use client"');

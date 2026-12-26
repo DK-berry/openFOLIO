@@ -1,13 +1,18 @@
+import { checkBrowserLibrary, checkLookup } from "@/server/library-session";
 import { rememberFeedback } from "@/server/ai/memory";
 import { respond, body, getId, type Context } from "@/server/http";
 import { paperPatch } from "@/shared";
 import { storedPaper } from "@/server/db/publication-links";
 import { deletePaper } from "@/server/db/delete-paper";
 
-export function GET(_request: Request, context: Context) {
+export async function GET(request: Request, context: Context) {
+  const rejected = checkLookup(request);
+  if (rejected) return rejected;
   return respond(storedPaper, async (repo) => repo.getPaper(await getId(context)));
 }
 export function PATCH(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(storedPaper, async (repo) => {
     const id = await getId(context);
     const patch = await body(
@@ -31,7 +36,9 @@ export function PATCH(request: Request, context: Context) {
   });
 }
 
-export function DELETE(_request: Request, context: Context) {
+export function DELETE(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(storedPaper, async (repo) => {
     const id = await getId(context);
     return deletePaper(repo, id);

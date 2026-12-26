@@ -1,3 +1,4 @@
+import { maxYear } from "@/shared/backfill-range";
 import { expect, test, type Page } from "@playwright/test";
 
 const NOW = "2026-12-15T04:00:00.000Z";
@@ -367,7 +368,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
             updated: 0,
             failedVenues: [],
             partial: false,
-            updatedAt: NOW,
+            updatedAt: new Date().toISOString(),
             lastError: null,
             result: null,
           }
@@ -387,7 +388,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
             updated: 0,
             failedVenues: [],
             partial: false,
-            updatedAt: NOW,
+            updatedAt: new Date().toISOString(),
             lastError: null,
             result: null,
           };
@@ -434,6 +435,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
       await request.post("/api/radar", {
         data: {
           venueId: venue.id,
+          venueTier: "CCF A",
           uniqueKey: "doi:10.1145/v3-demo-1",
           doi: "10.1145/v3-demo-1",
           title:
@@ -524,7 +526,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
     ).toBeVisible();
 
     // Click Author Chip -> opens ScholarProfileDrawer without leaving /triage
-    await storyCard.getByRole("button", { name: /Ryan S\. Baker/ }).click();
+    await storyCard.getByRole("button", { name: /Sam Rowan/ }).click();
     const drawer = page.locator('[data-scholar-drawer="true"]');
     await expect(drawer).toBeVisible();
     await expect(drawer).toContainText("University of Pennsylvania");
@@ -552,7 +554,7 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
     await expect(page).toHaveURL(/\/pulse$/);
     await expect(page.locator("kbd")).toHaveCount(0);
     await expect(page.locator('[data-news-masthead="true"]')).toContainText(
-      "今日 AI 与学术热点",
+      "今日学术与前沿热点",
     );
     await expect(page.locator('[data-news-card="true"]')).toHaveCount(3);
 
@@ -566,20 +568,20 @@ test("commanding 900px scholarly card, author drawer, live 4-stage async patrol 
     await expect(page).toHaveURL(/\/backfill$/);
     await expect(page.locator("kbd")).toHaveCount(0);
     await expect(page.locator('[data-backfill-metrics="true"]')).toContainText(
-      "2024–2026",
+      `${maxYear() - 2}–${maxYear()}`,
     );
     await expect(page.locator('[data-backfill-metrics="true"]')).toContainText(
-      "2015–2023",
+      `2000–${maxYear() - 3}`,
     );
     await page.locator("summary").filter({ hasText: "补档管理" }).click();
     await expect(
-      page.getByRole("button", { name: /2015–2026 深度补档/ }).first(),
+      page.getByRole("button", { name: `2000–${maxYear()} 全量补档` }).first(),
     ).toBeVisible();
 
     // 5. Verify «学术洞察» (/scholars)
     await page.getByRole("link", { name: /学术洞察/ }).click();
     await page.getByRole("button", { name: "合作图谱", exact: true }).click();
-    await expect(page).toHaveURL(/\/scholars$/);
+    await expect(page).toHaveURL(/\/scholars\?view=graph$/);
     await expect(page.locator("kbd")).toHaveCount(0);
     await expect(page.locator('[data-scholar-graph="true"]')).toBeVisible();
 

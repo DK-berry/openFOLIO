@@ -14,6 +14,7 @@ const { version } = JSON.parse(
 const engine = resolve(process.argv[2] || "src-tauri/engine");
 // Use a physical library root even when the system temp directory is an alias.
 const data = mkdtempSync(join(realpathSync(tmpdir()), "of-engine-"));
+const library = join(data, "v0.10", randomBytes(16).toString("hex"));
 const backup = mkdtempSync(join(tmpdir(), "of-backup-"));
 const bind = createServer().listen(0, "127.0.0.1");
 await once(bind, "listening");
@@ -32,8 +33,9 @@ const headers = {
 const env = {
 	HOSTNAME: "127.0.0.1",
 	PORT: String(port),
-	FOLIO_DATA_DIR: data,
-	OPENFOLIO_LIBRARY_ROOT: data,
+	OPENFOLIO_ORIGINAL_ROOT: data,
+	FOLIO_DATA_DIR: library,
+	OPENFOLIO_LIBRARY_ROOT: library,
 	FOLIO_DISABLE_SCHEDULERS: "1",
 	NO_PROXY: "127.0.0.1,localhost,::1",
 	NODE_USE_ENV_PROXY: "1",
@@ -61,11 +63,13 @@ const node = spawn(
 const close = once(node, "close");
 const out = createInterface({ input: node.stdout });
 const ready = Promise.withResolvers();
+const activated = Promise.withResolvers();
 let writes = 0;
 out.on("line", (line) => {
 	if (!line.startsWith("OF:")) return;
 	const msg = JSON.parse(line.slice(3));
 	if (msg.op === "listening") ready.resolve();
+	if (msg.op === "activated") activated.resolve();
 	if (msg.op === "check_update") {
 		assert.equal(msg.v, 2);
 		assert(Number.isSafeInteger(msg.seq));
@@ -126,6 +130,22 @@ try {
 	);
 	assert.equal((await (await api("/api/health")).json()).ok, true);
 	assert.equal((await fetch(`${base}/api/models`, { headers })).status, 401);
+	node.stdin.write(`${JSON.stringify({ v: 2, kind: "healthy" })}\n`);
+	await Promise.race([
+		activated.promise,
+		close,
+		new Promise((_, reject) =>
+			setTimeout(() => reject(Error("activation timeout")), 10000).unref(),
+		),
+	]);
+	assert.equal(
+		join(
+			data,
+			"v0.10",
+			readFileSync(join(data, "v0.10", "entry", "current"), "utf8"),
+		),
+		library,
+	);
 	const auth = await fetch(`${base}/_session`, { method: "POST", headers });
 	assert.equal(auth.status, 204);
 	const cookie = auth.headers.get("set-cookie").split(";")[0];
@@ -205,7 +225,7 @@ try {
 	).json();
 	assert(restored.restartRequired);
 	assert.equal(
-		readFileSync(join(data, "active-library"), "utf8"),
+		readFileSync(join(library, "next-library"), "utf8"),
 		restored.library,
 	);
 	console.log("Encrypted restore copy verified");
@@ -254,7 +274,9 @@ try {
 		"PUT",
 	);
 	assert(!(await saved.text()).includes(secret));
-	assert(!readFileSync(join(data, "ai-models.json"), "utf8").includes(secret));
+	assert(
+		!readFileSync(join(library, "ai-models.json"), "utf8").includes(secret),
+	);
 	assert.equal(writes, 1);
 	await api(
 		"/api/models",

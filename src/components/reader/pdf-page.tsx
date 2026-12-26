@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { NotebookPen, Sparkles } from "lucide-react";
 import type { PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
-import type { Highlight } from "@/shared";
+import { PutAside } from "../desk/controls";
+import { pdfDigest } from "@/shared/desk";
+import type { Highlight, Paper } from "@/shared";
 import { useToast } from "../ui/feedback";
 import { HIGHLIGHT_COLORS } from "./annotation-format";
 import { areaText, readPageText } from "./pdf-content";
@@ -92,6 +94,7 @@ type Popup =
     };
 
 export function PdfPage({
+  paper,
   pdfjs,
   doc,
   page,
@@ -109,6 +112,7 @@ export function PdfPage({
 }: {
   pdfjs: typeof import("pdfjs-dist");
   doc: PDFDocumentProxy;
+  paper: Paper;
   page: number;
   scale: number;
   width: number;
@@ -116,7 +120,7 @@ export function PdfPage({
   mode: InteractionMode;
   highlights: Highlight[];
   searchRects: PageRect[];
-  pulse?: { nonce: number; rects?: PageRect[] };
+  pulse?: { nonce: number; rects?: PageRect[]; preview?: boolean };
   onCreateHighlight: (
     selection: SelectionContext,
     color: string,
@@ -214,7 +218,9 @@ export function PdfPage({
   // 4-way clean dismissal: outside pointerdown, Escape, collapsed selection, or scroll > 24px
   useEffect(() => {
     if (!popup) return;
-    const pane = card.current?.closest<HTMLElement>('[aria-label="PDF 阅读区"]');
+    const pane = card.current?.closest<HTMLElement>(
+      '[aria-label="PDF 阅读区"]',
+    );
     const startScrollTop = pane?.scrollTop ?? 0;
     const startScrollLeft = pane?.scrollLeft ?? 0;
 
@@ -305,6 +311,8 @@ export function PdfPage({
         : undefined,
     });
   }
+
+  const version = pdfDigest.safeParse(paper.metadata.pdfSha256).data;
 
   function handleMouseUp() {
     if (mode !== "text" || !card.current) return;
@@ -452,6 +460,7 @@ export function PdfPage({
         ref={card}
         className={`${styles.pageCard} ${mode === "crop" ? styles.cropMode : ""}`}
         onMouseUp={handleMouseUp}
+        onTouchEnd={() => requestAnimationFrame(handleMouseUp)}
         onPointerDown={startCrop}
         onPointerMove={moveCrop}
         onPointerUp={(event) => void finishCrop(event)}
@@ -512,6 +521,9 @@ export function PdfPage({
               key={`${pulse.nonce}-${index}`}
               className={styles.pulseRect}
               data-rect-pulse={pulse.rects?.length ? "exact" : "page"}
+              data-source-hit={
+                pulse.preview && pulse.rects?.length ? true : undefined
+              }
               style={rectStyle(rect)}
             />
           ))}
@@ -565,7 +577,9 @@ export function PdfPage({
                     type="button"
                     className={styles.colorBeadBtn}
                     data-highlight-bead={choice.hex}
-                    data-active={activeColor === choice.hex ? "true" : undefined}
+                    data-active={
+                      activeColor === choice.hex ? "true" : undefined
+                    }
                     aria-label={`高亮 · ${choice.label}`}
                     title={`一键高亮 · ${choice.label}`}
                     disabled={busy}
@@ -612,6 +626,25 @@ export function PdfPage({
                 <NotebookPen size={13} aria-hidden="true" />
                 <span>摘录到笔记</span>
               </button>
+              {version && (
+                <PutAside
+                  source={{
+                    paperId: paper.id,
+                    anchor: {
+                      version,
+                      page,
+                      selection: {
+                        text: visiblePopup.selection.text,
+                        rects: visiblePopup.selection.rects,
+                      },
+                    },
+                  }}
+                  onAdded={() => {
+                    window.getSelection()?.removeAllRanges();
+                    setPopup(null);
+                  }}
+                />
+              )}
             </div>
           ) : (
             <div className={styles.popoverCapsuleRow}>

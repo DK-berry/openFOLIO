@@ -510,7 +510,7 @@ test.describe("Item 39: Sync Health Card, /pulse Auto-Sync & Freshness, /venues 
             },
           };
         }
-        if (item.id === "clim-2027") {
+        if (item.id === "icml-2027") {
           return {
             ...item,
             isTracked: true,
@@ -557,10 +557,10 @@ test.describe("Item 39: Sync Health Card, /pulse Auto-Sync & Freshness, /venues 
       iclrCard.locator('[data-release-note="iclr-2027"]'),
     ).toContainText("备源 Crossref 查询超时");
 
-    const climCard = page.locator('[data-deadline-card="clim-2027"]');
-    await expect(climCard).toBeVisible();
+    const deferredCard = page.locator('[data-deadline-card="icml-2027"]');
+    await expect(deferredCard).toBeVisible();
     await expect(
-      climCard.locator('[data-release-deferred="clim-2027"]'),
+      deferredCard.locator('[data-release-deferred="icml-2027"]'),
     ).toHaveText("另有 4 篇高相关待下轮自动推送");
 
     for (const vp of VIEWPORTS_AND_THEMES) {

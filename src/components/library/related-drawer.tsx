@@ -1,5 +1,6 @@
 "use client";
 
+import { libraryFetch } from "../api";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
@@ -80,7 +81,7 @@ async function fetchRelatedSafe(url: string): Promise<{
   data: RelatedResponse | null;
   unavailable: boolean;
 }> {
-  const res = await fetch(url);
+  const res = await libraryFetch(url);
   if (res.status === 404) {
     return { data: null, unavailable: true };
   }
@@ -160,7 +161,7 @@ export function RelatedDrawer({
         lookupRemote: cleanAuthors.length === 0 && Boolean(work.doi),
       };
 
-      const res = await fetch("/api/papers/import", {
+      const res = await libraryFetch("/api/papers/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

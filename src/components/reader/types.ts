@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { highlight, paper, type Highlight } from "@/shared";
+import {
+  readerSource,
+  type Citation,
+  type ReaderSource,
+} from "@/shared/reader-source";
 import { qaResponseSchema } from "@/shared/qa-stream";
 
 export { qaResponseSchema };
@@ -26,11 +31,7 @@ export const briefPayloadSchema = z.strictObject({
   mode: z.enum(["llm", "offline"]).nullable(),
   generatedAt: z.iso.datetime().nullable(),
   parsedPagesCount: z.int().nonnegative(),
-});
-
-export const citationSchema = z.strictObject({
-  page: z.int().positive(),
-  quote: z.string(),
+  source: readerSource.nullable().optional(),
 });
 
 export const highlightListSchema = z.array(highlight);
@@ -42,16 +43,17 @@ export const downloadResponseSchema = z.strictObject({
 });
 
 export type BriefPayload = z.infer<typeof briefPayloadSchema>;
-export type CitationItem = z.infer<typeof citationSchema>;
+export type OpenSource = (
+  source: ReaderSource,
+  page: number,
+  citation?: Citation,
+) => void;
 
-export type QaTurn = {
+export type QaTurn = Omit<z.infer<typeof qaResponseSchema>, "tokens"> & {
   id: string;
   question: string;
   selectedText?: string;
   selectedPage?: number;
-  answer: string;
-  citations: CitationItem[];
-  mode: "llm" | "offline";
   modelLabel?: string;
   ttftMs?: number;
   status?: "connecting" | "streaming" | "done" | "stopped" | "error";
@@ -62,6 +64,7 @@ export type JumpTarget = {
   page: number;
   rects?: PageRect[];
   nonce: number;
+  preview?: boolean;
 };
 
 export type SelectionContext = {

@@ -12,7 +12,7 @@ import {
 } from "react";
 import { useSWRConfig } from "swr";
 import { z } from "zod";
-import { apiError, jobProgress, jobTicket, type JobProgress } from "@/shared";
+import { apiError, isIncompletePatrol, jobProgress, jobTicket, type JobProgress } from "@/shared";
 import { useToast } from "../ui/feedback";
 
 const SESSION_JOB_KEY = "folio:active-sync-job-id";
@@ -49,7 +49,7 @@ type SyncContextValue = {
   isSyncingBackfill: boolean;
   setCollapsed: (collapsed: boolean) => void;
   startLatestSync: () => Promise<boolean>;
-  triggerPatrol: () => Promise<boolean>;
+  triggerPatrol: (options?: { retryId?: string; fresh?: boolean }) => Promise<boolean>;
   startBackfill: (options?: BackfillStartOptions) => Promise<boolean>;
   startVenueBackfill: (venueId: string, venueAbbr?: string) => Promise<boolean>;
   cancelActiveJob: () => Promise<void>;
@@ -123,7 +123,6 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const consecutiveErrorsRef = useRef(0);
-  const pollStartedAtRef = useRef<number>(0);
   const notifiedDoneJobIdRef = useRef<string | null>(null);
   const currentJobIdRef = useRef<string | null>(null);
   const startingJobsRef = useRef<Set<string>>(new Set());
@@ -166,6 +165,12 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
         const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, {
           cache: "no-store",
         });
+        if (res.status === 404 && currentJobIdRef.current === jobId) {
+          writeSavedJobId(null);
+          currentJobIdRef.current = null;
+          setVisible(false);
+          return;
+        }
         const json = await res.json();
         if (!res.ok) {
           throw new Error("poll failed");
@@ -174,13 +179,22 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
         if (currentJobIdRef.current !== jobId) return;
 
         consecutiveErrorsRef.current = 0;
+        if (parsed.continuedBy) {
+          const next = parsed.continuedBy;
+          currentJobIdRef.current = next;
+          writeSavedJobId(next);
+          setActiveJob(makeInitialProgress(next, parsed.stream));
+          void pollJobRef.current?.(next);
+          return;
+        }
         setActiveJob(parsed);
         setVisible(true);
 
         if (isRunningStatus(parsed.status)) {
           if (
             parsed.stream === "latest" &&
-            Date.now() - pollStartedAtRef.current >= LATEST_STALL_MS
+            parsed.status === "running" &&
+            Date.now() - Date.parse(parsed.updatedAt) >= LATEST_STALL_MS
           ) {
             setStalledReason("timeout");
             clearPollTimer();
@@ -192,10 +206,10 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
           }, POLL_INTERVAL_MS);
         } else {
           clearPollTimer();
-          writeSavedJobId(null);
+          writeSavedJobId(isIncompletePatrol(parsed) ? jobId : null);
           setStalledReason(null);
           if (
-            parsed.status === "succeeded" &&
+            (parsed.status === "succeeded" || parsed.stream === "latest") &&
             notifiedDoneJobIdRef.current !== parsed.jobId
           ) {
             notifiedDoneJobIdRef.current = parsed.jobId;
@@ -234,7 +248,6 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       clearDismissTimer();
       currentJobIdRef.current = initial.jobId;
       consecutiveErrorsRef.current = 0;
-      pollStartedAtRef.current = Date.now();
       setStalledReason(null);
       setCollapsed(false);
       setActiveJob(initial);
@@ -264,7 +277,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
           if (parsed.success && parsed.data.length > 0) {
             const preferred =
               parsed.data.find((j) => isRunningStatus(j.status)) ?? parsed.data[0];
-            if (preferred && !cancelled) {
+            if (preferred && !cancelled && !currentJobIdRef.current) {
               attachJob(preferred);
               return;
             }
@@ -275,37 +288,21 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       }
 
       const savedId = readSavedJobId();
-      if (!savedId || cancelled) return;
-      try {
-        const res = await fetch(`/api/jobs/${encodeURIComponent(savedId)}`, {
-          cache: "no-store",
-        });
-        if (!res.ok) {
-          writeSavedJobId(null);
-          return;
-        }
-        const parsed = jobProgress.safeParse(await res.json());
-        if (!parsed.success || cancelled) {
-          writeSavedJobId(null);
-          return;
-        }
-        if (isRunningStatus(parsed.data.status)) {
-          attachJob(parsed.data);
-        } else {
-          writeSavedJobId(null);
-        }
-      } catch {
-        writeSavedJobId(null);
-      }
+      if (!savedId || cancelled || currentJobIdRef.current) return;
+      // A disconnected client may have missed the terminal event or an
+      // automatic continuation. Reuse normal polling to follow either case.
+      currentJobIdRef.current = savedId;
+      await pollJobOnce(savedId);
     }
     void resume();
 
     return () => {
       cancelled = true;
+      currentJobIdRef.current = null;
       clearPollTimer();
       clearDismissTimer();
     };
-  }, [attachJob, clearDismissTimer, clearPollTimer]);
+  }, [attachJob, clearDismissTimer, clearPollTimer, pollJobOnce]);
 
   // Auto-fade succeeded banner after 6s unless paused by user interaction
   useEffect(() => {
@@ -314,6 +311,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       !visible ||
       !activeJob ||
       activeJob.status !== "succeeded" ||
+      isIncompletePatrol(activeJob) ||
       autoDismissPaused
     ) {
       return;
@@ -388,11 +386,14 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
     [attachJob, toast],
   );
 
-  const triggerPatrol = useCallback(async () => {
+  const triggerPatrol = useCallback(async (options?: { retryId?: string; fresh?: boolean }) => {
     if (startingJobsRef.current.has("patrol")) return false;
     startingJobsRef.current.add("patrol");
     try {
-      const response = await fetch("/api/patrol/trigger", {
+      const path = options?.retryId
+        ? `/api/jobs/${encodeURIComponent(options.retryId)}/retry`
+        : "/api/patrol/trigger" + (options?.fresh ? "?fresh=1" : "");
+      const response = await fetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -405,7 +406,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       }
       const ticket = jobTicket.parse(json);
       attachJob(makeInitialProgress(ticket.jobId, ticket.stream));
-      toast("已启动一次后台巡检");
+      toast(options?.retryId ? "已连接补跑任务" : "已启动一次后台巡检");
       return true;
     } catch {
       toast("启动巡检失败，请检查网络后重试", true);
@@ -477,6 +478,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
         if (parsed.success) {
           setActiveJob(parsed.data);
         }
+        await revalidateStreams();
         toast("已取消当前同步任务");
       } else {
         toast("取消任务失败，请重试", true);
@@ -486,12 +488,11 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
     } finally {
       setCancelling(false);
     }
-  }, [activeJob, cancelling, clearPollTimer, toast]);
+  }, [activeJob, cancelling, clearPollTimer, revalidateStreams, toast]);
 
   const reconnectJob = useCallback(() => {
     if (!activeJob) return;
     consecutiveErrorsRef.current = 0;
-    pollStartedAtRef.current = Date.now();
     setStalledReason(null);
     currentJobIdRef.current = activeJob.jobId;
     void pollJobOnce(activeJob.jobId);
@@ -499,6 +500,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
 
   const dismissBanner = useCallback(() => {
     clearDismissTimer();
+    writeSavedJobId(null);
     setVisible(false);
   }, [clearDismissTimer]);
 

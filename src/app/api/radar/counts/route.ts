@@ -1,3 +1,4 @@
+import { checkLookup, lookupQuery } from "@/server/library-session";
 import {archiveQuery} from "@/server/analytics/backfill-status";
 import { z } from "zod";
 import { parse, respond } from "@/server/http";
@@ -9,11 +10,13 @@ const filters = feedFilters.extend({
   groupStatuses: z.literal("1").optional(),
 });
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
+  const rejected=checkLookup(request);
+  if (rejected) return rejected;
   return respond(radarCounts, (repo) => {
     const { groupDirections, groupStatuses, ...scope } = parse(
       filters,
-      archiveQuery(request),
+      { ...archiveQuery(request), ...lookupQuery(request) },
     );
     return repo.radarFeed.count(
       scope,

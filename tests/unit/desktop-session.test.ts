@@ -21,6 +21,7 @@ it("limits the bootstrap bearer, varies CSP nonces and isolates control output",
   const headers = {authorization:"Bearer "+token};
   copyFileSync("desktop/boot.cjs", join(dir,"boot.cjs"));
   writeFileSync(join(dir,"server.js"), `
+    globalThis.openfolio.ready(async () => {});
     console.log(globalThis.openfolio.keys.backup);
     console.error(globalThis.openfolio.keys.backup);
     require("node:http").createServer((req,res)=>res.end(req.headers["x-nonce"]))
@@ -38,6 +39,9 @@ it("limits the bootstrap bearer, varies CSP nonces and isolates control output",
     await vi.waitFor(()=>expect(logs).toContain("listening"),{timeout:3000});
     expect((await fetch(base+"/api/health",{headers})).status).toBe(200);
     expect((await fetch(base+"/api/models",{headers})).status).toBe(401);
+    expect((await fetch(base+"/_session",{headers,method:"POST"})).status).toBe(401);
+    child.stdin.write(JSON.stringify({v:2,kind:"healthy"})+"\n");
+    await vi.waitFor(()=>expect(logs).toContain("activated"));
     const exchange=await fetch(base+"/_session",{headers,method:"POST"});
     expect(exchange.status).toBe(204);
     expect((await fetch(base+"/api/health",{headers})).status).toBe(401);

@@ -123,9 +123,36 @@ control.once("frame", (frame) => {
 		+process.env.PORT === 3210
 	)
 		process.exit(1);
+	// Next can bind its socket before instrumentation has finished copying.
+	// Only start the shell's health timeout after both events.
+	let listening = false;
+	let prepared = false;
+	let activated = false;
+	let commit;
+	const report = (op) =>
+		send({
+			op,
+			pid: process.pid,
+			proxy: process.env.HTTPS_PROXY || null,
+		});
+	const ready = (activate) => {
+		commit = activate;
+		prepared = true;
+		if (listening) report("listening");
+	};
 	control.on("frame", (frame) => {
 		if (frame.v === 2) {
-			if (frame.kind === "resumed")
+			if (frame.kind === "healthy" && commit) {
+				const activate = commit;
+				commit = undefined;
+				Promise.resolve()
+					.then(activate)
+					.then(() => {
+						activated = true;
+						report("activated");
+					})
+					.catch(() => process.exit(1));
+			} else if (frame.kind === "resumed" && activated)
 				/** @type {import("node:events").EventEmitter} */ (process).emit(
 					"openfolio-resumed",
 				);
@@ -140,7 +167,7 @@ control.once("frame", (frame) => {
 	const origin = `http://${host}`;
 	const session = `of_${process.env.PORT}=${crypto.randomBytes(32).toString("hex")}`;
 	const connector = crypto.randomBytes(32).toString("hex");
-	globalThis.openfolio = { keys, persist, connector, native };
+	globalThis.openfolio = { keys, persist, connector, native, ready };
 	const emit = http.Server.prototype.emit;
 	let launched = false;
 	http.Server.prototype.emit = function (event, req, res, ...rest) {
@@ -149,12 +176,10 @@ control.once("frame", (frame) => {
 			address &&
 			typeof address !== "string" &&
 			address.port === Number(process.env.PORT)
-		)
-			send({
-				op: "listening",
-				pid: process.pid,
-				proxy: process.env.HTTPS_PROXY || null,
-			});
+		) {
+			listening = true;
+			if (prepared) report("listening");
+		}
 		if (event === "upgrade" || event === "connect") {
 			res.destroy();
 			return true;
@@ -169,13 +194,13 @@ control.once("frame", (frame) => {
 					)
 				) {
 					fs.appendFileSync(
-						path.join(process.env.FOLIO_DATA_DIR, "checks.txt"),
+						path.join(process.env.OPENFOLIO_ORIGINAL_ROOT, "checks.txt"),
 						`${req.url} ${res.statusCode}\n`,
 					);
 				}
 				if (res.statusCode >= 500)
 					fs.appendFileSync(
-						path.join(process.env.FOLIO_DATA_DIR, "failures.txt"),
+						path.join(process.env.OPENFOLIO_ORIGINAL_ROOT, "failures.txt"),
 						`${String(res.statusCode)}\n`,
 					);
 			});
@@ -187,6 +212,11 @@ control.once("frame", (frame) => {
 			return true;
 		};
 		if (h.host !== host || !req.url.startsWith("/") || req.url.startsWith("//"))
+			return reject();
+		if (
+			!activated &&
+			!(prepared && req.url === "/api/health" && req.method === "GET")
+		)
 			return reject();
 		const extension =
 			/^(chrome-extension|extension):\/\/[a-z0-9_-]+$/i.test(h.origin || "") &&
@@ -287,7 +317,7 @@ control.once("frame", (frame) => {
 				)
 					return reject();
 				fs.appendFileSync(
-					path.join(process.env.FOLIO_DATA_DIR, "pages.txt"),
+					path.join(process.env.OPENFOLIO_ORIGINAL_ROOT, "pages.txt"),
 					`${route}\n`,
 				);
 				res.end();

@@ -1,5 +1,10 @@
 import { cleanAcademicTitle, cleanAcademicAbstract } from "@/shared/abstract-structure";
 import { eq, or } from "drizzle-orm";
+import { identifiers, incompatible, matchesWork } from "@/shared/identifiers";
+import { arxivRelation, combineEvidence, openAlexEvidence, subjectOf } from "@/shared/publication-status";
+import { exactTitle, findWork, identityFields, resolvePaper, strong } from "./identity";
+import { offerChanges } from "./review";
+import { radarEvidence } from "./radar-evidence";
 import { z } from "zod";
 import {
   paperSearchAddInput,
@@ -12,6 +17,7 @@ import { coarseFilter } from "@/server/ai/scorer";
 import { parseCrossrefWork } from "@/server/connectors/crossref";
 import {
   computeUniqueKey,
+  distinctKey,
   extractArxivId,
   normalizeArxivId,
   normalizeDoi,
@@ -61,13 +67,6 @@ type Candidate = Omit<
   | "existingRadarId"
   | "matchedDirectionIds"
 >;
-type Identity = { title: string; doi?: string | null; arxivId?: string | null };
-type Existing = Identity & {
-  uniqueKey: string;
-  id: string;
-  radarItemId?: string | null;
-};
-
 function doiOf(value?: string | null) {
   return paperSearchAddInput.shape.doi.safeParse(value ?? undefined).success
     ? normalizeDoi(value)
@@ -81,53 +80,23 @@ function arxivOf(value?: string | null) {
     : undefined;
 }
 
-function identifiers(row: Identity & { uniqueKey?: string }) {
-  const doi = doiOf(row.doi) ?? doiOf(row.uniqueKey);
-  return {
-    doi,
-    arxivId: arxivOf(row.arxivId) ?? arxivOf(row.uniqueKey) ?? arxivOf(doi),
-  };
-}
-
 function searchableTitle(title: string) {
   return normalizeTitle(cleanAcademicTitle(title));
 }
 
-function identityScore(a: Identity, b: Identity) {
-  const first = identifiers(a);
-  const second = identifiers(b);
-  if (first.doi && first.doi === second.doi) return 3;
-  if (first.arxivId && first.arxivId === second.arxivId) return 2;
-  if ((first.doi && second.doi) || (first.arxivId && second.arxivId)) return 0;
-  const title = searchableTitle(a.title);
-  return title && title === searchableTitle(b.title) ? 1 : 0;
-}
-
-function publicationLookup<T extends Existing>(rows: T[]) {
-  const byKey = new Map<string, T>();
-  const byTitle = new Map<string, T[]>();
-  for (const row of rows) {
-    byKey.set(row.uniqueKey, row);
+function lookup<T extends { id: string; uniqueKey: string; title: string; doi: string | null; arxivId: string | null; externalUrl: string | null }>(rows: T[], radar = false) {
+  const index = new Map<string, T[]>();
+  function keys(row: Candidate | T) {
     const { doi, arxivId } = identifiers(row);
-    if (doi && !byKey.has(`doi:${doi}`)) byKey.set(`doi:${doi}`, row);
-    if (arxivId && !byKey.has(`arxiv:${arxivId}`))
-      byKey.set(`arxiv:${arxivId}`, row);
-    const title = searchableTitle(row.title);
-    const bucket = byTitle.get(title);
-    if (bucket) bucket.push(row);
-    else byTitle.set(title, [row]);
+    return [doi, arxivId, exactTitle(row.title)].filter(Boolean) as string[];
   }
-  return (candidate: Identity) => {
-    const { doi, arxivId } = identifiers(candidate);
-    const key = computeUniqueKey({ title: candidate.title, doi, arxivId });
-    return (
-      byKey.get(key) ??
-      (arxivId ? byKey.get(`arxiv:${arxivId}`) : undefined) ??
-      byTitle
-        .get(searchableTitle(candidate.title))
-        ?.find((row) => identityScore(candidate, row) > 0)
-    );
-  };
+  for (const row of rows) for (const key of keys(row)) {
+    const bucket = index.get(key);
+    if (bucket) bucket.push(row);
+    else index.set(key, [row]);
+  }
+  return (row: Candidate, draft: ReturnType<typeof resultMetadata>) =>
+    findWork([...new Set(keys(row).flatMap(key => index.get(key) ?? []))], draft, radar);
 }
 
 function upstreamRecord(value: unknown): Record<string, unknown> {
@@ -155,6 +124,7 @@ function asCandidate(row: NormalizedPaperCandidate): Candidate {
   const { doi, arxivId } = identifiers(row);
   return {
     title: row.title,
+    evidence: row.evidence,
     authors: row.authors,
     abstract: row.abstract,
     doi,
@@ -182,6 +152,7 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
     arxivOf(link(bestOa.landing_page_url));
   return {
     title,
+    evidence: doi ? openAlexEvidence(row, doi, new Date().toISOString()) : undefined,
     authors: items(row.authorships).flatMap((entry) => {
       const name = plain(
         upstreamRecord(upstreamRecord(entry).author).display_name,
@@ -212,6 +183,7 @@ function parseArxiv(xml: string): Candidate[] {
       const title = plain(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(entry!)?.[1]);
       const arxivId = arxivOf(plain(/<id>([^<]+)<\/id>/i.exec(entry!)?.[1]));
       if (!title || !arxivId) return [];
+      const journalDoi = doiOf(plain(/<arxiv:doi[^>]*>([^<]+)<\/arxiv:doi>/i.exec(entry!)?.[1]));
       const journal = plain(
         /<arxiv:journal_ref[^>]*>([\s\S]*?)<\/arxiv:journal_ref>/i.exec(
           entry!,
@@ -229,9 +201,7 @@ function parseArxiv(xml: string): Candidate[] {
           abstract: plain(
             /<summary[^>]*>([\s\S]*?)<\/summary>/i.exec(entry!)?.[1],
           ),
-          doi: doiOf(
-            plain(/<arxiv:doi[^>]*>([^<]+)<\/arxiv:doi>/i.exec(entry!)?.[1]),
-          ),
+          evidence: journalDoi ? [arxivRelation(arxivId, journalDoi)] : undefined,
           arxivId,
           venueName: journal ?? "arXiv",
           year: year.safeParse(
@@ -398,24 +368,25 @@ function rank(
   );
 }
 
+function searchEditionTitle(title: string) {
+  // Only trailing sentence punctuation is optional. Preserve internal symbols.
+  return exactTitle(title).replace(/[.!?。！？]+$/u, "").trim();
+}
+
 function mergeCandidates(rows: Candidate[], query: Query, venue?: string) {
   const groups: Candidate[][] = [];
-  for (const row of rows) {
-    const matches = groups.map((group) =>
-      Math.max(...group.map((other) => identityScore(row, other))),
-    );
-    const best = Math.max(0, ...matches);
-    if (!best) {
-      groups.push([row]);
-      continue;
-    }
-    const group = groups[matches.indexOf(best)]!;
-    group.push(row);
-    // A record with both identifiers can connect groups from earlier sources.
-    for (let index = groups.length - 1; index >= 0; index--) {
-      if (groups[index] !== group && matches[index]! >= 2)
-        group.push(...groups.splice(index, 1)[0]!);
-    }
+  // Strong keys first. A row lacking identifiers can supplement exactly one
+  // corroborated search result, never join two groups or decide library identity.
+  for (const row of [...rows].sort((a,b) => Number(strong(b)) - Number(strong(a)))) {
+    const matches = groups.filter(group => {
+      if (group.some(other => incompatible(row, other))) return false;
+      if (strong(row)) return group.some(other => matchesWork(row, other));
+      return group.some(other => row.year && row.year === other.year && row.authors[0] &&
+        row.authors[0] === other.authors[0] && searchEditionTitle(row.title) === searchEditionTitle(other.title) &&
+        (!row.venueName || !other.venueName || venueMatch(row.venueName, other.venueName) === 2));
+    });
+    if (matches.length === 1) matches[0]!.push(row);
+    else groups.push([row]);
   }
   const title = normalizeTitle(query.q);
   return groups
@@ -423,7 +394,7 @@ function mergeCandidates(rows: Candidate[], query: Query, venue?: string) {
       const [preferred, ...others] = group.sort(
         (a, b) => rank(b, query, title, venue) - rank(a, query, title, venue),
       );
-      const merged = { ...preferred! };
+      const merged = { ...preferred!, evidence: combineEvidence(...group.map(row => row.evidence)) };
       for (const row of others) {
         if ((row.abstract?.length ?? 0) > (merged.abstract?.length ?? 0))
           merged.abstract = row.abstract;
@@ -496,21 +467,7 @@ function resultMetadata(
   };
 }
 
-const identityFields = {
-  id: papers.id,
-  title: papers.title,
-  uniqueKey: papers.uniqueKey,
-  doi: papers.doi,
-  arxivId: papers.arxivId,
-};
-const radarIdentityFields = {
-  id: radarItems.id,
-  title: radarItems.title,
-  uniqueKey: radarItems.uniqueKey,
-  doi: radarItems.doi,
-  arxivId: radarItems.arxivId,
-  venueId: radarItems.venueId,
-};
+const radarIdentityFields = { ...identityFields(radarItems), venueId: radarItems.venueId };
 
 export async function searchPapers(repo: Repository, query: Query, signal?: AbortSignal) {
   signal?.throwIfAborted();
@@ -625,7 +582,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
       (async () => {
         const body = upstreamRecord((await json(crossref)).message);
         return (doi ? [body] : items(body.items)).flatMap((row) => {
-          const paper = parseCrossrefWork(row);
+          const paper = parseCrossrefWork(row, true);
           return paper ? [asCandidate(paper)] : [];
         });
       })(),
@@ -673,12 +630,13 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
 
   const directions = repo.listDirections();
   const library = repo.db
-    .select({ ...identityFields, radarItemId: papers.radarItemId })
+    .select({ ...identityFields(papers), radarItemId: papers.radarItemId })
     .from(papers)
     .all();
   const radar = repo.db.select(radarIdentityFields).from(radarItems).all();
-  const findPaper = publicationLookup(library);
-  const findRadar = publicationLookup(radar);
+  const findPaper = lookup(library);
+  const findRadar = lookup(radar, true);
+  const usedKeys = new Set<string>();
   const radarById = new Map(radar.map((entry) => [entry.id, entry]));
   const papersByRadar = new Map(
     library.map((entry) => [entry.radarItemId, entry]),
@@ -704,15 +662,18 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
         directions,
         findVenue(row.venueName, venues),
       );
-      const matchedPaper = findPaper(row);
-      const radarItem =
-        findRadar(row) ?? radarById.get(matchedPaper?.radarItemId ?? "");
-      const paper = matchedPaper ?? papersByRadar.get(radarItem?.id ?? "");
+      const paper = findPaper(row, metadata);
+      const linked = radarById.get(paper?.radarItemId ?? "");
+      const match = findRadar(row, metadata) ?? linked;
+      const owner = papersByRadar.get(match?.id ?? "");
+      const radarItem = match && (!owner || owner.id === paper?.id) && !incompatible(match, row) ? match : undefined;
+      const key = usedKeys.has(metadata.uniqueKey) ? distinctKey(metadata) : metadata.uniqueKey;
+      usedKeys.add(key);
       return paperSearchCandidate.parse({
         ...row,
         venueName: displayVenue(row.venueName),
         openAccessPdfUrl: metadata.oaPdfUrl,
-        uniqueKey: metadata.uniqueKey,
+        uniqueKey: key,
         inLibrary: !!paper,
         existingPaperId: paper?.id,
         inRadar: !!radarItem,
@@ -726,33 +687,15 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
 export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
   return repo.db.transaction(
     (tx) => {
-      const radar = publicationLookup(
-        tx.select(radarIdentityFields).from(radarItems).all(),
-      )(input);
-      const existing = publicationLookup(
-        tx
-          .select({ ...identityFields, radarItemId: papers.radarItemId })
-          .from(papers)
-          .all(),
-      )(input);
-      const byRadar =
-        radar &&
-        tx
-          .select()
-          .from(papers)
-          .where(
-            or(
-              eq(papers.radarItemId, radar.id),
-              eq(papers.uniqueKey, radar.uniqueKey),
-            ),
-          )
-          .get();
-      const saved = existing
-        ? tx.select().from(papers).where(eq(papers.id, existing.id)).get()
-        : byRadar;
-      if (saved) return { paper: saved, alreadyExists: true };
-
       const venues = repo.listVenues();
+      const draft = resultMetadata(input, [], undefined);
+      const { paper: saved, key } = resolvePaper(tx, draft);
+      if (saved) return {
+        paper: offerChanges(tx, saved, input, "检索", input.evidence), alreadyExists: true,
+      };
+      const match = findWork(tx.select(radarIdentityFields).from(radarItems).all(), draft, true);
+      const radar = match && !tx.select({ id: papers.id }).from(papers)
+        .where(or(eq(papers.radarItemId, match.id), eq(papers.uniqueKey, match.uniqueKey))).get() ? match : undefined;
       const venue =
         findVenue(input.venueName, venues) ??
         venues.find(({ id }) => id === radar?.venueId);
@@ -761,7 +704,7 @@ export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
         .insert(papers)
         .values({
           // Radar triage upserts by uniqueKey, including older title-keyed items.
-          uniqueKey: radar?.uniqueKey ?? matched.uniqueKey,
+          uniqueKey: radar?.uniqueKey ?? key,
           title: input.title,
           authors: input.authors,
           abstract: input.abstract,
@@ -776,6 +719,8 @@ export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
           importance: input.importance,
           metadata: {
             source: "paper_search",
+            publicationEvidence: combineEvidence(input.evidence, radar && radarEvidence(tx, radar.id))
+              .filter(item => item.subject === subjectOf({ ...matched, doi: matched.doi ?? null, arxivId: matched.arxivId ?? null })),
             ...(input.venueName && { venueName: input.venueName }),
             ...(venue && { venueId: venue.id, venueAbbr: venue.abbr }),
           },

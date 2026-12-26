@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { body, respond } from "@/server/http";
 import { storedPaperList } from "@/server/db/publication-links";
 import { buildBibtex } from "@/server/ai/reader";
@@ -9,6 +10,8 @@ function markdownText(value: string) {
 }
 
 export function POST(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(paperCitation, async (repo) => {
     const { paperIds, format } = await body(
       request,

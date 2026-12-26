@@ -7,6 +7,7 @@ import {
   Download,
   FileUp,
   ListPlus,
+  MessageCircle,
   LoaderCircle,
   RotateCcw,
   Sparkles,
@@ -26,6 +27,7 @@ import {
   dispatchOpenScholar,
   useScholarDrawer,
 } from "../scholars/scholar-context";
+import { PutAside } from "../desk/controls";
 import { useToast } from "../ui/feedback";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { cleanAcademicTitle, EditorialAbstract } from "./editorial-abstract";
@@ -41,7 +43,11 @@ import type { TaggedRadarFeedItem } from "./use-radar-pages";
 import styles from "./inbox.module.css";
 
 export type Action =
-  "save" | "save_and_queue_pdf" | "dismiss" | "snooze" | "restore";
+  | "save"
+  | "save_and_queue_pdf"
+  | "dismiss"
+  | "snooze"
+  | "restore";
 
 type Props = { item: TaggedRadarFeedItem; venue?: Venue; story?: PaperStory };
 
@@ -228,7 +234,9 @@ export function formatIngestedFreshness(
   if (!fetchedAt) return null;
   const ts = Date.parse(fetchedAt);
   if (Number.isNaN(ts)) return null;
-  const fetchedDay = new Date(ts + SHANGHAI_OFFSET_MS).toISOString().slice(0, 10);
+  const fetchedDay = new Date(ts + SHANGHAI_OFFSET_MS)
+    .toISOString()
+    .slice(0, 10);
   const today = new Date(nowMs + SHANGHAI_OFFSET_MS).toISOString().slice(0, 10);
   const yesterday = new Date(nowMs - DAY_MS + SHANGHAI_OFFSET_MS)
     .toISOString()
@@ -443,7 +451,7 @@ export function Inspector({
           </button>
         </div>
       )}
-      <div className={styles.body}>
+      <div className={styles.body} data-detail-body>
         <div className={styles.readingColumn}>
           {/* 1. Prominent Venue & Credibility Bar */}
           <div className={styles.eyebrow}>
@@ -483,6 +491,20 @@ export function Inspector({
             {hasHighRadarMatch(item) && (
               <span className={styles.highMatch}>高匹配</span>
             )}
+            <div className={styles.paperTools}>
+              <PutAside source={{ radarId: item.id }} disabled={disabled} />
+              <button
+                type="button"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent("folio:ask-paper", { detail: item }),
+                  )
+                }
+              >
+                <MessageCircle />
+                问这篇
+              </button>
+            </div>
           </div>
 
           {/* 2. Original English Title */}

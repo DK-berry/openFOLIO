@@ -1,3 +1,4 @@
+import { radarTarget } from "@/server/papers/radar-evidence";
 import { writePaperNote } from "../db/note-write";
 import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -312,12 +313,13 @@ export function createFolioTools(repo: Repository): McpTool[] {
             if (!original) return undefined;
             let savedPaperId: string | undefined;
             if (status === "saved") {
+              const { key, evidence } = radarTarget(tx, original);
               const now = new Date().toISOString();
               let paper = tx
                 .insert(papers)
                 .values({
                   radarItemId: original.id,
-                  uniqueKey: original.uniqueKey,
+                  uniqueKey: key,
                   title: original.title,
                   authors: original.authors,
                   abstract: original.abstract,
@@ -331,6 +333,7 @@ export function createFolioTools(repo: Repository): McpTool[] {
                   updatedAt: now,
                   metadata: {
                     source: "triage",
+                    publicationEvidence: evidence,
                     venueId: original.venueId,
                     editionId: original.editionId,
                     aiScore: original.aiScore,
@@ -346,7 +349,7 @@ export function createFolioTools(repo: Repository): McpTool[] {
                 const existing = tx
                   .select()
                   .from(papers)
-                  .where(eq(papers.uniqueKey, original.uniqueKey))
+                  .where(eq(papers.uniqueKey, key))
                   .get();
                 if (!existing) return undefined;
                 paper = existing;

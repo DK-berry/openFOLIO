@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { body, parse, respond } from "@/server/http";
@@ -20,6 +21,8 @@ const highlightPatchSchema = highlight
   .refine((v) => Object.keys(v).length > 0, "未提供修改项");
 
 export function PATCH(request: Request, context: HighlightContext) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(highlight, async (repo) => {
     const { id: paperId, highlightId } = parse(
       paramsSchema,
@@ -37,7 +40,9 @@ export function PATCH(request: Request, context: HighlightContext) {
   });
 }
 
-export function DELETE(_request: Request, context: HighlightContext) {
+export function DELETE(request: Request, context: HighlightContext) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(highlight, async (repo) => {
     const { id: paperId, highlightId } = parse(
       paramsSchema,

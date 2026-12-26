@@ -35,12 +35,13 @@ type Inspection = {
 
 function runWorker<T>(
   bytes: Buffer,
-  mode: "validate" | "identity" | "builtin",
+  mode: "validate" | "identity" | "builtin" | "page",
+  page?: number,
 ) {
   let cleanup: (() => Promise<void>) | undefined;
   return new Promise<T>((resolve, reject) => {
     const worker = new Worker(new URL("./pdf-inspect.mjs", import.meta.url), {
-      workerData: { bytes: new Uint8Array(bytes), mode },
+      workerData: { bytes: new Uint8Array(bytes), mode, page },
       resourceLimits: { maxOldGenerationSizeMb: 192 },
     });
     const fail = () => reject(new PdfInspectionError());
@@ -61,4 +62,8 @@ export function inspectPdf(bytes: Buffer, mode: "validate" | "identity") {
 
 export function extractBuiltinInWorker(bytes: Buffer) {
   return runWorker<ParsedPage[]>(bytes, "builtin");
+}
+
+export function extractPageInWorker(bytes: Buffer, page: number) {
+  return runWorker<string>(bytes, "page", page);
 }

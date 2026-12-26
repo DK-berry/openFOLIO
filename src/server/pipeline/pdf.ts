@@ -1,3 +1,5 @@
+import { incompatible } from "@/shared/identifiers";
+import { exactTitle, resolvePaper, strong } from "../papers/identity";
 import { outboundFetch, publicUrl, readBounded } from "../outbound";
 import { extractBuiltinInWorker, inspectPdf, PdfInspectionError, withPdfBudget } from "./pdf-worker";
 import { normalizePageText } from "./pdf-text.mjs";
@@ -23,7 +25,7 @@ import { join, resolve, sep, isAbsolute, relative } from "node:path";
 import { promisify } from "node:util";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { jobs, papers, radarItems } from "@/server/db/schema";
+import { highlights, jobs, papers, radarItems } from "@/server/db/schema";
 import type { Repository } from "@/server/db";
 import {
   buildPublisherRequestHeaders,
@@ -188,6 +190,7 @@ export function resolvePaperPdfPath(
 
 export function readParsedDocument(
   paper: Pick<Paper, "parsedMdPath">,
+  limit = Infinity,
 ): ParsedDocument | null {
   if (!paper.parsedMdPath) return null;
   try {
@@ -204,7 +207,7 @@ export function readParsedDocument(
         !actual.isFile() ||
         actual.nlink !== 1 ||
         actual.dev !== expected.dev ||
-        actual.ino !== expected.ino
+        actual.ino !== expected.ino || actual.size > limit
       )
         return null;
       raw = JSON.parse(readFileSync(fd, "utf8"));
@@ -425,6 +428,9 @@ export function cleanupPaperPdf(
 }
 
 export class PdfError extends Error {}
+export class PdfConflict extends PdfError {
+  constructor() { super("PDF 版本不同，已保留原件和批注。请将不同版本单独导入。"); }
+}
 export class PdfDownloadInProgress extends PdfError {}
 const downloadFailure = "PDF 下载与解析失败，请重试或上传本地 PDF";
 export function pdfFailureMessage(error: unknown) {
@@ -438,6 +444,7 @@ function pdfVersion(paper?: Paper) {
 
 type PdfPublication = {
   previous?: Paper;
+  preservePdf?: boolean;
   create?: PaperInput;
   verifyDownload?: "browser" | "publisher" | "connector";
   expectedDoi?: string;
@@ -466,6 +473,10 @@ async function publishPaperPdf(
   const current = () => create
     ? repo.db.select().from(papers).where(eq(papers.uniqueKey, create.uniqueKey)).get()
     : repo.getPaper(paperId);
+  const cachedPdf = (paper: ReturnType<typeof current>) => {
+    if (create && paper && incompatible(create, paper)) throw new PdfConflict();
+    return savedPdf(paper, sha256);
+  };
   let committed = false;
   try {
     return await withPdfBudget(async () => {
@@ -473,7 +484,7 @@ async function publishPaperPdf(
       if (observed?.metadata.pdfSha256 === sha256) {
         const cached = repo.db.transaction(() => {
           assertDownloadOwner(repo, downloadId);
-          const result = savedPdf(current(), sha256);
+          const result = cachedPdf(current());
           if (result) {
             promoteRadar(repo, radarId);
             onPublished?.(result.parsed);
@@ -491,6 +502,8 @@ async function publishPaperPdf(
         ? await verifyBrowserPdf(buffer, { title: previous.title, doi: previous.doi ?? expectedDoi ?? null })
         : undefined;
       const pageCount = identity ? undefined : (await inspectPdf(buffer, "validate")).pageCount;
+      if (previous?.pdfPath && (options.preservePdf || verifyDownload || downloadId) &&
+          previous.metadata.pdfSha256 !== sha256) throw new PdfConflict();
       const parsed = await extractPdfPages(buffer, paperId, {
         localOnly: Boolean(verifyDownload),
       });
@@ -513,7 +526,7 @@ async function publishPaperPdf(
       const result = repo.db.transaction((tx) => {
         assertDownloadOwner(repo, downloadId);
         const latest = current();
-        const cached = savedPdf(latest, sha256);
+        const cached = cachedPdf(latest);
         if (cached) {
           promoteRadar(repo, radarId);
           onPublished?.(cached.parsed);
@@ -523,6 +536,11 @@ async function publishPaperPdf(
           pdfVersion(latest) !== pdfVersion(previous))
           throw new PdfError("论文附件已更新或移除，请重试");
 
+        // Page-coordinate annotations belong to the original bytes. Check
+        // inside the write lock, including annotations added during parsing.
+        if (latest?.pdfPath && latest.metadata.pdfSha256 !== sha256 &&
+            tx.select({ id: highlights.id }).from(highlights).where(eq(highlights.paperId, paperId)).get())
+          throw new PdfConflict();
         const fields = {
           pdfStatus: "ready" as const,
           pdfPath,
@@ -565,7 +583,7 @@ export async function storeAndParsePaperPdf(
   repo: Repository,
   paperId: string,
   pdfBuffer: Buffer,
-  options: Pick<PdfPublication, "verifyDownload" | "radarId" | "expectedDoi"> = {},
+  options: Pick<PdfPublication, "verifyDownload" | "radarId" | "expectedDoi" | "preservePdf"> = {},
 ) {
   const previous = repo.getPaper(paperId);
   if (!previous) throw new PdfError("未找到论文记录");
@@ -581,19 +599,26 @@ export async function importPaperPdf(
   stream: ReadableStream<Uint8Array>,
   options: { radarId?: string; verifyExisting?: boolean } = {},
 ) {
-  const previous = repo.db
-    .select()
-    .from(papers)
-    .where(eq(papers.uniqueKey, input.uniqueKey))
-    .get();
-  return publishPaperPdf(
-    repo,
-    previous?.id ?? randomUUID(),
-    await stagePdf(stream),
-    previous
-      ? { previous, expectedDoi: input.doi ?? undefined, radarId: options.radarId, verifyDownload: options.verifyExisting && previous.pdfPath ? "connector" : undefined }
-      : { create: input, radarId: options.radarId },
-  );
+  const staged = await stagePdf(stream);
+  try {
+    // Separate unrelated titles even if an upstream source supplies identical placeholder bytes.
+    const draft = !strong(input) && input.metadata.source === "upload"
+      ? { ...input, uniqueKey: "title:pdf-" + sha256Hex(Buffer.from(JSON.stringify([exactTitle(input.title), staged.sha256]))) }
+      : input;
+    const { paper, key } = resolvePaper(repo.db, draft);
+    // Title-keyed uploads from earlier releases have no file hash in their key.
+    const legacy = !paper && draft !== input
+      ? repo.db.select().from(papers).where(eq(papers.uniqueKey, input.uniqueKey)).get()
+      : undefined;
+    const previous = legacy && !strong(legacy) && legacy.metadata.pdfSha256 === staged.sha256 &&
+      exactTitle(legacy.title) === exactTitle(input.title) ? legacy : paper;
+    return await publishPaperPdf(repo, previous?.id ?? randomUUID(), staged,
+      previous
+        ? { previous, preservePdf: true, expectedDoi: input.doi ?? undefined, radarId: options.radarId, verifyDownload: options.verifyExisting && previous.pdfPath ? "connector" : undefined }
+        : { create: { ...draft, uniqueKey: key }, radarId: options.radarId });
+  } finally {
+    await discardPdfFile(staged.path);
+  }
 }
 
 const ARXIV_URL_RE =

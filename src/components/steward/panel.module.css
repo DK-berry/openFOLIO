@@ -447,6 +447,12 @@
   flex-direction: column;
 }
 
+@media (max-height: 740px) {
+  .streamWrap[data-reviewing="true"] {
+    display: none;
+  }
+}
+
 .stream {
   position: relative;
   flex: 1 1 0;

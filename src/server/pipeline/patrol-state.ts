@@ -75,6 +75,7 @@ export function recordPatrolJobSettlement(
     jobId: string;
     trigger: "auto" | "manual";
     status: "succeeded" | "failed";
+    partial?: boolean;
     inserted: number;
     abortedNetwork?: boolean;
     failureKind?: string | null;
@@ -86,10 +87,9 @@ export function recordPatrolJobSettlement(
   const nowIso = new Date(nowMs).toISOString();
   repo.enqueueTransaction(() => {
     const state = readPatrolState(repo);
-    const matchesTrackedJob = state.lastJobId === outcome.jobId;
-    if (!matchesTrackedJob && outcome.trigger !== "auto") return;
+    if (state.lastJobId !== outcome.jobId) return;
 
-    if (outcome.status === "succeeded") {
+    if (outcome.status === "succeeded" && !outcome.partial) {
       const completedSlot =
         state.activeSlotKey ?? state.deferredSlotKey ?? state.lastSlotKey;
       writePatrolState(repo, {
@@ -117,8 +117,7 @@ export function recordPatrolJobSettlement(
 
     const slotKey = state.activeSlotKey ?? state.deferredSlotKey;
     const canRetry =
-      Boolean(slotKey) &&
-      outcome.trigger === "auto" &&
+      Boolean(state.activeSlotKey) &&
       state.slotRetryCount < PATROL_MAX_SLOT_CATCHUPS;
 
     writePatrolState(repo, {

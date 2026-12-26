@@ -1,3 +1,4 @@
+import { resolvePaper } from "../papers/identity";
 import { researchContext } from "../ai/research-context";
 import {
   cleanAcademicTitle,
@@ -830,16 +831,13 @@ export function saveSerendipityPaper(
     sharpTakeZh: row.sharpTakeZh,
   };
   const saved = repo.db.transaction((tx) => {
-    let paper = tx
-      .select()
-      .from(papers)
-      .where(eq(papers.uniqueKey, uniqueKey))
-      .get();
+    const target = resolvePaper(tx, { ...row, uniqueKey, arxivId: extractArxivId(row.doi ?? row.externalUrl) });
+    let paper = target.paper;
     if (!paper) {
       paper = tx
         .insert(papers)
         .values({
-          uniqueKey,
+          uniqueKey: target.key,
           title: row.title,
           authors: row.authors,
           abstract: row.abstract || null,

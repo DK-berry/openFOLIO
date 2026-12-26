@@ -8,26 +8,15 @@ import { derivedTables, rebuildFeed } from "../db/read-model";
 import { reconcileRanks } from "../deadlines/ccf-7th";
 import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
-import { tmpdir } from "node:os";
 import {
-  mkdtempSync,
-  readdirSync,
-  copyFileSync,
-  closeSync,
-  constants,
-  existsSync,
-  fsyncSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync,
 } from "node:fs";
-import { opendir, open } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
+import {
+  assertSame, check, child, directory, durable, inventory, locked, pointer,
+  readDb, regular, requireSafe, sync, validRun, type FileRecord,
+  managed, markerExists, requestSwitch,
+} from "./storage";
 import { openRepository } from "../db";
 
 const entities = [
@@ -61,167 +50,7 @@ const entities = [
   "venue_year_coverage",
   "venues",
 ];
-const roots = ["pdfs", "parsed", "clips"];
-const validRun = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
-function requireSafe(ok: unknown): asserts ok {
-  if (!ok) throw Error("Invalid or inconsistent library");
-}
-function directory(path: string) {
-  const full = resolve(path);
-  requireSafe(lstatSync(full).isDirectory() && realpathSync(full) === full);
-  return full;
-}
-function regular(file: string) {
-  const st = lstatSync(file);
-  requireSafe(st.isFile() && st.nlink === 1);
-  return st;
-}
-function child(root: string, key: string) {
-  const target = resolve(root, key),
-    rel = relative(root, target);
-  requireSafe(rel && !rel.startsWith("..") && !isAbsolute(rel) && !rel.includes(":"));
-  return target;
-}
-function sync(path: string) {
-  if (process.platform === "win32" && lstatSync(path).isDirectory()) return;
-  const fd = openSync(path, "r");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-function durable(path: string, value: string) {
-  const fd = openSync(path, "wx", 0o600);
-  try {
-    writeFileSync(fd, value);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-// Never let SQLite create or update a WAL index in the selected source.
-// Capture a stable DB + WAL pair, then let SQLite recover the private copy.
-// A checkpoint, new transaction or journal change during capture rejects it.
-function privateSnapshot(root: string) {
-  const uid = process.getuid?.();
-  const parent = join(realpathSync(tmpdir()), "openfolio-import-" + (uid ?? "user"));
-  requireSafe(
-    !parent.startsWith(root + sep) && parent !== root && !root.startsWith(parent + sep),
-  );
-  mkdirSync(parent, { recursive: true, mode: 0o700 });
-  directory(parent);
-  const st = lstatSync(parent);
-  requireSafe(uid === undefined || (st.uid === uid && (st.mode & 0o077) === 0));
-  // Never reap on age alone. PID reuse or an inaccessible process keeps the snapshot.
-  for (const name of readdirSync(parent)) {
-    if (!/^folio-snapshot-[A-Za-z0-9]{6}$/.test(name)) continue;
-    const old = join(parent, name);
-    try {
-      directory(old);
-      const owner = join(old, "owner.json");
-      const meta = regular(owner);
-      if (meta.size > 256 || (uid !== undefined && meta.uid !== uid)) continue;
-      const { pid, createdAt, folder } = JSON.parse(readFileSync(owner, "utf8"));
-      if (
-        !Number.isSafeInteger(pid) ||
-        pid < 1 ||
-        !Number.isSafeInteger(createdAt) ||
-        createdAt <= 0 ||
-        createdAt > Date.now() ||
-        folder !== name
-      )
-        continue;
-      try {
-        process.kill(pid, 0);
-        continue;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "ESRCH") continue;
-      }
-      if (
-        !readdirSync(old).every(
-          (f) =>
-            /^(?:owner\.json|(?:app|snapshot)\.db(?:-(?:wal|shm|journal))?)$/.test(f) &&
-            regular(join(old, f)),
-        )
-      )
-        continue;
-      const retired = join(parent, "retired-" + randomUUID());
-      renameSync(old, retired);
-      rmSync(retired, { recursive: true, force: true });
-    } catch {
-      /* Invalid, inaccessible or already reclaimed by a concurrent import. */
-    }
-  }
-  const temp = mkdtempSync(join(parent, "folio-snapshot-"));
-  durable(
-    join(temp, "owner.json"),
-    JSON.stringify({
-      pid: process.pid,
-      createdAt: Date.now(),
-      folder: temp.slice(parent.length + 1),
-    }),
-  );
-  return temp;
-}
-function readDb(root: string) {
-  const file = join(directory(root), "app.db");
-  const fingerprint = () => {
-    requireSafe(!lstatSync(file + "-journal", { throwIfNoEntry: false }));
-    const describe = (path: string) => {
-      regular(path);
-      const st = lstatSync(path, { bigint: true });
-      return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join("/");
-    };
-    return (
-      describe(file) +
-      "|" +
-      (lstatSync(file + "-wal", { throwIfNoEntry: false })
-        ? describe(file + "-wal")
-        : "")
-    );
-  };
-  const before = fingerprint();
-  const temp = privateSnapshot(root);
-  const path = join(temp, "app.db");
-  let db: Database.Database | undefined;
-  try {
-    for (const suffix of ["", "-wal"]) {
-      if (suffix && !before.split("|")[1]) continue;
-      copyFileSync(
-        file + suffix,
-        path + suffix,
-        constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE,
-      );
-    }
-    requireSafe(before === fingerprint());
-    db = new Database(path, { readonly: true, fileMustExist: true, timeout: 2000 });
-    db.pragma("query_only=ON");
-    db.pragma("trusted_schema=OFF");
-    db.pragma("temp_store=MEMORY");
-    const client = db;
-    return {
-      db: client,
-      snapshot: join(temp, "snapshot.db"),
-      unchanged: () => before === fingerprint(),
-      close() {
-        client.close();
-        rmSync(temp, { recursive: true, force: true });
-      },
-    };
-  } catch (e) {
-    db?.close();
-    rmSync(temp, { recursive: true, force: true });
-    throw e;
-  }
-}
-function check(db: Database.Database) {
-  requireSafe(
-    db.pragma("integrity_check", { simple: true }) === "ok" &&
-      !(db.pragma("foreign_key_check") as unknown[]).length,
-  );
-}
 function count(db: Database.Database) {
   return Object.fromEntries(
     entities.map((t) => [
@@ -237,7 +66,7 @@ const versions = [
   1797258993148, 1797307531576, 1797321712143, 1797349961286, 1797390602287,
   1797490000000,
 ];
-function identify(db: Database.Database) {
+export function identify(db: Database.Database) {
   const ledger = db
     .prepare("SELECT created_at,hash FROM __drizzle_migrations ORDER BY created_at")
     .all() as { created_at: number; hash: string }[];
@@ -277,73 +106,6 @@ export function inspect(source: string) {
   } finally {
     view.close();
   }
-}
-type FileRecord = { key: string; size: number; sha256: string };
-async function inventory(root: string, to?: string, signal?: AbortSignal) {
-  const list: FileRecord[] = [];
-  async function walk(dir: string) {
-    signal?.throwIfAborted();
-    const path = directory(child(root, dir));
-    if (to) mkdirSync(child(to, dir), { mode: 0o700 });
-    for await (const entry of await opendir(path)) {
-      signal?.throwIfAborted();
-      const key = dir + "/" + entry.name;
-      if (entry.isDirectory()) {
-        await walk(key);
-        continue;
-      }
-      const file = child(root, key);
-      const st = regular(file);
-      const input = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-      const digest = createHash("sha256");
-      let size = 0;
-      try {
-        const info = await input.stat();
-        requireSafe(info.ino === st.ino && info.dev === st.dev);
-        const output = to ? await open(child(to, key), "wx", 0o600) : null;
-        try {
-          for await (const chunk of input.createReadStream({ autoClose: false })) {
-            signal?.throwIfAborted();
-            size += chunk.length;
-            digest.update(chunk);
-            if (output) await output.writeFile(chunk);
-          }
-          await output?.sync();
-        } finally {
-          await output?.close();
-        }
-      } finally {
-        await input.close();
-      }
-      const after = regular(file);
-      requireSafe(
-        st.ino === after.ino && size === st.size && st.mtimeMs === after.mtimeMs,
-      );
-      list.push({ key, size, sha256: digest.digest("hex") });
-    }
-    if (to) sync(child(to, dir));
-  }
-  for (const dir of roots)
-    if (
-      lstatSync(
-        /* turbopackIgnore: true */ join(/* turbopackIgnore: true */ root, dir),
-        { throwIfNoEntry: false },
-      )
-    )
-      await walk(dir);
-  return list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-}
-function assertSame(a: unknown, b: unknown) {
-  requireSafe(JSON.stringify(a) === JSON.stringify(b));
-}
-function pointer(root: string) {
-  const path = join(root, "active-library");
-  if (!lstatSync(path, { throwIfNoEntry: false })) return "";
-  regular(path);
-  const value = readFileSync(path, "utf8");
-  requireSafe(value.startsWith("restored-") && validRun.test(value.slice(9)));
-  regular(join(directory(join(root, value)), "app.db"));
-  return value;
 }
 function paths(root: string, id: string) {
   requireSafe(validRun.test(id));
@@ -487,6 +249,7 @@ function transfer(
               if (meta.pdfSha256) requireSafe(attachment?.sha256 === meta.pdfSha256);
             }
           }
+          if (t === "venues") row.logo_path = mapPath(row.logo_path, "logos");
           if (t === "highlights") row.image_path = mapPath(row.image_path, "clips");
           for (const name of added)
             row[name] = name === "onboarding_completed" ? 1 : null;
@@ -577,7 +340,10 @@ async function stageLibrary(source: string, root: string, signal?: AbortSignal) 
   source = directory(source);
   root = directory(root);
   requireSafe(
-    source !== root && !root.startsWith(source + sep) && !source.startsWith(root + sep),
+    // The original desktop base is an ancestor. Only the DB and explicitly
+    // allowlisted attachment trees are read, never the new generation.
+    (managed(root) && source === process.env.OPENFOLIO_ORIGINAL_ROOT) ||
+      (source !== root && !root.startsWith(source + sep) && !source.startsWith(root + sep)),
   );
   const id = randomUUID(),
     previous = pointer(root);
@@ -650,20 +416,6 @@ export async function verify(root: string, id: string) {
   assertSame(m.files, await inventory(path));
   return { ok: true, runId: id, counts: m.counts, attachments: m.files.length };
 }
-async function locked<T>(root: string, work: () => T | Promise<T>) {
-  directory(root);
-  // An ownerless pre-upgrade marker cannot be safely stolen.
-  requireSafe(!lstatSync(join(root, ".library-switch"), { throwIfNoEntry: false }));
-  const path = join(root, ".library-switch.sqlite");
-  if (lstatSync(path, { throwIfNoEntry: false })) regular(path);
-  const lock = new Database(path, { timeout: 0 });
-  try {
-    lock.exec("BEGIN EXCLUSIVE");
-    return await work();
-  } finally {
-    lock.close();
-  }
-}
 async function switchLibrary(root: string, id: string, rollback: boolean) {
   return locked(root, async () => {
     const { marker, area, candidate, final } = paths(root, id);
@@ -689,7 +441,8 @@ async function switchLibrary(root: string, id: string, rollback: boolean) {
     }
     requireSafe(pointer(root) === prev);
     const value = rollback ? m.previous : next;
-    if (value) {
+    if (managed(root)) requestSwitch(root, value);
+    else if (value) {
       const tmp = join(root, ".pointer-" + randomUUID());
       durable(tmp, value);
       renameSync(tmp, marker);
@@ -747,9 +500,16 @@ function scanCopies(root: string) {
       if (lstatSync(candidate, { throwIfNoEntry: false })) staged.add(run);
     }
   }
+  if (managed(root) && markerExists(root, "next-library"))
+    busy.add(pointer(root, "next-library").slice(9));
   for (const id of ids) {
-    if (id.startsWith("restored-") && restoredLibraryInUse(directory(child(root, id))))
-      busy.add(id.slice(9));
+    if (!id.startsWith("restored-")) continue;
+    const folder = directory(child(root, id));
+    if (restoredLibraryInUse(folder)) busy.add(id.slice(9));
+    if (managed(root) && markerExists(folder, ".previous-library")) {
+      const prior = pointer(root, id + "/.previous-library");
+      if (prior) chain.add(prior.slice(9));
+    }
   }
   const current = process.env.FOLIO_DATA_DIR;
   if (current) {

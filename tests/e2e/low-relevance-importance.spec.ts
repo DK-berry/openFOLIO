@@ -219,6 +219,9 @@ for (const { width, height, theme } of [
       detail.getByRole("button", { name: "已收藏 ★★★" }),
     ).toBeVisible();
     await page.reload();
+    // Reload restores the saved tab. Return to the pending queue explicitly.
+    await expect(tabs.getByRole("button", { name: "已收藏" })).toHaveAttribute("aria-pressed", "true");
+    await tabs.getByRole("button", { name: "待看" }).click();
     await mode.getByRole("button", { name: "列表", exact: true }).click();
     await pagination.getByRole("button", { name: "下一页" }).click();
     await expect(
@@ -299,6 +302,10 @@ for (const { width, height, theme } of [
     );
     await expect(row).toHaveCount(0);
     await page.reload();
+    const stars = page.locator('[data-active-chip="importance"]');
+    await expect(stars).toContainText("★★★ 核心必读");
+    await expect(row).toHaveCount(0);
+    await stars.click();
     const link = row.getByRole("link", {
       name: "Archive high 41",
       exact: true,
@@ -390,7 +397,8 @@ test("prefetches the next archive page and lets swipe users review low relevance
     const url = new URL(response.url());
     return (
       url.pathname === "/api/radar" &&
-      url.searchParams.get("q") === "Archive low"
+      !url.searchParams.has("q") &&
+      response.request().headers()["x-folio-query"] === encodeURIComponent("Archive low")
     );
   });
   await search.fill("Archive low");
