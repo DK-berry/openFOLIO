@@ -7,10 +7,11 @@ import { setTimeout as delay } from "node:timers/promises";
 function snapshot(profile) {
 	const command = `
  $ErrorActionPreference = 'Stop'
- $rows = Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,WorkingSetSize,CommandLine | ForEach-Object {
+ $rows = Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize,CommandLine | ForEach-Object {
    [pscustomobject]@{
      pid = $_.ProcessId
      parent = $_.ParentProcessId
+     created = if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString('o') }
      name = $_.Name
      bytes = [int64]$_.WorkingSetSize
      owned = ($_.Name -ieq 'msedgewebview2.exe' -and $_.CommandLine -and $_.CommandLine.IndexOf($env:OF_PROFILE,[StringComparison]::OrdinalIgnoreCase) -ge 0)
@@ -34,13 +35,36 @@ function snapshot(profile) {
 	return rows;
 }
 export function descendants(rows, tracked) {
-	let previous;
+	// Windows retains the original parent PID even after the PID is reused.
+	// Keep its lifetime bounds so late orphans still count after their parent exits.
+	for (const row of rows) {
+		const prior = tracked.get(row.pid);
+		if (!prior) continue;
+		assert(row.created, "Missing Windows process creation time");
+		if (row.created !== prior.created) prior.replaced ??= row.created;
+	}
+	let changed;
 	do {
-		previous = tracked.size;
-		for (const row of rows)
-			if (row.owned || tracked.has(row.parent)) tracked.add(row.pid);
-	} while (previous !== tracked.size);
-	return rows.filter((row) => tracked.has(row.pid));
+		changed = false;
+		for (const row of rows) {
+			const parent = tracked.get(row.parent);
+			if (!row.owned && !parent) continue;
+			assert(row.created, "Missing Windows process creation time");
+			if (tracked.get(row.pid)?.created === row.created) continue;
+			if (
+				!row.owned &&
+				(row.created < parent.created ||
+					(parent.replaced && row.created >= parent.replaced))
+			)
+				continue;
+			tracked.set(row.pid, { created: row.created });
+			changed = true;
+		}
+	} while (changed);
+	return rows.filter(
+		(row) =>
+			tracked.has(row.pid) && tracked.get(row.pid).created === row.created,
+	);
 }
 export function measureTree(rows, shell, node) {
 	const webviews = rows.filter(
@@ -73,9 +97,12 @@ export function measureTree(rows, shell, node) {
 	};
 }
 export function observeWindows(profile, shell, node) {
-	const tracked = new Set([shell]);
+	const first = snapshot(profile);
+	const created = first.find((row) => row.pid === shell)?.created;
+	assert(created, "Missing Windows shell creation time");
+	const tracked = new Map([[shell, { created }]]);
 	const sample = () => descendants(snapshot(profile), tracked);
-	const workingSet = measureTree(sample(), shell, node);
+	const workingSet = measureTree(descendants(first, tracked), shell, node);
 	return {
 		workingSet,
 		async verifyExit() {

@@ -65,11 +65,12 @@ test("Windows working sets include nested WebViews, exclude other profiles and r
 	const row = (pid, parent, name = "msedgewebview2.exe", owned = false) => ({
 		pid,
 		parent,
+		created: pid,
 		name,
 		owned,
 		bytes: pid * 100,
 	});
-	const ids = new Set([1]);
+	const ids = new Map([[1, { created: 1 }]]);
 	const sample = descendants(
 		[
 			row(4, 3),
@@ -94,6 +95,41 @@ test("Windows working sets include nested WebViews, exclude other profiles and r
 		[6, 8],
 	);
 	assert.deepEqual(descendants([row(7, 5)], ids), []);
+});
+
+test("Windows PID reuse cannot attach an older subtree or a later unrelated process", () => {
+	const root = { pid: 1, parent: 0, created: 10 };
+	const node = { pid: 2, parent: 1, created: 11 };
+	const helper = { pid: 3, parent: 2, created: 11 };
+	const older = [
+		{ pid: 4, parent: 2, created: 1 },
+		{ pid: 5, parent: 4, created: 2 },
+	];
+	const tracked = new Map([[root.pid, { created: root.created }]]);
+	assert.deepEqual(descendants([...older, helper, node, root], tracked), [
+		helper,
+		node,
+		root,
+	]);
+	const replacement = { ...node, parent: 0, created: 20 };
+	const unrelated = { pid: 6, parent: 2, created: 21 };
+	const late = { pid: 7, parent: 2, created: 12 };
+	assert.deepEqual(
+		descendants([...older, replacement, unrelated, helper, late], tracked),
+		[helper, late],
+	);
+	assert.deepEqual(
+		descendants([...older, replacement, unrelated], tracked),
+		[],
+	);
+	assert.deepEqual(descendants([unrelated, late], tracked), [late]);
+	const owned = { ...replacement, created: 22, owned: true };
+	assert.deepEqual(descendants([owned, unrelated], tracked), [owned]);
+	assert.deepEqual(descendants([{ pid: 9, parent: 0 }], tracked), []);
+	assert.throws(
+		() => descendants([{ pid: 8, parent: 1 }], tracked),
+		/creation time/,
+	);
 });
 
 test("CI build paths are rejected without flagging PostCSS regex literals", () => {
