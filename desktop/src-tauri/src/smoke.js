@@ -56,14 +56,16 @@ if (location.hostname === "127.0.0.1") {
       const card = await waitForElement("[data-venue-recommend]");
       if (!card) return;
       card.querySelector('button[aria-expanded="false"]')?.click();
-      const topic = '[data-venue-recommend] input[aria-label="研究方向"]';
+      const topic =
+        '[data-venue-recommend] form input[data-venue-recommend-topic="true"][aria-label]';
       if (!(await waitForElement(topic))) return;
     }
     if (routes[i] === "/settings") {
       const tab = await waitForElement('[data-settings-tab="models"]');
       if (!tab) return;
       tab.click();
-      const models = '[data-desktop-settings] [aria-label="模型接入方式"]';
+      const models =
+        '[data-desktop-settings] [data-desktop-mode-switcher="true"][role="group"][aria-label]';
       if (!(await waitForElement(models))) return;
     }
     await fetch("/_smoke", {

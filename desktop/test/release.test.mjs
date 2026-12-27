@@ -312,3 +312,13 @@ test("smoke separates ready, native failure, exit and timeout and redacts output
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("WebView smoke script uses locale-independent selectors", () => {
+	const script = readFileSync(
+		new URL("../src-tauri/src/smoke.js", import.meta.url),
+		"utf8",
+	);
+	assert.doesNotMatch(script, /\p{Script=Han}/u);
+	assert.match(script, /data-venue-recommend-topic/);
+	assert.match(script, /data-desktop-mode-switcher/);
+});

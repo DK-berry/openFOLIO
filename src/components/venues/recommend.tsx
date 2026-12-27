@@ -139,6 +139,7 @@ function RecommendBody({ venues, refresh, onOpenOnboarding }: RecommendProps) {
           >
             <input
               aria-label={t("topicInputAria")}
+              data-venue-recommend-topic="true"
               className={styles.topicInput}
               required
               minLength={2}
