@@ -85,6 +85,7 @@ beforeEach(() => {
 
 afterEach(() => {
   repo.close();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -876,6 +877,7 @@ it("re-checks explicit current-year and single-venue refresh while reusing verif
   const venue = repo.listVenues().find((row) => row.abbr === "KDD")!;
   const sourceId = String(venue.connectorConfig.sourceId);
   const now = "2026-12-16T00:00:00.000Z";
+  vi.setSystemTime(now);
   const yearRows = [
     {
       venueId: venue.id,

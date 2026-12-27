@@ -36,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   repo.close();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -220,6 +221,7 @@ describe("deadlines UI contract against real listDeadlines output", () => {
   });
 
   it("parses real GET /api/radar?arrivalTag=1 output with shared TaggedRadarListSchema", async () => {
+    vi.setSystemTime(NOW);
     const tagged = repo.db
       .insert(radarItems)
       .values({

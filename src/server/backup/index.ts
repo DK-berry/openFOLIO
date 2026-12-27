@@ -1,6 +1,11 @@
 import {
-  check, durable, lockLibrary, managed, pointer, requestSwitch, sync,
+  check, durable, lockLibrary, managed, pointer, requestSwitch, requireWritableLocation, sync,
 } from "../import-legacy/storage";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { prepareDesk } from "../db/desk-schema";
+import { generationLedger, requireCurrent } from "../import-legacy/generation";
+import { freezeCopiedWork, scrubWorkSnapshot } from "../research/work/holds";
 import { clipExtension } from "@/server/clips/storage";
 import { safeDownloadJob } from "@/server/pipeline/pdf";
 import Database from "better-sqlite3";
@@ -579,6 +584,7 @@ async function makeSnapshot(path: string) {
     for (const name of ["desk_entries", "desk_state", "reader_workspace", "paper_reading_positions"]) {
       if (tables.get(name)) snapshot.exec(`DELETE FROM ${name}`);
     }
+    scrubWorkSnapshot(snapshot);
     // Drop deleted pages before the snapshot leaves the machine.
     snapshot.exec("VACUUM");
     if (snapshot.pragma("integrity_check", { simple: true }) !== "ok") {
@@ -846,7 +852,7 @@ async function readBackupPreferences() {
 const restore = `# 恢复 openFOLIO 文库
 
 桌面版请在「偏好与设置 → 数据备份」选择包含 Folio-Backups 的目录，选中加密快照并确认恢复。需要原系统凭据库中的备份密钥。换机前请先通过系统的安全迁移工具迁移凭据并验证可恢复性，保留旧设备与文库。
-校验通过后完全退出并重新打开应用。默认目录为 macOS ~/Library/Application Support/openFOLIO 或 Windows %APPDATA%/openFOLIO。新版文库位于其下的 v0.10 目录，包含独立的 app.db、pdfs、parsed 和 clips。旧版仍打开原库，两边的新增内容独立保存，不会自动合并。请勿手动移动入口文件。请重新确认下载监听、备份和模型设置。
+校验通过后完全退出并重新打开应用。默认目录为 macOS ~/Library/Application Support/openFOLIO 或 Windows %APPDATA%/openFOLIO。新版文库位于其下的 v0.11 目录，包含独立的 app.db、pdfs、parsed 和 clips。旧版仍打开原库，两边的新增内容独立保存，不会自动合并。请勿手动移动入口文件。请重新确认下载监听、备份和模型设置。
 `;
 
 function snapshotName(date: Date) {
@@ -1054,6 +1060,7 @@ export async function restoreDesktopBackup(name: string) {
     if (!config.targetDir || !snapshots.some(s=>s.name===name)) throw Error();
     const root = process.env.OPENFOLIO_LIBRARY_ROOT || getDataDir();
     if (managed(root)) gate = lockLibrary(root);
+    else requireWritableLocation(root);
     const id = "restored-" + randomUUID();
     const folder = join(/*turbopackIgnore: true*/ root, id);
     await mkdir(folder,{mode:0o700});
@@ -1091,6 +1098,18 @@ export async function restoreDesktopBackup(name: string) {
     const db=new Database(dbFile,{fileMustExist:true});
     try {
       check(db);
+      const hasLedger = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drizzle_migrations'").get();
+      if (gate || hasLedger) {
+        // Migrate only the authenticated, unpublished copy. A pending pointer
+        // must never grant an ordinary 0.10 file permission to migrate.
+        const ledger = generationLedger(db);
+        if (ledger.length < 12) {
+          migrate(drizzle(db), { migrationsFolder: join(process.cwd(), "drizzle") });
+          prepareDesk(db);
+        }
+        requireCurrent(db);
+        freezeCopiedWork(db, { kind: "restore", runId: id.slice(9) });
+      }
       db.transaction(()=>{
         for(const [table,column,kind] of [["papers","pdf_path","pdfs"],["papers","parsed_md_path","parsed"],["highlights","image_path","clips"]]){
           if(!db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name=?").get(table,column))continue;
@@ -1105,6 +1124,7 @@ export async function restoreDesktopBackup(name: string) {
           }
         }
       })();
+      check(db);
     } finally {db.close();}
     // A restored copy must not silently re-enable a download watcher.
     await rm(join(folder,"downloads-bridge.json"),{force:true});

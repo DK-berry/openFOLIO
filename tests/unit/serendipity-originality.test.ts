@@ -98,6 +98,7 @@ it("accepts a benchmark only with an explicit modeling mechanism", () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -115,6 +116,7 @@ it.each(SERENDIPITY_FALLBACK_CATALOG)(
 );
 
 it("invalidates today's cached survey, keeps archive readable and consumes the pool without cycling", async () => {
+  vi.setSystemTime("2026-12-22T12:00:00+08:00");
   vi.stubEnv("FOLIO_DISABLE_LLM", "1");
   const repo = openRepository(":memory:");
   try {

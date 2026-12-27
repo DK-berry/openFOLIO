@@ -57,10 +57,11 @@ export const test = base.extend<{ openLibrary: (priorEngine?: string) => Promise
         const token = randomBytes(32).toString("hex");
         const versioned = readFileSync(join(executable, "boot.cjs"), "utf8")
           .includes('report("activated")');
-        const selector = join(data, "v0.10", "entry", "current");
+        const versionDir = executable === engine ? "v0.11" : "v0.10";
+        const selector = join(data, versionDir, "entry", "current");
         const generation = existsSync(selector)
           ? readFileSync(selector, "utf8") : randomBytes(16).toString("hex");
-        const folder = versioned ? join(data, "v0.10", generation) : data;
+        const folder = versioned ? join(data, versionDir, generation) : data;
         const dbPath = join(folder, "app.db");
         const staging = join(data, "staging");
         mkdirSync(staging, { recursive: true });

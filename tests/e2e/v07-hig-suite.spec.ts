@@ -454,7 +454,7 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
       // 1) Simple Q&A must NOT render step checklist
       const composer = page.getByLabel("发消息给助手");
       await composer.fill("简短解释什么是分布偏移");
-      await composer.press("Enter");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect(page.locator('[aria-label="助手对话"]')).toContainText(
         "分布偏移指训练与测试样本的联合概率分布发生变化。",
       );
@@ -462,7 +462,7 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
 
       // 2) Multi-step research task renders checklist, human-readable tool pill (0 JSON), & Artifact card
       await composer.fill("检索我库里近两年多模态论文，整理方法局限对比矩阵");
-      await composer.press("Enter");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect(page.locator("[data-steward-checklist]")).toBeVisible();
 
       const toolPill = page.locator('[data-tool-pill="true"]').first();

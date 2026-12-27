@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiModelsResponse, Paper } from "@/shared";
 import {
   buildEvolutionTimelineLayout,
@@ -128,6 +128,13 @@ describe("Scholar graph focused layout, isolated tray & anchor zoom", () => {
 });
 
 describe("Evolution timeline multi-year and single-year layout", () => {
+  beforeEach(() => {
+    vi.setSystemTime("2026-01-01T00:00:00+08:00");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("switches to 12-month axis when a single year is selected", () => {
     const singleFromFilter = resolveTimelineAxisMode("2024");
     expect(singleFromFilter.kind).toBe("single_year");
@@ -163,7 +170,7 @@ describe("Evolution timeline multi-year and single-year layout", () => {
       axisMode: resolveTimelineAxisMode("all"),
       isFollowed: () => false,
     });
-    expect(multiLayout.columnStep).toBeCloseTo((1040-58-38)/(new Date().getFullYear()-2000));
+    expect(multiLayout.columnStep).toBeCloseTo((1040 - 58 - 38) / (2026 - 2000));
     expect(multiLayout.plottedNodes).toHaveLength(3);
   });
 

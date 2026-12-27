@@ -41,7 +41,7 @@ test("a changed library cancels a pending turn and removes the old conversation 
     });
     try {
       await prompt.fill("待发送的合成消息");
-      await prompt.press("Enter");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await probed.promise;
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await expect(panel.getByRole("alert")).toContainText("文库已切换，请刷新");
@@ -177,7 +177,7 @@ test("openFOLIO 助手 recommends real papers, applies changes, and remembers th
     });
     const triagePrompt = "把低于 65 分的论文全部略过";
     await prompt.fill(triagePrompt);
-    await prompt.press("Enter");
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
     const approve = page.getByRole("button", { name: "允许执行" });
     await expect(approve).toBeVisible();
     expect(await (await request.get(`/api/radar/${skipped.id}`)).json()).toMatchObject({

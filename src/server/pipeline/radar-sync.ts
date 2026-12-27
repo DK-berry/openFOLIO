@@ -1,6 +1,7 @@
 import { incompatible, matchesWork } from "@/shared/identifiers";
 import { combineEvidence, openAlexEvidence } from "@/shared/publication-status";
 import { recordRadarEvidence } from "../papers/radar-evidence";
+import { sourceEvent } from "../research/work/outbox";
 import { exactTitle, strong } from "../papers/identity";
 import { sources as adapters } from "../connectors/source-capabilities";
 import { contextProfile } from "@/server/ai/research-context";
@@ -1123,6 +1124,7 @@ function publish(
         tx.update(radarEntries)
           .set({ score: effectiveScore.aiScore, directionIds: effectiveScore.matchedDirectionIds })
           .where(eq(radarEntries.id, prior.id)).run();
+        sourceEvent(tx, ctx.repo, "radar.published", existing.id, p.stream);
         p.updated++;
       } else {
         p.duplicates++;
@@ -1302,6 +1304,7 @@ function publish(
       p.inserted++;
       slots--;
     }
+    sourceEvent(tx, ctx.repo, "radar.published", itemId, p.stream);
     if (effectiveScore.aiScore >= 80) stats.keptHigh++;
     else if (effectiveScore.aiScore >= 65) stats.keptMedium++;
     else stats.keptLow++;

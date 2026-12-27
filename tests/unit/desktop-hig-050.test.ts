@@ -61,9 +61,12 @@ describe("0.7.0 desktop HIG & terminology invariants", () => {
         if (/<kbd\b/i.test(text)) violations.push(`${file}: <kbd> tag`);
         if (/aria-keyshortcuts/i.test(text))
           violations.push(`${file}: aria-keyshortcuts`);
-        if (/快捷键|⌘|Ctrl\+|Alt\+/i.test(text))
+        if (/快捷键|⌘|Ctrl\+|Alt\+|按回车|回车发送|按下 Enter/i.test(text))
           violations.push(`${file}: shortcut copy`);
-        if (/订阅/.test(text))
+        // Work watches are named 订阅. Journal and conference tracking still uses 追踪刊会.
+        const workCopy = /[/\\]components[/\\](work[/\\]|steward[/\\]panel\.tsx$)/.test(file);
+        if ((!workCopy && /订阅/.test(text)) ||
+          /订阅.{0,4}(刊会|期刊|会议)|(刊会|期刊|会议).{0,4}订阅/.test(text))
           violations.push(`${file}: legacy 订阅 copy (use 追踪刊会)`);
       }
     }

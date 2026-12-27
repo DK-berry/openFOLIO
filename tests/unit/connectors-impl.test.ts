@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DblpBlockedError,
@@ -17,7 +18,10 @@ import {
 import { normalizedPaperCandidate } from "@/server/connectors/types";
 import type { ConnectorType } from "@/shared";
 
+vi.mock("node:timers/promises", { spy: true });
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -235,17 +239,19 @@ describe("openalex connector", () => {
       }
       return jsonResponse({ results: [openAlexWork] });
     });
-    const started = Date.now();
+    vi.mocked(sleep).mockClear();
     const candidates = await getConnector("openalex").fetchCandidates({
       config: { sourceId: "S4363606243" },
       limit: 1,
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(candidates).toHaveLength(1);
-    expect(Date.now() - started).toBeLessThan(800);
+    expect(sleep).not.toHaveBeenCalled();
   });
 
   it("computes bounded exponential and Retry-After delays", () => {
+    vi.setSystemTime("2026-10-21T07:27:59Z");
+    expect(parseOpenAlexRetryAfterMs("Wed, 21 Oct 2026 07:28:00 GMT")).toBe(1_000);
     expect(parseOpenAlexRetryAfterMs("2")).toBe(2_000);
     expect(parseOpenAlexRetryAfterMs("120")).toBe(10_000);
     expect(parseOpenAlexRetryAfterMs("not-a-date")).toBeUndefined();
@@ -545,13 +551,18 @@ describe("dblp connector", () => {
   });
 
   it("never hangs past the configured timeout", async () => {
-    mockFetch(() => new Promise<Response>(() => {}));
-    const started = Date.now();
-    const validation = await getConnector("dblp").validate({
+    vi.useFakeTimers();
+    const fetch = mockFetch(() => new Promise<Response>(() => {}));
+    const pending = getConnector("dblp").validate({
       venueKey: "conf/clim",
       timeoutMs: 100,
     });
-    expect(Date.now() - started).toBeLessThan(1500);
+    const signal = fetch.mock.calls[0]![1]!.signal;
+    await vi.advanceTimersByTimeAsync(99);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal?.aborted).toBe(true);
+    const validation = await pending;
     expect(validation.ok).toBe(false);
     expect(validation.message).toMatch(/超时/);
   });

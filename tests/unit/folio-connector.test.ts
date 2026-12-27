@@ -4,6 +4,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -351,6 +352,14 @@ describe("connector routes", () => {
 });
 
 describe("downloads watcher", () => {
+  // Compare registration and file mtimes on the same filesystem clock.
+  beforeEach(() => {
+    vi.setSystemTime(statSync(downloadsDir).mtime);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   function action(input: object, origin?: string) {
     return changeDownloads(
       new Request(local + "/api/publishers/downloads", {
@@ -434,12 +443,7 @@ describe("downloads watcher", () => {
     );
     const source = join(downloadsDir, "1-s2.0-S0000000026000010-main.pdf");
     const watchTime = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(watchTime);
-    try {
-      expect((await action({ action: "start_watch" })).status).toBe(200);
-    } finally {
-      clock.mockRestore();
-    }
+    expect((await action({ action: "start_watch" })).status).toBe(200);
     writeFileSync(source, bytes);
     // Linux can round a file's modification time below the watcher's start.
     const roundedTime = new Date(watchTime - 5);
@@ -482,7 +486,7 @@ describe("downloads watcher", () => {
       extension,
     );
     const { expiresAt } = await registration.json();
-    expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(599_000);
+    expect(Date.parse(expiresAt) - Date.now()).toBe(10 * 60_000);
     writeFileSync(
       join(downloadsDir, "misleading-name.pdf"),
       buildFixturePdf(
@@ -493,6 +497,7 @@ describe("downloads watcher", () => {
     await action({ action: "scan" });
     expect(repo.countPapers()).toBe(0);
     writeFileSync(join(downloadsDir, "1-s2.0-S0000000026000010-main.pdf"), pdf);
+    vi.setSystemTime(Date.parse(expiresAt) - 1);
     await action({ action: "scan" });
     expect(repo.listPapers()).toEqual([
       expect.objectContaining({
@@ -512,13 +517,9 @@ describe("downloads watcher", () => {
     expect(registered.status).toBe(200);
     const { expiresAt } = await registered.json();
     writeFileSync(join(downloadsDir, "1-s2.0-S123-main.pdf"), pdf);
-    vi.setSystemTime(Date.parse(expiresAt) + 1);
-    try {
-      expect((await action({ action: "scan" })).status).toBe(200);
-      expect(repo.countPapers()).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
+    vi.setSystemTime(Date.parse(expiresAt));
+    expect((await action({ action: "scan" })).status).toBe(200);
+    expect(repo.countPapers()).toBe(0);
   });
 
   it("immediately imports only the completed PDF matching the registered PII and title", async () => {

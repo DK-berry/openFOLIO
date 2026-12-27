@@ -50,6 +50,13 @@
       "when": 1797490010000,
       "tag": "0010_v09_perf_and_polish",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797490011000,
+      "tag": "0011_v011_work_and_echo",
+      "breakpoints": true
     }
   ]
 }

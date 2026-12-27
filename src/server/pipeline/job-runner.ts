@@ -32,6 +32,7 @@ import {
   type BackfillInput,
 } from "./backfill";
 import { recordPatrolJobSettlement } from "./patrol-state";
+import { sourceEvent } from "../research/work/outbox";
 
 type Stream = JobProgress["stream"];
 type QueueInput = Omit<SyncInput, "candidates">;
@@ -520,9 +521,9 @@ export function backfillJobs(repo: Repository) {
   return { activeJob: latest(true), lastJob: latest(false) };
 }
 
-function fail(tx: Transaction, row: Job, message: string) {
+function fail(repo: Repository, tx: Transaction, row: Job, message: string) {
   const progress = projectJob(row);
-  return tx
+  const updated = tx
     .update(jobs)
     .set({
       status: "failed",
@@ -544,6 +545,8 @@ function fail(tx: Transaction, row: Job, message: string) {
     .where(eq(jobs.id, row.id))
     .returning()
     .get();
+  sourceEvent(tx, repo, "job.settled", row.id, "failed");
+  return updated;
 }
 export function cancelJob(repo: Repository, id: string) {
   const result = repo.db.transaction(
@@ -552,7 +555,7 @@ export function cancelJob(repo: Repository, id: string) {
       if (!row || !projectJob(row)) return;
       if (row.status === "pending" || row.status === "running") {
         discardCheckpoints(repo, (row.payload as Payload).runId);
-        return projectJob(fail(tx, row, "已取消"));
+        return projectJob(fail(repo, tx, row, "已取消"));
       }
       return projectJob(row);
     },
@@ -569,6 +572,7 @@ function claim(repo: Repository, stream: Stream) {
     pending,
     lte(jobs.runAt, now()),
     sql`NOT EXISTS(SELECT 1 FROM import_job_holds h WHERE h.job_id=${jobs.id} AND h.reviewed_at IS NULL)`,
+    sql`NOT EXISTS(SELECT 1 FROM work_holds h WHERE h.kind='job' AND h.object_id=${jobs.id})`,
   );
   if (!repo.db.select({ id: jobs.id }).from(jobs).where(eligible).get()) return;
   return repo.db.transaction(
@@ -587,7 +591,7 @@ function claim(repo: Repository, stream: Stream) {
         return;
       for (const row of rows) {
         if (row.attempts >= 3 || !projectJob(row)) {
-          fail(tx, row, "任务恢复失败，请重新启动。");
+          fail(repo, tx, row, "任务恢复失败，请重新启动。");
           continue;
         }
         let data = row.payload as Payload;
@@ -596,13 +600,13 @@ function claim(repo: Repository, stream: Stream) {
           data.input?.stream !== stream ||
           (stream === "backfill" && (data.runId || data.requestKey))
         ) {
-          fail(tx, row, "任务类型不一致，请重新启动。");
+          fail(repo, tx, row, "任务类型不一致，请重新启动。");
           continue;
         }
         if (stream === "latest") {
           const request = storedRequest(row);
           if (!request) {
-            fail(tx, row, "无法核对巡检范围，请重新选择来源。");
+            fail(repo, tx, row, "无法核对巡检范围，请重新选择来源。");
             continue;
           }
           if (!data.checkpoint.index) {
@@ -612,7 +616,7 @@ function claim(repo: Repository, stream: Stream) {
               (request.directionIds?.length && !current.plan.directionIds.length) ||
               (request.venueIds?.length && !current.plan.venueIds.length)
             ) {
-              fail(tx, row, "所选来源或方向已停用，请重新选择。");
+              fail(repo, tx, row, "所选来源或方向已停用，请重新选择。");
               continue;
             }
             if (current.key !== data.key || !data.runId) {
@@ -850,6 +854,7 @@ async function execute(
     const job = repo.db.transaction(
       (tx) => {
         const updated = persist(tx, true);
+        sourceEvent(tx, repo, "job.settled", row.id, error ? "failed" : p.partial ? "partial" : "succeeded");
         if (ctx.patrol) {
           if (!error && !p.partial) discardCheckpoints(repo, data.runId);
           recordPatrolJobSettlement(repo, {
@@ -878,9 +883,9 @@ async function execute(
             const previous = current.payload as Payload;
             previous.progress.remainingVenues = previous.progress.totalVenues;
             previous.progress.remainingScores = 0;
-            fail(tx, current, error.message);
+            fail(repo, tx, current, error.message);
           } else {
-            fail(tx, current, "巡检中断，已提交的分片已保留。");
+            fail(repo, tx, current, "巡检中断，已提交的分片已保留。");
           }
           if (ctx.patrol) {
             recordPatrolJobSettlement(repo, {
@@ -932,6 +937,9 @@ const runtime = globalThis as typeof globalThis & {
 };
 const pumps = (runtime.folioPumps ??= new WeakMap<Repository, Pump>());
 export function startJobRunner(repo: Repository) {
+  void import("../research/work/runner").then(({ startWorkRunner }) => {
+    if (repo.isOpen()) startWorkRunner(repo);
+  });
   const current = pumps.get(repo);
   if (current) {
     setImmediate(current.kick);

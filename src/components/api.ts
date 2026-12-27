@@ -72,7 +72,7 @@ export class LibraryChanged extends Error {
 export async function libraryFetch(path: string, init: RequestInit = {}) {
   if (
     typeof document === "undefined" ||
-    !/^\/api\/(papers|radar|collections|steward)(?:[/?#]|$)/.test(path)
+    !/^\/api\/(papers|radar|collections|steward|work-items|work-artifacts|reader|watches|library-views|directions)(?:[/?#]|$)/.test(path)
   )
     return fetch(path, init);
   const session = document.documentElement.dataset.librarySession;

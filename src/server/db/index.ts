@@ -8,7 +8,15 @@ import { createRadarFeed } from "./radar-feed";
 import { reconcilePresetScholars } from "../social/presets";
 import Database from "better-sqlite3";
 import { lstatSync, mkdirSync } from "node:fs";
-import { readDb, requireSafe } from "../import-legacy/storage";
+import {
+  markerExists,
+  readDb,
+  regular,
+  requireSafe,
+  requireWritableLocation,
+  validRun,
+} from "../import-legacy/storage";
+import { generationLedger, requireCurrent } from "../import-legacy/generation";
 import { basename, dirname, join } from "node:path";
 import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -226,40 +234,66 @@ function withRank<
 }
 export function openRepository(filename: string, options: {
   bare?: boolean;
-  desktop?: "new" | "existing";
+  desktop?: "new" | "captured" | "existing";
 } = {}) {
+  const existing =
+    filename !== ":memory:" && !!lstatSync(filename, { throwIfNoEntry: false });
+  const direct =
+    !options.desktop && existing && basename(filename).toLowerCase() === "app.db";
+  if (filename !== ":memory:") {
+    requireWritableLocation(dirname(filename));
+    if (existing) regular(filename);
+  }
   if (options.desktop) {
     const original = process.env.OPENFOLIO_ORIGINAL_ROOT!;
     const root = process.env.OPENFOLIO_LIBRARY_ROOT!;
-    requireSafe(dirname(root) === join(original, "v0.10") &&
-      /^[a-f0-9]{32}$/.test(basename(root)) &&
-      filename === join(process.env.FOLIO_DATA_DIR!, "app.db") &&
-      (dirname(filename) === root || dirname(dirname(filename)) === root));
-  } else if (basename(filename) === "app.db" && lstatSync(filename, { throwIfNoEntry: false })) {
+    const data = dirname(filename);
+    const child = basename(data);
+    requireSafe(
+      dirname(root) === join(original, "v0.11") &&
+        /^[a-f0-9]{32}$/.test(basename(root)) &&
+        filename === join(process.env.FOLIO_DATA_DIR!, "app.db") &&
+        (data === root ||
+          (dirname(data) === root &&
+            child.startsWith("restored-") &&
+            validRun.test(child.slice(9)))),
+    );
+    if (options.desktop !== "existing") {
+      requireSafe(dirname(filename) === root && !markerExists(dirname(root), "entry"));
+      requireSafe(markerExists(root, "app.db") === (options.desktop === "captured"));
+    }
+  } else if (direct) {
     // A direct path (including a CLI override) cannot opt an older app.db
     // into in-place migration. Inspect a private copy, including its WAL.
     const snapshot = readDb(dirname(filename));
     try {
-      if (!snapshot.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='desk_state'").get())
-        throw Error("Open this library with the desktop upgrade or import it into a separate directory.");
-    } finally { snapshot.close(); }
+      requireCurrent(snapshot.db);
+      requireSafe(snapshot.unchanged());
+    } catch {
+      throw Error(
+        "Open this library with the desktop upgrade or import it into a separate directory.",
+      );
+    } finally {
+      snapshot.close();
+    }
   }
   const lease = holdRestoredLibrary(filename);
   let client: Database.Database;
   try {
     if (filename !== ":memory:") mkdirSync(dirname(filename), { recursive: true });
-    client = new Database(filename, { timeout: 80, fileMustExist: options.desktop === "existing" });
+    client = new Database(filename, {
+      timeout: 80,
+      fileMustExist:
+        direct || options.desktop === "existing" || options.desktop === "captured",
+    });
   } catch (error) {
     lease?.close();
     throw error;
   }
   const db = drizzle(client, { casing: "snake_case" });
   try {
-    if (options.desktop === "existing") {
-      // A valid but unrelated or blank SQLite database must not become a
-      // new workspace just because it occupies a previously selected path.
-      requireSafe(client.prepare("SELECT 1 FROM __drizzle_migrations LIMIT 1").get());
-    }
+    if (direct || options.desktop === "existing") requireCurrent(client);
+    if (options.desktop === "captured") requireSafe(generationLedger(client).length < 12);
     client.pragma("foreign_keys = ON");
     client.pragma("journal_mode = WAL");
     migrate(db, {

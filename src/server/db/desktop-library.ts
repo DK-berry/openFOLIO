@@ -14,10 +14,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { freezeCopiedWork } from "../research/work/holds";
+import { requireCurrent } from "../import-legacy/generation";
 import { identify } from "../import-legacy";
 import {
   assertSame,
   check,
+  checkCopySpace,
   directory,
   durable,
   inventory,
@@ -30,6 +33,7 @@ import {
   regular,
   requireSafe,
   sync,
+  validRun,
   type FileRecord,
 } from "../import-legacy/storage";
 import { isValidPdfBuffer } from "../pipeline/pdf";
@@ -122,7 +126,9 @@ function rebind(db: Database.Database, files: FileRecord[], from: string, to: st
       pdf_status: string;
       sha?: string;
     }[];
-    const update = db.prepare("UPDATE papers SET pdf_path=?, parsed_md_path=? WHERE id=?");
+    const update = db.prepare(
+      "UPDATE papers SET pdf_path=?, parsed_md_path=? WHERE id=?",
+    );
     for (const paper of papers) {
       const { pdf_path: pdf, parsed_md_path: parsed, sha } = paper;
       requireSafe(pdf || (!sha && !parsed && paper.pdf_status !== "ready"));
@@ -155,11 +161,29 @@ function rebind(db: Database.Database, files: FileRecord[], from: string, to: st
   }).immediate();
 }
 
+// The previous managed root has its own explicit "base" marker. Never use
+// pointer(original) for it: that is the independent pre-0.10 selection.
 function originalLibrary(original: string) {
+  if (markerExists(original, "v0.10")) {
+    const versions = directory(join(original, "v0.10"));
+    const id = marker(join(versions, "entry"), "current");
+    requireSafe(id && /^[a-f0-9]{32}$/.test(id));
+    const generation = directory(join(versions, id));
+    requireSafe(!markerExists(generation, "next-library"));
+    const selected = marker(generation, "active-library");
+    requireSafe(
+      selected &&
+        (selected === "base" ||
+          (selected.startsWith("restored-") && validRun.test(selected.slice(9)))),
+    );
+    const source = selected === "base" ? generation : join(generation, selected);
+    validateDatabase(source);
+    return { source, managed: true };
+  }
   const source = join(original, pointer(original));
   if (markerExists(source, "app.db")) {
     validateDatabase(source);
-    return source;
+    return { source, managed: false };
   }
   // Orphaned attachments or journals indicate a damaged library, not first use.
   requireSafe(
@@ -194,18 +218,29 @@ async function databaseHashes(file: string, wal: boolean) {
 }
 
 async function capture(original: string, root: string) {
-  const source = originalLibrary(original);
-  if (!source)
+  const selection = originalLibrary(original);
+  if (!selection)
     return {
       fresh: true,
       validate: check,
       unchanged: async () => requireSafe(!originalLibrary(original)),
     };
 
+  const { source } = selection;
+  checkCopySpace(source, root);
   const view = readDb(source);
   try {
     check(view.db);
-    identify(view.db);
+    const ledger = identify(view.db);
+    requireSafe(ledger.length < 12);
+    if (selection.managed) {
+      requireSafe(ledger.length === 11);
+      requireSafe(
+        view.db
+          .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='desk_state'")
+          .get(),
+      );
+    }
     const counts = userCounts(view.db);
     const wal = markerExists(source, "app.db-wal");
     const hashes = await databaseHashes(view.db.name, wal);
@@ -243,7 +278,8 @@ async function capture(original: string, root: string) {
       assertSame(files, await inventory(source));
       assertSame(config, settings(source));
       assertSame(hashes, await databaseHashes(join(source, "app.db"), wal));
-      requireSafe(originalLibrary(original) === source && view.unchanged());
+      assertSame(selection, originalLibrary(original));
+      requireSafe(view.unchanged());
     };
     return { fresh: false, validate, unchanged };
   } finally {
@@ -268,7 +304,7 @@ export async function prepareDesktopLibrary() {
   const original = directory(process.env.OPENFOLIO_ORIGINAL_ROOT!);
   const root = process.env.OPENFOLIO_LIBRARY_ROOT!;
   const data = process.env.FOLIO_DATA_DIR!;
-  const versions = join(original, "v0.10");
+  const versions = join(original, "v0.11");
   const id = basename(root);
   requireSafe(
     !process.env.FOLIO_DB_PATH && dirname(root) === versions && /^[a-f0-9]{32}$/.test(id),
@@ -296,11 +332,13 @@ export async function prepareDesktopLibrary() {
     }
     const filename = join(data, "app.db");
     const repo = openRepository(filename, {
-      desktop: verify?.fresh ? "new" : "existing",
+      desktop: verify ? (verify.fresh ? "new" : "captured") : "existing",
     });
     try {
       repo.health();
       verify?.validate(repo.client);
+      requireCurrent(repo.client);
+      if (verify && !verify.fresh) freezeCopiedWork(repo.client);
       if (pending !== undefined) {
         check(repo.client);
         rebind(repo.client, await inventory(data), data, data);
@@ -313,7 +351,9 @@ export async function prepareDesktopLibrary() {
     const revision = repo.client.pragma("data_version", { simple: true });
     const confirm = () => {
       validateDatabase(data);
-      const [checkpoint] = repo.client.pragma("wal_checkpoint(FULL)") as { busy: number }[];
+      const [checkpoint] = repo.client.pragma("wal_checkpoint(FULL)") as {
+        busy: number;
+      }[];
       requireSafe(!checkpoint.busy);
       sync(filename);
       const file = regular(filename);

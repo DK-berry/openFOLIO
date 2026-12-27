@@ -1,3 +1,4 @@
+import { beforeWork } from "./legacy-schema";
 import { once } from "node:events";
 import { execFileSync, spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -78,6 +79,7 @@ it("imports a six-migration database, maps legacy groups, rebuilds FTS, and neve
       .all())
       db.client.exec("DROP TRIGGER " + name);
     db.client.exec("DROP VIEW feed_source");
+    beforeWork(db.client);
     const extras = [
       "desk_entries",
       "desk_state",
@@ -207,6 +209,7 @@ it("does not steal a live switch, recovers a crashed v7 import and calibrates be
         rankSystem: "ccf",
       }),
     );
+    beforeWork(from.client);
     from.client.exec(`
       UPDATE venues SET rank_value='A';
       DROP TABLE paper_qa_turns;

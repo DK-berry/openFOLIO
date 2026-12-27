@@ -410,7 +410,7 @@
     0 0 0 1px #00000012;
 }
 
-.pagePlaceholder:has(.selectionPopover) {
+.pagePlaceholder:has(.selectionPopover, [data-quick-explain-card]) {
   z-index: 9;
 }
 
@@ -2083,6 +2083,15 @@
   flex-direction: column;
   gap: 6px;
   margin-top: 4px;
+}
+
+@media (max-width: 1580px) {
+  .desktopInlineActions {
+    display: none;
+  }
+  .compactMoreWrap {
+    display: inline-flex;
+  }
 }
 
 @media (min-width: 1181px) and (max-width: 1399px) {

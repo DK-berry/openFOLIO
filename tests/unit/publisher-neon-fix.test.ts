@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -466,6 +466,13 @@ describe("persistent profile reuse and clean Edge UA", () => {
 });
 
 describe("local downloads auto-match and verified PDF import bridge", () => {
+  beforeEach(() => {
+    vi.setSystemTime(statSync(workDir).mtime);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("imports a strictly verified DOI-matched fixture PDF, skips mismatched/partial files, and preserves original files", async () => {
     const downloadsDir = join(workDir, "downloads");
     mkdirSync(downloadsDir, { recursive: true });

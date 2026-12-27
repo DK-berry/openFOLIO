@@ -1,5 +1,16 @@
 # 本地引擎跨版本验收
 
+## 0.11 双核浏览器验收
+
+在已安装根目录依赖和对应 Chromium 的工作树中运行以下两条命令。无需构建桌面安装包。测试使用生产构建生成的独立服务和合成 PDF，每例单独创建、关闭和清理临时文库，拦截对外连接。工单测试会在同一临时端口重启服务，核对决策、事件游标、原页与导出。其余两例覆盖订阅差量和双文精读。
+
+```sh
+npm run build
+node node_modules/@playwright/test/cli.js test --config tests/interop/playwright.config.ts v011-dual-core.spec.ts
+```
+
+## 桌面内置引擎
+
 从公开版仓库根目录运行。使用 Node 24 LTS、两层锁文件对应的依赖、Rust stable、当前平台的 Cargo 缓存和 Playwright 对应的 Chromium headless shell。首次准备依赖和浏览器需要本地缓存或网络。已有可信引擎产物时，验收只需要根目录依赖、Node 和浏览器。
 
 ```sh
@@ -30,9 +41,9 @@ node node_modules/vitest/vitest.mjs run tests/unit/library-session.test.ts tests
 )
 ```
 
-## 0.9.0 与 0.10.0 往返
+## 0.9.0、0.10.0 与 0.11.0 往返
 
-本地已有公开标签 `v0.9.0` 时，完成上述桌面引擎构建后执行 `OPENFOLIO_TEST_ENGINE=desktop/src-tauri/engine node tests/interop/desktop-upgrade.mjs`。脚本使用标签中的代码和临时合成库，检查首次复制中断、健康确认、重试、旧入口回退以及两版独立的笔记、问答与附件。另可为 Playwright 设置 `OPENFOLIO_PREVIOUS_ENGINE`，指向用上例方法从 v0.9.0 构建的引擎，以核对真实旧版到当前版本的视图和 PDF。
+本地已有公开标签 `v0.9.0` 和 `v0.10.0` 时，执行 `node tests/interop/desktop-upgrade.mjs` 即可离线检查源码版本。脚本分别用 0.10 的基础库和实际导入的恢复库升级，核对旧代整棵目录的文件摘要与两代各自的编辑。已有桌面引擎构建时还可执行 `OPENFOLIO_TEST_ENGINE=desktop/src-tauri/engine node tests/interop/desktop-upgrade.mjs`。脚本使用标签中的代码和临时合成库，检查首次复制中断、健康确认、重试、旧入口回退以及两版独立的笔记、问答与附件。另可为 Playwright 设置 `OPENFOLIO_PREVIOUS_ENGINE`，指向用上例方法从 v0.9.0 或 v0.10.0 构建的引擎，以核对真实旧版到当前版本的视图和 PDF。
 
 ## 演示隔离
 

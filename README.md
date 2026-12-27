@@ -38,11 +38,12 @@
 
 ---
 
-## New in 0.10.0
+## New in 0.11.0
 
-Save filtered library views, resume a PDF, and arrange papers, pages or excerpts on the [reading desk](docs/reading-desk.md). Check citations against the current attachment and [review publication notices](docs/source-integrity.md) before exporting. Approve Steward changes paper by paper and [retry unfinished patrol work](docs/patrol-resume.md).
+- **Steward work items** resume in the same library after a restart. Decide how to handle gaps, inspect evidence cell by cell, return to a verified PDF page and export Markdown or CSV. Watch a research direction, saved view or evidence table for changes.
+- **PDF reading** brings together click-to-preview citations, quiet matches from your local library, two papers side by side and a three-row comparison. Select text for a quick explanation and save it to your notes or draft a follow-up. Explanations and comparisons can use a configured model or fall back to local material.
 
-**Upgrading from 0.9.0?** Save drafts, quit the old app and keep it with a verified copy of the entire original library. Allow room for a full library copy and a temporary SQLite snapshot. Install **openFOLIO 0.10** separately and verify that it uses `openFOLIO/v0.10/`. Changes do not merge. Before rolling back, save a separate copy of the new library. Never downgrade a database in place. [Read the bilingual release notes and rollback guide](CHANGELOG.md#upgrade-and-rollback) before opening an installer.
+**Upgrading from 0.10?** Save drafts, quit the old app and verify a backup of the old app and its entire data root. Allow space for a full copy and a temporary SQLite snapshot. Install **openFOLIO 0.11** separately. It copies the active library into `openFOLIO/v0.11/`. To roll back, save the new copy and reopen the old app with its original library. Changes do not merge. [Read the upgrade and rollback guide](CHANGELOG.md#upgrade-and-rollback).
 
 ## Why openFOLIO?
 
@@ -131,8 +132,8 @@ Manage preferences across a **macOS Sequoia 5-group layout** with unified Apple 
 
 For a first installation, get the official installer from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) and verify its digest against `SHA256SUMS.txt`:
 
-- **macOS 13+ (Apple Silicon)**: Open `openFOLIO_<version>_arm64.dmg`, drag **openFOLIO 0.10** into `Applications`, and launch that copy.
-- **Windows 10 / 11 (x64)**: Run `openFOLIO-<version>-windows-x86_64-setup.exe` in its own **openFOLIO 0.10** directory. Setup may fetch **WebView2 Runtime** if it is missing.
+- **macOS 13+ (Apple Silicon)**: Open `openFOLIO_<version>_arm64.dmg`, drag **openFOLIO 0.11** into `Applications`, and launch that copy.
+- **Windows 10 / 11 (x64)**: Run `openFOLIO-<version>-windows-x86_64-setup.exe` in its own **openFOLIO 0.11** directory. Setup may fetch **WebView2 Runtime** if it is missing.
 
 > [!NOTE]
 > **First-launch OS prompts on community / unsigned builds**: Until full notarization and Authenticode signing are enabled on a release tag, macOS Gatekeeper or Windows SmartScreen may warn about an unidentified developer. Always verify the release tag and `SHA-256` checksum from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) first—on macOS, allow openFOLIO via **System Settings → Privacy &amp; Security → Open Anyway**; on Windows, select **More info → Run anyway** only for a verified release. Never disable system-wide security protections.
@@ -175,7 +176,7 @@ We never collect analytics, device IDs, or usage telemetry, and we never claim "
 
 | Data / Feature | Where It Lives / Goes | Default Behavior |
 | :--- | :--- | :--- |
-| **SQLite DB, PDFs, Highlights, Notes, Memory** | In your active local library. The default 0.9.0 data root is `~/Library/Application Support/openFOLIO` on macOS or `%APPDATA%\openFOLIO` on Windows | Local-only; openFOLIO operates zero cloud servers |
+| **SQLite DB, PDFs, Highlights, Notes, Memory** | In your active local library. Version 0.11 uses `v0.11/` under the default data root at `~/Library/Application Support/openFOLIO` on macOS or `%APPDATA%\openFOLIO` on Windows | Local-only; openFOLIO operates zero cloud servers |
 | **API Keys &amp; Backup Master Keys** | Desktop: macOS Keychain / Windows Credential Manager | Never written to disk in plaintext in desktop mode; self-hosted Web dev mode recommends environment variables or an explicitly confirmed local `0600` config |
 | **Encrypted `.folio` Backups** | User-selected local folder or cloud-sync folder (iCloud Drive / OneDrive / Google Drive) | Opt-in. Desk items and reading positions stay on the device. Keep a complete local copy for rollback. |
 | **Publication check** | Crossref receives the selected DOI | Triggered for one paper. Review the publisher’s notice before citing. |

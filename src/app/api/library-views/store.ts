@@ -40,7 +40,7 @@ const directions = sql`json_each(case
     then json_extract(${papers.metadata}, '$.matchedDirectionIds')
   else '[]' end)`;
 
-function where(c: LibraryCriteria, omit?: "year" | "stars" | "direction") {
+export function where(c: LibraryCriteria, omit?: "year" | "stars" | "direction") {
   const stars = c.importanceFilter;
   return and(
     paperSearch(c.query, omit === "stars" || stars === "all" ? undefined : stars),

@@ -8,6 +8,32 @@ import { POST as triage } from "@/app/api/radar/[id]/triage/route";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("binds RC reads and probes before sending a selection, decision or subscription", async () => {
+  vi.stubGlobal("document", { documentElement: { dataset: { librarySession: "owner" } } });
+  const send = vi.fn(async () => new Response(null, { headers: { "X-Library-Session": "owner" } }));
+  vi.stubGlobal("fetch", send);
+  for (const path of [
+    "/api/reader/echo?paperId=x&page=1", "/api/work-items", "/api/work-items/x/events",
+    "/api/work-artifacts/x/export?format=csv", "/api/watches/x/delta",
+    "/api/library-views", "/api/directions",
+  ]) {
+    send.mockClear();
+    await libraryFetch(path);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith(path, expect.objectContaining({
+      headers: new Headers({ "X-Library-Session": "owner" }), redirect: "error",
+    }));
+  }
+  for (const path of ["/api/work-items", "/api/work-items/x/decision", "/api/watches/preview",
+    "/api/reader/glance", "/api/reader/quick-explain", "/api/reader/compare-brief"]) {
+    send.mockClear();
+    send.mockResolvedValueOnce(new Response(null, { headers: { "X-Library-Session": "changed" } }));
+    await expect(libraryFetch(path, {method:"POST",body:"selection"})).rejects.toThrow("文库已切换");
+    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith("/api/collections",expect.objectContaining({method:"HEAD"}));
+  }
+});
+
 it("does not transmit the file if this origin now serves a different library", async () => {
   vi.stubGlobal("document", {
     documentElement: { dataset: { librarySession: "initial" } },

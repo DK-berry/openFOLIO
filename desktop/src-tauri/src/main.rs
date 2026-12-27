@@ -574,11 +574,11 @@ fn restored_library_is_selected_only_with_a_local_database() {
     fs::write(root.join("active-library"), "../invalid").unwrap();
     let (base, initial) = library::plan(&root).unwrap();
     assert_eq!(initial, base);
-    assert_eq!(base.parent().unwrap(), root.join("v0.10"));
+    assert_eq!(base.parent().unwrap(), root.join("v0.11"));
     fs::create_dir_all(&base).unwrap();
-    fs::create_dir(root.join("v0.10/entry")).unwrap();
+    fs::create_dir(root.join("v0.11/entry")).unwrap();
     assert!(library::plan(&root).is_err());
-    let current = root.join("v0.10/entry/current");
+    let current = root.join("v0.11/entry/current");
     fs::write(&current, "../invalid").unwrap();
     assert!(library::plan(&root).is_err());
     fs::write(&current, base.file_name().unwrap().to_str().unwrap()).unwrap();

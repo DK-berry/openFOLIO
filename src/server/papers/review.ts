@@ -19,6 +19,7 @@ import {
 import { papers } from "../db/schema";
 import type { Repository } from "../db";
 import { InvalidInput } from "../http";
+import { wakeWatches } from "../research/work/outbox";
 
 type Incoming = Partial<
   Pick<Paper, "title" | "authors" | "abstract" | "publishedAt">
@@ -69,6 +70,8 @@ export function offerChanges(
     return paper;
   const data = metadata(paper, next);
   if (merged) data.publicationEvidence = merged;
+  // The UPDATE trigger owns the event, including single-statement imports.
+  wakeWatches();
   return tx
     .update(papers)
     .set({ metadata: data })
@@ -125,5 +128,6 @@ export function revise(
       : (key !== "title" && value === null) ||
         valueSchemas[key].safeParse(value).success;
   if (!valid) throw new InvalidInput("无法恢复此字段，请手动修订");
+  wakeWatches();
   return { [key]: value, metadata: metadata(paper, next) };
 }

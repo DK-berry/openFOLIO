@@ -84,6 +84,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   repo.close();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -128,7 +129,7 @@ it("normalizes exact years, aliases and discrete requests at the Shanghai rollov
 });
 it.each([
   { year: 1999 },
-  { year: maxYear() + 1 },
+  { year: 2027 },
   { year: 2000.5 },
   { fromYear: 2000 },
   { yearTo: 2004 },
@@ -137,11 +138,13 @@ it.each([
   { years: [1999] },
   { years: [] },
 ])("rejects invalid scope %# on both write endpoints", async (data) => {
+  vi.setSystemTime("2026-12-31T23:59:59.999+08:00");
   bootstrapWorkspace(repo);
   expect((await backfill(req(data))).status).toBe(400);
   expect((await forVenue(req(data), ctx(repo.listVenues()[0].id))).status).toBe(400);
 });
 it("keeps read filters consistent and returns a dense histogram for an empty library", async () => {
+  vi.setSystemTime("2027-01-01T00:00:00+08:00");
   for (const get of [timeline, insights, radar, status]) {
     expect((await get(req(undefined, "?fromYear=2000"))).status).toBe(400);
     expect((await get(req(undefined, "?year=1999"))).status).toBe(400);

@@ -9,6 +9,7 @@ export type PopoverPlacement = {
   above: boolean;
   /** Horizontal shift of the caret from capsule center (px). */
   caretOffsetPx: number;
+  maxHeightPx?: number;
 };
 
 // Reserve the CSS maximum for both the text and screenshot toolbars.
@@ -28,6 +29,7 @@ export function computeSelectionPopoverPlacement(input: {
   pageRectInViewport: { left: number; top: number; width: number; height: number };
   paneRectInViewport?: { left: number; right: number; top: number; bottom: number };
   halfWidth?: number;
+  expanded?: boolean;
 }): PopoverPlacement {
   const {
     rects,
@@ -58,7 +60,12 @@ export function computeSelectionPopoverPlacement(input: {
   const selectionTopInViewport = pageRectInViewport.top + topEdgePx;
   const paneTop = paneRectInViewport?.top ?? 0;
   const clearanceAbove = selectionTopInViewport - paneTop;
-  const above = clearanceAbove >= ABOVE_CLEARANCE_PX && topEdgePx >= 46;
+  const paneBottom = paneRectInViewport?.bottom;
+  const clearanceBelow = (paneBottom ?? 0) - pageRectInViewport.top - bottomEdgePx;
+  const expanded = input.expanded && paneBottom !== undefined;
+  const above = expanded
+    ? clearanceAbove > clearanceBelow
+    : clearanceAbove >= ABOVE_CLEARANCE_PX && topEdgePx >= 46;
 
   // Clamp horizontal center against BOTH the page card and visible scroll pane
   let minCenterPx = Math.min(pageWidth / 2, halfWidth + EDGE_MARGIN_PX);
@@ -88,6 +95,21 @@ export function computeSelectionPopoverPlacement(input: {
     Math.min(maxCaretShift, rawCaretOffset),
   );
 
+  // A multi-line explanation can be much taller than the selection toolbar.
+  // Use the roomier side and keep both actions visible even on long selections.
+  if (expanded) {
+    const minSpace = Math.min(240, paneBottom - paneTop);
+    const anchor = above
+      ? Math.max(topEdgePx, paneTop + minSpace - pageRectInViewport.top)
+      : Math.min(bottomEdgePx, paneBottom - minSpace - pageRectInViewport.top);
+    return {
+      leftPx: clampedLeftPx,
+      topPx: anchor,
+      above,
+      caretOffsetPx,
+      maxHeightPx: Math.max(minSpace, clearanceAbove, clearanceBelow) - 18,
+    };
+  }
   return {
     leftPx: clampedLeftPx,
     topPx: above ? topEdgePx : bottomEdgePx,

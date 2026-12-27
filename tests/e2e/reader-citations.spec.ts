@@ -60,7 +60,7 @@ async function openQuestions(page: Page) {
 async function ask(page: Page, question: string) {
   const input = page.getByLabel("向论文提问");
   await input.fill(question);
-  await input.press("Enter");
+  await page.getByRole("button", { name: "发送追问", exact: true }).click();
 }
 
 async function saved(page: Page, api: string) {

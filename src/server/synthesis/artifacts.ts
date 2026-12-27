@@ -5,6 +5,57 @@ import type { Repository } from "../db";
 import { writePaperNote, mainNote } from "../db/note-write";
 import { libraryEndpoint, body, getId, type Context, InvalidInput } from "../v7-http";
 
+export type ToolSource = { paperId: string; page?: number; version?: string };
+
+// These tools have distinct output schemas. Capture the complete ordered
+// source set before applying the twenty-row display limit.
+export function toolSources(repo: Repository, name: string, data: unknown): ToolSource[] {
+  const value = z.record(z.string(), z.unknown()).safeParse(data).data;
+  const rows =
+    name === "compare_papers"
+      ? value?.items
+      : name === "extract_research_matrix"
+        ? value?.paperIds
+        : name === "run_evidence_synthesis"
+          ? value?.citations
+          : undefined;
+  if (!Array.isArray(rows)) return [];
+  const seen = new Set<string>();
+  return rows.flatMap((raw) => {
+    const row = z
+      .object({
+        id: z.string().optional(),
+        paperId: z.string().optional(),
+        page: z.int().positive().nullish(),
+      })
+      .safeParse(raw).data;
+    const paperId =
+      name === "compare_papers"
+        ? row?.id
+        : name === "extract_research_matrix" && typeof raw === "string"
+          ? raw
+          : row?.paperId;
+    if (!paperId) return [];
+    const paper = repo.getPaper(paperId);
+    if (!paper) return [];
+    const page =
+      name === "run_evidence_synthesis" &&
+      row?.page &&
+      paper.pdfStatus === "ready" &&
+      typeof paper.metadata.pdfSha256 === "string" &&
+      typeof paper.metadata.pageCount === "number" &&
+      row.page <= paper.metadata.pageCount
+        ? row.page
+        : undefined;
+    const key = JSON.stringify([paperId, page]);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [
+      { paperId, page, version: page ? String(paper.metadata.pdfSha256) : undefined },
+    ];
+  });
+}
+
 const select =
   "SELECT id,kind,title,summary,markdown,paper_ids_json AS papers,pinned,created_at AS createdAt FROM research_artifacts";
 function parse(row: unknown) {
@@ -23,6 +74,7 @@ export function createArtifact(
   repo: Repository,
   data: Pick<ResearchArtifact, "kind" | "title" | "summary" | "markdown" | "paperIds">,
   origin: { runId?: string; callId?: string; automationRunId?: string } = {},
+  references?: ToolSource[],
 ) {
   const db = repo.client;
   const item = researchArtifactSchema.parse({
@@ -48,11 +100,24 @@ export function createArtifact(
       item.createdAt,
       item.createdAt,
     );
+    if (references?.length)
+      db.prepare("UPDATE research_artifacts SET structured_json=? WHERE id=?").run(
+        JSON.stringify({ references }),
+        item.id,
+      );
     const source = db.prepare(
-      "INSERT INTO research_artifact_sources(artifact_id,ordinal,paper_id,revision) VALUES(?,?,?,?)",
+      "INSERT INTO research_artifact_sources(artifact_id,ordinal,paper_id,page,revision) VALUES(?,?,?,?,?)",
     );
-    item.paperIds.forEach((id, i) =>
-      source.run(item.id, i, id, mainNote(repo.db, id)?.revision ?? null),
+    const refs: ToolSource[] =
+      references ?? item.paperIds.map((paperId) => ({ paperId }));
+    refs.forEach(({ paperId, page }, i) =>
+      source.run(
+        item.id,
+        i,
+        paperId,
+        page ?? null,
+        mainNote(repo.db, paperId)?.revision ?? null,
+      ),
     );
     return item;
   })();
@@ -93,9 +158,7 @@ export const patch = (r: Request, c: Context) =>
 export const remove = (r: Request, c: Context) =>
   libraryEndpoint(r, async (repo) => {
     const id = await getId(c);
-    if (
-      repo.client.prepare("DELETE FROM research_artifacts WHERE id=?").run(id).changes
-    )
+    if (repo.client.prepare("DELETE FROM research_artifacts WHERE id=?").run(id).changes)
       return { ok: true };
   });
 export function csvCell(v: string) {

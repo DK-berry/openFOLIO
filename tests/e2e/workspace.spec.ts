@@ -114,7 +114,7 @@ test("all workspace routes load cleanly with zero shortcuts and default-closed a
   await page.getByRole("button", { name: "助手" }).click();
   await expect(page.locator("aside.inspector")).toBeVisible();
   await page.getByLabel("发消息给助手").fill("查看学术源");
-  await page.getByLabel("发消息给助手").press("Enter");
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(
     page.getByRole("group", { name: "工具执行记录" })
       .getByRole("button", { name: /已完成 查看来源 · 找到 12 个学术源/ }),
@@ -237,7 +237,11 @@ test("phone layout in dark mode can open navigation and save profile with tag ch
   await page.locator('[data-settings-tab="research"]').click();
   await page.getByLabel("研究简介").fill("Data analytics");
   await page.getByLabel("研究主线").fill("Index Construction");
-  await page.getByLabel("研究主线").press("Enter");
+  await page
+    .locator(".tag-input-row")
+    .filter({ has: page.getByLabel("研究主线") })
+    .getByRole("button", { name: "添加" })
+    .click();
   await expect(page.getByText("Index Construction")).toBeVisible();
   await page.getByRole("button", { name: "保存画像" }).click();
   await expect(page.getByText("科研画像已保存")).toBeVisible();

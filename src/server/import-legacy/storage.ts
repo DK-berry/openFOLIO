@@ -16,10 +16,11 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statfsSync,
   writeFileSync,
 } from "node:fs";
 import { opendir, open } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const roots = ["pdfs", "parsed", "clips", "logos"];
 export const validRun = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -205,6 +206,47 @@ export function check(db: Database.Database) {
       !(db.pragma("foreign_key_check") as unknown[]).length,
   );
 }
+export function sizeOfTree(path: string): number {
+  const root = directory(path);
+  let bytes = 0;
+  for (const entry of readdirSync(/* turbopackIgnore: true */ root, {
+    withFileTypes: true,
+  })) {
+    const file = join(root, entry.name);
+    bytes += entry.isDirectory() ? sizeOfTree(file) : regular(file).size;
+  }
+  return bytes;
+}
+
+// Estimate before creating a private SQLite image. Manual import holds a
+// second temporary backup. Account for both peaks on a shared volume.
+export function checkCopySpace(source: string, target: string, manual = false) {
+  const temporary = realpathSync(tmpdir());
+  const bytes = (name: string) =>
+    markerExists(source, name) ? regular(join(source, name)).size : 0;
+  const image = bytes("app.db") + bytes("app.db-wal");
+  const settings = manual
+    ? 0
+    : bytes("desktop.json") + bytes("ai-models.json") + bytes("proxy.txt");
+  const attachments = roots.reduce(
+    (sum, name) =>
+      sum + (markerExists(source, name) ? sizeOfTree(join(source, name)) : 0),
+    0,
+  );
+  const required = new Map<number, { path: string; bytes: number }>();
+  for (const [path, size] of [
+    [temporary, image * (manual ? 2 : 1)],
+    [target, image * 2 + attachments + settings],
+  ] as const) {
+    const dev = lstatSync(directory(path)).dev;
+    required.set(dev, { path, bytes: size + (required.get(dev)?.bytes ?? 0) });
+  }
+  for (const { path, bytes } of required.values()) {
+    const { bavail, bsize } = statfsSync(path);
+    requireSafe(bavail * bsize >= bytes + 16 * 1024 * 1024);
+  }
+}
+
 export type FileRecord = { key: string; size: number; sha256: string };
 export async function inventory(root: string, to?: string, signal?: AbortSignal) {
   const list: FileRecord[] = [];
@@ -245,7 +287,9 @@ export async function inventory(root: string, to?: string, signal?: AbortSignal)
         await input.close();
       }
       const after = regular(file);
-      requireSafe(st.ino === after.ino && size === st.size && st.mtimeMs === after.mtimeMs);
+      requireSafe(
+        st.ino === after.ino && size === st.size && st.mtimeMs === after.mtimeMs,
+      );
       list.push({ key, size, sha256: digest.digest("hex") });
     }
     if (to) sync(child(to, dir));
@@ -303,10 +347,25 @@ export function markerExists(root: string, name: string) {
   return !!lstatSync(join(root, name), { throwIfNoEntry: false });
 }
 
+// Reject both a legacy desktop parent and any direct target inside its
+// 0.10 tree, including attempts to create a missing file through a symlink.
+export function requireWritableLocation(root: string) {
+  let existing = resolve(root);
+  while (!lstatSync(existing, { throwIfNoEntry: false })) {
+    const parent = dirname(existing);
+    requireSafe(parent !== existing);
+    existing = parent;
+  }
+  const target = resolve(realpathSync(existing), relative(existing, resolve(root)));
+  requireSafe(!target.split(sep).some((part) => part.toLowerCase() === "v0.10"));
+  const owner = basename(target).startsWith("restored-") ? dirname(target) : target;
+  for (const path of new Set([owner, target]))
+    requireSafe(!markerExists(path, "v0.10") && !markerExists(path, "v0.11"));
+}
+
 export function lockLibrary(root: string) {
   directory(root);
-  // A CLI caller must not switch or clean the old desktop root by mistake.
-  requireSafe(!markerExists(root, "v0.10"));
+  requireWritableLocation(root);
   // An ownerless pre-upgrade marker cannot be safely stolen.
   requireSafe(!lstatSync(join(root, ".library-switch"), { throwIfNoEntry: false }));
   const path = join(root, ".library-switch.sqlite");

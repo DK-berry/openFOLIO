@@ -1,3 +1,5 @@
+import { freezeCopiedWork } from "../research/work/holds";
+import { generationLedger, requireCurrent, workTables } from "./generation";
 import { restoredLibraryInUse } from "./lease";
 import {
   legacyCopiesResponseSchema,
@@ -15,7 +17,7 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import {
   assertSame, check, child, directory, durable, inventory, locked, pointer,
   readDb, regular, requireSafe, sync, validRun, type FileRecord,
-  managed, markerExists, requestSwitch,
+  managed, markerExists, requestSwitch, sizeOfTree, checkCopySpace, requireWritableLocation,
 } from "./storage";
 import { openRepository } from "../db";
 
@@ -62,19 +64,8 @@ function count(db: Database.Database) {
     ]),
   );
 }
-const versions = [
-  1797258993148, 1797307531576, 1797321712143, 1797349961286, 1797390602287,
-  1797490000000,
-];
 export function identify(db: Database.Database) {
-  const ledger = db
-    .prepare("SELECT created_at,hash FROM __drizzle_migrations ORDER BY created_at")
-    .all() as { created_at: number; hash: string }[];
-  requireSafe(
-    [6, 9, 10, 11].includes(ledger.length) &&
-      versions.every((v, i) => ledger[i].created_at === v) &&
-      ledger.every((x) => /^[a-f0-9]{64}$/i.test(x.hash)),
-  );
+  const ledger = generationLedger(db);
   const tables = db
     .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
     .pluck()
@@ -86,6 +77,7 @@ export function identify(db: Database.Database) {
         (t) =>
           entities.includes(t) ||
           t === "__drizzle_migrations" ||
+          t === "sqlite_sequence" ||
           /^(?:papers|radar_items)_fts(?:_(?:config|content|data|docsize|idx))?$/.test(
             t,
           ),
@@ -147,14 +139,6 @@ function transfer(
     from.pragma("query_only=ON");
     check(from);
     const ledger = identify(from);
-    const trusted = db
-      .prepare("SELECT hash,created_at FROM __drizzle_migrations ORDER BY created_at")
-      .all() as { hash: string; created_at: number }[];
-    for (const [i, m] of ledger.entries())
-      requireSafe(
-        m.created_at === trusted[i]?.created_at &&
-          ([1, 4].includes(i) || m.hash === trusted[i].hash),
-      );
     const tables = [...entities];
     if (ledger.length > 6) {
       const extra = from
@@ -294,9 +278,7 @@ function transfer(
         hash(JSON.stringify(ledger)),
         JSON.stringify(count(db)),
       );
-      db.prepare(
-        "INSERT OR REPLACE INTO import_job_holds SELECT id,?,'review',NULL FROM jobs WHERE status IN ('pending','running')",
-      ).run(id);
+      freezeCopiedWork(db, { kind: "import", runId: id });
     }).immediate();
     check(db);
     db.pragma("wal_checkpoint(TRUNCATE)");
@@ -306,6 +288,7 @@ function transfer(
         ...new Set([
           ...tables,
           "workspace_state",
+          ...workTables,
           "import_job_holds",
           "import_runs",
           "__drizzle_migrations",
@@ -333,8 +316,38 @@ function manifest(root: string, id: string): Manifest {
   requireSafe(Object.keys(data.sums).every((t) => /^[a-z_][a-z0-9_]*$/.test(t)));
   return data;
 }
+// Unmanaged CLI targets have no shell-verified generation. Reject legacy
+// destinations before creating a switch lock or writing an import candidate.
+async function lockDestination<T>(root: string, work: () => T | Promise<T>) {
+  if (managed(root)) return locked(root, work);
+  requireWritableLocation(root);
+  const validate = () => {
+    const active = pointer(root);
+    const path = join(root, active);
+    if (markerExists(path, "app.db")) {
+      const view = readDb(path);
+      try {
+        requireCurrent(view.db);
+        requireSafe(view.unchanged());
+      } finally {
+        view.close();
+      }
+    }
+    return active;
+  };
+  if (markerExists(root, ".library-switch.sqlite"))
+    return locked(root, () => {
+      validate();
+      return work();
+    });
+  const active = validate();
+  return locked(root, () => {
+    requireSafe(pointer(root) === active);
+    return work();
+  });
+}
 export function stage(source: string, root: string, signal?: AbortSignal) {
-  return locked(root, () => stageLibrary(source, root, signal));
+  return lockDestination(root, () => stageLibrary(source, root, signal));
 }
 async function stageLibrary(source: string, root: string, signal?: AbortSignal) {
   source = directory(source);
@@ -355,6 +368,7 @@ async function stageLibrary(source: string, root: string, signal?: AbortSignal) 
   let view: ReturnType<typeof readDb> | undefined;
   try {
     signal?.throwIfAborted();
+    checkCopySpace(source, candidate, true);
     view = readDb(source);
     const { db, snapshot } = view;
     db.exec("BEGIN");
@@ -407,6 +421,7 @@ export async function verify(root: string, id: string) {
     db = view.db;
   try {
     check(db);
+    requireCurrent(db);
     assertSame(m.counts, count(db));
     assertSame(m.sums, digestTables(db, Object.keys(m.sums)));
     requireSafe(view.unchanged());
@@ -417,11 +432,21 @@ export async function verify(root: string, id: string) {
   return { ok: true, runId: id, counts: m.counts, attachments: m.files.length };
 }
 async function switchLibrary(root: string, id: string, rollback: boolean) {
-  return locked(root, async () => {
+  return lockDestination(root, async () => {
     const { marker, area, candidate, final } = paths(root, id);
-    const m = manifest(root, id);
     const prev = pointer(root);
     const next = "restored-" + id;
+    // Encrypted restores record their predecessor in the restored directory
+    // rather than an import manifest. Never follow it outside this generation.
+    if (rollback && managed(root) && prev === next &&
+        !existsSync(/* turbopackIgnore: true */ area) && markerExists(final, ".previous-library")) {
+      const previous = pointer(root, next + "/.previous-library");
+      requireSafe(previous !== next);
+      requestSwitch(root, previous);
+      sync(root);
+      return { ok: true, runId: id, restartRequired: true };
+    }
+    const m = manifest(root, id);
     if (rollback) {
       requireSafe(prev === next);
       if (m.previous) {
@@ -453,18 +478,6 @@ async function switchLibrary(root: string, id: string, rollback: boolean) {
 }
 export const activate = (root: string, id: string) => switchLibrary(root, id, false);
 export const rollback = (root: string, id: string) => switchLibrary(root, id, true);
-
-function sizeOfTree(path: string): number {
-  const root = directory(path);
-  let bytes = 0;
-  for (const entry of readdirSync(/* turbopackIgnore: true */ root, {
-    withFileTypes: true,
-  })) {
-    const file = join(root, entry.name);
-    bytes += entry.isDirectory() ? sizeOfTree(file) : regular(file).size;
-  }
-  return bytes;
-}
 
 // Called under the same cross-process OS lock as staging and pointer changes.
 // A malformed manifest, link or missing active DB aborts the entire scan.
@@ -555,10 +568,10 @@ function scanCopies(root: string) {
     ),
   });
 }
-export const listCopies = (root: string) => locked(root, () => scanCopies(root));
+export const listCopies = (root: string) => lockDestination(root, () => scanCopies(root));
 export function cleanupCopies(root: string, input: unknown) {
   const { ids } = legacyCleanupInput.parse(input);
-  return locked(root, () => {
+  return lockDestination(root, () => {
     const { activeLibrary, copies } = scanCopies(root);
     const deletedIds: string[] = [],
       skippedIds: string[] = [];

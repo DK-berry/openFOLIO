@@ -1,4 +1,5 @@
 import { incompatible } from "@/shared/identifiers";
+import { wakeWatches } from "../research/work/outbox";
 import { exactTitle, resolvePaper, strong } from "../papers/identity";
 import { outboundFetch, publicUrl, readBounded } from "../outbound";
 import { extractBuiltinInWorker, inspectPdf, PdfInspectionError, withPdfBudget } from "./pdf-worker";
@@ -562,6 +563,8 @@ async function publishPaperPdf(
           ? tx.insert(papers).values({ ...create, id: paperId, ...fields }).returning().get()
           : tx.update(papers).set(fields).where(eq(papers.id, paperId)).returning().get();
         if (!paper) throw new PdfError("更新论文 PDF 状态失败");
+        // The papers trigger records the publication in this same transaction.
+        wakeWatches(repo);
         promoteRadar(repo, radarId);
         onPublished?.(parsed, identity);
         return { paper, parsed, identity, created: Boolean(create) };

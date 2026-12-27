@@ -1,7 +1,7 @@
 {
-  "productName": "openFOLIO 0.10",
-  "version": "0.10.0",
-  "identifier": "org.openfolio.desktop.v010",
+  "productName": "openFOLIO 0.11",
+  "version": "0.11.0",
+  "identifier": "org.openfolio.desktop.v011",
   "build": {
     "frontendDist": "../dist",
     "beforeBuildCommand": "npm run build"

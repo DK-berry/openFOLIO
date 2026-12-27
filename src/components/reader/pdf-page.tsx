@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { NotebookPen, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { Lightbulb, NotebookPen, Sparkles } from "lucide-react";
 import type { PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import { PutAside } from "../desk/controls";
 import { pdfDigest } from "@/shared/desk";
 import type { Highlight, Paper } from "@/shared";
+import type { QuickExplainResponseV1 } from "@/shared/reader-companion-v1";
 import { useToast } from "../ui/feedback";
 import { HIGHLIGHT_COLORS } from "./annotation-format";
+import { extractCitationHintFromText } from "./companion-api";
 import { areaText, readPageText } from "./pdf-content";
+import { QuickExplainPopover } from "./quick-explain-popover";
 import {
   computeSelectionPopoverPlacement,
   type PopoverPlacement,
@@ -25,6 +28,27 @@ import {
 import styles from "./reader.module.css";
 
 const LAST_COLOR_KEY = "folio:reader-highlight-color";
+
+// PDF.js emits separate spans for font changes and explicit breaks between
+// lines. Limit the lookup to adjacent fragments on the same visual line.
+function adjacentCitationText(span: HTMLElement, before: boolean) {
+  let edge: Element = span;
+  let text = "";
+  for (let i = 0; i < 4 && text.length < 200; i++) {
+    const neighbor = before ? edge.previousElementSibling : edge.nextElementSibling;
+    if (!neighbor || neighbor.tagName !== "SPAN") break;
+    const a = edge.getBoundingClientRect();
+    const b = neighbor.getBoundingClientRect();
+    const gap = before ? a.left - b.right : b.left - a.right;
+    const height = Math.max(a.height, b.height);
+    if (gap < -height / 2 || gap > height || b.bottom <= a.top || b.top >= a.bottom) break;
+    const space = gap > height * 0.16 ? " " : "";
+    const fragment = neighbor.textContent ?? "";
+    text = before ? fragment + space + text : text + space + fragment;
+    edge = neighbor;
+  }
+  return before ? text.slice(-200) : text.slice(0, 200);
+}
 
 function readLastColor(): string {
   try {
@@ -87,6 +111,11 @@ type Popup =
       placement: PopoverPlacement;
     }
   | {
+      mode: "explain";
+      selection: SelectionContext;
+      placement: PopoverPlacement;
+    }
+  | {
       mode: "crop";
       rect: PageRect;
       image: Blob;
@@ -109,6 +138,8 @@ export function PdfPage({
   onAskSelection,
   onSelectHighlight,
   onSaveClip,
+  onSaveQuickExplain,
+  onGlanceCitation,
 }: {
   pdfjs: typeof import("pdfjs-dist");
   doc: PDFDocumentProxy;
@@ -126,9 +157,14 @@ export function PdfPage({
     color: string,
     quote: boolean,
   ) => Promise<boolean>;
-  onAskSelection: (selection: SelectionContext) => void;
+  onAskSelection: (selection: SelectionContext, explanation?: QuickExplainResponseV1) => void;
   onSelectHighlight: (highlight: Highlight) => void;
   onSaveClip: (draft: ClipDraft, action: ClipAction) => Promise<boolean>;
+  onSaveQuickExplain?: (
+    selection: SelectionContext,
+    result: QuickExplainResponseV1,
+  ) => Promise<void> | void;
+  onGlanceCitation?: (hint: { citationText: string; doi?: string }) => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -281,7 +317,7 @@ export function PdfPage({
     };
   }, [popup]);
 
-  function computePlacement(rects: readonly PageRect[]): PopoverPlacement {
+  function computePlacement(rects: readonly PageRect[], expanded = false): PopoverPlacement {
     const cardEl = card.current;
     const pageRect = cardEl?.getBoundingClientRect() ?? {
       left: 0,
@@ -293,6 +329,7 @@ export function PdfPage({
     const paneRect = paneEl?.getBoundingClientRect();
     return computeSelectionPopoverPlacement({
       rects,
+      expanded,
       pageWidth: pageRect.width || width,
       pageHeight: pageRect.height || height,
       pageRectInViewport: {
@@ -314,10 +351,38 @@ export function PdfPage({
 
   const version = pdfDigest.safeParse(paper.metadata.pdfSha256).data;
 
-  function handleMouseUp() {
+  function handleMouseUp(event?: MouseEvent<HTMLDivElement>) {
     if (mode !== "text" || !card.current) return;
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || !selection.rangeCount) return;
+    if (!selection || selection.isCollapsed || !selection.rangeCount) {
+      if (
+        event?.button === 0 &&
+        onGlanceCitation &&
+        event.target instanceof HTMLElement &&
+        text.current?.contains(event.target)
+      ) {
+        const token = event.target.firstChild;
+        if (!(token instanceof Text)) return;
+        const target = event.target;
+        const hint = extractCitationHintFromText(token.data, (start, end) => {
+          const range = document.createRange();
+          range.setStart(token, start);
+          range.setEnd(token, end);
+          return Array.from(range.getClientRects()).some((rect) =>
+            event.clientX >= rect.left && event.clientX <= rect.right &&
+            event.clientY >= rect.top && event.clientY <= rect.bottom,
+          );
+        }, {
+          before: adjacentCitationText(target, true),
+          after: adjacentCitationText(target, false),
+        });
+        if (hint) {
+          setPopup(null);
+          onGlanceCitation(hint);
+        }
+      }
+      return;
+    }
     const range = selection.getRangeAt(0);
     if (!text.current?.contains(range.commonAncestorContainer)) return;
     const value = selection.toString().trim();
@@ -450,7 +515,10 @@ export function PdfPage({
     }
   }
 
-  const visiblePopup = popup?.mode === mode ? popup : null;
+  const visiblePopup =
+    popup && (popup.mode === mode || (mode === "text" && popup.mode === "explain"))
+      ? popup
+      : null;
   const draftRect =
     marquee ?? (visiblePopup?.mode === "crop" ? visiblePopup.rect : null);
 
@@ -459,8 +527,8 @@ export function PdfPage({
       <div
         ref={card}
         className={`${styles.pageCard} ${mode === "crop" ? styles.cropMode : ""}`}
-        onMouseUp={handleMouseUp}
-        onTouchEnd={() => requestAnimationFrame(handleMouseUp)}
+        onMouseUp={(event) => handleMouseUp(event)}
+        onTouchEnd={() => requestAnimationFrame(() => handleMouseUp())}
         onPointerDown={startCrop}
         onPointerMove={moveCrop}
         onPointerUp={(event) => void finishCrop(event)}
@@ -532,7 +600,30 @@ export function PdfPage({
         )}
       </div>
 
-      {visiblePopup && (
+      {visiblePopup && visiblePopup.mode === "explain" && (
+        <QuickExplainPopover
+          paperId={paper.id}
+          page={page}
+          selectedText={visiblePopup.selection.text}
+          placement={visiblePopup.placement}
+          onSaveToNote={async (result) => {
+            await onSaveQuickExplain?.(visiblePopup.selection, result);
+            setPopup(null);
+            window.getSelection()?.removeAllRanges();
+          }}
+          onAskSteward={(result) => {
+            onAskSelection(visiblePopup.selection, result);
+            setPopup(null);
+            window.getSelection()?.removeAllRanges();
+          }}
+          onClose={() => {
+            setPopup(null);
+            window.getSelection()?.removeAllRanges();
+          }}
+        />
+      )}
+
+      {visiblePopup && visiblePopup.mode !== "explain" && (
         <div
           data-selection-popover="true"
           data-popover-mode={visiblePopup.mode}
@@ -594,6 +685,25 @@ export function PdfPage({
                   </button>
                 ))}
               </div>
+
+              <span className={styles.popoverDivider} aria-hidden="true" />
+
+              <button
+                type="button"
+                className={styles.popoverActionBtn}
+                data-selection-quick-explain="true"
+                disabled={busy}
+                onClick={() => {
+                  setPopup({
+                    mode: "explain",
+                    selection: visiblePopup.selection,
+                    placement: computePlacement(visiblePopup.selection.rects, true),
+                  });
+                }}
+              >
+                <Lightbulb size={13} aria-hidden="true" />
+                <span>速解</span>
+              </button>
 
               <span className={styles.popoverDivider} aria-hidden="true" />
 

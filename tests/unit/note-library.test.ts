@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { paperInput } from "@/shared";
 import { GET, PATCH, PUT } from "@/app/api/papers/[id]/notes/route";
 
 it("keeps the same note scope on reopening, but rejects stale and unbound clients on a copied database", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "note-scope-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "note-scope-"));
   const file = join(dir, "app.db");
   const copy = join(dir, "copy.db");
   let repo = db.openRepository(file);

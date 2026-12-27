@@ -1,21 +1,68 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { getConnector } from "@/server/connectors/registry";
-import { openRepository, shanghaiDay } from "@/server/db";
+import { openRepository, shanghaiDay, type Repository } from "@/server/db";
 import { getJob } from "@/server/pipeline/job-runner";
-import { PATROL_PREFLIGHT_RETRY_MS } from "@/server/pipeline/patrol-state";
+import {
+  PATROL_FAILURE_RETRY_MS,
+  PATROL_PREFLIGHT_RETRY_MS,
+} from "@/server/pipeline/patrol-state";
 import {
   getPatrolState,
   retryPatrol,
   runPatrolTick,
   triggerPatrol,
+  updatePatrolConfig,
 } from "@/server/pipeline/scheduler";
 import { directionInput, venueInput } from "@/shared";
 
-it("persists a partial patrol across restart and deduplicates an explicit source retry", async () => {
-  const root = mkdtempSync(join(tmpdir(), "openfolio-patrol-"));
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+// Settlement reads Date.now() asynchronously. Keep it on the scheduler's clock
+// while leaving the real job pump and waitFor timers running.
+function tick(repo: Repository, at: number, networkOnline = true) {
+  vi.setSystemTime(at);
+  return runPatrolTick(repo, at, { networkOnline });
+}
+
+it.each([
+  ["2026-12-27T08:06:00.123+08:00", "2026-12-27@00:00", "2026-12-27@00:00"],
+  ["2026-12-27T00:00:00.000Z", "2026-12-27@00:00", "2026-12-27@00:00"],
+  ["2027-01-01T00:00:00.000+08:00", "2026-12-31@00:00", "2027-01-01@00:00"],
+])("queues exactly one patrol at the retry boundary %s", (instant, before, after) => {
+  const due = Date.parse(instant);
+  const start = due - PATROL_PREFLIGHT_RETRY_MS;
+  vi.setSystemTime(start);
+  const repo = openRepository(":memory:");
+  try {
+    updatePatrolConfig(repo, { times: ["00:00"] });
+    expect(tick(repo, start, false)).toBeNull();
+    expect(getPatrolState(repo)).toMatchObject({
+      deferredSlotKey: before,
+      nextRetryAt: new Date(due).toISOString(),
+    });
+    expect(tick(repo, due - 1)).toBeNull();
+    const ticket = tick(repo, due);
+    expect(ticket).toMatchObject({ deduplicated: false, status: "pending" });
+    expect(getPatrolState(repo)).toMatchObject({
+      activeSlotKey: after,
+      lastJobId: ticket!.jobId,
+      nextRetryAt: null,
+    });
+    expect(tick(repo, due + 1)).toBeNull();
+  } finally {
+    repo.close();
+  }
+});
+
+it.each(["explicit", "automatic"])("deduplicates an %s retry of a partial patrol after restart", async (mode) => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "openfolio-patrol-"));
+  const now = Date.parse("2026-12-27T08:01:00+08:00");
+  vi.setSystemTime(now);
   const filename = join(root, "app.db");
   vi.stubEnv("FOLIO_DATA_DIR", root);
   vi.stubEnv("FOLIO_DB_PATH", filename);
@@ -45,7 +92,6 @@ it("persists a partial patrol across restart and deduplicates an explicit source
       ),
     );
     const day = shanghaiDay();
-    const now = Date.parse(day + "T08:01:00+08:00");
     const slot = day + "@08:00";
     const article = (name: string) => ({
       uniqueKey: "title:" + name,
@@ -67,12 +113,12 @@ it("persists a partial patrol across restart and deduplicates an explicit source
       },
     );
 
-    expect(runPatrolTick(repo, now, { networkOnline: false })).toBeNull();
+    expect(tick(repo, now, false)).toBeNull();
     const due = now + PATROL_PREFLIGHT_RETRY_MS;
     repo.close();
     repo = openRepository(filename);
-    expect(runPatrolTick(repo, due - 1)).toBeNull();
-    const first = runPatrolTick(repo, due)!;
+    expect(tick(repo, due - 1)).toBeNull();
+    const first = tick(repo, due)!;
     expect(first.deduplicated).toBe(false);
     expect(triggerPatrol(repo, due)).toMatchObject({
       jobId: first.jobId,
@@ -91,12 +137,14 @@ it("persists a partial patrol across restart and deduplicates an explicit source
     repo.triage(saved.id, "snoozed");
     repo.close();
     repo = openRepository(filename);
+    const retryDue = due + PATROL_FAILURE_RETRY_MS;
     expect(getPatrolState(repo)).toMatchObject({
       lastSlotKey: null,
       activeSlotKey: slot,
-      nextRetryAt: expect.any(String),
+      nextRetryAt: new Date(retryDue).toISOString(),
     });
-    expect(runPatrolTick(repo, due + 1)).toBeNull();
+    expect(tick(repo, due + 1)).toBeNull();
+    expect(tick(repo, retryDue - 1)).toBeNull();
     const partial = getJob(repo, first.jobId)!;
     expect(partial.failedVenues).toHaveLength(1);
     const other = openRepository(join(root, "other.db"));
@@ -109,9 +157,10 @@ it("persists a partial patrol across restart and deduplicates an explicit source
 
     recovered = true;
     const retry = () => retryPatrol(repo, first.jobId)!;
-    const ticket = retry();
+    const ticket = mode === "explicit" ? retry() : tick(repo, retryDue)!;
     expect(ticket.jobId).not.toBe(first.jobId);
     expect(retry()).toMatchObject({ jobId: ticket.jobId, deduplicated: true });
+    expect(tick(repo, retryDue + 1)).toBeNull();
     await vi.waitFor(() =>
       expect(getJob(repo, ticket.jobId)).toMatchObject({
         status: "succeeded",

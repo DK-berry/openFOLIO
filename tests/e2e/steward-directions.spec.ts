@@ -69,7 +69,7 @@ for (const [theme, width, height] of [
       const prompt = await openAssistant(page);
       if (theme === "light") {
         await prompt.fill("重校相关性");
-        await prompt.press("Enter");
+        await page.getByRole("button", { name: "发送消息", exact: true }).click();
         await page.getByRole("button", { name: "允许执行" }).click();
       } else {
         await page.getByRole("button", { name: "补齐文献研究方向" }).click();
@@ -120,7 +120,7 @@ for (const [theme, width, height] of [
       });
 
       await prompt.fill(`把《${papers[1].title}》的方向改为光谱分析`);
-      await prompt.press("Enter");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect(checkboxes).toHaveCount(1);
       await expect(picker).toContainText("手动分组");
       await checkboxes.check();

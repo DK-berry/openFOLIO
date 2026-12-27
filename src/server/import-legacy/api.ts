@@ -1,6 +1,8 @@
 import { legacyCleanupInput } from "@/shared/legacy-copies";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { managed } from "./storage";
 import { activate, inspect, rollback, stage, listCopies, cleanupCopies } from "./index";
 import { control, acquire } from "../desktop/control";
 import { body, endpoint, InvalidInput } from "../v7-http";
@@ -35,6 +37,9 @@ export function importRequest(op: string, request: Request) {
       root = process.env.OPENFOLIO_LIBRARY_ROOT;
     if (!root) throw new InvalidInput("未选择桌面文库");
     prune();
+    const rollbackAvailable = (runId: unknown) =>
+      typeof runId === "string" &&
+      (!managed(root) || process.env.FOLIO_DATA_DIR === join(root, "restored-" + runId));
     if (op === "copies" || op === "cleanup") {
       const input =
         op === "cleanup" ? await body(request, legacyCleanupInput) : undefined;
@@ -84,6 +89,7 @@ export function importRequest(op: string, request: Request) {
       return {
         origin: row?.origin ?? "existing",
         jobsPaused: Boolean(row?.paused),
+        rollbackAvailable: rollbackAvailable(runId),
         runId,
         pendingReview,
       };
@@ -137,6 +143,12 @@ export function importRequest(op: string, request: Request) {
       return { jobId, status: job.state, ...job.report };
     }
     const { runId } = await body(request, z.strictObject({ runId: z.uuid() }));
+    if (op === "rollback" && !rollbackAvailable(runId))
+      throw new InvalidInput(
+        "请退出新版并另存完整文库，再用旧版打开原库。两版的编辑不会自动合并。",
+        undefined,
+        409,
+      );
     const release = acquire("library");
     try {
       if ((repo.client.pragma("wal_checkpoint(FULL)") as { busy: number }[])[0].busy)

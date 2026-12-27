@@ -23,6 +23,7 @@ export type Passage = {
   text: string;
   question: string;
   askImmediately?: boolean;
+  stewardPrompt?: string;
 };
 
 export const briefPayloadSchema = z.strictObject({

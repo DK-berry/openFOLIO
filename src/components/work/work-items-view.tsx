@@ -1,0 +1,589 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import useSWR from "swr";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Circle,
+  ClipboardList,
+  FileSpreadsheet,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  ShieldAlert,
+  XCircle,
+} from "lucide-react";
+import type {
+  EvidenceTableArtifactV1,
+  WorkEventItemV1,
+  WorkItemSnapshotV1,
+} from "@/shared/work-items-v1";
+import { useToast } from "../ui/feedback";
+import { EvidenceArtifactDrawer } from "./evidence-artifact-drawer";
+import { NeedsYouGateCard } from "./needs-you-gate-card";
+import { WorkItemWizard } from "./work-item-wizard";
+import {
+  cancelWorkItem,
+  CHANNEL_CLASS_LABELS,
+  fetchWorkArtifact,
+  fetchWorkItemDetail,
+  fetchWorkItemEvents,
+  fetchWorkItems,
+  isActiveWorkState,
+  METERING_CONFIDENCE_LABELS,
+  WORK_STATE_META,
+  WORK_STEP_STATE_LABELS,
+  WORK_TEMPLATE_LABELS,
+} from "./work-api";
+import styles from "./work.module.css";
+
+const TONE_CLASS = {
+  progress: styles.toneProgress,
+  warning: styles.toneWarning,
+  success: styles.toneSuccess,
+  neutral: styles.toneNeutral,
+  danger: styles.toneDanger,
+} as const;
+
+function formatShortTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return "";
+  return new Date(ts).toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const toast = useToast();
+  const [creating, setCreating] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{
+    item: WorkItemSnapshotV1;
+    artifact?: EvidenceTableArtifactV1;
+  } | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [events, setEvents] = useState<WorkEventItemV1[]>([]);
+  const lastSeqRef = useRef(0);
+  const detailRequest = useRef<AbortController | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [openArtifact, setOpenArtifact] = useState<EvidenceTableArtifactV1 | null>(null);
+  const [loadingArtifact, setLoadingArtifact] = useState(false);
+
+  const listRes = useSWR("/api/work-items", () => fetchWorkItems(), {
+    shouldRetryOnError: false,
+    refreshInterval: 15_000,
+  });
+
+  const refreshList = listRes.mutate;
+  useEffect(() => () => detailRequest.current?.abort(), []);
+
+  const loadDetail = useCallback(
+    async (id: string) => {
+      detailRequest.current?.abort();
+      const controller = new AbortController();
+      detailRequest.current = controller;
+      setDetailLoading(true);
+      try {
+        const res = await fetchWorkItemDetail(id, controller.signal);
+        if (controller.signal.aborted) return false;
+        setDetail(res);
+        return true;
+      } catch {
+        if (!controller.signal.aborted) toast("加载工单详情失败，请重试", true);
+        return false;
+      } finally {
+        if (!controller.signal.aborted) setDetailLoading(false);
+      }
+    },
+    [toast],
+  );
+
+  const openWorkItem = useCallback(
+    (id: string | null) => {
+      detailRequest.current?.abort();
+      setDetailLoading(false);
+      setOpenArtifact(null);
+      setDetail(null);
+      setSelectedId(id);
+      setEvents([]);
+      lastSeqRef.current = 0;
+      if (id) void loadDetail(id);
+    },
+    [loadDetail],
+  );
+
+  // Event-driven incremental reconnect polling for active work items (survives restart/reload)
+  const activeItemState = detail?.item.holdReason ? undefined : detail?.item.state;
+  useEffect(() => {
+    if (!selectedId || !activeItemState || !isActiveWorkState(activeItemState)) {
+      return;
+    }
+    const controller = new AbortController();
+    let polling = false;
+    const poll = async () => {
+      if (polling || document.hidden) return;
+      polling = true;
+      try {
+        const res = await fetchWorkItemEvents(
+          selectedId,
+          lastSeqRef.current,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        if (res.resetRequired || res.events.length > 0) {
+          // Advance only after the snapshot succeeds. The reset page replaces
+          // the previous log and may legitimately use a smaller cursor.
+          if (!(await loadDetail(selectedId)) || controller.signal.aborted) return;
+          lastSeqRef.current = res.latestSeq;
+          setEvents((prev) => {
+            if (res.resetRequired) return res.events.slice(-40);
+            const seen = new Set(prev.map((e) => e.seq));
+            const merged = [...prev];
+            for (const ev of res.events) {
+              if (!seen.has(ev.seq)) merged.push(ev);
+            }
+            return merged.slice(-40);
+          });
+          await refreshList();
+        }
+      } catch {
+        // Keep polling gently on transient disconnect
+      } finally {
+        polling = false;
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 3500);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [activeItemState, refreshList, loadDetail, selectedId]);
+
+  async function handleCancelItem(itemId: string) {
+    if (cancelling) return;
+    setCancelling(true);
+    try {
+      const updated = await cancelWorkItem(itemId);
+      detailRequest.current?.abort();
+      setDetailLoading(false);
+      setDetail((prev) => (prev?.item.id === itemId ? { ...prev, item: updated } : prev));
+      await listRes.mutate();
+      toast("工单已取消");
+    } catch {
+      toast("取消工单失败，请重试", true);
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  async function handleOpenArtifact(artifactId: string) {
+    setLoadingArtifact(true);
+    try {
+      const loaded = await fetchWorkArtifact(artifactId);
+      setOpenArtifact(loaded);
+    } catch {
+      toast("无法加载结构化成果，请重试", true);
+    } finally {
+      setLoadingArtifact(false);
+    }
+  }
+
+  if (creating) {
+    return (
+      <WorkItemWizard
+        onCancel={() => setCreating(false)}
+        onCreated={(item) => {
+          detailRequest.current?.abort();
+          setEvents([]);
+          lastSeqRef.current = 0;
+          setCreating(false);
+          setSelectedId(item.id);
+          setDetail({ item });
+          void listRes.mutate();
+          toast("科研工单已发起");
+        }}
+      />
+    );
+  }
+
+  if (selectedId && detail?.item.id === selectedId) {
+    const item = detail.item;
+    const stateMeta = item.holdReason
+      ? { label: "已暂停", tone: "neutral" as const }
+      : WORK_STATE_META[item.state];
+    const digest = item.template === "delta_digest";
+    const progressPct =
+      item.totalSteps > 0
+        ? Math.min(100, Math.round((item.completedSteps / item.totalSteps) * 100))
+        : 0;
+
+    return (
+      <div className={styles.workRoot} data-work-item-detail={item.id}>
+        <div className={styles.topBar}>
+          <button
+            type="button"
+            className={styles.compactBtn}
+            onClick={() => openWorkItem(null)}
+          >
+            <ArrowLeft aria-hidden="true" />
+            <span>全部工单</span>
+          </button>
+
+          <div className={styles.topBarActions}>
+            <span className={`${styles.statusPill} ${TONE_CLASS[stateMeta.tone]}`}>
+              {stateMeta.label}
+            </span>
+            <button
+              type="button"
+              className={styles.compactBtn}
+              aria-label="刷新工单状态"
+              onClick={() => void loadDetail(item.id)}
+            >
+              <RefreshCw
+                className={detailLoading ? "animate-spin" : ""}
+                aria-hidden="true"
+              />
+            </button>
+            {isActiveWorkState(item.state) && (
+              <button
+                type="button"
+                className={`${styles.compactBtn} ${styles.compactBtnDanger}`}
+                disabled={cancelling}
+                data-work-cancel-btn="true"
+                onClick={() => void handleCancelItem(item.id)}
+              >
+                <span>{cancelling ? "取消中…" : "取消"}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className={styles.scrollBody}>
+          <div>
+            <h3 className={styles.itemTitle}>{item.title}</h3>
+            <div className={styles.itemMeta} style={{ marginTop: 4 }}>
+              <span>{WORK_TEMPLATE_LABELS[item.template]}</span>
+              {!digest && <span>· {item.paperCount} 篇文献</span>}
+              <span>· 方案 v{item.planRev}</span>
+            </div>
+            {item.intent && (
+              <p className="muted" style={{ marginTop: 6, fontSize: 12.2 }}>
+                {item.intent}
+              </p>
+            )}
+          </div>
+
+          <div className={styles.progressTrack} aria-label="步骤进度">
+            <div
+              className={`${styles.progressFill} ${
+                item.state === "needs_you" || item.state === "partial"
+                  ? styles.progressFillWarning
+                  : item.state === "delivered"
+                    ? styles.progressFillSuccess
+                    : ""
+              }`}
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+
+          {item.holdReason && <p className={styles.gateImpact}>{item.holdReason}</p>}
+          {item.openGates.map((gate) => (
+            <NeedsYouGateCard
+              key={`${gate.gateId}:${gate.revision}:${gate.planRev}`}
+              gate={gate}
+              onResolved={(updatedItem) => {
+                detailRequest.current?.abort();
+                setDetailLoading(false);
+                setDetail((prev) =>
+                  prev?.item.id === updatedItem.id
+                    ? { ...prev, item: updatedItem }
+                    : prev,
+                );
+                void listRes.mutate();
+                toast(
+                  updatedItem.state === "cancelled"
+                    ? "工单已取消"
+                    : updatedItem.state === "delivered"
+                      ? "已按决定交付成果"
+                      : "已确认决策，工单继续执行",
+                );
+              }}
+              onRefreshRequested={async () => {
+                toast("工单或来源已变化，请核对最新状态后再决定。", true);
+                await loadDetail(item.id);
+                await listRes.mutate();
+              }}
+            />
+          ))}
+
+          {item.latestArtifactId && (
+            <div className={styles.artifactLaunchCard} data-work-artifact-card="true">
+              <div className={styles.artifactLaunchText}>
+                <strong>
+                  {digest
+                    ? "增量跟进摘要已就绪"
+                    : item.openGates.length
+                      ? "证据表草稿待确认"
+                      : "结构化证据表已就绪"}
+                </strong>
+                <small>
+                  {digest ? "查看本次订阅的变化与缺口" : "逐格查看证据来源"}，支持
+                  Markdown 与 CSV 导出
+                </small>
+              </div>
+              <button
+                type="button"
+                className={`${styles.compactBtn} ${styles.compactBtnPrimary}`}
+                disabled={loadingArtifact}
+                data-work-open-artifact-btn="true"
+                onClick={() => void handleOpenArtifact(item.latestArtifactId!)}
+              >
+                {loadingArtifact ? (
+                  <LoaderCircle className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <FileSpreadsheet aria-hidden="true" />
+                )}
+                <span>查看成果</span>
+              </button>
+            </div>
+          )}
+
+          {item.errorSummary && (
+            <div className={styles.conflictBanner} role="alert">
+              <XCircle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{item.errorSummary}</span>
+            </div>
+          )}
+
+          <div className={styles.sectionBox}>
+            <div className={styles.sectionLabel}>
+              <span>执行步骤</span>
+              <span>
+                {item.completedSteps} / {item.totalSteps}
+              </span>
+            </div>
+            <ol className={styles.stepList}>
+              {item.steps.map((step) => (
+                <li key={step.stepKey} className={styles.stepRow}>
+                  {step.state === "succeeded" ? (
+                    <CheckCircle2
+                      size={14}
+                      style={{ color: "var(--emerald)", marginTop: 2 }}
+                      aria-hidden="true"
+                    />
+                  ) : step.state === "running" ? (
+                    <LoaderCircle
+                      size={14}
+                      className="animate-spin"
+                      style={{ color: "var(--accent)", marginTop: 2 }}
+                      aria-hidden="true"
+                    />
+                  ) : step.state === "waiting_gate" ? (
+                    <ShieldAlert
+                      size={14}
+                      style={{ color: "var(--amber)", marginTop: 2 }}
+                      aria-hidden="true"
+                    />
+                  ) : step.state === "failed" ? (
+                    <XCircle
+                      size={14}
+                      style={{ color: "var(--danger)", marginTop: 2 }}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Circle
+                      size={14}
+                      style={{ color: "var(--muted)", marginTop: 2 }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className={styles.stepText}>
+                    <div className={styles.stepTitleRow}>
+                      <strong>{step.label}</strong>
+                      <small>{WORK_STEP_STATE_LABELS[step.state]}</small>
+                    </div>
+                    {step.summary && (
+                      <span className={styles.stepSummary}>{step.summary}</span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div className={styles.sectionBox}>
+            <div className={styles.sectionLabel}>
+              <span>预算与用量</span>
+              <span>{METERING_CONFIDENCE_LABELS[item.usage.meteringConfidence]}</span>
+            </div>
+            <div className={styles.usageGrid}>
+              <div className={styles.usageMetric}>
+                <small>模型调用</small>
+                <strong>
+                  {item.usage.callsUsed} / {item.usage.maxCalls}
+                </strong>
+              </div>
+              <div className={styles.usageMetric}>
+                <small>执行通道</small>
+                <strong>{CHANNEL_CLASS_LABELS[item.usage.channelClass]}</strong>
+              </div>
+            </div>
+          </div>
+
+          {events.length > 0 && (
+            <div className={styles.sectionBox}>
+              <div className={styles.sectionLabel}>
+                <span>运行记录</span>
+                <span>断线可续</span>
+              </div>
+              <ul className={styles.eventList}>
+                {events.map((ev) => (
+                  <li key={ev.seq} className={styles.eventItem}>
+                    <span>{ev.summary}</span>
+                    <span className={styles.eventTime}>
+                      {formatShortTime(ev.createdAt)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        {openArtifact &&
+          typeof document !== "undefined" &&
+          createPortal(
+            <EvidenceArtifactDrawer
+              artifact={openArtifact}
+              onNavigate={onNavigate}
+              onClose={() => setOpenArtifact(null)}
+            />,
+            document.body,
+          )}
+      </div>
+    );
+  }
+
+  const items = listRes.data?.items ?? [];
+  const openGateCount = listRes.data?.openGateCount ?? 0;
+
+  return (
+    <div className={styles.workRoot} data-work-items-view="true">
+      <div className={styles.topBar}>
+        <div className={styles.topBarTitle}>
+          <ClipboardList size={14} aria-hidden="true" />
+          <span>科研工单</span>
+          {openGateCount > 0 && (
+            <span className={`${styles.statusPill} ${styles.toneWarning}`}>
+              {openGateCount} 项待拍板
+            </span>
+          )}
+        </div>
+
+        <div className={styles.topBarActions}>
+          <button
+            type="button"
+            className={styles.compactBtn}
+            aria-label="刷新工单列表"
+            onClick={() => void listRes.mutate()}
+          >
+            <RefreshCw
+              className={listRes.isValidating ? "animate-spin" : ""}
+              aria-hidden="true"
+            />
+          </button>
+          <button
+            type="button"
+            className={`${styles.compactBtn} ${styles.compactBtnPrimary}`}
+            data-work-new-btn="true"
+            onClick={() => setCreating(true)}
+          >
+            <Plus aria-hidden="true" />
+            <span>新建工单</span>
+          </button>
+        </div>
+      </div>
+
+      <div className={styles.scrollBody}>
+        {!listRes.data && !listRes.error ? (
+          <div className={styles.emptyState}>
+            <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
+            <span>正在同步工单状态…</span>
+          </div>
+        ) : listRes.error && !listRes.data ? (
+          <p role="alert" className={styles.conflictBanner}>
+            工单读取失败，请刷新文库后重试。
+          </p>
+        ) : items.length === 0 ? (
+          <div className={styles.emptyState} data-work-empty="true">
+            <strong>还没有正在进行的科研工单</strong>
+            <span>
+              选择 1–12 篇文献生成可回原页核对的证据表，或汇总已订阅的最新变化。
+            </span>
+            <button
+              type="button"
+              className={`${styles.compactBtn} ${styles.compactBtnPrimary}`}
+              onClick={() => setCreating(true)}
+            >
+              <Plus aria-hidden="true" />
+              <span>发起第一个工单</span>
+            </button>
+          </div>
+        ) : (
+          items.map((item) => {
+            const meta = item.holdReason
+              ? { label: "已暂停", tone: "neutral" as const }
+              : WORK_STATE_META[item.state];
+            const pct =
+              item.totalSteps > 0
+                ? Math.min(100, Math.round((item.completedSteps / item.totalSteps) * 100))
+                : 0;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`${styles.itemCard} ${
+                  item.openGates.length > 0 ? styles.itemCardNeedsYou : ""
+                }`}
+                data-work-item-card={item.id}
+                onClick={() => openWorkItem(item.id)}
+              >
+                <div className={styles.itemCardHead}>
+                  <span className={styles.itemTitle}>{item.title}</span>
+                  <span className={`${styles.statusPill} ${TONE_CLASS[meta.tone]}`}>
+                    {meta.label}
+                  </span>
+                </div>
+                <div className={styles.itemMeta}>
+                  <span>{WORK_TEMPLATE_LABELS[item.template]}</span>
+                  {item.template === "evidence_table" && (
+                    <span>· {item.paperCount} 篇</span>
+                  )}
+                  <span>
+                    · {item.completedSteps}/{item.totalSteps} 步
+                  </span>
+                </div>
+                <div className={styles.progressTrack}>
+                  <div
+                    className={`${styles.progressFill} ${
+                      item.state === "needs_you" || item.state === "partial"
+                        ? styles.progressFillWarning
+                        : item.state === "delivered"
+                          ? styles.progressFillSuccess
+                          : ""
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}

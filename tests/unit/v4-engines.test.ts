@@ -43,7 +43,7 @@ import { GET as exportMatrixRoute } from "@/app/api/matrix/export/route";
 import { POST as synthesisRoute } from "@/app/api/synthesis/route";
 
 let repo: database.Repository;
-const today = database.shanghaiDay();
+const today = "2026-12-22";
 
 const jsonRequest = (body: unknown, method = "POST") =>
   new Request("http://localhost/api/test", {
@@ -77,6 +77,7 @@ afterEach(() => {
     onPaperSavedHarvestAuthors: undefined,
   });
   repo.close();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -607,6 +608,7 @@ function installNewsFetch(options: {
   mitFail?: boolean;
   chat?: (body: Record<string, unknown>) => unknown;
 }) {
+  vi.setSystemTime(today + "T12:00:00+08:00");
   const now = Date.now();
   const iso = (hoursAgo: number) => new Date(now - hoursAgo * HOUR).toISOString();
   const rfc = (hoursAgo: number) => new Date(now - hoursAgo * HOUR).toUTCString();

@@ -43,7 +43,7 @@ import {
 import { EMPTY_NOTE, useLibraryNote } from "./library-note";
 import { elsevierDoi } from "@/shared/elsevier-doi";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
-import { libraryFetch, request, useResource } from "../api";
+import { LibraryChanged, libraryFetch, request, useResource } from "../api";
 import { Feedback, LoadError, Loading, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import { AiInspector, type InspectorTab } from "./ai-inspector";
@@ -58,6 +58,25 @@ import { currentSource } from "@/shared/reader-source";
 import { readPageText, citationRects } from "./pdf-content";
 import { PdfViewer, type PreviewControls } from "./pdf-viewer";
 import { ReaderDrawer, type DrawerTab } from "./reader-drawer";
+import { CitationGlanceCard } from "./citation-glance-card";
+import { EchoPopover } from "./echo-popover";
+import {
+  ParallelCompareCapsule,
+  ParallelPickerPopover,
+  SecondaryParallelPane,
+} from "./parallel-pane";
+import {
+  fetchCitationGlance,
+  formatEchoNoteMarkdown,
+  formatQuickExplainNote,
+} from "./companion-api";
+import type {
+  QuickExplainResponseV1,
+  ReaderEchoItemV1,
+  ReaderGlanceRequestV1,
+  ReaderGlanceResponseV1,
+} from "@/shared/reader-companion-v1";
+import companionStyles from "./companion.module.css";
 import {
   READER_READ_STATUS_OPTIONS,
   resolveReaderBackTarget,
@@ -148,6 +167,24 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
   const { session } = useDesk();
   const searchParams = useSearchParams();
   const fromParam = searchParams.get("from");
+  const initialPageParam = Number.parseInt(searchParams.get("page") ?? "", 10);
+  const initialTargetPageRef = useRef<number | null>(
+    Number.isSafeInteger(initialPageParam) && initialPageParam >= 1
+      ? initialPageParam
+      : null,
+  );
+  const glanceAbortRef = useRef<AbortController | null>(null);
+  const [glanceState, setGlanceState] = useState<{
+    loading: boolean;
+    data: ReaderGlanceResponseV1 | null;
+    label?: string;
+  } | null>(null);
+  const [parallelPaperId, setParallelPaperId] = useState<string | null>(null);
+  const [parallelTitle, setParallelTitle] = useState<string>("对照论文");
+  const savedLayoutBeforeParallel = useRef<{
+    left: boolean | null;
+    right: boolean | null;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -317,7 +354,17 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     setJumpTarget(null);
     setPreview(null);
     setDoc(next);
-    if (next) setCurrentPage(1);
+    if (next) {
+      const targetPage = initialTargetPageRef.current;
+      initialTargetPageRef.current = null;
+      if (targetPage && targetPage <= next.numPages) {
+        setCurrentPage(targetPage);
+        const nonce = ++jumpNonce.current;
+        setJumpTarget({ page: targetPage, nonce });
+      } else {
+        setCurrentPage(1);
+      }
+    }
   }, []);
 
   function jumpHighlight(h: Highlight) {
@@ -662,6 +709,102 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     setInspectorOpen(true);
   }
 
+  useEffect(() => {
+    return () => {
+      glanceAbortRef.current?.abort();
+    };
+  }, []);
+
+  const openGlance = useCallback(
+    async (req: ReaderGlanceRequestV1, label?: string) => {
+      glanceAbortRef.current?.abort();
+      const controller = new AbortController();
+      glanceAbortRef.current = controller;
+      setGlanceState({ loading: true, data: null, label });
+      try {
+        const res = await fetchCitationGlance(req, controller.signal);
+        if (!controller.signal.aborted) {
+          setGlanceState({ loading: false, data: res, label });
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setGlanceState(null);
+          toast(error instanceof LibraryChanged ? error.message : "暂时无法查询库内引文，请重试", true);
+        }
+      }
+    },
+    [toast],
+  );
+
+  const enterParallel = useCallback(
+    (targetId: string) => {
+      if (!targetId || targetId === paperId) return;
+      if (!parallelPaperId) {
+        savedLayoutBeforeParallel.current = {
+          left: drawerOpen,
+          right: inspectorOpen,
+        };
+      }
+      setGlanceState(null);
+      setDrawerOpen(false);
+      setInspectorOpen(false);
+      setParallelTitle("对照论文");
+      setParallelPaperId(targetId);
+    },
+    [drawerOpen, inspectorOpen, paperId, parallelPaperId],
+  );
+
+  function glancePaper(targetPaperId: string, title: string) {
+    void openGlance({ sourcePaperId: paperId, targetPaperId }, title.slice(0, 24));
+  }
+
+  const exitParallel = useCallback(() => {
+    setParallelPaperId(null);
+    const saved = savedLayoutBeforeParallel.current;
+    savedLayoutBeforeParallel.current = null;
+    if (saved) {
+      setDrawerOpen(saved.left);
+      setInspectorOpen(saved.right);
+    }
+  }, []);
+
+  async function appendMarkdownToNote(markdownSnippet: string, toastMessage: string) {
+    const existing = noteRes.data ?? (await noteRes.mutate());
+    if (!existing || noteRes.changed) {
+      toast("暂时无法写入笔记，请稍后重试", true);
+      return;
+    }
+    studio.setDraft(
+      (draft) =>
+        appendMarkdown(
+          draft ?? existing.note?.markdown ?? "",
+          markdownSnippet,
+        ),
+      existing.note ?? EMPTY_NOTE,
+    );
+    if (await studio.persist()) {
+      toast(toastMessage);
+    } else {
+      setStudioTab("notes");
+      setInspectorOpen(true);
+      toast("内容已留在笔记草稿中，请核对保存状态", true);
+    }
+  }
+
+  async function handleSaveQuickExplain(
+    selection: SelectionContext,
+    result: QuickExplainResponseV1,
+  ) {
+    await appendMarkdownToNote(
+      formatQuickExplainNote(selection.text, selection.page, result),
+      "速解已记入笔记",
+    );
+  }
+
+  function handleQuoteEcho(item: ReaderEchoItemV1) {
+    void appendMarkdownToNote(formatEchoNoteMarkdown(item), "库内回响已摘入笔记");
+  }
+
   const jumpFromAi: OpenSource = async (source, page, citation) => {
     const paper = paperRes.data;
     if (
@@ -952,6 +1095,20 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         )}
 
         <div className={styles.rightTools}>
+          <EchoPopover
+            paperId={paperId}
+            currentPage={currentPage}
+            onGlancePaper={(item) => glancePaper(item.paperId, item.paperTitle)}
+            onParallelPaper={enterParallel}
+            onQuoteEcho={handleQuoteEcho}
+          />
+          <ParallelPickerPopover
+            currentPaperId={paperId}
+            activePaperId={parallelPaperId}
+            onGlancePaper={glancePaper}
+            onSelectPaper={enterParallel}
+            onExitParallel={exitParallel}
+          />
           <DeskButton paperId={paperId} page={version && totalPages && reading.initial
             ? { version, page: currentPage } : undefined} />
           {hasPdf && (
@@ -1213,49 +1370,106 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
           onUpdate={handleUpdateHighlightAnnotation}
           onDelete={handleDeleteHighlight}
         />
-        <div className={styles.readingPane}>
-          {!reading.initial ? <Loading /> : <PdfViewer
-            reading={reading}
-            previewControls={previewControls}
-            paper={currentPaper}
-            scale={scale}
-            mode={mode}
-            currentPage={currentPage}
-            highlights={highlights}
-            searchRects={searchRects}
-            jumpTarget={jumpTarget}
-            busyPdf={busyPdf}
-            onDocLoaded={handleDocLoaded}
-            onFitScaleChange={setFitScale}
-            onCurrentPageChange={setCurrentPage}
-            onCreateHighlight={handleCreateHighlight}
-            onSaveClip={handleCreateClip}
-            onAskSelection={(selection) =>
-              ask({
-                page: selection.page,
-                text: selection.text,
-                question:
-                  "请结合论文上下文解释这段原文，并说明它在方法或结论中的作用。",
-                askImmediately: true,
-              })
-            }
-            onSelectHighlight={(h) => {
-              setDrawerTab("annotations");
-              setDrawerOpen(true);
-              if (!wideRight) setInspectorOpen(false);
-              jumpHighlight(h);
-            }}
-            onDownloadOa={handleDownloadOa}
-            onUploadPdf={handleUploadPdf}
-          />}
-          {preview && (
-            <div className={styles.previewBar}>
-              <span role="status">{preview.message}</span>
-              <button type="button" onClick={returnToReading}>
-                <ArrowLeft size={14} aria-hidden="true" />
-                返回阅读 · 第 {preview.from} 页
-              </button>
-            </div>
+        <div className={companionStyles.parallelSplitHost}>
+          <div className={`${styles.readingPane} ${companionStyles.parallelLeftWrap}`}>
+            {!reading.initial ? <Loading /> : <PdfViewer
+              reading={reading}
+              previewControls={previewControls}
+              paper={currentPaper}
+              scale={scale}
+              mode={mode}
+              currentPage={currentPage}
+              highlights={highlights}
+              searchRects={searchRects}
+              jumpTarget={jumpTarget}
+              busyPdf={busyPdf}
+              onDocLoaded={handleDocLoaded}
+              onFitScaleChange={setFitScale}
+              onCurrentPageChange={setCurrentPage}
+              onCreateHighlight={handleCreateHighlight}
+              onSaveClip={handleCreateClip}
+              onSaveQuickExplain={handleSaveQuickExplain}
+              onGlanceCitation={(hint) =>
+                void openGlance(
+                  {
+                    sourcePaperId: paperId,
+                    citationText: hint.citationText,
+                    doi: hint.doi,
+                  },
+                  hint.citationText,
+                )
+              }
+              onAskSelection={(selection, explanation) =>
+                ask({
+                  page: selection.page,
+                  text: selection.text,
+                  question:
+                    "请结合论文上下文解释这段原文，并说明它在方法或结论中的作用。",
+                  askImmediately: !explanation,
+                  stewardPrompt: explanation
+                    ? [
+                        `请结合第 ${selection.page} 页的上下文，继续解释这段原文。`,
+                        `原文摘录：「${selection.text.slice(0, 550)}」`,
+                        `速解参考：${explanation.explanation.slice(0, 330)}`,
+                      ].join("\n")
+                    : undefined,
+                })
+              }
+              onSelectHighlight={(h) => {
+                setDrawerTab("annotations");
+                setDrawerOpen(true);
+                if (!wideRight) setInspectorOpen(false);
+                jumpHighlight(h);
+              }}
+              onDownloadOa={handleDownloadOa}
+              onUploadPdf={handleUploadPdf}
+            />}
+            {preview && (
+              <div className={styles.previewBar}>
+                <span role="status">{preview.message}</span>
+                <button type="button" onClick={returnToReading}>
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  返回阅读 · 第 {preview.from} 页
+                </button>
+              </div>
+            )}
+          </div>
+
+          {parallelPaperId && (
+            <>
+              <ParallelCompareCapsule
+                key={`brief:${paperId}:${parallelPaperId}`}
+                leftPaperId={paperId}
+                rightPaperId={parallelPaperId}
+                leftTitle={currentPaper.title}
+                rightTitle={parallelTitle}
+              />
+              <SecondaryParallelPane
+                key={parallelPaperId}
+                paperId={parallelPaperId}
+                onTitleResolved={setParallelTitle}
+                onClose={exitParallel}
+              />
+            </>
+          )}
+
+          {glanceState && (
+            <CitationGlanceCard
+              loading={glanceState.loading}
+              data={glanceState.data}
+              citationLabel={glanceState.label}
+              onParallelCompare={enterParallel}
+              onCopyQuery={(q) => {
+                void navigator.clipboard
+                  .writeText(q)
+                  .then(() => toast("已复制检索词"))
+                  .catch(() => toast("复制失败，请手动复制", true));
+              }}
+              onClose={() => {
+                glanceAbortRef.current?.abort();
+                setGlanceState(null);
+              }}
+            />
           )}
         </div>
         <aside

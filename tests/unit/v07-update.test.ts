@@ -73,6 +73,7 @@ it.each([
   expect(existsSync(file)).toBe(false);
 });
 function mockNative(direct = false) {
+  const download = Promise.withResolvers<void>();
   let error = "",
     installed = 0,
     cancelled = false;
@@ -106,7 +107,7 @@ function mockNative(direct = false) {
           speedBps: 1000,
           etaSec: 0,
         });
-        if (error === "slow") await new Promise((resolve) => setTimeout(resolve, 40));
+        if (error === "slow") await download.promise;
         return { fileName, manifest, size: 7, sha256 };
       }
       if (op === "verify_update") {
@@ -131,6 +132,7 @@ function mockNative(direct = false) {
       error = s;
     },
     installed: () => installed,
+    finishDownload: download.resolve,
     cancelled: () => cancelled,
   };
 }
@@ -170,6 +172,7 @@ it("refuses signed verification failures and allows retry after explicit cancell
   mock.fail("slow");
   const result = await invoke("download", { runId });
   await invoke("cancel");
+  mock.finishDownload();
   expect(await result.text()).not.toContain("event: verified");
   expect(mock.installed()).toBe(0);
   mock.fail("");

@@ -318,6 +318,11 @@ impl State {
             };
             #[cfg(feature = "signed-updates")]
             {
+                // Signed installers replace the running bundle. Each library
+                // generation needs a separate installation for paired rollback.
+                if !same_generation(current, &r.version)? {
+                    return Err("install the next generation separately".into());
+                }
                 use tauri_plugin_updater::UpdaterExt;
                 let raw: Value = serde_json::from_str(&github::small(
                     &client,
@@ -448,9 +453,24 @@ impl State {
         }
     }
 }
+#[cfg(any(feature = "signed-updates", test))]
+fn same_generation(current: &str, release: &str) -> Result<bool> {
+    let current = semver::Version::parse(current)?;
+    let release = semver::Version::parse(release)?;
+    Ok((current.major, current.minor) == (release.major, release.minor))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_installers_cannot_replace_an_older_generation() {
+        assert!(same_generation("0.11.0", "0.11.1").unwrap());
+        assert!(!same_generation("0.10.0", "0.11.0").unwrap());
+        assert!(!same_generation("0.11.0", "1.11.0").unwrap());
+    }
+
     #[test]
     fn digest_and_stream() {
         let bytes = b"package";

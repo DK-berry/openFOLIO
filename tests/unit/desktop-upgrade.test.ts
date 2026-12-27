@@ -1,3 +1,4 @@
+import { beforeWork } from "./legacy-schema";
 import Database from "better-sqlite3";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
@@ -7,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -16,6 +18,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openRepository } from "@/server/db";
+import { importRequest } from "@/server/import-legacy/api";
 import { prepareDesktopLibrary } from "@/server/db/desktop-library";
 import {
   activate,
@@ -50,7 +53,7 @@ beforeEach(() => {
   temp = realpathSync(mkdtempSync(join(tmpdir(), "offline-upgrade-")));
   original = join(temp, "original");
   mkdirSync(original);
-  versions = join(original, "v0.10");
+  versions = join(original, "v0.11");
   current = join(versions, "entry", "current");
   vi.stubEnv("OPENFOLIO_ORIGINAL_ROOT", original);
   vi.stubEnv("FOLIO_CLOUD_STORAGE_DIR", join(temp, "cloud"));
@@ -66,6 +69,7 @@ afterEach(() => {
 
 function seed() {
   const repo = openRepository(db(original));
+  beforeWork(repo.client);
   repo.client.exec(
     "DROP TRIGGER desk_pdf_changed; DROP TABLE desk_entries; DROP TABLE desk_state;" +
       "DROP TABLE reader_workspace; DROP TABLE library_views; DROP INDEX recent_reading;" +
@@ -165,7 +169,8 @@ it.each(["database", "attachment", "selection", "copy"])(
       writer.close();
     } else if (fault === "selection") {
       writeFileSync(join(original, "active-library"), "restored-" + randomUUID());
-    } else writeFileSync(join(fault === "copy" ? root : original, "clips/doc"), "changed");
+    } else
+      writeFileSync(join(fault === "copy" ? root : original, "clips/doc"), "changed");
     await expect(launch.activate()).rejects.toThrow();
     launch.repo.close();
     expect(existsSync(current)).toBe(false);
@@ -274,4 +279,387 @@ it("stages import, restore and rollback in the selected generation and protects 
     "rollback_chain",
   );
   expect(existsSync(join(original, "active-library"))).toBe(false);
+});
+
+function priorDesktop(restored: boolean) {
+  seed();
+  const versions = join(original, "v0.10");
+  const id = randomBytes(16).toString("hex");
+  const entry = join(versions, "entry");
+  const base = join(versions, id);
+  const child = "restored-" + randomUUID();
+  const backup = join(base, child);
+  mkdirSync(entry, { recursive: true });
+  mkdirSync(backup, { recursive: true });
+  writeFileSync(join(entry, "current"), id);
+  writeFileSync(join(base, "active-library"), restored ? child : "base");
+  writeFileSync(join(backup, ".previous-library"), "base");
+  for (const [dir, label] of [
+    [base, "base"],
+    [backup, "restored"],
+  ]) {
+    const fixture = join(temp, label);
+    const repo = openRepository(db(fixture));
+    beforeWork(repo.client);
+    repo.client.prepare("UPDATE research_profile SET markdown=?").run(label);
+    repo.client.exec(`
+      INSERT INTO jobs(id,kind,status,payload_json,run_at,created_at,updated_at)
+      VALUES ('pending','radar','pending','{}','','',''),('finished','radar','succeeded','{}','','','');
+      INSERT INTO research_automations(id,kind,enabled,schedule_json,condition_json,updated_at)
+      VALUES ('automatic','radar',1,'{}','{}','');
+    `);
+    repo.close();
+    copyFileSync(db(fixture), db(dir));
+  }
+  return { base, backup, entry, versions, child };
+}
+
+function fingerprint(dir: string) {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .map((file) => {
+      const path = join(file.parentPath, file.name);
+      return [path, file.isFile() ? hash(path) : ""];
+    })
+    .sort();
+}
+
+it.each([false, true])(
+  "selects the exact 0.10 library (restored=%s) and preserves the rollback pair",
+  async (restored) => {
+    const prior = priorDesktop(restored);
+    const snapshot = fingerprint(prior.versions);
+    const legacy = hash(db(original));
+    const active = restored ? prior.backup : prior.base;
+    expect(() => openRepository(db(active))).toThrow();
+    await expect(
+      cleanupCopies(prior.base, { ids: [prior.child], confirm: true }),
+    ).rejects.toThrow();
+    const repo = await start();
+    const profile = "SELECT markdown FROM research_profile";
+    expect(repo.client.prepare(profile).pluck().get()).toBe(
+      restored ? "restored" : "base",
+    );
+    expect(
+      repo.client.prepare("SELECT generation FROM engine_generation").pluck().get(),
+    ).toBe("v0.11");
+    expect(
+      repo.client.prepare("SELECT COUNT(*) FROM __drizzle_migrations").pluck().get(),
+    ).toBe(12);
+    expect(
+      repo.client
+        .prepare("SELECT object_id FROM work_holds WHERE kind='job'")
+        .pluck()
+        .all(),
+    ).toEqual(["pending"]);
+    expect(
+      repo.client.prepare("SELECT jobs_paused FROM workspace_state").pluck().get(),
+    ).toBe(1);
+    expect(
+      repo.client.prepare("SELECT enabled FROM research_automations").pluck().get(),
+    ).toBe(0);
+    vi.stubGlobal("folioRepository", repo);
+    vi.stubGlobal("openfolio", { keys: {}, native: vi.fn() });
+    const action = (op: string, payload?: unknown) =>
+      importRequest(
+        op,
+        new Request("http://localhost/api/import", {
+          method: payload ? "POST" : "GET",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        }),
+      );
+    const status = await (await action("status")).json();
+    expect(status).toMatchObject({
+      rollbackAvailable: false,
+      jobsPaused: true,
+      pendingReview: 1,
+    });
+    expect((await action("rollback", { runId: status.runId })).status).toBe(409);
+    expect((await action("resume", { runId: status.runId, confirm: true })).status).toBe(
+      200,
+    );
+    expect((await (await action("status")).json()).pendingReview).toBe(1);
+    repo.client.exec("UPDATE research_profile SET markdown='new only'");
+    repo.close();
+    expect(fingerprint(prior.versions)).toEqual(snapshot);
+    expect(hash(db(original))).toBe(legacy);
+    const old = new Database(db(active), { readonly: true });
+    expect(old.prepare(profile).pluck().get()).toBe(restored ? "restored" : "base");
+    old.close();
+    const reopened = await start();
+    expect(reopened.client.prepare(profile).pluck().get()).toBe("new only");
+    expect(
+      reopened.client.prepare("SELECT jobs_paused FROM workspace_state").pluck().get(),
+    ).toBe(0);
+    reopened.close();
+  },
+);
+
+it.each([
+  "orphan",
+  "current",
+  "pending",
+  "active",
+  "missing",
+  "journal",
+  "future",
+  "symlink",
+])("never falls through to 0.9 for an invalid 0.10 %s", async (fault) => {
+  const prior = priorDesktop(true);
+  if (fault === "orphan") rmSync(prior.entry, { recursive: true });
+  if (fault === "current") writeFileSync(join(prior.entry, "current"), "../old");
+  if (fault === "pending") writeFileSync(join(prior.base, "next-library"), "base");
+  if (fault === "active") rmSync(join(prior.base, "active-library"));
+  if (fault === "missing") rmSync(db(prior.backup));
+  if (fault === "symlink") {
+    rmSync(prior.backup, { recursive: true });
+    symlinkSync(original, prior.backup, "junction");
+  }
+  if (fault === "journal" || fault === "future") {
+    const old = new Database(db(prior.backup));
+    old.exec(
+      fault === "journal"
+        ? "UPDATE __drizzle_migrations SET hash=lower(hex(randomblob(32))) WHERE created_at=1797490010000"
+        : "INSERT INTO __drizzle_migrations(hash,created_at) VALUES(lower(hex(randomblob(32))),1797490020000)",
+    );
+    old.close();
+  }
+  const before = hash(db(original));
+  await expect(prepareDesktopLibrary()).rejects.toThrow();
+  expect(existsSync(current)).toBe(false);
+  expect(hash(db(original))).toBe(before);
+});
+
+it.each(["selection", "generation", "pending"])(
+  "revalidates both 0.10 selectors before publishing after %s changes",
+  async (change) => {
+    const prior = priorDesktop(true);
+    const launch = await prepareDesktopLibrary();
+    if (change === "selection") writeFileSync(join(prior.base, "active-library"), "base");
+    if (change === "generation")
+      writeFileSync(join(prior.entry, "current"), "a".repeat(32));
+    if (change === "pending") writeFileSync(join(prior.base, "next-library"), "base");
+    await expect(launch.activate()).rejects.toThrow();
+    launch.repo.close();
+    expect(existsSync(current)).toBe(false);
+  },
+);
+
+it.each(["marker", "journal", "missing_table", "replaced"])(
+  "does not adopt a published database with a broken 0.11 %s",
+  async (fault) => {
+    const current = await start();
+    if (fault === "marker") current.client.exec("DELETE FROM engine_generation");
+    if (fault === "journal")
+      current.client.exec(
+        "UPDATE __drizzle_migrations SET hash=lower(hex(randomblob(32))) WHERE created_at=1797490011000",
+      );
+    if (fault === "missing_table") current.client.exec("DROP TABLE work_receipts");
+    if (fault === "replaced") beforeWork(current.client);
+    current.close();
+    const before = hash(db(root));
+    expect(() => openRepository(db(root))).toThrow();
+    await expect(prepareDesktopLibrary()).rejects.toThrow();
+    expect(hash(db(root))).toBe(before);
+    expect(marker()).toBe("base");
+  },
+);
+
+function workFixture(client: Database.Database) {
+  client.exec(`
+    INSERT INTO jobs(id,kind,status,payload_json,run_at,created_at,updated_at)
+      VALUES ('download','download','running','{"paperId":"sample"}','','','');
+    INSERT INTO work_items(id,request_id,request_hash,library_scope,spec_json,state,route_digest,created_at,updated_at)
+      VALUES ('pending','new','a','old','{}','needs_you','provider','',''),
+             ('done','prior','b','old','{}','delivered',NULL,'','');
+    INSERT INTO work_steps(item_id,step_key,position,kind,label,state,lease_epoch,lease_until,output_json,updated_at)
+      VALUES ('pending','step',0,'verify','Verify','running',3,9999999999999,'{"temporary":true}','');
+    INSERT INTO work_usage(item_id,step_key,lease_epoch,state,tokens)
+      VALUES ('pending','step',3,'reserved',123);
+    INSERT INTO work_gates(id,item_id,step_key,state,view_json,input_digest)
+      VALUES ('open','pending','step','open','{"state":"open"}','a'),
+             ('prior','pending','step','resolved','{"state":"resolved"}','b');
+    INSERT INTO work_receipts(request_id,item_id,request_hash,gate_id,receipt_json,created_at)
+      VALUES ('decision','pending','b','prior','{}','');
+    INSERT INTO work_events(item_id,kind,summary,created_at)
+      VALUES (NULL,'paper.changed','ephemeral',''), ('done','delivered','kept','');
+    INSERT INTO research_artifacts(id,kind,title,summary,markdown,paper_ids_json,created_at,updated_at)
+      VALUES ('artifact','evidence_table','Title','Summary','Text','[]','','');
+    INSERT INTO artifact_editions(series_id,edition,artifact_id,input_digest)
+      VALUES ('done',1,'artifact','receipt');
+    INSERT INTO artifact_evidence(artifact_id,ordinal,paper_id,input_digest,source_json)
+      VALUES ('artifact',1,'sample','source','{"page":2}');
+    INSERT INTO watch_bindings(id,name,source_type,source_id,scope_digest,schedule,cursor,last_checked_at,delta_json)
+      VALUES ('watch','Scope','direction','sample','digest','daily',1,'','{"count":1}');
+    INSERT INTO watch_members(watch_id,subject_id,digest)
+      VALUES ('watch','sample','digest');
+  `);
+}
+
+function expectSuspended(client: Database.Database) {
+  const one = (sql: string) => client.prepare(sql).pluck().get();
+  expect(
+    client.prepare("SELECT kind,object_id FROM work_holds ORDER BY kind").all(),
+  ).toEqual([
+    { kind: "item", object_id: "pending" },
+    { kind: "job", object_id: "download" },
+    { kind: "watch", object_id: "watch" },
+  ]);
+  expect(one("SELECT jobs_paused FROM workspace_state")).toBe(1);
+  expect(one("SELECT job_id FROM import_job_holds WHERE reviewed_at IS NULL")).toBe(
+    "download",
+  );
+  expect(one("SELECT state FROM work_gates WHERE id='open'")).toBe("cancelled");
+  expect(
+    one("SELECT json_extract(view_json,'$.state') FROM work_gates WHERE id='open'"),
+  ).toBe("cancelled");
+  expect(one("SELECT state FROM work_gates WHERE id='prior'")).toBe("resolved");
+  expect(one("SELECT request_id FROM work_receipts")).toBe("decision");
+  expect(one("SELECT state FROM work_usage WHERE tokens=123")).toBe("unknown");
+  expect(one("SELECT route_digest FROM work_items WHERE id='pending'")).toBeNull();
+  expect(
+    client.prepare("SELECT state,lease_until,output_json FROM work_steps").get(),
+  ).toEqual({
+    state: "unknown",
+    lease_until: null,
+    output_json: null,
+  });
+  expect(one("SELECT COUNT(*) FROM work_events WHERE item_id IS NULL")).toBe(0);
+  expect(one("SELECT summary FROM work_events WHERE item_id='done'")).toBe("kept");
+  expect(one("SELECT series_id FROM artifact_editions")).toBe("done");
+  expect(one("SELECT json_extract(source_json,'$.page') FROM artifact_evidence")).toBe(2);
+  expect(
+    client.prepare("SELECT enabled,cursor,delta_json FROM watch_bindings").get(),
+  ).toEqual({
+    enabled: 0,
+    cursor: 0,
+    delta_json: "{}",
+  });
+  expect(one("SELECT COUNT(*) FROM watch_members")).toBe(0);
+  expect(client.pragma("foreign_key_check")).toEqual([]);
+}
+
+it.each(["manual import", "encrypted restore"])(
+  "freezes copied work without stripping accepted receipts and evidence during %s",
+  async (method) => {
+    const live = await start();
+    const id = basename(root);
+    const source = join(temp, "external");
+    const from = method === "manual import" ? openRepository(db(source)) : live;
+    workFixture(from.client);
+    let runId: string;
+    if (method === "manual import") {
+      ({ runId } = await stage(source, root));
+      await activate(root, runId);
+    } else {
+      vi.stubGlobal("openfolio", { keys: { backup: randomBytes(32).toString("hex") } });
+      const targetDir = join(temp, "snapshots");
+      mkdirSync(targetDir);
+      await updateBackupSettings({ targetDir });
+      const { snapshot } = await runBackup();
+      runId = (await restoreDesktopBackup(snapshot)).library.slice(9);
+    }
+    expect(
+      from.client.prepare("SELECT state FROM work_gates WHERE id='open'").pluck().get(),
+    ).toBe("open");
+    expect(from.client.prepare("SELECT enabled FROM watch_bindings").pluck().get()).toBe(
+      1,
+    );
+    expect(from.client.prepare("SELECT COUNT(*) FROM work_holds").pluck().get()).toBe(0);
+    if (from !== live) from.close();
+    live.close();
+    const selected = "restored-" + runId;
+    expect(marker("next-library")).toBe(selected);
+    plan(id, selected);
+    const restored = await start();
+    expectSuspended(restored.client);
+    expect(
+      restored.client
+        .prepare("SELECT id FROM import_runs ORDER BY rowid DESC")
+        .pluck()
+        .get(),
+    ).toBe(runId);
+    restored.close();
+    await rollback(root, runId);
+    expect(marker("next-library")).toBe("base");
+    plan(id);
+    const prior = await start();
+    if (method === "encrypted restore")
+      expect(
+        prior.client
+          .prepare("SELECT state FROM work_gates WHERE id='open'")
+          .pluck()
+          .get(),
+      ).toBe("open");
+    prior.close();
+  },
+);
+
+it("migrates and pauses an authenticated 0.10 snapshot only inside the restored copy", async () => {
+  const legacy = join(temp, "prior-backup");
+  const backup = openRepository(db(legacy));
+  beforeWork(backup.client);
+  backup.client.exec(`
+    INSERT INTO jobs(id,kind,status,payload_json,run_at,created_at,updated_at)
+      VALUES ('old','radar','pending','{}','','','');
+    UPDATE research_profile SET markdown='from backup';
+  `);
+  backup.close();
+  vi.stubGlobal("openfolio", { keys: { backup: randomBytes(32).toString("hex") } });
+  const targetDir = join(temp, "old-snapshots");
+  mkdirSync(targetDir);
+  vi.stubEnv("FOLIO_DATA_DIR", legacy);
+  await updateBackupSettings({ targetDir });
+  const { snapshot } = await runBackup();
+  const before = hash(db(legacy));
+  plan();
+  (await start()).close();
+  await updateBackupSettings({ targetDir });
+  const { library } = await restoreDesktopBackup(snapshot);
+  plan(basename(root), library);
+  const restored = await start();
+  expect(
+    restored.client.prepare("SELECT markdown FROM research_profile").pluck().get(),
+  ).toBe("from backup");
+  expect(
+    restored.client.prepare("SELECT generation FROM engine_generation").pluck().get(),
+  ).toBe("v0.11");
+  expect(
+    restored.client
+      .prepare("SELECT object_id FROM work_holds WHERE kind='job'")
+      .pluck()
+      .get(),
+  ).toBe("old");
+  expect(
+    restored.client.prepare("SELECT jobs_paused FROM workspace_state").pluck().get(),
+  ).toBe(1);
+  restored.close();
+  expect(hash(db(legacy))).toBe(before);
+});
+
+it("checks new work tables even when the imported source predates them", async () => {
+  const source = join(temp, "old");
+  const prior = openRepository(db(source));
+  beforeWork(prior.client);
+  prior.close();
+  (await start()).close();
+  const { runId } = await stage(source, root);
+  const candidate = new Database(db(join(root, ".imports", runId, "candidate")));
+  candidate.exec("INSERT INTO work_events(kind,created_at) VALUES('paper.added','')");
+  candidate.close();
+  await expect(activate(root, runId)).rejects.toThrow();
+  expect(existsSync(join(root, "next-library"))).toBe(false);
+});
+
+it("refuses to initialize an unmanaged import or cleanup lock in an unversioned 0.10 library", async () => {
+  const legacy = join(temp, "previous");
+  const prior = openRepository(db(legacy));
+  beforeWork(prior.client);
+  prior.close();
+  const before = fingerprint(legacy);
+  const source = join(temp, "current");
+  openRepository(db(source)).close();
+  await expect(stage(source, legacy)).rejects.toThrow();
+  await expect(listCopies(legacy)).rejects.toThrow();
+  expect(fingerprint(legacy)).toEqual(before);
 });

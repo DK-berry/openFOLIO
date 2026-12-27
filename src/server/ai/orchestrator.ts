@@ -17,7 +17,7 @@ import {
   stewardToolDefinitions,
   type TurnOptions,
 } from "./steward";
-import { createArtifact } from "../synthesis/artifacts";
+import { createArtifact, toolSources } from "../synthesis/artifacts";
 import { suggestMemory } from "./memory";
 import {
   digest as hash,
@@ -398,7 +398,14 @@ async function execute(
           ].includes(name)
         )
           return;
+        const references = toolSources(repo, name, parsed.data);
         const matrix = name !== "run_evidence_synthesis";
+        if (!details.length) {
+          details = display(repo, references.slice(0, 20).map(({paperId}) => {
+            const p = repo.getPaper(paperId);
+            return {paperId, title: p?.title, abstract: p?.abstract};
+          }));
+        }
         const cell = (s: string) => s.replaceAll("|", "\\|").replace(/\r?\n/g, " ");
         const table =
           matrix && details.length
@@ -418,9 +425,10 @@ async function execute(
             title: matrix ? "文献对比" : "文献综述",
             summary: parsed.summary.slice(0, 400),
             markdown: (table + parsed.summary).slice(0, 120000),
-            paperIds: details.flatMap((d) => (d.paperId ? [d.paperId] : [])),
+            paperIds: references.map(ref => ref.paperId),
           },
           { runId: id, callId },
+          references,
         );
         artifacts.push(artifact.id);
         emit({ type: "artifact", artifact });

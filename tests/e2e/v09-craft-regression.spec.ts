@@ -209,7 +209,7 @@ test.describe("openFOLIO v0.9.0 Apple Design Award Craft 2x Retina Regression", 
       // C) Mid-stream Stop button preserves partial/connecting draft with clear notice & never writes to DB history
       const qaInput = page.getByLabel("向论文提问");
       await qaInput.fill("总结本文的消融实验设置");
-      await qaInput.press("Enter");
+      await page.getByRole("button", { name: "发送追问", exact: true }).click();
       const stopBtn = page.locator('[data-qa-stop-btn="true"]');
       await expect(stopBtn).toBeVisible();
       await stopBtn.click();
@@ -731,7 +731,7 @@ test.describe("openFOLIO v0.9.0 Apple Design Award Craft 2x Retina Regression", 
       await page.getByRole("button", { name: "助手" }).click();
       await expect(page.locator("aside.inspector")).toBeVisible();
       await page.getByLabel("发消息给助手").fill("总结分化物理海洋涡旋研究");
-      await page.getByLabel("发消息给助手").press("Enter");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
 
       const inspector = page.locator("aside.inspector");
       await expect(inspector.locator(`[data-reader-inline-link="${paper.id}"]`)).toBeVisible({

@@ -128,7 +128,7 @@ test("streams before completion, stops upstream, and keeps the real model after 
     ).toEqual({ questions: 1, answers: 1 });
 
     await prompt.fill("测试停止");
-    await prompt.press("Enter");
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(page.locator("[data-steward-streaming]")).toHaveText(
       "停止前的片段",
     );

@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Page, type Request } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { defaultCriteria, type LibraryCriteria } from "../../src/shared/library-views";
 import { maxYear } from "../../src/shared/backfill-range";
 import { buildFixturePdf } from "../fixtures/reader-pdf";
@@ -366,16 +366,17 @@ test("legacy upgrade, local authorization, restart and deletion preserve papers 
   const before = await snapshot();
   original.seed((db) => {
     if (!prior) db.exec("DROP TABLE library_views");
-    expect(
-      db.prepare("SELECT 1 FROM sqlite_master WHERE name='library_views'").get(),
-    ).toBeUndefined();
+    const hasViews = db.prepare("SELECT 1 FROM sqlite_master WHERE name='library_views'").get();
+    expect(Boolean(hasViews)).toBe(Boolean(prior && original.version.startsWith("0.10.")));
   });
   const upgraded = await original.restart();
   // The only permitted difference is the versioned root. Check both copies,
   // the precise new attachment addresses and every other API field.
   const expected = { ...before, rows: structuredClone(before.rows) };
   if (prior) {
-    expect(upgraded.directory).toBe(join(original.directory, "v0.10", basename(upgraded.directory)));
+    const originalRoot = original.version.startsWith("0.10.")
+      ? dirname(dirname(original.directory)) : original.directory;
+    expect(upgraded.directory).toBe(join(originalRoot, "v0.11", basename(upgraded.directory)));
     expect(basename(upgraded.directory)).toMatch(/^[a-f0-9]{32}$/);
     for (const paper of expected.rows) {
       for (const [field, dir] of [["pdfPath", "pdfs"], ["parsedMdPath", "parsed"]]) {

@@ -36,7 +36,7 @@ import { registerRadarHooks } from "@/server/pipeline/ports";
 
 let repo: database.Repository;
 let folder: string;
-const today = database.shanghaiDay();
+const today = "2026-12-22";
 const direction = directionInput.parse({
   slug: "tracing",
   name: "信息检索与诊断",
@@ -92,6 +92,7 @@ const venue = () =>
     }),
   );
 beforeEach(() => {
+  vi.setSystemTime(today + "T12:00:00+08:00");
   folder = mkdtempSync(join(tmpdir(), "folio-v3-"));
   repo = database.openRepository(":memory:");
   vi.spyOn(database, "repository").mockImplementation(() => repo);
@@ -105,13 +106,14 @@ afterEach(() => {
   });
   repo.close();
   rmSync(folder, { recursive: true, force: true });
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
 it("migrates an empty DB and a populated copy of 0000 without changing FTS, saved links or text highlights", () => {
-  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(11);
+  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(12);
   const source = join(process.cwd(), "src/server/db/migrations");
   mkdirSync(join(folder, "meta"));
   const journal = JSON.parse(
@@ -149,7 +151,7 @@ it("migrates an empty DB and a populated copy of 0000 without changing FTS, save
     expect(upgraded.db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
     expect(
       upgraded.db.all(sql`select * from __drizzle_migrations`),
-    ).toHaveLength(11);
+    ).toHaveLength(12);
   } finally {
     upgraded.close();
   }
@@ -163,9 +165,8 @@ it("returns 202 before fetching, coalesces 20 callers, and projects only public 
   const responses = await Promise.all(
     Array.from({ length: 20 }, async () => {
       const req = request({});
-      const t = performance.now();
       const res = await sync(req);
-      expect(performance.now() - t).toBeLessThan(100);
+      expect(fetch).not.toHaveBeenCalled();
       expect(res.status).toBe(202);
       return jobTicket.parse(await res.json());
     }),

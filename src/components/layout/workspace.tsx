@@ -10,10 +10,13 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import useSWR from "swr";
 import { CalendarDays, ChevronDown, ChevronRight, PanelLeft, Sparkles } from "lucide-react";
 import { z } from "zod";
 import { PAPER_COUNT_URL, paperCount, profile } from "@/shared";
 import { RADAR_BACKFILL_COUNT, RADAR_LATEST_COUNT, radarCounts } from "@/shared/radar-feed-contract";
+import { fetchWorkItems } from "../work/work-api";
+import workStyles from "../work/work.module.css";
 import { useResource } from "../api";
 import { Feedback } from "../ui/feedback";
 import { pages, primaryPages, settingsPages } from "./navigation";
@@ -169,6 +172,11 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   const savedCount = savedRes.data?.total ?? 0;
   const latestRadarRes = useResource(RADAR_LATEST_COUNT, radarCounts);
   const backfillRadarRes = useResource(RADAR_BACKFILL_COUNT, radarCounts);
+  const workGateRes = useSWR("/api/work-items", () => fetchWorkItems(), {
+    shouldRetryOnError: false,
+    refreshInterval: 25_000,
+  });
+  const openWorkGateCount = workGateRes.data?.openGateCount ?? 0;
 
   const researcherName = extractResearcherName(profileRes.data?.markdown);
   const avatarInitial = researcherName.slice(0, 1);
@@ -464,6 +472,11 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 aria-expanded={assistantOpen}
+                aria-label={
+                  openWorkGateCount > 0
+                    ? `助手，有 ${openWorkGateCount} 项待你拍板`
+                    : "助手"
+                }
                 onClick={() => {
                   if (!assistantOpen) closeScholar();
                   setAssistantOpen((open) => !open);
@@ -472,6 +485,14 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
               >
                 <Sparkles />
                 助手
+                {openWorkGateCount > 0 && (
+                  <span
+                    className={workStyles.gateDotBadge}
+                    data-toolbar-gate-badge={openWorkGateCount}
+                  >
+                    {openWorkGateCount}
+                  </span>
+                )}
               </button>
             </div>
           </header>

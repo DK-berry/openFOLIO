@@ -388,6 +388,7 @@ async function postCompletion<T>(input: {
 }
 
 export async function chatJson<T>(options: {
+  maxTokens?: number;
   resolved?: ResolvedAiConfig;
   onDelta?: (text: string) => void;
   system: string;
@@ -400,6 +401,7 @@ export async function chatJson<T>(options: {
   signal?: AbortSignal;
 }) {
   const result = await postCompletion({
+    maxTokens: options.maxTokens,
     system: options.system,
     prompt: options.prompt,
     model: options.model,

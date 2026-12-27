@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -59,7 +59,7 @@ it("searches both indexes with literal terms and preserves saved reading progres
 it("migrates a new file once, preserving structured data and search on reopen", ({
   onTestFinished,
 }) => {
-  const dir = mkdtempSync(join(tmpdir(), "folio-test-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "folio-test-"));
   const file = join(dir, "nested/app.db");
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const first = openRepository(file);

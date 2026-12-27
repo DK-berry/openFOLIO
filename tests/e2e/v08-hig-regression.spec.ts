@@ -653,7 +653,9 @@ test.describe("openFOLIO v0.8.0 Apple HIG & Power-User 2x Retina Regression", ()
       const qaInput = page.getByLabel("向论文提问");
       await qaInput.fill("这篇论文的主要结论是什么？");
       await page.getByRole("button", { name: "发送追问" }).click();
-      await expect(page.locator('[data-qa-feed="true"]')).toContainText("这篇论文的主要结论是什么？", {
+      // The question appears optimistically. Wait for the persisted answer
+      // before reloading, otherwise navigation can cancel the stream.
+      await expect(page.locator('[data-qa-status="done"]')).toContainText("这篇论文的主要结论是什么？", {
         timeout: 15_000,
       });
 
@@ -711,7 +713,7 @@ test.describe("openFOLIO v0.8.0 Apple HIG & Power-User 2x Retina Regression", ()
       await expect(page.locator('[data-steward-model-btn="true"]')).toContainText("Gemini 2.5 Pro");
       const composer = page.getByLabel("发消息给助手");
       await composer.fill("测试跨商深度路由");
-      await composer.press("Enter");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect.poll(() => capturedStewardBodies.length).toBeGreaterThan(0);
       expect(capturedStewardBodies[0]?.channel).toBe("gemini_api");
       expect(capturedStewardBodies[0]?.model).toBe("gemini-2.5-pro");

@@ -27,7 +27,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useSWRConfig } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import { z } from "zod";
 import {
   aiModelProviderId,
@@ -96,6 +96,10 @@ import {
 } from "./tool-pill";
 import styles from "./panel.module.css";
 import v7Styles from "./steward-v7.module.css";
+import workStyles from "../work/work.module.css";
+import { WorkItemsView } from "../work/work-items-view";
+import { WatchesView } from "../work/watches-view";
+import { fetchWorkItems } from "../work/work-api";
 
 const endpoint = "/api/steward/chat";
 const v7HistoryEndpoint = "/api/steward/chat?version=7";
@@ -1162,7 +1166,7 @@ type TurnMeta = {
   elapsedMs?: number;
 };
 
-type StewardSubview = "chat" | "artifacts" | "memory";
+type StewardSubview = "chat" | "work" | "watches" | "artifacts" | "memory";
 
 type StewardProps = {
   close: () => void;
@@ -1249,6 +1253,11 @@ function Conversation({
     mutate: updateHistory,
   } = useStewardResource(client, v7HistoryEndpoint, chatHistoryV7);
   const artifactsRes = useStewardResource(client, artifactsEndpoint, artifactListSchema);
+  const workItemsSummaryRes = useSWR("/api/work-items", () => fetchWorkItems(), {
+    shouldRetryOnError: false,
+    refreshInterval: 20_000,
+  });
+  const openGateCount = workItemsSummaryRes.data?.openGateCount ?? 0;
   const modelsRes = useResource("/api/models", stewardModelsResponse);
   const routingRes = useResource("/api/models/routing", modelRoutingStatus);
 
@@ -1318,7 +1327,10 @@ function Conversation({
   // Allow external widgets (e.g. Tasks popover "让助手处理") to prefill composer
   useEffect(() => {
     if (!initial) return;
-    const frame = requestAnimationFrame(() => setDraft(initial));
+    const frame = requestAnimationFrame(() => {
+      setSubview("chat");
+      setDraft(initial);
+    });
     return () => cancelAnimationFrame(frame);
   }, [initial]);
 
@@ -1901,7 +1913,63 @@ function Conversation({
         </button>
       </header>
 
-      {subview === "artifacts" ? (
+      <div className={workStyles.stewardModeBar}>
+        <div
+          className={workStyles.stewardModeTrack}
+          role="tablist"
+          aria-label="管家工作模式"
+        >
+          <button
+            type="button"
+            role="tab"
+            className={workStyles.stewardModeBtn}
+            aria-selected={
+              subview === "chat" ||
+              subview === "artifacts" ||
+              subview === "memory"
+            }
+            data-steward-tab="chat"
+            onClick={() => setSubview("chat")}
+          >
+            <span>对话</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className={workStyles.stewardModeBtn}
+            aria-selected={subview === "work"}
+            data-steward-tab="work"
+            onClick={() => setSubview("work")}
+          >
+            <span>工单</span>
+            {openGateCount > 0 && (
+              <span
+                className={workStyles.gateDotBadge}
+                data-steward-gate-badge={openGateCount}
+                aria-label={`${openGateCount} 项待你拍板`}
+              >
+                {openGateCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className={workStyles.stewardModeBtn}
+            aria-selected={subview === "watches"}
+            data-steward-tab="watches"
+            onClick={() => setSubview("watches")}
+          >
+            <span>订阅</span>
+          </button>
+        </div>
+      </div>
+
+      {subview === "work" ? (
+        <WorkItemsView onNavigate={go} />
+      ) : subview === "watches" ? (
+        <WatchesView onNavigate={go} />
+      ) : subview === "artifacts" ? (
         <ArtifactHistory
           client={client}
           artifacts={artifacts}
@@ -2403,16 +2471,6 @@ function Conversation({
               }
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
-              }}
             />
             <div className={styles.composerBar}>
               <ModelPillSwitcher

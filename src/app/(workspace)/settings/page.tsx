@@ -50,7 +50,7 @@ const STACK_FIELDS: Array<{
   {
     key: "researchLines",
     label: "研究主线",
-    placeholder: "输入一条研究主线，按回车或点添加…",
+    placeholder: "输入一条研究主线…",
   },
   {
     key: "theories",
@@ -138,12 +138,6 @@ function TagChipsEditor({
           placeholder={placeholder}
           value={draft}
           onChange={(e) => onDraftChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              onAdd();
-            }
-          }}
         />
         <button
           type="button"
@@ -242,8 +236,7 @@ function ProfileForm({
     }));
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveProfile() {
     if (pending || submittingRef.current) return;
     submittingRef.current = true;
     const mergedDetails: ResearchProfile["details"] = {
@@ -292,7 +285,7 @@ function ProfileForm({
     <form
       id="profile"
       className={styles.hubSection}
-      onSubmit={(e) => void handleSubmit(e)}
+      onSubmit={(e) => e.preventDefault()}
     >
       <div className={styles.sectionLead}>
         <h2>
@@ -375,7 +368,12 @@ function ProfileForm({
       </section>
 
       <div className="flex items-center gap-3">
-        <button type="submit" className="primary" disabled={pending}>
+        <button
+          type="button"
+          className="primary"
+          disabled={pending}
+          onClick={() => void saveProfile()}
+        >
           保存画像
         </button>
       </div>

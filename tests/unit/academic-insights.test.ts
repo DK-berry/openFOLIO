@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AuthorProfile } from "@/shared";
 import { openRepository, type Repository } from "@/server/db";
 import {
@@ -17,9 +17,14 @@ import { getInsights } from "@/server/analytics/insights";
 
 let repo: Repository;
 beforeEach(() => {
+  // The fixtures cover the 2024–2026 three-year window.
+  vi.setSystemTime("2026-12-22T12:00:00+08:00");
   repo = openRepository(":memory:");
 });
-afterEach(() => repo.close());
+afterEach(() => {
+  repo.close();
+  vi.useRealTimers();
+});
 
 function venue(id: string, type: "conference" | "journal" = "conference") {
   repo.db

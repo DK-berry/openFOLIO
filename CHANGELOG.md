@@ -1,3 +1,39 @@
+# openFOLIO v0.11.0
+
+## English
+
+### Steward and the PDF reader
+
+- **Resume a work item.** Choose papers and up to three evidence columns in Steward → 工单. Work runs in steps while the app is open. If the evidence falls short and you require approval, the item waits under 待你拍板. Restarting the same library preserves the decision. You can accept the gaps, recheck the material or cancel. Duplicate decisions have one effect. An outdated decision refreshes the item for review.
+- **Check an evidence table.** Click a cell to inspect the passage and return to its page when the current PDF still matches. Abstracts, missing evidence and changed attachments stay distinguishable. Export the table as Markdown or CSV. External calls are off by default for a new work item.
+- **Follow changes.** In 订阅, preview a research direction, saved view or evidence table. Once enabled, committed changes feed a local digest, including a patrol that finishes after the last check. Viewing a delta leaves it pending. A change-summary work item can collect it. Preview and delta reads launch no patrols or model calls.
+- **Read two papers together.** Click a recognized reference or a related paper to preview the library match. 库内回响 quietly finds up to four matches from other papers, notes, highlights and parsed text on this device. Open a second paper alongside the first and compare the question, method and conclusion. Select text for 速解, save the result to a note or prepare a follow-up in Steward. You decide when to send it. Explanations and comparisons can use the configured fast model, with a local fallback when unavailable.
+- **Test time boundaries.** Patrol retry tests now advance the scheduling and completion clocks together and exercise cooldown and date boundaries.
+
+### Upgrade and rollback
+
+1. Save drafts, quit both versions and verify a backup of the **old application and complete original data root**. Keep all generation directories, selectors, SQLite files, PDFs, extracted text and settings. Allow space for a complete library copy and temporary SQLite snapshot. Install **openFOLIO 0.11** separately.
+2. The first upgrade reads the active 0.10 library selected by `v0.10/entry/current`, including a restored selection. It works on an independent copy under `v0.11/`. If 0.10 history cannot be resolved, stop and check the original copy. Only an absent 0.10 history permits the older 0.9 or fresh-library path. Never edit selectors manually.
+3. Verify paper counts, sample attachments, notes and history. Imported or restored pending jobs stay on hold. Recreate unfinished work items and confirm watch scopes again in the copy. A normal restart of the same library preserves open decisions.
+4. To return to 0.10, quit 0.11, save a separate complete copy of the new data and open **the old application with its original library**. Edits do not merge. Never downgrade a database in place. The settings rollback control only appears for an eligible switch within the current version.
+
+## 简体中文
+
+### 科研管家与 PDF 精读
+
+- **可续做的科研工单。** 在管家的「工单」里选择文献和最多三个核对维度。应用运行时会分步处理。若要求交付前确认缺口，工单会停在「待你拍板」。原文库重启后仍可选择保留缺口交付、重新核对或取消。重复提交只生效一次，版本过期会刷新供你重新核对。
+- **可回原页的证据表。** 点击单元格预览出处，当前附件仍匹配时可回到 PDF 原页。摘要、证据缺口和附件变更会分别标明。可导出 Markdown 和 CSV。新工单默认不调用外部模型。
+- **按变化增量跟进。** 在「订阅」里预览研究方向、常用视图或证据表的范围。启用后，文库提交变更时更新差量，包括上次检查后才完成的巡检。查看差量不会将它消耗掉，可新建「变更摘要」工单汇总。预览和查看均不会发起巡检或调用模型。
+- **双文并排精读。** 点击可识别的正文引文或关联文献，轻瞥库内匹配结果。「库内回响」在本机从其他论文、笔记、高亮和已解析片段中找出最多四条相关记录。并排打开第二篇，按核心问题、核心方法、关键结论对照。划词点「速解」后可记入笔记，或带着未发送的草稿继续问管家。速解和对照可用已配置的快速模型，模型不可用时回落到本地材料。
+- **巡检时钟边界测试。** 重试测试同步推进调度与完成时间，覆盖冷却期临界点和跨日场景。
+
+### 安全升级与成对回退
+
+1. 保存草稿，完全退出两版应用，备份并核验**旧应用和完整原数据根目录**，包括各代目录、选择指针、数据库及配套文件、PDF、解析文本和设置。预留完整文库副本及 SQLite 临时快照的空间，单独安装 **openFOLIO 0.11**。
+2. 首次升级只读解析 `v0.10/entry/current` 所选的活动文库，支持基础库及已恢复的文库。新版在 `v0.11/` 下使用独立副本。若有 0.10 历史但无法确认活动库，请停止并核对原库。仅在没有 0.10 历史时才走 0.9 或空库路径。请勿手动修改指针。
+3. 核对文献数量，抽查附件、笔记和历史。导入或恢复的副本会暂停待处理任务。未完成的工单需在副本中新建，订阅范围需重新确认。同一文库正常重启会保留待决事项。
+4. 如需回到 0.10，完全退出 0.11，另存新版完整数据，再用**旧应用打开原来的完整文库**。两版修改不会自动合并，禁止就地降级数据库。设置里的回滚按钮只适用于当前版本内可撤销的文库切换。
+
 # openFOLIO 0.10.0
 
 ## English

@@ -46,9 +46,30 @@ const PROTECT_REASON_LABELS = {
 const workspaceImportStatusSchema = z.object({
   origin: z.string(),
   jobsPaused: z.boolean(),
+  rollbackAvailable: z.boolean().optional(),
   runId: z.string().nullable(),
   pendingReview: z.number(),
 });
+
+export function importActions(
+  status: z.infer<typeof workspaceImportStatusSchema> | undefined,
+  activatedRunId?: string,
+) {
+  if (!status) return {};
+  // The managed engine switches libraries only after restart. Its flag
+  // describes the active run, never a different staged candidate.
+  if (activatedRunId && activatedRunId !== status.runId) {
+    return status.rollbackAvailable === undefined
+      ? { rollbackRunId: activatedRunId }
+      : {};
+  }
+  const canRollback =
+    status.rollbackAvailable ?? (status.jobsPaused || !!activatedRunId);
+  return {
+    rollbackRunId: canRollback ? status.runId : null,
+    pausedRunId: status.jobsPaused ? status.runId : null,
+  };
+}
 
 const inspectResultSchema = z.object({
   sourceHandle: z.string(),
@@ -273,7 +294,7 @@ export function LegacyImportCard() {
       toast("导入文库已设为活动库，请重启应用生效");
       setFeedback({
         ok: true,
-        text: "导入文库已激活！请完全退出并重新打开 openFOLIO 以进入导入文库。原桌面文库完整保留，随时可回滚。",
+        text: "原桌面文库已保留。请完全退出并重新打开 openFOLIO，再核对导入的文献和笔记。",
       });
     } catch (error) {
       setFeedback({
@@ -286,7 +307,7 @@ export function LegacyImportCard() {
   }
 
   async function handleRollback(runId: string) {
-    if (busy) return;
+    if (busy || runId !== rollbackRunId) return;
     setBusy(true);
     setFeedback(null);
     try {
@@ -328,7 +349,7 @@ export function LegacyImportCard() {
       toast("已确认恢复后台定时调度，请重启应用生效");
       setFeedback({
         ok: true,
-        text: "已确认恢复后台定时巡检与观察规则（旧未完成任务保持隔离），请重启 openFOLIO 生效。",
+        text: "请重启 openFOLIO 恢复后台调度。旧任务仍保持隔离，原有跟进范围需重新确认。",
       });
     } catch (error) {
       setFeedback({
@@ -341,7 +362,10 @@ export function LegacyImportCard() {
   }
 
   const wsStatus = statusRes.data;
-  const activeRunId = staged?.runId ?? wsStatus?.runId ?? null;
+  const { rollbackRunId, pausedRunId } = importActions(
+    wsStatus,
+    step === "activated" ? staged?.runId : undefined,
+  );
   const copies = copiesRes.data?.copies ?? [];
   const reclaimableCopies = copies.filter((copy) => !copy.protected);
   const selectedCleanupCopies = reclaimableCopies.filter(
@@ -421,7 +445,13 @@ export function LegacyImportCard() {
         从旧版 openFOLIO 数据目录只读复制文献、笔记、高亮、PDF 与剪藏至独立新文库，全程进行表摘要与双端 SHA-256 核验，绝不修改原目录；账号与 API 密钥不随数据迁移。
       </p>
 
-      {wsStatus?.jobsPaused && wsStatus.runId && (
+      {wsStatus?.runId && wsStatus.rollbackAvailable === false && (
+        <p className="muted text-[12.5px] leading-relaxed">
+          跨版本回退时，请先完全退出新版，另存完整文库目录，再用旧版应用打开原文库。两版的新增内容和修改不会自动合并。
+        </p>
+      )}
+
+      {pausedRunId && wsStatus && (
         <div
           className={styles.pausedBanner}
           role="status"
@@ -434,7 +464,7 @@ export function LegacyImportCard() {
               {wsStatus.pendingReview > 0
                 ? `（已隔离 ${wsStatus.pendingReview} 条历史未完成任务）`
                 : ""}
-              。核对文献与笔记无误后可恢复自动调度，或一键回滚。
+              。核对文献与笔记无误后可恢复自动调度。
             </span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -443,21 +473,23 @@ export function LegacyImportCard() {
               className="primary"
               disabled={busy}
               data-import-resume-btn="true"
-              onClick={() => void handleResumeJobs(wsStatus.runId!)}
+              onClick={() => void handleResumeJobs(pausedRunId)}
             >
               <Play size={13} aria-hidden="true" />
               确认恢复后台调度
             </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              data-import-rollback-btn="true"
-              onClick={() => void handleRollback(wsStatus.runId!)}
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-              回滚到原桌面文库
-            </button>
+            {rollbackRunId && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                data-import-rollback-btn="true"
+                onClick={() => void handleRollback(rollbackRunId)}
+              >
+                <RotateCcw size={13} aria-hidden="true" />
+                回滚到原桌面文库
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -567,16 +599,16 @@ export function LegacyImportCard() {
             </button>
           )}
 
-          {step === "activated" && activeRunId && (
+          {!pausedRunId && rollbackRunId && (
             <button
               type="button"
               className="secondary"
               disabled={busy}
               data-import-rollback-btn="true"
-              onClick={() => void handleRollback(activeRunId)}
+              onClick={() => void handleRollback(rollbackRunId)}
             >
               <RotateCcw size={14} aria-hidden="true" />
-              撤销并回滚原库
+              回滚到原桌面文库
             </button>
           )}
         </div>

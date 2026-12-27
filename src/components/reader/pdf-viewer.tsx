@@ -86,11 +86,18 @@ export function PdfViewer({
   onAskSelection,
   onSelectHighlight,
   onSaveClip,
+  onSaveQuickExplain,
+  onGlanceCitation,
   onDownloadOa,
   onUploadPdf,
 }: Pick<
   ComponentProps<typeof PdfPage>,
-  "onCreateHighlight" | "onAskSelection" | "onSelectHighlight" | "onSaveClip"
+  | "onCreateHighlight"
+  | "onAskSelection"
+  | "onSelectHighlight"
+  | "onSaveClip"
+  | "onSaveQuickExplain"
+  | "onGlanceCitation"
 > & {
   previewControls: Ref<PreviewControls>;
   reading: ReturnType<typeof useReadingPosition>;
@@ -927,6 +934,8 @@ export function PdfViewer({
                     onAskSelection={onAskSelection}
                     onSelectHighlight={onSelectHighlight}
                     onSaveClip={onSaveClip}
+                    onSaveQuickExplain={onSaveQuickExplain}
+                    onGlanceCitation={onGlanceCitation}
                   />
                 )}
               </div>

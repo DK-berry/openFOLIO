@@ -595,12 +595,12 @@ export function AiInspector({
     });
   }
 
-  if (stewardOpen) {
+  if (stewardOpen || selectedPassage?.stewardPrompt) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <StewardPanel
           client={steward}
-          initial=""
+          initial={selectedPassage?.stewardPrompt ?? ""}
           focusedPaper={{
             id: paper.id,
             title: paper.title,
@@ -611,7 +611,10 @@ export function AiInspector({
             year: paper.publishedAt?.slice(0, 4) || undefined,
             abstract: paper.abstract || undefined,
           }}
-          close={() => setStewardOpen(false)}
+          close={() => {
+            setStewardOpen(false);
+            if (selectedPassage?.stewardPrompt) onClearSelectedPassage(selectedPassage);
+          }}
           go={(path) => router.push(path)}
         />
       </div>
@@ -1139,16 +1142,6 @@ export function AiInspector({
                 onChange={(e) =>
                   setDraft({ passage: selectedPassage, value: e.target.value })
                 }
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    void submitQuestion();
-                  }
-                }}
               />
               {asking ? (
                 <button

@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -475,9 +476,12 @@ it("reaps only aged owned PDF staging files", async () => {
   for (const file of [stale, current, unrelated]) writeFileSync(file, pdf);
   utimesSync(stale, 1, 1);
   utimesSync(unrelated, 1, 1);
-  await cleanupPdfStaging();
+  const leaseEnd = statSync(current).mtimeMs + 10 * 60_000;
+  await cleanupPdfStaging(leaseEnd);
   expect(() => readFileSync(stale)).toThrow("ENOENT");
   expect(readFileSync(current)).toEqual(pdf);
+  await cleanupPdfStaging(leaseEnd + 1);
+  expect(() => readFileSync(current)).toThrow("ENOENT");
   expect(readFileSync(unrelated)).toEqual(pdf);
 });
 

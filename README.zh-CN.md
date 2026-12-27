@@ -38,11 +38,12 @@
 
 ---
 
-## 0.10.0 新功能
+## 0.11.0 新功能
 
-保存常用文库视图，从上次停留处继续阅读，把论文、整页或选段放到[手边](docs/reading-desk.md)连读和演示。引用前可核对当前 PDF 和[出版修订通知](docs/source-integrity.md)。管家提出的方向调整可以逐篇确认，巡检中断后可[只补跑未完成项](docs/patrol-resume.md)。
+- **科研管家工单**可在同一文库重启后继续。遇到证据缺口，由你拍板。点击证据表单元格核对出处、回到匹配的 PDF 原页，或导出 Markdown 和 CSV。订阅研究方向、常用视图或证据表，只看新增和变更。
+- **PDF 精读**可点击引文轻瞥库内记录，从「库内回响」找到相关材料，并排读两篇论文，按问题、方法和结论逐项对照。划词速解后可存入笔记，或带着草稿继续问管家。速解和对照可用已配置模型，模型不可用时回落到本地材料。
 
-**从 0.9.0 升级前**，请先保存草稿，完全退出旧应用，将旧应用与核验过的完整原库成对保留。预留完整文库副本和 SQLite 临时快照所需的空间。请单独安装 **openFOLIO 0.10**，确认它使用 `openFOLIO/v0.10/` 下的独立文库。两版的改动不会自动合并。回退前另存新版完整副本，禁止就地降级数据库。打开安装包前请阅读[双语变更记录与成对回退指南](CHANGELOG.md#安全升级与成对回退)。
+**从 0.10 升级前**，请保存草稿、完全退出旧应用，备份并核验旧应用与完整原数据根目录。预留完整副本与 SQLite 临时快照所需的空间。单独安装 **openFOLIO 0.11**，新版将活动文库复制到 `openFOLIO/v0.11/`。回退前另存新版副本，用旧应用打开原文库。两版修改不会自动合并。请先阅读[安全升级与成对回退指南](CHANGELOG.md#安全升级与成对回退)。
 
 ## 为什么选择 openFOLIO？
 
@@ -131,8 +132,8 @@
 
 首次安装请从 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 获取对应平台正式安装包，并核对 `SHA256SUMS.txt` 中的摘要值：
 
-- **macOS 13+（Apple Silicon 芯片）**：打开 `openFOLIO_<版本号>_arm64.dmg`，将 **openFOLIO 0.10** 拖入「应用程序」后启动新版。
-- **Windows 10 / 11（64 位 x64）**：运行 `openFOLIO-<版本号>-windows-x86_64-setup.exe`，保留独立的 **openFOLIO 0.10** 安装目录。若系统缺少 **WebView2 Runtime**，引导程序可能联网补装。
+- **macOS 13+（Apple Silicon 芯片）**：打开 `openFOLIO_<版本号>_arm64.dmg`，将 **openFOLIO 0.11** 拖入「应用程序」后启动新版。
+- **Windows 10 / 11（64 位 x64）**：运行 `openFOLIO-<版本号>-windows-x86_64-setup.exe`，保留独立的 **openFOLIO 0.11** 安装目录。若系统缺少 **WebView2 Runtime**，引导程序可能联网补装。
 
 > [!NOTE]
 > **社区未公证构建首次启动提示说明**：在正式公证与 Authenticode 代码签名启用前的社区发行版中，macOS Gatekeeper 或 Windows SmartScreen 可能弹出「未知开发者」提示。请先在 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 核对发布标签与 `SHA-256` 校验和；确认文件完整可信后，macOS 前往 **系统设置 → 隐私与安全性 → 仍要打开** 放行，Windows 选择 **更多信息 → 仍要运行**。请勿关闭系统级安全保护。
@@ -175,7 +176,7 @@ openFOLIO **零埋点、零遥测、零设备指纹上报**，也不宣称「断
 
 | 数据或功能 | 存储位置 / 联网去向 | 默认行为 |
 | :--- | :--- | :--- |
-| **SQLite 文献库、PDF、高亮、笔记与科研记忆** | 保存在当前本机文库。0.9.0 的默认数据根目录是 macOS 的 `~/Library/Application Support/openFOLIO` 或 Windows 的 `%APPDATA%\openFOLIO` | 纯本地存储；openFOLIO 不设任何官方云端服务器 |
+| **SQLite 文献库、PDF、高亮、笔记与科研记忆** | 保存在当前本机文库。0.11 使用默认数据根目录下的 `v0.11/`，根目录为 macOS 的 `~/Library/Application Support/openFOLIO` 或 Windows 的 `%APPDATA%\openFOLIO` | 纯本地存储；openFOLIO 不设任何官方云端服务器 |
 | **API 密钥与加密备份主密钥** | 桌面端：macOS Keychain / Windows Credential Manager | 桌面端明文绝不落盘；自托管 Web 开发模式建议使用环境变量或显式确认后的本机 `0600` 配置 |
 | **加密 `.folio` 备份** | 用户自选本地目录或云盘同步目录（iCloud Drive / OneDrive / Google Drive） | 按需触发。手边条目和阅读位置留在本机，回退请另行保留完整本地副本。 |
 | **核查本篇** | 仅将该篇 DOI 发给 Crossref | 手动发起。引用前请阅读出版方通知。 |
