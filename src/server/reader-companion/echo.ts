@@ -3,6 +3,7 @@ import { z } from "zod";
 import { id, type Paper } from "@/shared/domain";
 import type { ReaderEchoItemV1, ReaderEchoResponseV1 } from "@/shared/reader-companion-v1";
 import type { Repository } from "@/server/db";
+import { stopping } from "@/server/lifecycle";
 import { paperDetails, parsedPages, savedOneLiner, usableBrief } from "./material";
 
 export const echoRequest = z.strictObject({
@@ -147,7 +148,7 @@ function createIndex(repo: Repository) {
   let version = repo.client.pragma("data_version", { simple: true });
   let cursor = 0, scanned = false;
   function advance() {
-    if (repo.client.inTransaction) return false;
+    if (repo.client.inTransaction) return dirty.size > 0 || !scanned;
     const current = repo.client.pragma("data_version", { simple: true });
     if (version !== current) {
       // Imports or another writer may have bypassed this connection's hooks.
@@ -203,13 +204,13 @@ function indexFor(repo: Repository): Index {
 }
 
 export function scheduleReaderEcho(repo: Repository) {
-  if (!repo.isOpen()) return;
+  if (!repo.isOpen() || stopping()) return;
   const index = indexFor(repo);
   if (index.scheduled) return;
   index.scheduled = true;
   setImmediate(() => {
     index.scheduled = false;
-    if (!repo.isOpen()) return;
+    if (!repo.isOpen() || stopping()) return;
     try {
       if (index.advance()) scheduleReaderEcho(repo);
     } catch {
@@ -220,7 +221,8 @@ export function scheduleReaderEcho(repo: Repository) {
 
 function candidates(repo: Repository, source: string, words: string[]) {
   const index = indexFor(repo);
-  if (index.advance()) scheduleReaderEcho(repo);
+  const warming = index.advance();
+  if (warming) scheduleReaderEcho(repo);
   const hits = index.search.all(words.map((w) => `"${w}"`).join(" OR "), source);
   const items: ReaderEchoItemV1[] = [];
   const pages = new Map<string, ReturnType<typeof parsedPages>>();
@@ -253,7 +255,7 @@ function candidates(repo: Repository, source: string, words: string[]) {
     });
     if (items.length === 4) break;
   }
-  return items;
+  return { items, ...(warming && { warming }) };
 }
 
 export function echo(
@@ -265,6 +267,6 @@ export function echo(
   const text = query || parsedPages(source).find((p) => p.page === page)?.text || "";
   const words = [...terms(text.slice(0, 16_384))]
     .sort((a, b) => b[1] - a[1]).slice(0, 16).map(([word]) => word);
-  const items = words.length ? candidates(repo, paperId, words) : [];
-  return { paperId, page, items, elapsedMs: Math.round(performance.now() - start) };
+  const result = words.length ? candidates(repo, paperId, words) : { items: [] };
+  return { paperId, page, ...result, elapsedMs: Math.round(performance.now() - start) };
 }

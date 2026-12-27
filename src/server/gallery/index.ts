@@ -3,9 +3,9 @@ import type { Repository } from "@/server/db";
 import { isClipPaperId, clipFile } from "@/server/clips/storage";
 import { clipImageUrl } from "@/server/clips/access";
 import type {
-  FigureClipItemV1, FigureGalleryResponseV1, FigureGalleryCountsV1,
+  FigureClipItemV1, FigureGalleryResponseV1,
 } from "@/shared/figure-gallery-v1";
-import { matchedRows } from "./search";
+import { gallerySelection } from "./search";
 
 const clipType = z.enum(["architecture", "chart", "table", "formula", "other"]);
 export const galleryQuery = z.strictObject({
@@ -52,7 +52,7 @@ const select = `
   LEFT JOIN figure_clip_meta m ON m.highlight_id=h.id`;
 const area = " WHERE h.kind='area' AND h.image_path IS NOT NULL";
 
-function valid(row: Row) {
+function valid(row: Pick<Row, "id" | "paperId" | "imagePath">) {
   return isClipPaperId(row.id) && isClipPaperId(row.paperId) && clipFile(row.paperId, row.imagePath);
 }
 
@@ -96,13 +96,16 @@ function* documents(repo: Repository) {
   }
 }
 
-export function gallery(repo: Repository, input: z.infer<typeof galleryQuery>): FigureGalleryResponseV1 {
-  const start = performance.now();
-  const { q: query, type: clipType, paperId, limit } = input;
+function* countRows(repo: Repository, paperId?: string, matches?: string) {
+  type CountRow = Pick<Row, "rowid" | "id" | "paperId" | "imagePath" | "clipType" | "captionZh">;
   const args: string[] = [];
-  let sql = select;
-  if (query) {
-    args.push(JSON.stringify(matchedRows(repo, query, () => documents(repo))));
+  let sql = `
+    SELECT h.rowid,h.id,h.paper_id AS paperId,h.image_path AS imagePath,
+      coalesce(m.clip_type,'other') AS clipType,coalesce(m.caption_zh,'') AS captionZh
+    FROM highlights h JOIN papers p ON p.id=h.paper_id
+    LEFT JOIN figure_clip_meta m ON m.highlight_id=h.id`;
+  if (matches) {
+    args.push(matches);
     sql += " JOIN json_each(?) hit ON h.rowid=hit.value";
   }
   sql += area;
@@ -110,20 +113,30 @@ export function gallery(repo: Repository, input: z.infer<typeof galleryQuery>): 
     sql += " AND h.paper_id=?";
     args.push(paperId);
   }
-  sql += query ? " ORDER BY hit.key" : " ORDER BY h.created_at DESC,h.id";
-  const counts: FigureGalleryCountsV1 = {
-    all: 0, architecture: 0, chart: 0, table: 0, formula: 0, other: 0, uncaptioned: 0,
-  };
-  const items: FigureClipItemV1[] = [];
-  for (const row of repo.client.prepare<string[], Row>(sql).iterate(...args)) {
-    if (!valid(row)) continue;
-    counts.all++;
-    counts[row.clipType]++;
-    if (!row.captionZh.trim()) counts.uncaptioned++;
-    if ((limit === undefined || items.length < limit) && (clipType === "all" || row.clipType === clipType))
-      items.push(clipItem(row));
+  sql += matches ? " ORDER BY hit.key" : " ORDER BY h.created_at DESC,h.id";
+  for (const row of repo.client.prepare<string[], CountRow>(sql).iterate(...args)) {
+    if (valid(row)) yield row;
   }
-  return { items, counts, total: counts[clipType], query, clipType, elapsedMs: Math.round(performance.now() - start) };
+}
+
+export function gallery(repo: Repository, input: z.infer<typeof galleryQuery>): FigureGalleryResponseV1 {
+  const start = performance.now();
+  const { q: query, type: clipType, paperId, limit } = input;
+  const nested = repo.client.inTransaction;
+  return repo.client.transaction(() => {
+    const { counts, rows } = gallerySelection(
+      repo, nested, query, paperId, () => documents(repo), (matches) => countRows(repo, paperId, matches),
+    );
+    const ids = rows[clipType].slice(0, limit);
+    const items: FigureClipItemV1[] = [];
+    if (ids.length) {
+      const page = repo.client.prepare<[string], Row>(
+        select + " JOIN json_each(?) hit ON h.rowid=hit.value" + area + " ORDER BY hit.key",
+      );
+      for (const row of page.iterate(JSON.stringify(ids))) items.push(clipItem(row));
+    }
+    return { items, counts: { ...counts }, total: counts[clipType], query, clipType, elapsedMs: Math.round(performance.now() - start) };
+  }).deferred();
 }
 
 const tags = z.array(z.string().trim().min(1).max(48)).max(5)

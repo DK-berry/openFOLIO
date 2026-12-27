@@ -1,5 +1,6 @@
 import { radarEvidence } from "../papers/radar-evidence";
 import { inspectPdf, withPdfBudget } from "../pipeline/pdf-worker";
+import { scheduleDue, stopping, track } from "../lifecycle";
 import {
   constants,
   existsSync,
@@ -66,7 +67,7 @@ interface DownloadsBridgeRuntime {
   lastTrigger: "auto" | "manual" | null;
   reconnectAttempts: number;
   reconnect?: NodeJS.Timeout;
-  sweep?: NodeJS.Timeout;
+  sweep?: () => void;
   nextScheduledAt?: string;
   watcher: FSWatcher | null;
   watchDir: string | null;
@@ -240,8 +241,8 @@ async function inspectPdfIdentity(bytes: Buffer): Promise<{
   firstPageText: string;
 } | null> {
   try {
-    const { identifiers, firstPageText } = await withPdfBudget(() =>
-      inspectPdf(bytes, "identity"),
+    const { identifiers, firstPageText } = await withPdfBudget(
+      () => inspectPdf(bytes, "identity"), { bytes: bytes.byteLength },
     );
     return {
       firstPageText,
@@ -431,6 +432,7 @@ export async function scanAndImportDownloadedPdfs(
   } else if (state.scanning) return state.scanning;
 
   const run = async (): Promise<DownloadsScanResult> => {
+    if (stopping()) throw new Error("下载目录扫描已停止");
     const dir = resolveDownloadsDir(options?.dir);
     state.lastAttemptAt = new Date().toISOString();
     state.lastTrigger = options?.trigger ?? "manual";
@@ -558,7 +560,7 @@ export async function scanAndImportDownloadedPdfs(
     );
 
     for (const candidate of candidates) {
-      if (scannedFiles >= maxFiles) break;
+      if (stopping() || scannedFiles >= maxFiles) break;
       const fingerprint = `${candidate.ino}:${candidate.mtimeMs}:${candidate.size}:${pendingSignature}`;
       if (
         !completed &&
@@ -736,7 +738,7 @@ export async function scanAndImportDownloadedPdfs(
     };
   };
 
-  state.scanning = run();
+  state.scanning = track(run());
   try {
     const result = await state.scanning;
     if (state.watcher && result.status.available) state.lastError = null;
@@ -753,6 +755,7 @@ export async function startDownloadsWatcher(
   repo: Repository,
   options?: { dir?: string; trigger?: "auto" | "manual" },
 ): Promise<DownloadsScanResult> {
+  if (stopping()) throw new Error("下载目录监听已停止");
   const state = runtimeState();
   const dir = resolveDownloadsDir(options?.dir);
   if (state.watchDir && state.watchDir !== dir) stopDownloadsWatcher();
@@ -779,23 +782,17 @@ export async function startDownloadsWatcher(
     }, delay).unref();
   }
   const interval = 15 * 60_000;
-  if (!state.sweep)
-    state.sweep = setInterval(() => {
-      if (!repo.isOpen()) {
-        stopDownloadsWatcher();
-        return;
-      }
+  if (!state.sweep) {
+    state.sweep = scheduleDue(repo, "downloads", interval, async () => {
       if (!state.watcher) return;
       if (!existsSync(/*turbopackIgnore: true*/ dir)) {
         reconnect();
         return;
       }
       state.nextScheduledAt = new Date(Date.now() + interval).toISOString();
-      if (!state.scanning)
-        void scanAndImportDownloadedPdfs(repo, { dir, trigger: "auto" }).catch(
-          () => console.warn("下载目录扫描失败"),
-        );
-    }, interval).unref();
+      if (!state.scanning) await scanAndImportDownloadedPdfs(repo, { dir, trigger: "auto" });
+    }, { deferFirst: true, onClose: stopDownloadsWatcher });
+  }
   if (!state.watcher) {
     try {
       state.watcher = watch(dir, { persistent: false }, (event, fileName) => {
@@ -851,7 +848,7 @@ export async function startDownloadsWatcher(
 export function stopDownloadsWatcher(): DownloadsBridgeStatus {
   const state = runtimeState();
   clearTimeout(state.reconnect);
-  clearInterval(state.sweep);
+  state.sweep?.();
   state.reconnect = state.sweep = undefined;
   state.nextScheduledAt = undefined;
   state.lastError = null;

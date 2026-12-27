@@ -17,6 +17,7 @@ import {
   type DesktopSnapshot,
 } from "./desktop-ai-panel";
 import { useDesktopUpdate } from "../update/update-context";
+import { libraryFetch } from "../api";
 import {
   OPENFOLIO_BRAND_NAME,
   OPENFOLIO_SLOGAN_ZH,
@@ -34,7 +35,7 @@ export function useDesktop() {
         onboardingCompleted?: boolean;
         totalPapersCount?: number;
       }
-  >("/api/desktop", async (url) => (await fetch(url)).json(), {
+  >("/api/desktop", async (url) => (await libraryFetch(url)).json(), {
     revalidateOnFocus: false,
   });
 }
@@ -89,7 +90,7 @@ export function DesktopProxyCard() {
     setSaving(true);
     setProxyFeedback(null);
     try {
-      const res = await fetch("/api/desktop", {
+      const res = await libraryFetch("/api/desktop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "proxy", url: proxyInput.trim() }),
@@ -185,7 +186,7 @@ export function DesktopAboutUpdateCard() {
     await updater.checkUpdate(true);
   }
 
-  const versionText = data.app?.version ?? "0.12.0";
+  const versionText = data.app?.version ?? "0.13.0";
   const buildShort = (data.app?.build || "dev").slice(0, 7);
   const hasReadyUpdate =
     updater.phase === "available" ||

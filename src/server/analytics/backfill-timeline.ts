@@ -1,4 +1,5 @@
 import { dataRevision } from "../db/read-model";
+import { yearWindow } from "../db/radar-feed";
 import { sql } from "drizzle-orm";
 import {
   type BackfillOverviewQuery,
@@ -155,6 +156,8 @@ function layout(
       FROM scholars WHERE followed_at IS NOT NULL
     `);
     const date = sql`e.effective_date`;
+    const window = yearWindow(years);
+    const lower = year && year !== "classic" ? year : yearFrom;
     const rows = tx.all<LightRow>(sql`
       SELECT e.id, ${date} AS date, e.citation_count AS citationCount,
         e.score AS entryScore, e.triage_status AS triageStatus, e.classic,
@@ -170,6 +173,8 @@ function layout(
               ? sql`AND ${date} >= ${year} AND ${date} < ${year + "\uffff"}`
               : sql.empty()
         }
+        ${window ? sql`AND ${date} >= ${window.lo} AND ${date} < ${window.hi}` : sql.empty()}
+        ${lower ? sql`AND (e.publication_date >= ${lower} OR nullif(trim(e.publication_date), '') IS NULL)` : sql.empty()}
         ${years ? sql`AND CAST(substr(${date},1,4) AS INTEGER) IN (SELECT value FROM json_each(${JSON.stringify(years)}))` : sql.empty()}
         ${yearFrom ? sql`AND ${date} >= ${yearFrom}` : sql.empty()}
         ${yearTo ? sql`AND ${date} < ${yearTo + "\uffff"}` : sql.empty()}

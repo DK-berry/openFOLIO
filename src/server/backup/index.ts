@@ -4,9 +4,11 @@ import {
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { prepareDesk } from "../db/desk-schema";
-import { currentLedgerLength, generationLedger, requireCurrent } from "../import-legacy/generation";
+import { currentGeneration, generationLedger, requireCurrent } from "../import-legacy/generation";
 import { freezeCopiedWork, scrubWorkSnapshot } from "../research/work/holds";
 import { clipExtension } from "@/server/clips/storage";
+import { existingRepository } from "../db";
+import { scheduleDue, track } from "../lifecycle";
 import { safeDownloadJob } from "@/server/pipeline/pdf";
 import Database from "better-sqlite3";
 import { execFile } from "node:child_process";
@@ -148,7 +150,7 @@ const runtime = globalThis as typeof globalThis & {
   folioBackup?: {
     run?: Promise<BackupSummary | null>;
     saving?: boolean;
-    timer?: ReturnType<typeof setInterval>;
+    scheduled?: boolean;
   };
 };
 const state = (runtime.folioBackup ??= {});
@@ -587,7 +589,7 @@ async function makeSnapshot(path: string) {
         snapshot.exec("DELETE FROM desk_entries WHERE removed<>0");
       } else snapshot.exec("DELETE FROM desk_entries");
     }
-    for (const name of ["desk_board_ops", "desk_state", "reader_workspace", "paper_reading_positions"]) {
+    for (const name of ["platform_due", "desk_board_ops", "desk_state", "reader_workspace", "paper_reading_positions"]) {
       if (tables.get(name)) snapshot.exec(`DELETE FROM ${name}`);
     }
     scrubWorkSnapshot(snapshot);
@@ -858,7 +860,7 @@ async function readBackupPreferences() {
 const restore = `# 恢复 openFOLIO 文库
 
 桌面版请在「偏好与设置 → 数据备份」选择包含 Folio-Backups 的目录，选中加密快照并确认恢复。需要原系统凭据库中的备份密钥。换机前请先通过系统的安全迁移工具迁移凭据并验证可恢复性，保留旧设备与文库。
-校验通过后完全退出并重新打开应用。默认目录为 macOS ~/Library/Application Support/openFOLIO 或 Windows %APPDATA%/openFOLIO。新版文库位于其下的 v0.12 目录，包含独立的 app.db、pdfs、parsed 和 clips。旧版仍打开原库，两边的新增内容独立保存，不会自动合并。请勿手动移动入口文件。请重新确认下载监听、备份和模型设置。
+校验通过后完全退出并重新打开应用。默认目录为 macOS ~/Library/Application Support/openFOLIO 或 Windows %APPDATA%/openFOLIO。新版文库位于其下的 ${currentGeneration} 目录，包含独立的 app.db、pdfs、parsed 和 clips。旧版仍打开原库，两边的新增内容独立保存，不会自动合并。请勿手动移动入口文件。请重新确认下载监听、备份和模型设置。
 `;
 
 function snapshotName(date: Date) {
@@ -1046,7 +1048,7 @@ async function executeBackup(automatic: boolean) {
 }
 
 function beginBackup(automatic: boolean) {
-  return (state.run ??= executeBackup(automatic).finally(() => {
+  return (state.run ??= track(executeBackup(automatic)).finally(() => {
     delete state.run;
   }));
 }
@@ -1108,12 +1110,14 @@ export async function restoreDesktopBackup(name: string) {
       if (gate || hasLedger) {
         // Migrate only the authenticated, unpublished copy. A pending pointer
         // must never grant an older file permission to migrate.
-        const ledger = generationLedger(db);
-        if (ledger.length < currentLedgerLength) {
+        const { schema } = generationLedger(db);
+        if (schema.generation !== currentGeneration) {
           migrate(drizzle(db), { migrationsFolder: join(process.cwd(), "drizzle") });
           prepareDesk(db);
         }
         requireCurrent(db);
+        // A restored library starts its own maintenance clock.
+        db.exec("DELETE FROM platform_due");
         freezeCopiedWork(db, { kind: "restore", runId: id.slice(9) });
       }
       db.transaction(()=>{
@@ -1165,8 +1169,10 @@ export async function checkScheduledBackup() {
 }
 
 export function startBackupScheduler() {
-  if (state.timer) return;
-  state.timer = setInterval(() => void checkScheduledBackup(), HOUR);
-  state.timer.unref();
-  void checkScheduledBackup();
+  const repo = existingRepository();
+  if (!repo || state.scheduled) return;
+  state.scheduled = true;
+  scheduleDue(repo, "backup", HOUR, checkScheduledBackup, {
+    onClose: () => { state.scheduled = false; },
+  });
 }

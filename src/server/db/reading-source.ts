@@ -140,8 +140,8 @@ function around(text: string, quote: string) {
 // a font's ligature map. Re-read only the requested page with the same text
 // engine as the viewer. Never guess a glyph or erase spaces between words.
 function checkTextLayer(paper: Paper, anchor: Anchor, quote: string) {
+  const limit = 8 * 1024 * 1024;
   return withPdfBudget(async () => {
-    const limit = 8 * 1024 * 1024;
     const file = await openPaperPdf(
       checkSource(paper, anchor.version, anchor.page),
     ).catch(changed);
@@ -167,5 +167,5 @@ function checkTextLayer(paper: Paper, anchor: Anchor, quote: string) {
     } finally {
       await file.close();
     }
-  });
+  }, { bytes: limit });
 }

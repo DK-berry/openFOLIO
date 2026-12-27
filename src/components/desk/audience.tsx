@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Maximize, Minimize, X } from "lucide-react";
 import { deskEntry, type DeskEntry } from "@/shared/desk";
 import type { DeskBoardNodeV1 } from "@/shared/desk-board-v1";
-import { libraryFetch } from "../api";
+import { libraryFetch, probeLibrarySession } from "../api";
 import { resolveDeskClipAttachment } from "./desk-clip-meta";
 import {
   readTicket,
@@ -337,13 +337,8 @@ export function Audience({ session }: { session: string }) {
     // A restarted engine can have the same port and the same paper id.
     // Only restore the private route after a fresh same-session check.
     try {
-      const probe = await fetch("/api/collections", {
-        method: "HEAD",
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.timeout(2500),
-      });
-      if (probe.ok && probe.headers.get("X-Library-Session") === session)
+      const probe = await probeLibrarySession({ timeoutMs: 2500 });
+      if (probe.ok && probe.session === session)
         returnSession.current = session;
     } catch {
       // The default exit does not replay private references.

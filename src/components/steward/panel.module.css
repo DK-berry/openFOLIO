@@ -23,7 +23,7 @@
     backdrop-filter: none;
     border-left: 1px solid var(--line);
     box-shadow: none;
-    z-index: 20;
+    z-index: var(--z-floating);
   }
 }
 
@@ -165,8 +165,8 @@
   border-radius: 14px;
   border: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
-  z-index: 45;
+  box-shadow: var(--shadow-elevated);
+  z-index: calc(var(--z-drawer) + 5);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -470,7 +470,7 @@
   left: 50%;
   bottom: 12px;
   transform: translateX(-50%);
-  z-index: 15;
+  z-index: calc(var(--z-sticky) + 5);
   display: inline-flex;
   align-items: center;
   gap: 5px;

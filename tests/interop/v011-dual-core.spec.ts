@@ -199,12 +199,31 @@ test("subscription preview is read only and committed changes reach a single del
   await expect(page.locator("[data-artifact-digest]")).toContainText(related);
 });
 
+test("partial Echo results stay distinct from no matches and refresh on the same page", async ({
+  page, library: { origin },
+}) => {
+  await importPdf(page, origin, true);
+  const id = await importPdf(page, origin);
+  // Hold the index in its initial state until the popover has been inspected.
+  let warming = true;
+  await page.route("**/api/reader/echo?*", (route) => warming
+    ? route.fulfill({ json: { paperId: id, page: 1, items: [], warming: true, elapsedMs: 1 } })
+    : route.continue());
+  await page.goto(origin + "/reader/" + id);
+  await page.locator("[data-reader-echo-btn]").click();
+  await expect(page.locator("[data-echo-warming]")).toBeVisible();
+  await expect(page.locator("[data-echo-empty]")).toHaveCount(0);
+  warming = false;
+  await expect(page.locator("[data-reader-echo-popover]")).toContainText(related);
+  await expect(page.locator("[data-echo-warming]")).toHaveCount(0);
+});
+
 test("real PDF selection, saved note, unsent follow-up, DOI and library echoes lead to two readable PDFs", async ({
   page,
   library,
 }) => {
   const { origin } = library;
-  await importPdf(page, origin, true);
+  const secondaryId = await importPdf(page, origin, true);
   const id = await importPdf(page, origin);
   await page.goto(origin + "/reader/" + id);
   const first = page.locator('[data-pdf-page="1"]');
@@ -272,7 +291,12 @@ test("real PDF selection, saved note, unsent follow-up, DOI and library echoes l
     .first()
     .click();
   await expect(glance).toContainText(related);
+  const pdfRequest = page.waitForRequest((request) =>
+    new URL(request.url()).pathname === "/api/papers/" + secondaryId + "/pdf");
   await page.locator("[data-glance-parallel-btn]").click();
+  expect((await pdfRequest).headers()["x-library-session"]).toBe(
+    await page.locator("html").getAttribute("data-library-session"),
+  );
   await expect(first.locator("canvas").first()).toBeVisible();
   await expect(page.locator('[data-secondary-page="1"] canvas')).toBeVisible();
   const compared = page.waitForResponse(origin + "/api/reader/compare-brief");
@@ -281,7 +305,10 @@ test("real PDF selection, saved note, unsent follow-up, DOI and library echoes l
   await expect(page.locator("[data-compare-dimension]")).toHaveCount(3);
   for (const item of ["核心问题", "核心方法", "关键结论"])
     await expect(page.locator("[data-parallel-compare-card]")).toContainText(item);
+  const canvas = await page.locator('[data-secondary-page="1"] canvas').elementHandle();
   await page.getByRole("button", { name: "关闭右侧并排" }).click();
   await expect(page.locator("[data-secondary-page]")).toHaveCount(0);
+  await expect.poll(() => canvas!.evaluate((el) => [(el as HTMLCanvasElement).width, (el as HTMLCanvasElement).height])).toEqual([0, 0]);
+  await canvas!.dispose();
   await expect(first.locator("canvas").first()).toBeVisible();
 });

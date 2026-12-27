@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import useSWR from "swr";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -24,13 +23,13 @@ import { useToast } from "../ui/feedback";
 import { EvidenceArtifactDrawer } from "./evidence-artifact-drawer";
 import { NeedsYouGateCard } from "./needs-you-gate-card";
 import { WorkItemWizard } from "./work-item-wizard";
+import { useWorkItemsSummary } from "./use-work-items-summary";
 import {
   cancelWorkItem,
   CHANNEL_CLASS_LABELS,
   fetchWorkArtifact,
   fetchWorkItemDetail,
   fetchWorkItemEvents,
-  fetchWorkItems,
   isActiveWorkState,
   METERING_CONFIDENCE_LABELS,
   WORK_STATE_META,
@@ -72,10 +71,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
   const [openArtifact, setOpenArtifact] = useState<EvidenceTableArtifactV1 | null>(null);
   const [loadingArtifact, setLoadingArtifact] = useState(false);
 
-  const listRes = useSWR("/api/work-items", () => fetchWorkItems(), {
-    shouldRetryOnError: false,
-    refreshInterval: 15_000,
-  });
+  const listRes = useWorkItemsSummary(15_000);
 
   const refreshList = listRes.mutate;
   useEffect(() => () => detailRequest.current?.abort(), []);

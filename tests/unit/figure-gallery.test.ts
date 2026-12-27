@@ -9,6 +9,7 @@ import * as ai from "@/server/ai/provider";
 import * as outbound from "@/server/outbound";
 import { highlights, papers } from "@/server/db/schema";
 import { prepareClip, storeClip } from "@/server/clips/storage";
+import { gallery } from "@/server/gallery";
 import { librarySession } from "@/server/library-session";
 import { GET } from "@/app/api/gallery/clips/route";
 import { PATCH } from "@/app/api/gallery/clips/[id]/route";
@@ -96,6 +97,33 @@ async function json(response: Promise<Response>, status = 200) {
   expect(value.status).toBe(status);
   return value.json();
 }
+
+it("reuses postings and pre-limit counts across unrelated local and external writes", () => {
+  add("a");
+  add("b");
+  const search = (type: "all" | "other", limit: number) =>
+    gallery(repo, { q: "分布", type, limit });
+  const first = search("all", 1);
+  expect(first.total).toBe(2);
+  first.counts.all = 42;
+  const writer = new Database(join(root, "app.db"));
+  try {
+    const prepare = vi.spyOn(repo.client, "prepare");
+    repo.client.exec("UPDATE desk_state SET revision=revision+1");
+    writer.exec("UPDATE desk_state SET revision=revision+1; UPDATE papers SET title='unrelated' WHERE id='two'");
+    expect(search("other", 2)).toMatchObject({ total: 2, counts: { all: 2 } });
+    const queries = prepare.mock.calls.map(([query]) => query);
+    const scans = queries.filter((query) => /FROM highlights/i.test(query) && !/json_each/i.test(query));
+    expect(scans).toHaveLength(0);
+    repo.client.exec("BEGIN; DELETE FROM highlights WHERE id='b'");
+    expect(search("all", 2).total).toBe(1);
+    repo.client.exec("ROLLBACK");
+    writer.exec("UPDATE highlights SET annotation='unrelated' WHERE id='a'");
+    expect(search("all", 2).items.map((item) => item.id)).toEqual(["b"]);
+  } finally {
+    writer.close();
+  }
+});
 
 it("locks edits, refreshes the index, keeps category counts before filtering and deletes metadata with either owner", async () => {
   add("a");

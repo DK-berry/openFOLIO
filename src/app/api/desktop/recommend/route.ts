@@ -1,11 +1,10 @@
 import { recommend } from "@/server/desktop/recommend";
+import { desktopInput } from "@/server/desktop/input";
 import { z } from "zod";
 export async function POST(request: Request) {
   if (!globalThis.openfolio) return new Response(null, { status: 404 });
-  const input = z
-    .object({ topic: z.string().trim().min(2).max(400) })
-    .safeParse(await request.json().catch(() => null));
-  if (!input.success) return new Response(null, { status: 400 });
+  const input = await desktopInput(request, z.object({ topic: z.string().trim().min(2).max(400) }));
+  if (!input.success) return new Response(null, { status: input.status });
   const stop = new AbortController();
   const signal = AbortSignal.any([request.signal, stop.signal]);
   const stream = new ReadableStream({

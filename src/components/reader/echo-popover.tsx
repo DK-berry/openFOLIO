@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Columns2, Eye, Library, NotebookPen, X } from "lucide-react";
-import type { ReaderEchoItemV1 } from "@/shared/reader-companion-v1";
+import type { ReaderEchoItemV1, ReaderEchoResponseV1 } from "@/shared/reader-companion-v1";
 import { ECHO_KIND_LABELS, fetchLibraryEcho } from "./companion-api";
 import styles from "./companion.module.css";
 
@@ -25,33 +25,40 @@ export function EchoPopover({
 }: EchoPopoverProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [fetched, setFetched] = useState<{
-    items: ReaderEchoItemV1[];
-    page: number;
-  }>({ items: [], page: currentPage });
+  const [fetched, setFetched] = useState<ReaderEchoResponseV1>();
+  const [refresh, setRefresh] = useState(0);
 
   // Silent debounced local FTS5 echo lookup as user turns pages. Never pops up automatically.
   useEffect(() => {
     if (initialItems) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
+    let delay = 550;
+    const lookup = () => {
       void fetchLibraryEcho(paperId, currentPage, undefined, controller.signal)
         .then((res) => {
-          if (!controller.signal.aborted) {
-            setFetched({ items: res.items, page: res.page });
+          if (controller.signal.aborted) return;
+          setFetched(res);
+          // Keep partial hits. Limit background work to three further reads.
+          if (res.warming && delay < 4400) {
+            delay *= 2;
+            timer = window.setTimeout(lookup, delay);
           }
         })
         .catch(() => {
           // Silent degradation
         });
-    }, 550);
+    };
+    let timer = window.setTimeout(lookup, delay);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [currentPage, initialItems, paperId]);
+  }, [currentPage, initialItems, paperId, refresh]);
 
-  const items = initialItems ?? (fetched.page === currentPage ? fetched.items : []);
+  const current = fetched?.paperId === paperId && fetched.page === currentPage ? fetched : undefined;
+  const items = initialItems ?? current?.items ?? [];
+  const loading = !initialItems && !current;
+  const warming = !initialItems && current?.warming;
 
   useEffect(() => {
     if (!open) return;
@@ -112,11 +119,21 @@ export function EchoPopover({
             </button>
           </div>
 
-          {count === 0 ? (
+          {loading && <div className={styles.echoEmpty} role="status">正在检索本页…</div>}
+          {warming && (
+            <div className={styles.echoEmpty} data-echo-warming="true" role="status">
+              本地索引正在更新，结果可能不完整。
+              <button type="button" className="secondary" onClick={() => setRefresh((n) => n + 1)}>
+                重新检索
+              </button>
+            </div>
+          )}
+          {!loading && !warming && count === 0 && (
             <div className={styles.echoEmpty} data-echo-empty="true">
               本页暂未匹配到库内其他文献的相似高亮或笔记。继续翻页阅读时，系统会在后台静默留意关联线索。
             </div>
-          ) : (
+          )}
+          {count > 0 && (
             <div className={styles.echoList}>
               {items.map((item) => (
                 <article

@@ -1,11 +1,11 @@
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import useSWRInfinite from "swr/infinite";
 import { TaggedRadarListSchema } from "@/server/deadlines/schemas";
 import { RADAR_PAGE_SIZE, radarPageMeta } from "@/shared/radar-feed-contract";
 import type { z } from "zod";
 import { useDesk } from "../desk/provider";
 import { privateLookup } from "../library/library-session";
-import { formatHttpErrorMessage } from "../api";
+import { formatHttpErrorMessage, libraryFetch } from "../api";
 
 export type TaggedRadarFeedItem = z.infer<typeof TaggedRadarListSchema>[number];
 
@@ -34,9 +34,17 @@ export function parseRadarFeedMetaHeader(
   }
 }
 
-async function fetchPage(url: string, session: string): Promise<Page> {
+async function fetchPage(
+  url: string,
+  session: string,
+  signal?: AbortSignal,
+): Promise<Page> {
   const { path, headers } = await privateLookup(session, url);
-  const response = await fetch(path, { headers, cache: "no-store" });
+  const response = await libraryFetch(path, {
+    headers,
+    cache: "no-store",
+    signal,
+  });
   let json: unknown;
   let hasJson = false;
   try {
@@ -70,6 +78,16 @@ async function fetchPage(url: string, session: string): Promise<Page> {
 
 export function useRadarPages(url: string | null, refreshFirstPage = false) {
   const { session } = useDesk();
+  const inflightRef = useRef<Map<string, AbortController>>(new Map());
+  // SWR starts the next filter's request in a layout effect. Dispose of
+  // the previous filter before that happens, or its cleanup aborts both.
+  useLayoutEffect(() => {
+    const map = inflightRef.current;
+    return () => {
+      for (const ctrl of map.values()) ctrl.abort();
+      map.clear();
+    };
+  }, [url, session]);
   const key = useCallback(
     (index: number, previous: Page | null) => {
       if (!url || index === 0) return url;
@@ -79,9 +97,24 @@ export function useRadarPages(url: string | null, refreshFirstPage = false) {
     [url],
   );
 
-  return useSWRInfinite(key, (path: string) => fetchPage(path, session), {
-    revalidateFirstPage: refreshFirstPage,
-    revalidateOnFocus: false,
-    shouldRetryOnError: false,
-  });
+  return useSWRInfinite(
+    key,
+    async (path: string) => {
+      inflightRef.current.get(path)?.abort();
+      const controller = new AbortController();
+      inflightRef.current.set(path, controller);
+      try {
+        return await fetchPage(path, session, controller.signal);
+      } finally {
+        if (inflightRef.current.get(path) === controller) {
+          inflightRef.current.delete(path);
+        }
+      }
+    },
+    {
+      revalidateFirstPage: refreshFirstPage,
+      revalidateOnFocus: false,
+      shouldRetryOnError: false,
+    },
+  );
 }

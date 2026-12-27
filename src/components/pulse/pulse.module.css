@@ -48,7 +48,7 @@
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--shadow-elevated);
-  z-index: 35;
+  z-index: calc(var(--z-popover) + 5);
   display: flex;
   flex-direction: column;
   gap: 13px;
@@ -576,7 +576,7 @@
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--shadow-elevated);
-  z-index: 32;
+  z-index: calc(var(--z-popover) + 2);
   display: flex;
   flex-direction: column;
   gap: 12px;

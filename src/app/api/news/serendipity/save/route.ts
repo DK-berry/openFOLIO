@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { body, respond } from "@/server/http";
 import {
   saveSerendipityPaper,
@@ -5,7 +6,9 @@ import {
   serendipitySaveResponse,
 } from "@/server/news/serendipity";
 
-export function POST(request: Request) {
+export async function POST(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(serendipitySaveResponse, async (repo) => {
     const input =
       request.body && request.headers.get("content-length") !== "0"

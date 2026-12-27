@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { safeDownloadJob } from "@/server/pipeline/pdf";
 import { desc } from "drizzle-orm";
 import { job, jobProgress } from "@/shared";
@@ -5,7 +6,9 @@ import { jobs } from "@/server/db/schema";
 import { activeJobs, projectJob } from "@/server/pipeline/job-runner";
 import { respond } from "@/server/http";
 
-export function GET(request?: Request) {
+export async function GET(request?: Request) {
+  const denied = request && checkBrowserLibrary(request);
+  if (denied) return denied;
   if (request && new URL(request.url).searchParams.get("active") === "1")
     return respond(jobProgress.array(), activeJobs);
   return respond(job.array(), ({ db }) =>

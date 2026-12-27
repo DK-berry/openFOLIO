@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import useSWR from "swr";
 import { z } from "zod";
-import { request } from "@/components/api";
+import { libraryFetch, request } from "@/components/api";
 import { useToast } from "@/components/ui/feedback";
 import { useDesktop } from "./desktop";
 import styles from "./settings-cards.module.css";
@@ -55,7 +55,7 @@ export function PublishersAccessCard() {
     if (pairBusy) return;
     setPairBusy(true);
     try {
-      const res = await fetch("/api/desktop", {
+      const res = await libraryFetch("/api/desktop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "pair" }),

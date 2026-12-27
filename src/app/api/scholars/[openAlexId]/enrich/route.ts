@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import {
   compatibleScholar as scholar,
@@ -8,7 +9,9 @@ import { enrichScholarLinks } from "@/server/social";
 
 type Context = RouteContext<"/api/scholars/[openAlexId]/enrich">;
 
-export function POST(_request: Request, context: Context) {
+export async function POST(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(z.strictObject({ scholar }), async (repo) => {
     const id = parse(openAlexId, (await context.params).openAlexId);
     const enriched = await enrichScholarLinks(repo, id);

@@ -1,3 +1,4 @@
+import { stopping } from "../../lifecycle";
 import { sql } from "drizzle-orm";
 import type { Repository } from "@/server/db";
 
@@ -26,15 +27,15 @@ export function connectWatchWakes(repo: Repository) {
 // or nothing after rollback. Never start a runner, an import or a repository
 // just to deliver a hint. Restart/resume and the minute tick replay lost hints.
 export function wakeWatches(repo = runtime.folioRepository) {
-  if (!repo || pending.has(repo)) return;
+  if (!repo || stopping() || pending.has(repo)) return;
   pending.add(repo);
   setImmediate(async () => {
     try {
-      if (!repo.isOpen() || !repo.client.prepare(
+      if (stopping() || !repo.isOpen() || !repo.client.prepare(
         "SELECT 1 FROM watch_bindings WHERE enabled=1 LIMIT 1",
       ).get()) return;
       const { drainWatches } = await import("./watches");
-      if (repo.isOpen()) drainWatches(repo);
+      if (!stopping() && repo.isOpen()) drainWatches(repo);
     } catch {
       // Retain the cursor on contention or close. A later tick can replay it.
     } finally {

@@ -1,4 +1,5 @@
 import { incompatible } from "@/shared/identifiers";
+import { track } from "../lifecycle";
 import { wakeWatches } from "../research/work/outbox";
 import { exactTitle, resolvePaper, strong } from "../papers/identity";
 import { outboundFetch, publicUrl, readBounded } from "../outbound";
@@ -355,7 +356,7 @@ export async function extractPdfPages(
   });
 }
 
-type StagedPdf = { path: string; sha256: string };
+type StagedPdf = { path: string; sha256: string; bytes: number };
 
 async function stagePdf(
   input: Buffer | ReadableStream<Uint8Array>,
@@ -365,11 +366,13 @@ async function stagePdf(
   ownedDirectory(dir);
   const path = join(dir, `${randomUUID()}.pdf.part`);
   const hash = createHash("sha256");
+  let bytes = 0;
   try {
     if (Buffer.isBuffer(input)) {
       if (input.byteLength > MAX_PDF_BYTES) throw new PdfTooLarge();
       await writeFile(path, input, { flag: "wx", flush: true });
       hash.update(input);
+      bytes = input.byteLength;
     } else {
       await pipeline(
         Readable.fromWeb(
@@ -378,13 +381,14 @@ async function stagePdf(
         new Transform({
           transform(chunk: Buffer, _encoding, callback) {
             hash.update(chunk);
+            bytes += chunk.byteLength;
             callback(null, chunk);
           },
         }),
         createWriteStream(path, { flags: "wx", flush: true }),
       );
     }
-    return { path, sha256: hash.digest("hex") };
+    return { path, sha256: hash.digest("hex"), bytes };
   } catch (error) {
     await discardPdfFile(path);
     throw error;
@@ -395,6 +399,26 @@ async function discardPdfFile(path: string) {
   await rm(path, { force: true }).catch(() =>
     console.error("Folio PDF cleanup failed"),
   );
+}
+
+async function readStagedPdf(staged: StagedPdf) {
+  const file = await openPaperPdf(staged.path);
+  try {
+    if ((await file.stat()).size !== staged.bytes) throw new PdfConflict();
+    // Never allocate beyond the reservation, even if the file grows while
+    // queued. The publication path also verifies the digest before rename.
+    const buffer = Buffer.allocUnsafeSlow(staged.bytes);
+    let at = 0;
+    while (at < staged.bytes) {
+      const { bytesRead } = await file.read(buffer, at, staged.bytes - at, at);
+      if (!bytesRead) throw new PdfConflict();
+      at += bytesRead;
+    }
+    if ((await file.stat()).size !== staged.bytes) throw new PdfConflict();
+    return buffer;
+  } finally {
+    await file.close();
+  }
 }
 
 export function cleanupPaperPdf(
@@ -451,13 +475,37 @@ type PdfPublication = {
   expectedDoi?: string;
   radarId?: string;
   downloadId?: string;
+  signal?: AbortSignal;
   onPublished?: (parsed: ParsedDocument, identity?: "doi" | "title") => void;
 };
 
 function savedPdf(paper: Paper | undefined, sha256: string) {
-  if (!paper || paper.metadata.pdfSha256 !== sha256 || !resolvePaperPdfPath(paper)) return;
-  const parsed = readParsedDocument(paper);
-  if (parsed?.sha256 === sha256) return { paper, parsed, identity: undefined, created: false };
+  if (!paper?.parsedMdPath || paper.metadata.pdfSha256 !== sha256) return;
+  const pdf = resolvePaperPdfPath(paper);
+  if (!pdf) return;
+  const parsedPath = resolve(/* turbopackIgnore: true */ paper.parsedMdPath);
+  // Published paths are immutable. Reject a replacement during the unlocked
+  // read, then compare the publication token against the row under BEGIN IMMEDIATE.
+  const identity = (path: string) => {
+    const stat = lstatSync(path, { bigint: true });
+    if (!stat.isFile() || stat.nlink !== 1n) throw new PdfConflict();
+    return [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join("/");
+  };
+  try {
+    checkedAttachment(getParsedDir(), parsedPath);
+    const file = identity(pdf), document = identity(parsedPath);
+    const parsed = readParsedDocument(paper);
+    if (!parsed || parsed.sha256 !== sha256 || parsed.paperId !== paper.id ||
+        file !== identity(pdf) || document !== identity(parsedPath)) return;
+    return (current?: Paper) => {
+      if (!current || current.id !== paper.id || current.pdfPath !== paper.pdfPath ||
+          current.parsedMdPath !== paper.parsedMdPath || current.metadata.pdfSha256 !== sha256 ||
+          pdfVersion(current) !== pdfVersion(paper)) throw new PdfConflict();
+      return { paper: current, parsed, identity: undefined, created: false };
+    };
+  } catch {
+    return;
+  }
 }
 
 async function publishPaperPdf(
@@ -474,29 +522,26 @@ async function publishPaperPdf(
   const current = () => create
     ? repo.db.select().from(papers).where(eq(papers.uniqueKey, create.uniqueKey)).get()
     : repo.getPaper(paperId);
-  const cachedPdf = (paper: ReturnType<typeof current>) => {
+  const checkIdentity = (paper: ReturnType<typeof current>) => {
     if (create && paper && incompatible(create, paper)) throw new PdfConflict();
-    return savedPdf(paper, sha256);
   };
   let committed = false;
   try {
-    return await withPdfBudget(async () => {
-      const observed = current();
-      if (observed?.metadata.pdfSha256 === sha256) {
-        const cached = repo.db.transaction(() => {
+    return await track(withPdfBudget(async () => {
+      const reuse = savedPdf(current(), sha256);
+      if (reuse) {
+        return repo.db.transaction(() => {
           assertDownloadOwner(repo, downloadId);
-          const result = cachedPdf(current());
-          if (result) {
-            promoteRadar(repo, radarId);
-            onPublished?.(result.parsed);
-          }
+          const latest = current();
+          checkIdentity(latest);
+          const result = reuse(latest);
+          promoteRadar(repo, radarId);
+          onPublished?.(result.parsed);
           return result;
         }, { behavior: "immediate" });
-        if (cached) return cached;
       }
 
-      const file = await openPaperPdf(stagedPdfPath);
-      const buffer = await file.readFile().finally(() => file.close());
+      const buffer = await readStagedPdf(staged);
       if (!isValidPdfBuffer(buffer)) throw new PdfError("文件内容不是有效的 PDF 文档");
       if (!previous && !create) throw new PdfError("未找到论文记录");
       const identity = verifyDownload && previous
@@ -524,11 +569,13 @@ async function publishPaperPdf(
       await rename(stagedPdfPath, pdfPath);
       await rename(stagedParsedPath, parsedMdPath);
 
+      const concurrent = savedPdf(current(), sha256);
       const result = repo.db.transaction((tx) => {
         assertDownloadOwner(repo, downloadId);
         const latest = current();
-        const cached = cachedPdf(latest);
-        if (cached) {
+        checkIdentity(latest);
+        if (concurrent) {
+          const cached = concurrent(latest);
           promoteRadar(repo, radarId);
           onPublished?.(cached.parsed);
           return cached;
@@ -573,7 +620,7 @@ async function publishPaperPdf(
       committed = result.paper.pdfPath === pdfPath;
       if (committed && previous) cleanupPaperPdf(repo, previous);
       return result;
-    });
+    }, { bytes: staged.bytes, signal: options.signal }));
   } finally {
     if (!committed)
       await Promise.all(
@@ -1099,6 +1146,7 @@ export async function downloadAndParsePaperPdf(
       previous: existing,
       verifyDownload: elsevier ? "publisher" : undefined,
       downloadId: jobRow.id,
+      signal,
       onPublished(parsed, identity) {
         if (elsevier && identity) elsevier.identity = identity;
         repo.db.update(jobs).set({

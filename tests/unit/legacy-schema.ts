@@ -1,5 +1,19 @@
 import type Database from "better-sqlite3";
 
+// Restore the last spatial release in disposable fixtures.
+export function beforePlatform(db: Database.Database) {
+  db.exec(`
+    DROP TABLE IF EXISTS platform_due;
+    DROP TABLE engine_generation;
+    CREATE TABLE engine_generation (
+      id INTEGER PRIMARY KEY CHECK(id=1),
+      generation TEXT NOT NULL CHECK(generation='v0.12')
+    );
+    INSERT INTO engine_generation VALUES(1,'v0.12');
+    DELETE FROM __drizzle_migrations WHERE created_at > 1797490012000;
+  `);
+}
+
 // Reverse only the 0.12 additive schema in disposable test fixtures.
 export function beforeBoard(db: Database.Database) {
   db.exec(`
@@ -7,6 +21,7 @@ export function beforeBoard(db: Database.Database) {
     DROP TABLE desk_board_state;
     DROP TABLE figure_clip_meta;
     ALTER TABLE desk_entries DROP COLUMN clip_id;
+    DROP TABLE IF EXISTS platform_due;
     DROP TABLE engine_generation;
     CREATE TABLE engine_generation (
       id INTEGER PRIMARY KEY CHECK(id=1),

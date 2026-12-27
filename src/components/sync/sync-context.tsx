@@ -13,6 +13,7 @@ import {
 import { useSWRConfig } from "swr";
 import { z } from "zod";
 import { apiError, isIncompletePatrol, jobProgress, jobTicket, type JobProgress } from "@/shared";
+import { libraryFetch } from "../api";
 import { useToast } from "../ui/feedback";
 
 const SESSION_JOB_KEY = "folio:active-sync-job-id";
@@ -162,7 +163,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       if (currentJobIdRef.current !== jobId) return;
 
       try {
-        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, {
+        const res = await libraryFetch(`/api/jobs/${encodeURIComponent(jobId)}`, {
           cache: "no-store",
         });
         if (res.status === 404 && currentJobIdRef.current === jobId) {
@@ -270,7 +271,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     async function resume() {
       try {
-        const res = await fetch("/api/jobs?active=1", { cache: "no-store" });
+        const res = await libraryFetch("/api/jobs?active=1", { cache: "no-store" });
         if (res.ok && !cancelled) {
           const json = await res.json();
           const parsed = activeJobsSchema.safeParse(json);
@@ -326,7 +327,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
     if (startingJobsRef.current.has("latest")) return false;
     startingJobsRef.current.add("latest");
     try {
-      const response = await fetch("/api/radar/sync", {
+      const response = await libraryFetch("/api/radar/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ stream: "latest", async: true }),
@@ -359,7 +360,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       if (startingJobsRef.current.has("backfill")) return false;
       startingJobsRef.current.add("backfill");
       try {
-        const response = await fetch("/api/backfill/start", {
+        const response = await libraryFetch("/api/backfill/start", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(options ?? {}),
@@ -393,7 +394,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       const path = options?.retryId
         ? `/api/jobs/${encodeURIComponent(options.retryId)}/retry`
         : "/api/patrol/trigger" + (options?.fresh ? "?fresh=1" : "");
-      const response = await fetch(path, {
+      const response = await libraryFetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -427,7 +428,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       }
       startingJobsRef.current.add(lockKey);
       try {
-        const response = await fetch(
+        const response = await libraryFetch(
           `/api/venues/${encodeURIComponent(venueId)}/backfill`,
           {
             method: "POST",
@@ -466,7 +467,7 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
     if (!activeJob || cancelling) return;
     setCancelling(true);
     try {
-      const res = await fetch(
+      const res = await libraryFetch(
         `/api/jobs/${encodeURIComponent(activeJob.jobId)}/cancel`,
         { method: "POST" },
       );

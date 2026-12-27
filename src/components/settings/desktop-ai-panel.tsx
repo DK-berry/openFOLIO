@@ -20,7 +20,7 @@ import {
 import { z } from "zod";
 import type { Account, Selection } from "@/server/desktop/runtime";
 import type { AiModelProviderId } from "@/shared";
-import { request, useResource } from "../api";
+import { libraryFetch, request, useResource } from "../api";
 import {
   modelDisplayName,
   stewardModelsResponse,
@@ -325,7 +325,7 @@ export function DesktopAiPanel({
     }
     autoLoadedAgyRef.current = true;
     const ctrl = new AbortController();
-    fetch("/api/desktop", {
+    libraryFetch("/api/desktop", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "models" }),
@@ -382,7 +382,7 @@ export function DesktopAiPanel({
     setLoadingAgyModels(true);
     setFeedback(null);
     try {
-      const res = await fetch("/api/desktop", {
+      const res = await libraryFetch("/api/desktop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "models" }),
@@ -420,7 +420,7 @@ export function DesktopAiPanel({
     setSaving(true);
     setFeedback(null);
     try {
-      const res = await fetch("/api/desktop", {
+      const res = await libraryFetch("/api/desktop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "login", account }),
@@ -455,7 +455,7 @@ export function DesktopAiPanel({
             effort: accountEffort,
           };
     try {
-      const res = await fetch("/api/desktop", {
+      const res = await libraryFetch("/api/desktop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "test", selection: selectionPayload }),
@@ -515,7 +515,7 @@ export function DesktopAiPanel({
     setFeedback(null);
     const draft = getApiDraft(providerId);
     try {
-      const res = await fetch("/api/models/test", {
+      const res = await libraryFetch("/api/models/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -555,7 +555,7 @@ export function DesktopAiPanel({
       effort: accountEffort,
     };
     try {
-      const res = await fetch("/api/desktop", {
+      const res = await libraryFetch("/api/desktop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "save", selection: nextSelection }),
@@ -599,7 +599,7 @@ export function DesktopAiPanel({
           model: ollamaModel.trim() || "llama3.2",
           effort: "low",
         };
-        const res = await fetch("/api/desktop", {
+        const res = await libraryFetch("/api/desktop", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "save", selection: nextSelection }),
@@ -646,7 +646,7 @@ export function DesktopAiPanel({
       patchApiDraft(apiPreset, { apiKey: "" });
 
       const nextSelection: Selection = { mode: "api", model: "", effort: "low" };
-      await fetch("/api/desktop", {
+      await libraryFetch("/api/desktop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "save", selection: nextSelection }),

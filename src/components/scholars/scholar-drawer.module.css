@@ -1,7 +1,8 @@
 .scrim {
   position: fixed;
   inset: 0;
-  z-index: 43;
+  z-index: var(--z-drawer);
+  overscroll-behavior: contain;
   background: var(--scrim-bg, #0f182a42);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
@@ -19,7 +20,8 @@
   box-shadow:
     -16px 0 48px rgba(15, 23, 42, 0.16),
     -1px 0 0 var(--line);
-  z-index: 44;
+  z-index: calc(var(--z-drawer) + 1);
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   min-height: 0;

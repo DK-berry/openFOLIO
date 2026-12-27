@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiError, resourceId, type ApiError } from "@/shared";
 import { repository, type Repository } from "./db";
+import { recordDiagnostic } from "./diagnostics";
 
 import { BodyTooLarge, readBounded } from "./outbound";
 
@@ -113,6 +114,7 @@ export async function respond<T>(
   work: (repo: Repository) => T | undefined | Promise<T | Response | undefined>,
   status: number | ((value: T) => number) = 200,
 ) {
+  const started = performance.now();
   try {
     const result = await work(repository());
     if (result instanceof Response) return result;
@@ -130,6 +132,7 @@ export async function respond<T>(
       );
     const cause = error instanceof Error && error.cause ? error.cause : error;
     if (isBusy(error)) {
+      recordDiagnostic("database-busy", performance.now() - started);
       const response = failure(503, "DATABASE_BUSY", "数据库繁忙，请稍后重试");
       response.headers.set("Retry-After", "1");
       return response;
@@ -141,10 +144,7 @@ export async function respond<T>(
     ) {
       return failure(409, "CONFLICT", "记录已存在或关联的记录不存在");
     }
-    console.error(
-      "Folio API failure",
-      cause instanceof Error ? cause.name : "UnknownError",
-    );
+    recordDiagnostic("api-failure", performance.now() - started);
     return failure(500, "INTERNAL_ERROR", "本地数据暂时不可用");
   }
 }

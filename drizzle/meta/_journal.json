@@ -64,6 +64,13 @@
       "when": 1797490012000,
       "tag": "0012_v012_gallery_and_board",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797490013000,
+      "tag": "0013_v013_platform",
+      "breakpoints": true
     }
   ]
 }

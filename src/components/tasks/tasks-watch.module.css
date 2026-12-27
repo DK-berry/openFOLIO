@@ -60,10 +60,11 @@
   border-radius: 16px;
   border: 1px solid var(--line);
   background: var(--drawer);
-  -webkit-backdrop-filter: blur(26px) saturate(175%);
-  backdrop-filter: blur(26px) saturate(175%);
+  -webkit-backdrop-filter: var(--glass-floating);
+  backdrop-filter: var(--glass-floating);
   box-shadow: var(--shadow-elevated);
-  z-index: 42;
+  z-index: calc(var(--z-drawer) + 1);
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   overflow: hidden;

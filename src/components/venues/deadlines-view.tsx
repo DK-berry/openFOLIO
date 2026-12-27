@@ -21,7 +21,7 @@ import {
 } from "@/server/deadlines/schemas";
 import { RADAR_LATEST_COUNT } from "@/shared/radar-feed-contract";
 import { request, useResource } from "../api";
-import { ToolbarPortal } from "../layout/workspace";
+import { ToolbarPortal } from "../layout/toolbar-portal";
 import { Empty, Loading, LoadError, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import {

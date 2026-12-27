@@ -18,7 +18,7 @@ import {
   researchMemory,
   type ResearchMemory,
 } from "@/shared/research-memory";
-import { request, useResource } from "../api";
+import { downloadLibraryFile, libraryFetch, request, useResource } from "../api";
 import { LoadError, Loading, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import {
@@ -99,6 +99,18 @@ export function MemoryManager({
     return items.filter((item) => item.category === filter);
   }, [filter, items]);
 
+  async function exportMemory() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await downloadLibraryFile("/api/memory/export", "research-memory.md");
+    } catch {
+      toast("无法导出科研记忆，请刷新文库后重试", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function toggleAutoLearn() {
     if (!data || busy) return;
     setBusy(true);
@@ -154,7 +166,7 @@ export function MemoryManager({
     const revisionToSend = editRevision ?? currentItem?.revision;
     setBusy(true);
     try {
-      const response = await fetch(`/api/memory/${encodeURIComponent(id)}`, {
+      const response = await libraryFetch(`/api/memory/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -537,15 +549,16 @@ export function MemoryManager({
           </pre>
         </details>
 
-        <a
-          href="/api/memory/export"
-          download="research-memory.md"
+        <button
+          type="button"
+          onClick={exportMemory}
+          disabled={busy}
           className={styles.textActionBtn}
           data-memory-export-link="true"
         >
           <Download aria-hidden="true" />
           导出 research-memory.md
-        </a>
+        </button>
       </div>
     </>
   );
@@ -587,14 +600,15 @@ export function MemoryManager({
               科研记忆（{items.length}）
             </span>
           </div>
-          <a
-            href="/api/memory/export"
-            download="research-memory.md"
+          <button
+            type="button"
+            onClick={exportMemory}
+            disabled={busy}
             className={styles.textActionBtn}
           >
             <Download aria-hidden="true" />
             导出
-          </a>
+          </button>
         </div>
         <div className={styles.drawerScroll}>{bodyContent}</div>
         {undoBanner}

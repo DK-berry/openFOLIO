@@ -3,7 +3,7 @@ import { extractPagesBuiltin } from "./pdf-text.mjs";
 
 if (workerData.mode === "builtin") {
   parentPort.postMessage("ready");
-  parentPort.postMessage(extractPagesBuiltin(Buffer.from(workerData.bytes)));
+  parentPort.postMessage(extractPagesBuiltin(Buffer.from(workerData.bytes.buffer)));
 } else {
   await inspect();
 }

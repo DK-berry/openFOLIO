@@ -232,6 +232,7 @@ export async function fetchLibraryEcho(
       paperId,
       page,
       items: safeItems,
+      ...(data.warming === true && { warming: true }),
       elapsedMs: typeof data.elapsedMs === "number" ? data.elapsedMs : 0,
     };
   } catch (error) {

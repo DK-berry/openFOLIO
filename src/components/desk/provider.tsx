@@ -5,10 +5,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import {
   deskSnapshot,
@@ -16,10 +18,19 @@ import {
   type DeskChange,
   type DeskSnapshot,
 } from "@/shared/desk";
-import { formatHttpErrorMessage } from "../api";
+import {
+  formatHttpErrorMessage,
+  libraryFetch,
+  probeLibrarySession,
+} from "../api";
+import { PanelErrorBoundary } from "../ui/panel-error-boundary";
 import { readReturnPoint, forgetReturnPoint } from "../reader/return-point";
 import { consumePresentationReturn } from "./audience-session";
-import { DeskSheet } from "./sheet";
+
+const DeskSheet = dynamic(
+  () => import("./sheet").then((mod) => mod.DeskSheet),
+  { ssr: false },
+);
 
 export type ReaderHere = { paperId: string; page?: Anchor };
 type Desk = {
@@ -69,7 +80,7 @@ export function DeskProvider({
     if (writing.current) return;
     const ticket = ++generation.current;
     try {
-      const response = await fetch("/api/desk", {
+      const response = await libraryFetch("/api/desk", {
         cache: "no-store",
         headers: { "X-Library-Session": session },
       });
@@ -151,16 +162,13 @@ export function DeskProvider({
       try {
         if (change.action === "add") {
           // Do not send even a selected line to a recycled loopback port.
-          const check = await fetch("/api/collections", {
-            method: "HEAD",
-            cache: "no-store",
-          });
-          if (!check.ok || check.headers.get("X-Library-Session") !== session) {
+          const check = await probeLibrarySession();
+          if (!check.ok || check.session !== session) {
             publish(undefined, switched);
             throw new Error(switched);
           }
         }
-        const response = await fetch("/api/desk", {
+        const response = await libraryFetch("/api/desk", {
           method: "PATCH",
           headers: {
             "Content-Type": "application/json",
@@ -168,6 +176,7 @@ export function DeskProvider({
           },
           body: JSON.stringify({ revision: current.revision, change }),
           keepalive: change.action === "focus",
+          skipLibraryProbe: true,
         });
         const json: unknown = await response.json();
         if (!response.ok)
@@ -202,22 +211,28 @@ export function DeskProvider({
     },
     [refresh],
   );
+  const contextValue = useMemo(
+    () => ({
+      session,
+      data,
+      busy,
+      error,
+      edit,
+      open,
+      close,
+      refresh,
+      syncPage,
+    }),
+    [session, data, busy, error, edit, open, close, refresh, syncPage],
+  );
   return (
-    <Context.Provider
-      value={{
-        session,
-        data,
-        busy,
-        error,
-        edit,
-        open,
-        close,
-        refresh,
-        syncPage,
-      }}
-    >
+    <Context.Provider value={contextValue}>
       {children}
-      {sheet && <DeskSheet here={sheet.here} restore={sheet.restore} />}
+      {sheet && (
+        <PanelErrorBoundary panelName="手边桌面" onClose={close}>
+          <DeskSheet here={sheet.here} restore={sheet.restore} />
+        </PanelErrorBoundary>
+      )}
     </Context.Provider>
   );
 }

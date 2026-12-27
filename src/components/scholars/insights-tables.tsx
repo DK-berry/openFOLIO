@@ -207,9 +207,17 @@ export function VenueRanking({
             return (
               <div
                 role="row"
+                tabIndex={0}
                 className={styles.dataRow}
                 key={venue.venueId}
                 onClick={() => select(venue)}
+                onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget) return;
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    select(venue);
+                  }
+                }}
               >
                 <span role="cell" className={styles.muted}>
                   {index + 1}
@@ -369,9 +377,17 @@ export function ScholarRanking({
             return (
               <div
                 role="row"
+                tabIndex={0}
                 className={styles.dataRow}
                 key={scholar.id}
                 onClick={() => select(scholar)}
+                onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget) return;
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    select(scholar);
+                  }
+                }}
               >
                 <div role="cell">
                   <ScholarName scholar={scholar} select={select} />
@@ -550,8 +566,16 @@ export function ScholarMatrix({
                 <div
                   className={styles.matrixRow}
                   role="row"
+                  tabIndex={0}
                   key={row.scholarId}
                   onClick={() => select(scholar)}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      select(scholar);
+                    }
+                  }}
                 >
                   <div className={styles.matrixLabel} role="rowheader">
                     <ScholarName scholar={scholar} select={select} />

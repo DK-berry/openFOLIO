@@ -20,6 +20,8 @@ if (location.hostname === "127.0.0.1") {
     )
       return;
     if (i === 0) {
+      const session = document.documentElement.dataset.librarySession;
+      if (!session) return;
       for (const path of [
         "/api/backfill/status",
         "/api/memory",
@@ -29,7 +31,11 @@ if (location.hostname === "127.0.0.1") {
         "/api/desktop/update/status",
         "/api/desktop/import/copies",
       ]) {
-        const check = await fetch(path, { cache: "no-store" });
+        const check = await fetch(path, {
+          cache: "no-store",
+          headers: { "X-Library-Session": session },
+          redirect: "error",
+        });
         if (check.status !== 200) return;
         const value = await check.json();
         if (path === "/api/backfill/status" && value.minYear !== 2000) return;

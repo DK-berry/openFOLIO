@@ -4,6 +4,7 @@ import { LibraryClipImage } from "../clip-image";
 
 import Link from "next/link";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import type { DeskEntry } from "@/shared/desk";
 import type {
+  DeskBoardEdgeV1,
   DeskBoardGroupToneV1,
   DeskBoardGroupV1,
   DeskBoardNodeV1,
@@ -94,6 +96,84 @@ type DragInteraction =
       originW: number;
       originH: number;
     };
+
+type EdgeGeometryItem = {
+  edge: DeskBoardEdgeV1;
+  geo: ReturnType<typeof computeBezierEdgeGeometry>;
+};
+
+const BoardEdgesLayer = memo(function BoardEdgesLayer({
+  edgeGeometries,
+  activeEdgeId,
+  onSelectEdge,
+}: {
+  edgeGeometries: readonly EdgeGeometryItem[];
+  activeEdgeId: string | null;
+  onSelectEdge: (edge: DeskBoardEdgeV1) => void;
+}) {
+  return (
+    <>
+      <svg className={styles.edgesSvg} width="1" height="1" aria-hidden="true">
+        <defs>
+          <marker
+            id="desk-board-arrow"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
+            orient="auto-start-reverse"
+          >
+            <path d="M 1 2 L 8 5 L 1 8 z" fill="currentColor" />
+          </marker>
+        </defs>
+        {edgeGeometries.map(({ edge, geo }) => (
+          <g
+            key={edge.id}
+            className={styles.edgeGroup}
+            data-board-edge={edge.id}
+            data-active={activeEdgeId === edge.id}
+            style={{
+              color:
+                activeEdgeId === edge.id ? "var(--accent)" : "var(--muted)",
+            }}
+          >
+            <path
+              d={geo.path}
+              className={styles.edgeHitPath}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectEdge(edge);
+              }}
+            />
+            <path
+              d={geo.path}
+              className={styles.edgePath}
+              markerEnd="url(#desk-board-arrow)"
+            />
+          </g>
+        ))}
+      </svg>
+
+      {edgeGeometries.map(({ edge, geo }) =>
+        edge.label ? (
+          <button
+            key={`${edge.id}-label`}
+            type="button"
+            className={styles.edgeLabelPill}
+            style={{ left: geo.midX, top: geo.midY }}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSelectEdge(edge);
+            }}
+          >
+            {edge.label}
+          </button>
+        ) : null,
+      )}
+    </>
+  );
+});
 
 export function DeskBoardCanvas(props: DeskBoardCanvasProps) {
   return <SessionBoard key={props.session} {...props} />;
@@ -194,7 +274,7 @@ function SessionBoard({
     if (writing.current) return writing.current;
     if (!dirtyRef.current) return Promise.resolve(true);
     async function drain() {
-      setSaveState("saving");
+      if (mounted.current) setSaveState("saving");
       while (dirtyRef.current && boardRef.current) {
         const sent = boardRef.current;
         dirtyRef.current = false;
@@ -204,23 +284,28 @@ function SessionBoard({
             nodes: sent.nodes, groups: sent.groups, edges: sent.edges,
           }, session);
           const latest = boardRef.current;
-          replaceBoard(sent === latest ? saved : { ...latest, revision: saved.revision });
+          const nextBoard = sent === latest ? saved : { ...latest, revision: saved.revision };
+          boardRef.current = nextBoard;
+          if (mounted.current) renderBoard(nextBoard);
         } catch (error) {
-          if (error instanceof BoardConflictError) synchronize(error.board);
-          else {
+          if (error instanceof BoardConflictError) {
+            if (mounted.current) synchronize(error.board);
+          } else {
             dirtyRef.current = true;
-            setSaveState("failed");
-            showNotice("桌面未保存，请重试");
+            if (mounted.current) {
+              setSaveState("failed");
+              showNotice("桌面未保存，请重试");
+            }
           }
           return false;
         }
       }
-      setSaveState("saved");
+      if (mounted.current) setSaveState("saved");
       return true;
     }
     writing.current = drain().finally(() => { writing.current = null; });
     return writing.current;
-  }, [replaceBoard, session, showNotice, synchronize]);
+  }, [session, showNotice, synchronize]);
 
   const scheduleSave = useCallback((delay = 0) => {
     retry.current = null;
@@ -293,14 +378,21 @@ function SessionBoard({
   }, [initialBoard, membership, reload, replaceBoard, session, showNotice]);
 
   // Pointer drag lifecycle (canvas pan / node drag / group move / group resize)
+  // Batched through requestAnimationFrame to hold 60fps on 120Hz trackpads.
   useEffect(() => {
-    function handlePointerMove(event: PointerEvent) {
+    let dragFrame = 0;
+    let pendingPoint: { pointerId: number; clientX: number; clientY: number } | null = null;
+
+    function applyDragFrame() {
+      dragFrame = 0;
+      const point = pendingPoint;
+      pendingPoint = null;
       const drag = dragRef.current;
       const current = boardRef.current;
-      if (!drag || !current || drag.pointerId !== event.pointerId) return;
+      if (!point || !drag || !current || drag.pointerId !== point.pointerId) return;
       const zoom = current.viewport.zoom || 1;
-      const dxScreen = event.clientX - drag.startClientX;
-      const dyScreen = event.clientY - drag.startClientY;
+      const dxScreen = point.clientX - drag.startClientX;
+      const dyScreen = point.clientY - drag.startClientY;
       const dxWorld = dxScreen / zoom;
       const dyWorld = dyScreen / zoom;
       if (!moved.current && Math.abs(dxScreen) + Math.abs(dyScreen) < 3) return;
@@ -354,9 +446,26 @@ function SessionBoard({
       }
     }
 
+    function handlePointerMove(event: PointerEvent) {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      pendingPoint = {
+        pointerId: event.pointerId,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      };
+      if (!dragFrame) {
+        dragFrame = requestAnimationFrame(applyDragFrame);
+      }
+    }
+
     function handlePointerUp(event: PointerEvent) {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) return;
+      if (dragFrame) {
+        cancelAnimationFrame(dragFrame);
+        applyDragFrame();
+      }
       dragRef.current = null;
       setDraggingNodeId(null);
       setPanning(false);
@@ -376,6 +485,7 @@ function SessionBoard({
     window.addEventListener("pointerup", handlePointerUp);
     window.addEventListener("pointercancel", handlePointerUp);
     return () => {
+      if (dragFrame) cancelAnimationFrame(dragFrame);
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", handlePointerUp);
@@ -538,6 +648,11 @@ function SessionBoard({
     setActiveEdgeId(edges.at(-1)!.id);
     setEdgeDraftLabel("");
   }
+
+  const handleSelectEdge = useCallback((edge: DeskBoardEdgeV1) => {
+    setActiveEdgeId(edge.id);
+    setEdgeDraftLabel(edge.label ?? "");
+  }, []);
 
   function handleSaveEdgeLabel(edgeId: string) {
     const cleaned = sanitizeEdgeLabel(edgeDraftLabel);
@@ -946,65 +1061,12 @@ function SessionBoard({
               </div>
             ))}
 
-            {/* Primitive 3: Smooth Bezier Edges */}
-            <svg className={styles.edgesSvg} width="1" height="1" aria-hidden="true">
-              <defs>
-                <marker
-                  id="desk-board-arrow"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 1 2 L 8 5 L 1 8 z" fill="currentColor" />
-                </marker>
-              </defs>
-              {edgeGeometries.map(({ edge, geo }) => (
-                <g
-                  key={edge.id}
-                  className={styles.edgeGroup}
-                  data-board-edge={edge.id}
-                  data-active={activeEdgeId === edge.id}
-                  style={{ color: activeEdgeId === edge.id ? "var(--accent)" : "var(--muted)" }}
-                >
-                  <path
-                    d={geo.path}
-                    className={styles.edgeHitPath}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setActiveEdgeId(edge.id);
-                      setEdgeDraftLabel(edge.label ?? "");
-                    }}
-                  />
-                  <path
-                    d={geo.path}
-                    className={styles.edgePath}
-                    markerEnd="url(#desk-board-arrow)"
-                  />
-                </g>
-              ))}
-            </svg>
-
-            {/* Edge labels rendered cleanly at Bezier midpoints */}
-            {edgeGeometries.map(({ edge, geo }) =>
-              edge.label ? (
-                <button
-                  key={`${edge.id}-label`}
-                  type="button"
-                  className={styles.edgeLabelPill}
-                  style={{ left: geo.midX, top: geo.midY }}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setActiveEdgeId(edge.id);
-                    setEdgeDraftLabel(edge.label ?? "");
-                  }}
-                >
-                  {edge.label}
-                </button>
-              ) : null,
-            )}
+            {/* Primitive 3: Smooth Bezier Edges (Memoized) */}
+            <BoardEdgesLayer
+              edgeGeometries={edgeGeometries}
+              activeEdgeId={activeEdgeId}
+              onSelectEdge={handleSelectEdge}
+            />
 
             {/* Floating Edge Edit Micro-Popover */}
             {activeEdgeEntry && (

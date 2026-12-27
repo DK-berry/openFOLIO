@@ -1,18 +1,61 @@
 import type Database from "better-sqlite3";
+import { stopping } from "../lifecycle";
 
 type Client = Database.Database;
 export const derivedTables = new Set([
+  "platform_due",
   "read_model_revision",
   "radar_feed_facts",
   "radar_feed_directions",
   "radar_search_keys",
 ]);
 
+// v1 coalesced only the empty string. Normalize both dates exactly as the
+// field filter does. Leave the original columns untouched for cursor order.
+const effectiveDate = "coalesce(nullif(trim(publication_date),''),trim(published_at))";
+const projectionVersion = 2;
+
 export function dataRevision(client: Client) {
   return client
     .prepare("SELECT version FROM read_model_revision WHERE id=1")
     .pluck()
     .get() as number;
+}
+
+// Caller-owned transactions can roll back, then reuse their revision. Keep
+// those snapshots separate from committed data and from any later writers.
+export function projectionRevision(client: Client, column: "version" | "gallery_version", nested: boolean) {
+  const token = nested ? `${column} || ':' || total_changes() || ':' || (SELECT data_version FROM pragma_data_version)` : column;
+  return client.prepare(`SELECT ${token} FROM read_model_revision WHERE id=1`).pluck().get() as number | string;
+}
+
+// A persistent counter is visible to all writers and rolls back with edits.
+// Only linked venue changes can affect the gallery's live paper projection.
+function initializeGalleryRevision(client: Client) {
+  if (!client.prepare("SELECT 1 FROM pragma_table_info('read_model_revision') WHERE name='gallery_version'").get())
+    client.exec("ALTER TABLE read_model_revision ADD COLUMN gallery_version INTEGER NOT NULL DEFAULT 0");
+
+  const area = "h.kind='area' AND h.image_path IS NOT NULL";
+  for (const [table, update, affects] of [
+    ["highlights", "UPDATE", (row: string) => `${row}.kind='area' AND ${row}.image_path IS NOT NULL`],
+    ["figure_clip_meta", "UPDATE", () => "1"],
+    ["papers", "UPDATE OF title,metadata_json,published_at,radar_item_id", (row: string) =>
+      `EXISTS (SELECT 1 FROM highlights h WHERE h.paper_id=${row}.id AND ${area})`],
+    ["radar_items", "UPDATE OF venue_id,venue_full_name", (row: string) =>
+      `EXISTS (SELECT 1 FROM papers p JOIN highlights h ON h.paper_id=p.id WHERE p.radar_item_id=${row}.id AND ${area})`],
+    ["venues", "UPDATE OF abbr,full_name", (row: string) =>
+      `EXISTS (SELECT 1 FROM highlights h JOIN papers p ON p.id=h.paper_id
+        LEFT JOIN radar_items r ON r.id=p.radar_item_id WHERE ${area} AND coalesce(
+          CASE WHEN json_valid(p.metadata_json) THEN json_extract(p.metadata_json,'$.venueId') END,r.venue_id)=${row}.id)`],
+  ] as const) {
+    for (const [op, event, rows] of [
+      ["insert", "INSERT", ["new"]], ["delete", "DELETE", ["old"]], ["update", update, ["old", "new"]],
+    ] as const) {
+      client.exec(`CREATE TRIGGER IF NOT EXISTS revision_gallery_${table}_${op} AFTER ${event} ON ${table}
+        WHEN ${rows.map(affects).join(" OR ")}
+        BEGIN UPDATE read_model_revision SET gallery_version=gallery_version+1 WHERE id=1; END`);
+    }
+  }
 }
 
 // These are projections, never a source of truth for a restored library.
@@ -22,7 +65,7 @@ export function rebuildFeed(client: Client) {
     DELETE FROM radar_feed_directions;
     INSERT INTO radar_feed_facts SELECT * FROM feed_source;
     UPDATE radar_search_keys SET dirty=1;
-    UPDATE read_model_revision SET initialized=1, version=version+1;
+    UPDATE read_model_revision SET initialized=${projectionVersion}, version=version+1;
   `);
   if (client.prepare("SELECT 1 FROM radar_feed_facts LIMIT 1").get())
     client.exec(`
@@ -47,12 +90,15 @@ export function initializeReadModel(client: Client) {
           BEGIN UPDATE read_model_revision SET version=version+1; END`);
         }
       }
+      initializeGalleryRevision(client);
+      const initialized = client.prepare("SELECT initialized FROM read_model_revision").pluck().get();
+      if (initialized !== projectionVersion) client.exec("DROP VIEW IF EXISTS feed_source");
       client.exec(`
       CREATE VIEW IF NOT EXISTS feed_source AS
         SELECT e.id entry_id,i.id,e.stream,e.day,e.publication_date,e.score,e.classic,
           e.direction_ids_json,e.scholar_ids_json,i.venue_id,i.published_at,i.triage_status,
           i.ai_score,i.citation_count,json_extract(i.authors_json,'$[0]') first_author,
-          coalesce(nullif(e.publication_date,''),i.published_at) effective_date,i.fetched_at,i.arrival_tag
+          ${effectiveDate} effective_date,i.fetched_at,i.arrival_tag
         FROM radar_entries e JOIN radar_items i ON i.id=e.radar_item_id;
       CREATE TRIGGER IF NOT EXISTS feed_added AFTER INSERT ON radar_feed_facts BEGIN
         INSERT INTO radar_feed_directions SELECT DISTINCT new.stream,value,new.id
@@ -95,9 +141,15 @@ export function initializeReadModel(client: Client) {
           (SELECT entry_id FROM radar_feed_facts WHERE venue_id=${id}.id);
         END`);
       }
-      if (
-        !client.prepare("SELECT initialized FROM read_model_revision").pluck().get()
-      ) {
+      if (initialized === 1) {
+        // Updating the projection in place leaves FTS and the direction
+        // postings alone. Most libraries have no non-canonical dates at all.
+        client.exec(`
+          UPDATE radar_feed_facts SET effective_date=${effectiveDate}
+            WHERE effective_date IS NOT ${effectiveDate};
+          UPDATE read_model_revision SET initialized=${projectionVersion}, version=version+1;
+        `);
+      } else if (initialized !== projectionVersion) {
         rebuildFeed(client);
       }
     })
@@ -108,11 +160,11 @@ export function initializeReadModel(client: Client) {
 // and FTS writes in one short transaction and yield between batches.
 const queued = new WeakSet<Client>();
 export function scheduleFieldIndex(client: Client) {
-  if (queued.has(client)) return;
+  if (queued.has(client) || stopping()) return;
   queued.add(client);
   const work = () => {
     queued.delete(client);
-    if (!client.open) return;
+    if (!client.open || stopping()) return;
     try {
       if (
         !client.prepare("SELECT 1 FROM radar_search_keys WHERE dirty=1 LIMIT 1").get()

@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 it("migrates an empty database and a populated 0002 copy, preserving explicit direction clears", () => {
-  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(13);
+  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(14);
   const folder = mkdtempSync(join(tmpdir(), "folio-v5-"));
   try {
     const source = join(process.cwd(), "src/server/db/migrations");

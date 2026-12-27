@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import Database from "better-sqlite3";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as db from "@/server/db";
 import { editDesk, snapshot } from "@/server/db/desk";
+import { boardSlide, readBoard } from "@/server/desk/board";
 import { papers, directions, highlights } from "@/server/db/schema";
 import { librarySession } from "@/server/library-session";
 import * as ai from "@/server/ai/provider";
@@ -51,6 +53,50 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
+});
+
+it("reads the committed board and audience slide under another writer's reservation", async () => {
+  const id = await add("stable");
+  const first = readBoard(repo);
+  const writer = new Database(join(root, "test.sqlite"));
+  try {
+    writer.exec("BEGIN IMMEDIATE; DELETE FROM desk_entries");
+    for (let i = 0; i < 100; i++) {
+      expect(readBoard(repo)).toEqual(first);
+      expect(boardSlide(repo, id)).toMatchObject({ id, title: "stable" });
+    }
+    writer.exec("COMMIT");
+    expect(boardSlide(repo, id)).toBeUndefined();
+    expect(readBoard(repo).board).toMatchObject({ nodes: [], revision: first.board.revision + 1 });
+  } finally {
+    writer.close();
+  }
+});
+
+it.each(["desk", "board"])("reconciles a racing %s commit without overwriting it", async (source) => {
+  const first = readBoard(repo).board;
+  const id = await add("new");
+  const writer = new Database(join(root, "test.sqlite"));
+  try {
+    // Force a real second connection to commit after the reader has pinned
+    // its WAL snapshot, without depending on thread scheduling.
+    let committed = false;
+    repo.client.function("interleave", (revision) => {
+      if (!committed) {
+        if (source === "desk") writer.exec("DELETE FROM desk_entries");
+        else writer.exec("UPDATE desk_board_state SET revision=revision+1, mode='board'");
+        committed = true;
+      }
+      return revision;
+    });
+    repo.client.exec("CREATE TEMP VIEW desk_state AS SELECT interleave(revision) revision,focus FROM main.desk_state");
+    const result = readBoard(repo).board;
+    expect(committed).toBe(true);
+    if (source === "desk") expect(result).toEqual(first);
+    else expect(result).toMatchObject({ revision: first.revision + 2, mode: "board", nodes: [{ id }] });
+  } finally {
+    writer.close();
+  }
 });
 
 it("binds all reads and writes to the current local library before parsing the body", async () => {

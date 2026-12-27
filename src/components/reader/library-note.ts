@@ -8,6 +8,7 @@ import {
   revisionedNote,
   revisionedNoteEnvelope,
 } from "@/app/api/papers/[id]/notes/contract";
+import { libraryFetch } from "../api";
 
 export const EMPTY_NOTE = { revision: 0, markdown: "" };
 
@@ -21,7 +22,7 @@ async function read(
   method: "GET" | "HEAD",
   signal?: AbortSignal,
 ) {
-  const response = await fetch(url, {
+  const response = await libraryFetch(url, {
     method,
     signal,
     cache: "no-store",
@@ -54,7 +55,7 @@ export function useLibraryNote(paperId: string, libraryScope: string) {
         // Don't send draft text to a known different library. The PUT checks
         // the same binding again in case the switch happens after this probe.
         await read(url, libraryScope, "HEAD", signal);
-        const response = await fetch(url, {
+        const response = await libraryFetch(url, {
           method: "PUT",
           signal,
           headers: { "Content-Type": "application/json" },

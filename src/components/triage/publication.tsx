@@ -28,6 +28,7 @@ import {
   useScholarDrawer,
 } from "../scholars/scholar-context";
 import { PutAside } from "../desk/controls";
+import { libraryFetch } from "../api";
 import { useToast } from "../ui/feedback";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { cleanAcademicTitle, EditorialAbstract } from "./editorial-abstract";
@@ -344,7 +345,7 @@ export function Inspector({
     if (addingReadingList || addedToReadingList) return;
     setAddingReadingList(true);
     try {
-      const res = await fetch("/api/tasks", {
+      const res = await libraryFetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

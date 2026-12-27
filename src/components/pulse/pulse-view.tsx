@@ -42,7 +42,8 @@ import {
   type NewsPreferenceProfile,
   type NewsScheduleConfig,
 } from "@/shared";
-import { ToolbarPortal } from "../layout/workspace";
+import { ToolbarPortal } from "../layout/toolbar-portal";
+import { libraryFetch } from "../api";
 import { Empty, Loading, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import styles from "./pulse.module.css";
@@ -287,11 +288,14 @@ const newsKey = (day: string) => `/api/news?day=${encodeURIComponent(day)}`;
 const serendipityKey = (day: string) =>
   `/api/news/serendipity?day=${encodeURIComponent(day)}`;
 
-async function fetchNewsSafe(url: string): Promise<{
+async function fetchNewsSafe(
+  url: string,
+  signal?: AbortSignal,
+): Promise<{
   payload: V6NewsResponse | null;
   unavailable: boolean;
 }> {
-  const res = await fetch(url);
+  const res = await libraryFetch(url, signal ? { signal } : undefined);
   if (res.status === 404) {
     return { payload: null, unavailable: true };
   }
@@ -304,9 +308,10 @@ async function fetchNewsSafe(url: string): Promise<{
 
 async function fetchSerendipitySafe(
   url: string,
+  signal?: AbortSignal,
 ): Promise<SerendipityPaper | null> {
   try {
-    const res = await fetch(url);
+    const res = await libraryFetch(url, signal ? { signal } : undefined);
     if (!res.ok) return null;
     const raw: unknown = await res.json();
     const parsed = serendipityEnvelopeSchema.safeParse(raw);
@@ -318,7 +323,7 @@ async function fetchSerendipitySafe(
 
 async function fetchArchiveDatesSafe(): Promise<NewsArchiveDate[]> {
   try {
-    const res = await fetch("/api/news/dates");
+    const res = await libraryFetch("/api/news/dates");
     if (!res.ok) return [];
     const parsed = newsArchiveDateList.safeParse(await res.json());
     return parsed.success ? parsed.data : [];
@@ -332,7 +337,7 @@ async function fetchScheduleSafe(): Promise<{
   supported: boolean;
 }> {
   try {
-    const res = await fetch("/api/news/schedule");
+    const res = await libraryFetch("/api/news/schedule");
     if (!res.ok) return { config: DEFAULT_SCHEDULE, supported: false };
     const parsed = newsScheduleConfig.safeParse(await res.json());
     return parsed.success
@@ -348,7 +353,7 @@ async function fetchPrefsSafe(): Promise<{
   supported: boolean;
 }> {
   try {
-    const res = await fetch("/api/news/preferences");
+    const res = await libraryFetch("/api/news/preferences");
     if (!res.ok) return { profile: EMPTY_PREFS, supported: false };
     const parsed = newsPreferenceProfile.safeParse(await res.json());
     return parsed.success
@@ -443,9 +448,23 @@ export function PulseView() {
   const newsUrl = activeDay ? newsKey(activeDay) : null;
   const serendipityUrl = activeDay ? serendipityKey(activeDay) : null;
 
+  const newsAbortRef = useRef<AbortController | null>(null);
+  const serendipityAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      newsAbortRef.current?.abort();
+      serendipityAbortRef.current?.abort();
+    };
+  }, []);
+
   const { data, error, isLoading, mutate } = useSWR(
     newsUrl,
-    (url: string) => fetchNewsSafe(url + "&cachedOnly=1"),
+    (url: string) => {
+      newsAbortRef.current?.abort();
+      const controller = new AbortController();
+      newsAbortRef.current = controller;
+      return fetchNewsSafe(url + "&cachedOnly=1", controller.signal);
+    },
     {
       shouldRetryOnError: false,
       onSuccess: () => {
@@ -471,12 +490,13 @@ export function PulseView() {
       data.payload.day !== activeDay ||
       data.payload.items.length === 0;
     refreshedDay.current = activeDay;
+    const controller = new AbortController();
     if (needsFresh) {
       let active = true;
       const startFrame = requestAnimationFrame(() => {
         if (active) setBgRefreshing(true);
       });
-      void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl), {
+      void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl, controller.signal), {
         revalidate: false,
       })
         .catch(() => {})
@@ -486,19 +506,30 @@ export function PulseView() {
         });
       return () => {
         active = false;
+        controller.abort();
         cancelAnimationFrame(startFrame);
         // Changing days or receiving new data can dispose this effect
         // before the request's finally handler gets to hide the spinner.
         setBgRefreshing(false);
       };
     }
-    void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl), {
+    void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl, controller.signal), {
       revalidate: false,
     }).catch(() => {});
+    return () => controller.abort();
   }, [newsUrl, isViewingToday, data, activeDay, revalidateGlobal]);
-  const serendipityRes = useSWR(serendipityUrl, fetchSerendipitySafe, {
-    shouldRetryOnError: false,
-  });
+  const serendipityRes = useSWR(
+    serendipityUrl,
+    (url: string) => {
+      serendipityAbortRef.current?.abort();
+      const controller = new AbortController();
+      serendipityAbortRef.current = controller;
+      return fetchSerendipitySafe(url, controller.signal);
+    },
+    {
+      shouldRetryOnError: false,
+    },
+  );
   const datesRes = useSWR("/api/news/dates", fetchArchiveDatesSafe, {
     shouldRetryOnError: false,
   });
@@ -730,7 +761,7 @@ export function PulseView() {
     if (refreshing) return;
     setRefreshing(true);
     try {
-      const res = await fetch("/api/news/refresh", {
+      const res = await libraryFetch("/api/news/refresh", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -772,7 +803,7 @@ export function PulseView() {
     if (swappingSerendipity || savingSerendipity) return;
     setSwappingSerendipity(true);
     try {
-      const res = await fetch("/api/news/serendipity", {
+      const res = await libraryFetch("/api/news/serendipity", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ force: true }),
@@ -803,7 +834,7 @@ export function PulseView() {
     if (savingSerendipity || paper.savedPaperId) return;
     setSavingSerendipity(true);
     try {
-      const res = await fetch("/api/news/serendipity/save", {
+      const res = await libraryFetch("/api/news/serendipity/save", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ day: paper.day }),
@@ -842,7 +873,7 @@ export function PulseView() {
 
   function recordClick(itemId: string) {
     try {
-      void fetch(`/api/news/${encodeURIComponent(itemId)}/interact`, {
+      void libraryFetch(`/api/news/${encodeURIComponent(itemId)}/interact`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "click" }),
@@ -870,7 +901,7 @@ export function PulseView() {
     const previousAction = localActions[itemId];
     setLocalActions((prev) => ({ ...prev, [itemId]: action }));
     try {
-      const res = await fetch(
+      const res = await libraryFetch(
         `/api/news/${encodeURIComponent(itemId)}/interact`,
         {
           method: "POST",
@@ -912,7 +943,7 @@ export function PulseView() {
     if (resettingPrefs) return;
     setResettingPrefs(true);
     try {
-      const res = await fetch("/api/news/preferences", { method: "DELETE" });
+      const res = await libraryFetch("/api/news/preferences", { method: "DELETE" });
       if (res.ok) {
         const parsed = newsPreferenceProfile.safeParse(await res.json());
         await prefsRes.mutate(
@@ -950,7 +981,7 @@ export function PulseView() {
       slots: patch.slots ?? scheduleConfig.slots,
     };
     try {
-      const res = await fetch("/api/news/schedule", {
+      const res = await libraryFetch("/api/news/schedule", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(nextPayload),

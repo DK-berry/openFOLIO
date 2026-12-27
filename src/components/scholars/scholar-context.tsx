@@ -11,6 +11,7 @@ import {
 } from "react";
 import { z } from "zod";
 import { scholar as scholarSchema, type Scholar } from "@/shared";
+import { libraryFetch } from "../api";
 
 export type OpenScholarRequest =
   | { openAlexId: string; name?: string; initialScholar?: Scholar }
@@ -193,7 +194,7 @@ export function ScholarDrawerProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     async function loadScholars() {
       try {
-        const res = await fetch("/api/scholars");
+        const res = await libraryFetch("/api/scholars");
         if (cancelled || !res.ok) return;
         const parsed = followedListSchema.safeParse(await res.json());
         if (!cancelled && parsed.success) {

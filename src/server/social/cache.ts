@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { Repository } from "../db";
 import { v3Cache } from "../db/schema";
+import { scheduleDue } from "../lifecycle";
 
 export function readCache<T>(repo: Repository, key: string): T | undefined {
   const row = repo.db.select().from(v3Cache).where(eq(v3Cache.key, key)).get();
@@ -27,22 +28,9 @@ export function pruneExpiredCache(repo: Repository, now = new Date().toISOString
   )`).run().changes;
 }
 
-const cleanupTimers = new WeakMap<Repository, NodeJS.Timeout>();
+const cleanupTimers = new WeakSet<Repository>();
 export function startCacheCleanup(repo: Repository) {
   if (cleanupTimers.has(repo)) return;
-  const clean = () => {
-    if (!repo.isOpen()) {
-      clearInterval(timer);
-      cleanupTimers.delete(repo);
-      return;
-    }
-    try {
-      pruneExpiredCache(repo);
-    } catch {
-      console.warn("Folio 缓存清理暂时不可用");
-    }
-  };
-  const timer = setInterval(clean, 60_000).unref();
-  cleanupTimers.set(repo, timer);
-  clean();
+  cleanupTimers.add(repo);
+  scheduleDue(repo, "social-cache", 60_000, () => { pruneExpiredCache(repo); });
 }

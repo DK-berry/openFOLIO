@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { Lightbulb, NotebookPen, Sparkles } from "lucide-react";
-import type { PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import { PutAside } from "../desk/controls";
 import { pdfDigest } from "@/shared/desk";
 import type { Highlight, Paper } from "@/shared";
@@ -100,7 +100,11 @@ function cropCanvas(source: HTMLCanvasElement, rect: PageRect) {
       canvas.height,
     );
   return new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/png"),
+    canvas.toBlob((blob) => {
+      canvas.width = 0;
+      canvas.height = 0;
+      resolve(blob);
+    }, "image/png"),
   );
 }
 
@@ -122,7 +126,7 @@ type Popup =
       placement: PopoverPlacement;
     };
 
-export function PdfPage({
+export const PdfPage = memo(function PdfPage({
   paper,
   pdfjs,
   doc,
@@ -193,10 +197,13 @@ export function PdfPage({
     let cancelled = false;
     let task: RenderTask | undefined;
     let textLayer: TextLayer | undefined;
+    let renderedPage: PDFPageProxy | undefined;
 
     async function render() {
+      let buffer: HTMLCanvasElement | undefined;
       try {
         const pdfPage = await doc.getPage(page);
+        renderedPage = pdfPage;
         if (cancelled || !surface || !textBox) return;
         const viewport = pdfPage.getViewport({ scale });
         const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -204,7 +211,7 @@ export function PdfPage({
         const targetH = Math.max(1, Math.round(viewport.height * dpr));
 
         // Render onto an offscreen buffer first so zooming never flashes blank white
-        const buffer = document.createElement("canvas");
+        buffer = document.createElement("canvas");
         buffer.width = targetW;
         buffer.height = targetH;
         task = pdfPage.render({
@@ -241,6 +248,12 @@ export function PdfPage({
         await textLayer.render();
       } catch {
         if (!cancelled) setFailedScale(scale);
+      } finally {
+        if (buffer) {
+          buffer.width = 0;
+          buffer.height = 0;
+        }
+        renderedPage?.cleanup();
       }
     }
     void render();
@@ -248,8 +261,21 @@ export function PdfPage({
       cancelled = true;
       task?.cancel();
       textLayer?.cancel();
+      renderedPage?.cleanup();
     };
   }, [doc, page, pdfjs, scale]);
+
+  // Explicitly release WebKit/GPU IOSurface backing store when a page unmounts.
+  useEffect(() => {
+    const surface = canvas.current;
+    return () => {
+      readyCanvas.current = null;
+      if (surface) {
+        surface.width = 0;
+        surface.height = 0;
+      }
+    };
+  }, []);
 
   // 4-way clean dismissal: outside pointerdown, Escape, collapsed selection, or scroll > 24px
   useEffect(() => {
@@ -807,4 +833,4 @@ export function PdfPage({
       </span>
     </>
   );
-}
+});

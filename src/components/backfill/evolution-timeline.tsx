@@ -1,7 +1,7 @@
 "use client";
 
 import {minYear,maxYear} from "@/shared/backfill-range";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import useSWR, { useSWRConfig } from "swr";
 import { z } from "zod";
@@ -28,7 +28,7 @@ import {
 } from "@/shared";
 import { RADAR_BACKFILL_COUNT, RADAR_PAGE_SIZE } from "@/shared/radar-feed-contract";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
-import { formatHttpErrorMessage, request } from "../api";
+import { formatHttpErrorMessage, libraryFetch, request } from "../api";
 import { useScholarDrawer } from "../scholars/scholar-context";
 import { cleanAcademicTitle } from "../triage/editorial-abstract";
 import { formatVenueWithYear } from "../triage/publication";
@@ -88,10 +88,15 @@ export type TimelineRadarItem = z.infer<typeof timelineItemSchema>;
 export async function fetchBackfillTimelinePayload(
   timelineUrl: string,
   fallbackRadarUrl: string,
+  signal?: AbortSignal,
 ): Promise<ParsedTimelinePayload<TimelineRadarItem>> {
-  const response = await fetch(timelineUrl);
+  const response = signal
+    ? await libraryFetch(timelineUrl, { signal })
+    : await libraryFetch(timelineUrl);
   if (response.status === 404) {
-    const fallbackItems = await request(fallbackRadarUrl, radarList);
+    const fallbackItems = await request(fallbackRadarUrl, radarList, "GET", undefined, {
+      signal,
+    });
     return {
       mode: "legacy",
       items: fallbackItems.map((item) => timelineItemSchema.parse(item)),
@@ -225,10 +230,21 @@ export function EvolutionTimeline({
     externalVenue,
   ]);
 
+  const timelineAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => timelineAbortRef.current?.abort(), []);
+
   const radarRes = useSWR(
     timelineUrl,
     async (url) => {
-      const payload = await fetchBackfillTimelinePayload(url, fallbackRadarUrl);
+      timelineAbortRef.current?.abort();
+      const controller = new AbortController();
+      timelineAbortRef.current = controller;
+      const payload = await fetchBackfillTimelinePayload(
+        url,
+        fallbackRadarUrl,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return payload;
       if (payload.mode === "overview") {
         setServerOverviewActive(true);
         if (!effectiveDirection && payload.totalItems !== null) {

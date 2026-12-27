@@ -16,7 +16,7 @@ import type {
   WorkTemplateV1,
   WorkUsageSummaryV1,
 } from "@/shared/work-items-v1";
-import { libraryFetch } from "../api";
+import { downloadLibraryFile, libraryFetch } from "../api";
 
 export const MAX_EVIDENCE_PAPERS = 12;
 export const MAX_EVIDENCE_COLUMNS = 3;
@@ -409,20 +409,10 @@ export async function downloadWorkArtifact(
   artifactId: string,
   format: "markdown" | "csv",
 ) {
-  // Direct links cannot send the session header required by the export route.
-  const response = await libraryFetch(workArtifactExportUrl(artifactId, format));
-  if (!response.ok) throw new Error("导出失败，请刷新文库后重试");
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(await response.blob());
-  try {
-    link.href = url;
-    link.download = format === "csv" ? "evidence.csv" : "evidence.md";
-    document.body.append(link);
-    link.click();
-  } finally {
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  return downloadLibraryFile(
+    workArtifactExportUrl(artifactId, format),
+    format === "csv" ? "evidence.csv" : "evidence.md",
+  );
 }
 
 export async function fetchWatches(signal?: AbortSignal): Promise<WatchBindingViewV1[]> {

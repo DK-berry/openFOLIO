@@ -1,4 +1,4 @@
-// From a checkout containing v0.9.0, v0.10.0 and v0.11.0, run node tests/interop/desktop-upgrade.mjs.
+// From a checkout containing v0.9.0 through v0.12.0, run node tests/interop/desktop-upgrade.mjs.
 // Execute the actual tagged repository and routes in fresh, offline processes.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
@@ -34,7 +34,7 @@ async function engineProbe(engine, original, home, mode) {
   socket.close();
   await once(socket, "close");
   const token = randomBytes(32).toString("hex");
-  const versions = join(original, "v0.12");
+  const versions = join(original, "v0.13");
   const current = join(versions, "entry", "current");
   const generation = existsSync(current)
     ? readFileSync(current, "utf8")
@@ -124,11 +124,11 @@ if (!phase) {
     const base = join(tmp, "original");
     const restored = "restored-" + randomUUID();
     const old = join(base, restored);
-    const current = join(base, "v0.12", "entry", "current");
+    const current = join(base, "v0.13", "entry", "current");
     const home = join(tmp, "home");
     for (const path of [home, old, release]) mkdirSync(path, { recursive: true });
     writeFileSync(join(base, "active-library"), restored);
-    const previous = new Map(["v0.10", "v0.11"].map((version) => {
+    const previous = new Map(["v0.10", "v0.11", "v0.12"].map((version) => {
       const folder = join(tmp, "tag-" + version);
       mkdirSync(folder);
       return [version, folder];
@@ -159,7 +159,7 @@ if (!phase) {
       const original = pair ?? (partial ? join(tmp, "partial") : base);
       const legacy = ["seed", "rollback", "confirm", "unsafe", "conflict"].includes(step);
       const prior = step.startsWith("prior-");
-      const version = prior ? basename(dirname(pair)).slice(5) : "v0.12";
+      const version = prior ? basename(dirname(pair)).slice(5) : "v0.13";
       const cwd = legacy ? release : prior ? previous.get(version) : checkout;
       const versions = join(original, version);
       const selector = join(versions, "entry", "current");
@@ -228,6 +228,9 @@ if (!phase) {
     }
 
     const engine = process.env.OPENFOLIO_TEST_ENGINE;
+    const probe = join(tmp, "apfs-clone");
+    if (process.platform === "darwin")
+      execFileSync("xcrun", ["clang", join(dirname(self), "apfs-clone.c"), "-o", probe]);
     for (const [version, choice] of Array.from(previous.keys()).flatMap((version) => [
       [version, "base"], [version, "restored"],
     ])) {
@@ -243,8 +246,23 @@ if (!phase) {
             return [path, file.isFile() ? digest(path) : ""];
           })
           .sort();
+      const selected = readFileSync(join(prior, "active-library"), "utf8");
+      const active = selected === "base" ? prior : join(prior, selected);
+      const attachment = "pdfs/independence.pdf";
+      if (version === "v0.12") writeFileSync(join(active, attachment), randomBytes(4 << 20));
       const before = fingerprint();
       const upgraded = run("pair-copy", false, pair);
+      if (version === "v0.12") {
+        const from = join(active, attachment), to = join(upgraded, attachment);
+        assert.equal(digest(to), digest(from));
+        assert.equal(statSync(to).nlink, 1);
+        assert.equal(statSync(from).nlink, 1);
+        assert.notEqual(statSync(to).ino, statSync(from).ino);
+        if (process.platform === "darwin")
+          execFileSync(probe, [from, to], { stdio: "inherit" });
+        writeFileSync(to, "independent edit");
+        assert.notEqual(digest(to), digest(from));
+      }
       assert.deepEqual(fingerprint(), before);
       assert.equal(run("prior-edit", false, pair), prior);
       const edited = fingerprint();
@@ -252,7 +270,7 @@ if (!phase) {
       assert.deepEqual(fingerprint(), edited);
       assert.equal(run("prior-confirm", false, pair), prior);
       console.log(
-        `PASS ${version}.0 ${choice} → 0.12 → ${version}.0. Independent edits and intact selectors.`,
+        `PASS ${version}.0 ${choice} → 0.13 → ${version}.0. Independent edits and intact selectors.`,
       );
     }
     const partial = run("conflict");
@@ -260,7 +278,7 @@ if (!phase) {
     run("blocked");
     if (engine) await engineProbe(resolve(engine), partial, home, "blocked");
     assert.equal(digest(join(partial, "app.db")), hash);
-    assert(!existsSync(join(partial, "v0.12", "entry")));
+    assert(!existsSync(join(partial, "v0.13", "entry")));
     console.log(
       "PASS v0.9.0 recent_reading conflict. Original bytes unchanged, no entry.",
     );
@@ -361,7 +379,8 @@ if (!phase) {
     const choice = basename(source);
     const priorVersion = basename(dirname(source)).slice(5);
     const journalRows = db.prepare("SELECT count(*) FROM __drizzle_migrations").pluck().get();
-    assert.equal(journalRows, phase.startsWith("pair-") ? 13 : priorVersion === "v0.11" ? 12 : 11);
+    const priorRows = { "v0.10": 11, "v0.11": 12, "v0.12": 13 };
+    assert.equal(journalRows, phase.startsWith("pair-") ? 14 : priorRows[priorVersion]);
     const profile = () =>
       db.prepare("SELECT markdown FROM research_profile").pluck().get();
     const update = (text) =>
@@ -387,12 +406,12 @@ if (!phase) {
       if (phase === "pair-copy") {
         assert.equal(
           db.prepare("SELECT generation FROM engine_generation").pluck().get(),
-          "v0.12",
+          "v0.13",
         );
         update("independent");
       }
     }
-    if (priorVersion === "v0.11") {
+    if (priorVersion === "v0.11" || priorVersion === "v0.12") {
       const clip = "clips/" + id + "/10000000-0000-4000-8000-000000000000.png";
       const pdf = join(data, "pdfs/doc.pdf");
       if (phase === "prior-base" || phase === "prior-activate") {
@@ -409,6 +428,9 @@ if (!phase) {
           .run(id, pdf, JSON.stringify({ pdfSha256: digest(pdf), pageCount: 2 }));
         db.prepare(`INSERT INTO highlights(id,paper_id,page,rects_json,text,color,created_at,updated_at,kind,image_path)
           VALUES('area',?,2,'[]','area','#fff','','','area',?)`).run(id, clip);
+        if (priorVersion === "v0.12")
+          db.exec(`INSERT INTO figure_clip_meta(highlight_id,clip_type,caption_zh,updated_at)
+                   VALUES('area','chart','offline caption','')`);
         const { editDesk, snapshot } = await load("src/server/db/desk.ts");
         await editDesk(repo, snapshot(repo).revision, {
           action: "add", source: { paperId: id, anchor: { version: digest(pdf), page: 2 } },
@@ -422,6 +444,8 @@ if (!phase) {
         assert.equal(snapshot(repo).items[0].anchor?.page, 2);
         assert.equal(db.prepare("SELECT image_path FROM highlights").pluck().get(), clip);
         assert(existsSync(join(data, clip)));
+        if (priorVersion === "v0.12")
+          assert.equal(db.prepare("SELECT caption_zh FROM figure_clip_meta").pluck().get(), "offline caption");
         const upgraded = phase.startsWith("pair-");
         assert.equal(db.prepare("SELECT enabled FROM watch_bindings").pluck().get(), upgraded ? 0 : 1);
         if (upgraded) {

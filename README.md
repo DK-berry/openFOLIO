@@ -38,9 +38,19 @@
 
 ---
 
-## 0.12.0 release candidate
+## 0.13.0 release candidate
 
-**From a PDF figure to a group presentation**
+This [source candidate](CHANGELOG.md) focuses on large libraries, PDF memory use and recovery when a panel fails.
+
+- **Keep reading.** The parallel reader streams the second PDF from the local engine and releases unused page resources. Library and Gallery show results in batches. Moving cards on Desk no longer rebuilds Gallery search.
+- **Recover one panel at a time.** Choose **重试加载** to retry a failed panel. The 13 rendering error boundaries cover nine panels plus the app shell, workspace, reader and presentation. Notifications can appear above dialogs on browsers with native popover support.
+- **Resume work.** Background maintenance coalesces repeated wakes. Work item polling pauses in hidden tabs. Protected browser writes check the current library session to help prevent stale tabs from sending edits to a different library.
+
+**Under the hood.** Desk reads unchanged boards and slides without taking a write lock. Radar reuses SQLite date indexes and lookup results. PDF workers share a 64 MiB input budget. The workspace loads large panels on demand and shares one visibility observer across Gallery thumbnails. A schema registry defines required tables and columns by generation. Tests check all 235 explicit API methods across 160 route modules, verify session handling in `libraryFetch` and isolate browser test libraries.
+
+**Upgrading from 0.12?** Save drafts, quit all versions and verify a backup of the old app and its entire data root. Run **openFOLIO 0.13** separately. It reads the active 0.12 library, including a restored selection, and upgrades an independent copy under `v0.13/`. APFS copy-on-write lets same-volume attachments share blocks until edited. Allow space for a temporary SQLite snapshot and a full copy if cloning is unavailable. To roll back, preserve the new copy and open the original library with 0.12. Edits do not merge. [Read the upgrade and rollback guide](CHANGELOG.md#upgrade-and-rollback).
+
+### From a PDF figure to a group presentation
 
 1. **Clip a figure.** In the PDF reader, choose **框选截图**, drag over a diagram, chart, table or formula and save it. Existing PNG clips remain readable. New clips use WebP when an encoder is available and the result is smaller. Otherwise the original PNG is kept.
 2. **Find it again.** Open **我的文献 → 图鉴** in `/library`. Search across papers by caption, tags, annotation, title, venue or year. Narrow the results by type, open a clip and jump back to its PDF page. Editing a caption protects it from automatic and batch updates.
@@ -48,8 +58,6 @@
 4. **Present the board.** Choose **开始演示** to open `/present`. The presentation follows section order and card positions, with ungrouped cards last. Check the full board, including section names, clips and outlines, before sharing the presentation window. Stop sharing before leaving presentation mode.
 
 **Before clipping sensitive material**, check the fast model setting. A compatible provider can receive a crop, paper title and page automatically when the clip is saved. Search runs locally in SQLite FTS5. Without a model, **补全图注** uses source details or annotations, and the board can still group cards and draft outlines locally.
-
-**Upgrading from 0.11?** Save drafts, quit all versions and verify a backup of the old app and its entire data root. Allow space for a full copy and a temporary SQLite snapshot. Run **openFOLIO 0.12** separately. It copies the active 0.11 library, including a restored selection, into `v0.12/` under the same data root. For rollback, preserve the new copy and reopen the original library with the 0.11 app. Changes do not merge. [Read the upgrade and rollback guide](CHANGELOG.md#upgrade-and-rollback).
 
 ## Why openFOLIO?
 
@@ -138,7 +146,7 @@ Manage preferences across a **macOS Sequoia 5-group layout** with unified Apple 
 
 ### 1. Download Desktop Installer &amp; Verify SHA-256
 
-This README describes the 0.12.0 source candidate. Check [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) for available versions and verify the chosen installer against its matching `SHA256SUMS.txt`. To try this candidate from source, see [Build from Source](#build-from-source).
+This README describes the 0.13.0 source candidate. Check [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) for available versions and verify the chosen installer against its matching `SHA256SUMS.txt`. To try this candidate from source, see [Build from Source](#build-from-source).
 
 - **macOS 13+ (Apple Silicon)**. Open `openFOLIO_<version>_arm64.dmg`, drag the versioned application into `Applications` and keep earlier versions intact.
 - **Windows 10 / 11 (x64)**. Run `openFOLIO-<version>-windows-x86_64-setup.exe` in its own installation directory. Setup may fetch **WebView2 Runtime** if it is missing.
@@ -184,7 +192,8 @@ openFOLIO collects no analytics, device IDs or usage telemetry. Network requests
 
 | Data / Feature | Where It Lives / Goes | Default Behavior |
 | :--- | :--- | :--- |
-| **SQLite DB, PDFs, clips, notes and Desk** | The 0.12 desktop app uses `v0.12/` under the default data root at `~/Library/Application Support/openFOLIO` on macOS or `%APPDATA%\openFOLIO` on Windows | Stored locally. Gallery search builds an in-memory index on demand. |
+| **SQLite DB, PDFs, clips, notes and Desk** | The 0.13 desktop app uses `v0.13/` under the default data root at `~/Library/Application Support/openFOLIO` on macOS or `%APPDATA%\openFOLIO` on Windows | Stored locally. Gallery search builds an in-memory index on demand. |
+| **Diagnostics and storage ledger** | Two read-only local APIs require the current library session. Diagnostics keep up to 256 entries in memory, each with a fixed event name and a duration bucket. The ledger totals database and attachment sizes by generation. | No automatic upload or cleanup. Logical sizes include shared blocks. Neither response contains paths, titles, queries or credentials. |
 | **API Keys &amp; Backup Master Keys** | Desktop: macOS Keychain / Windows Credential Manager | Never written to disk in plaintext in desktop mode; self-hosted Web dev mode recommends environment variables or an explicitly confirmed local `0600` config |
 | **Encrypted `.folio` backups** | User-selected local folder or cloud-sync folder | Include gallery metadata, manual captions, saved board layouts, their active source cards and outlines. Exclude reading positions, removed cards and cached board operation results. Keep a complete local copy for rollback. |
 | **Captioning and board organization** | The configured fast model may receive a crop, title and page when saving or captioning. Grouping and drafting may send short card excerpts, captions, outline text and paper metadata. | Select a trusted local model or disable models before handling sensitive content. Offline clips can stay pending until you fill in their captions. |
@@ -218,7 +227,7 @@ npm ci
 npm run build
 ```
 
-The [interoperability guide](tests/interop/README.md) covers isolated Playwright runs against a production build, 0.11 feature regressions and upgrades from earlier libraries.
+The [interoperability guide](tests/interop/README.md) covers isolated Playwright runs, round trips from 0.9 through 0.12 and APFS clone verification on macOS.
 
 <details>
 <summary><strong>Full desktop packaging &amp; Rust verification commands</strong></summary>

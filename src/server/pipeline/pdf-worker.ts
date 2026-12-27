@@ -1,9 +1,24 @@
 import type { ParsedPage } from "./pdf";
 import { Worker } from "node:worker_threads";
 
-const concurrency = 2;
-let active = 0;
-const waiting: Array<() => void> = [];
+// Next can load this module in multiple route bundles in the same process.
+// Reserve before reading staged files. Unknown lengths reserve the full input limit.
+const capacity = 64 * 1024 * 1024;
+type Waiter = { bytes: number; grant: () => void };
+type Budget = { active: number; bytes: number; queue: Waiter[] };
+const shared = globalThis as typeof globalThis & { folioPdfBudget?: Budget };
+const budget: Budget = (shared.folioPdfBudget ??= { active: 0, bytes: 0, queue: [] });
+
+function admit() {
+  while (budget.active < 2 && budget.queue.length) {
+    const next = budget.queue[0];
+    if (budget.bytes + next.bytes > capacity) return;
+    budget.queue.shift();
+    budget.active++;
+    budget.bytes += next.bytes;
+    next.grant();
+  }
+}
 
 export class PdfInspectionError extends Error {
   constructor(timeout?: "startup" | "processing") {
@@ -13,19 +28,39 @@ export class PdfInspectionError extends Error {
   }
 }
 
-export async function withPdfBudget<T>(operation: () => Promise<T>) {
-  if (active >= concurrency) {
-    if (waiting.length >= 6) throw new PdfInspectionError();
-    await new Promise<void>((resolve) => waiting.push(resolve));
-  } else {
-    active++;
-  }
+export async function withPdfBudget<T>(
+  operation: () => Promise<T>,
+  { bytes = 50 * 1024 * 1024, signal }: { bytes?: number; signal?: AbortSignal } = {},
+) {
+  signal?.throwIfAborted();
+  if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > capacity || budget.queue.length >= 6)
+    throw new PdfInspectionError();
+  await new Promise<void>((resolve, reject) => {
+    const waiter = {
+      bytes,
+      grant() {
+        signal?.removeEventListener("abort", cancel);
+        resolve();
+      },
+    };
+    function cancel() {
+      const index = budget.queue.indexOf(waiter);
+      if (index < 0) return;
+      budget.queue.splice(index, 1);
+      reject(signal!.reason);
+      admit();
+    }
+    signal?.addEventListener("abort", cancel, { once: true });
+    budget.queue.push(waiter);
+    admit();
+  });
   try {
+    signal?.throwIfAborted();
     return await operation();
   } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else active--;
+    budget.active--;
+    budget.bytes -= bytes;
+    admit();
   }
 }
 
@@ -42,8 +77,12 @@ function runWorker<T>(
 ) {
   let cleanup: (() => Promise<void>) | undefined;
   return new Promise<T>((resolve, reject) => {
+    // The caller hashes and parses the same input after validation. Only
+    // transfer a private, exact-size allocation, never a Buffer pool slab.
+    const owned = new Uint8Array(bytes);
     const worker = new Worker(new URL("./pdf-inspect.mjs", import.meta.url), {
-      workerData: { bytes: new Uint8Array(bytes), mode, page },
+      workerData: { bytes: owned, mode, page },
+      transferList: [owned.buffer],
       resourceLimits: { maxOldGenerationSizeMb: 192 },
     });
     const fail = () => reject(new PdfInspectionError());

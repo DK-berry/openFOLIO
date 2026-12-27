@@ -1,4 +1,7 @@
 import Database from "better-sqlite3";
+import { managedGenerations, previousGenerations } from "./schema-registry";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import {
@@ -22,7 +25,7 @@ import {
 import { opendir, open } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-const roots = ["pdfs", "parsed", "clips", "logos"];
+export const attachmentRoots = ["pdfs", "parsed", "clips", "logos"] as const;
 export const validRun = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 export function requireSafe(ok: unknown): asserts ok {
   if (!ok) throw Error("Invalid or inconsistent library");
@@ -228,7 +231,11 @@ export function checkCopySpace(source: string, target: string, manual = false) {
   const settings = manual
     ? 0
     : bytes("desktop.json") + bytes("ai-models.json") + bytes("proxy.txt");
-  const attachments = roots.reduce(
+  // An APFS clone needs metadata, not another full PDF allocation. Keep the
+  // SQLite reserve on both volumes. A streaming fallback rechecks real space.
+  const mayClone = process.platform === "darwin" &&
+    lstatSync(directory(source)).dev === lstatSync(directory(target)).dev;
+  const attachments = mayClone ? 0 : attachmentRoots.reduce(
     (sum, name) =>
       sum + (markerExists(source, name) ? sizeOfTree(join(source, name)) : 0),
     0,
@@ -245,6 +252,54 @@ export function checkCopySpace(source: string, target: string, manual = false) {
     const { bavail, bsize } = statfsSync(path);
     requireSafe(bavail * bsize >= bytes + 16 * 1024 * 1024);
   }
+}
+
+const run = promisify(execFile);
+async function cloneAttachment(
+  file: string,
+  target: string,
+  source: ReturnType<typeof regular>,
+  signal?: AbortSignal,
+) {
+  const parent = directory(dirname(target));
+  if (source.dev !== lstatSync(parent).dev) return false;
+  requireSafe(!lstatSync(target, { throwIfNoEntry: false }));
+  try {
+    // FICLONE alone silently byte-copies on unsupported filesystems. FORCE
+    // makes that observable, so the fallback remains bounded and cancellable.
+    copyFileSync(file, target,
+      constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE | constants.COPYFILE_FICLONE_FORCE,
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST" ||
+        lstatSync(target, { throwIfNoEntry: false })) throw error;
+    // Darwin libuv 1.52 returns ENOSYS even on APFS. System cp -c uses
+    // clonefile(2), -n refuses a raced destination. No shell or private env.
+    if (process.platform !== "darwin" || (error as NodeJS.ErrnoException).code !== "ENOSYS")
+      return false;
+    try {
+      await run("/bin/cp", ["-cn", file, target], {
+        env: { NODE_ENV: process.env.NODE_ENV },
+        signal,
+      });
+    } catch (failure) {
+      signal?.throwIfAborted();
+      if (lstatSync(target, { throwIfNoEntry: false })) throw failure;
+      return false;
+    }
+  }
+  const copy = regular(target);
+  requireSafe(copy.dev === source.dev && copy.ino !== source.ino && copy.size === source.size);
+  const fd = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const info = await fd.stat();
+    requireSafe(info.nlink === 1 && info.dev === copy.dev && info.ino === copy.ino);
+    await fd.chmod(0o600);
+    await fd.sync();
+  } finally {
+    await fd.close();
+  }
+  return true;
 }
 
 export type FileRecord = { key: string; size: number; sha256: string };
@@ -271,7 +326,13 @@ export async function inventory(root: string, to?: string, signal?: AbortSignal)
       try {
         const info = await input.stat();
         requireSafe(info.nlink === 1 && info.ino === st.ino && info.dev === st.dev);
-        const output = to ? await open(child(to, key), "wx", 0o600) : null;
+        const target = to && child(to, key);
+        const cloned = target && await cloneAttachment(file, target, st, signal);
+        if (target && !cloned && process.platform === "darwin") {
+          const { bavail, bsize } = statfsSync(dirname(target));
+          requireSafe(bavail * bsize >= st.size + 16 * 1024 * 1024);
+        }
+        const output = target && !cloned ? await open(target, "wx", 0o600) : null;
         try {
           for await (const chunk of input.createReadStream({ autoClose: false })) {
             signal?.throwIfAborted();
@@ -288,13 +349,14 @@ export async function inventory(root: string, to?: string, signal?: AbortSignal)
       }
       const after = regular(file);
       requireSafe(
-        st.ino === after.ino && size === st.size && st.mtimeMs === after.mtimeMs,
+        st.dev === after.dev && st.ino === after.ino && size === st.size &&
+          after.size === st.size && st.mtimeMs === after.mtimeMs && st.ctimeMs === after.ctimeMs,
       );
       list.push({ key, size, sha256: digest.digest("hex") });
     }
     if (to) sync(child(to, dir));
   }
-  for (const dir of roots)
+  for (const dir of attachmentRoots)
     if (
       lstatSync(/* turbopackIgnore: true */ join(/* turbopackIgnore: true */ root, dir), {
         throwIfNoEntry: false,
@@ -317,6 +379,22 @@ export function managed(root: string) {
   return (
     !!process.env.OPENFOLIO_ORIGINAL_ROOT && root === process.env.OPENFOLIO_LIBRARY_ROOT
   );
+}
+
+// Older managed roots have their own explicit base marker. Never use the
+// unversioned parent pointer to select a library from a later generation.
+export function publishedRoot(versions: string) {
+  directory(versions);
+  const id = marker(join(/* turbopackIgnore: true */ versions, "entry"), "current");
+  requireSafe(id && /^[a-f0-9]{32}$/.test(id));
+  return directory(join(/* turbopackIgnore: true */ versions, id));
+}
+
+export function managedSelection(root: string, name = "active-library") {
+  const value = marker(root, name);
+  requireSafe(value && (value === "base" ||
+    (value.startsWith("restored-") && validRun.test(value.slice(9)))));
+  return value;
 }
 
 export function pointer(root: string, name = "active-library") {
@@ -357,10 +435,10 @@ export function requireWritableLocation(root: string) {
     existing = parent;
   }
   const target = resolve(realpathSync(existing), relative(existing, resolve(root)));
-  requireSafe(!target.split(sep).some((part) => /^v0\.1[01]$/i.test(part)));
+  requireSafe(!target.split(sep).some((part) => previousGenerations.includes(part.toLowerCase())));
   const owner = basename(target).startsWith("restored-") ? dirname(target) : target;
   for (const path of new Set([owner, target]))
-    requireSafe(["v0.10", "v0.11", "v0.12"].every((name) => !markerExists(path, name)));
+    requireSafe(managedGenerations.every((name) => !markerExists(path, name)));
 }
 
 export function lockLibrary(root: string) {

@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { respond, body } from "@/server/http";
 import { jobTicket } from "@/shared";
@@ -12,7 +13,9 @@ const requestInput = syncInput.refine(
   (input) => !(input.year && input.stream === "latest"),
   "年份查询仅适用于补档",
 );
-export function POST(request: Request) {
+export async function POST(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(
     z.union([jobTicket, syncResult]),
     async (repo) => {

@@ -19,7 +19,7 @@ import {
   legacyCleanupResponse,
   legacyCopiesResponseSchema,
 } from "@/shared/legacy-copies";
-import { request, useResource } from "../api";
+import { libraryFetch, request, useResource } from "../api";
 import { Dialog, useToast } from "../ui/feedback";
 import { useDesktop } from "./desktop";
 import styles from "./settings-cards.module.css";
@@ -268,7 +268,7 @@ export function LegacyImportCard() {
       window.clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
     }
-    await fetch("/api/desktop/import/cancel", {
+    await libraryFetch("/api/desktop/import/cancel", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jobId }),

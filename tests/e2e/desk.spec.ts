@@ -350,6 +350,8 @@ test("resume a saved view, read excerpts in sequence and show only their sources
   expect(unexpected).toEqual([]);
   await button(page, "退出演示").click();
   await expect(page).toHaveURL(origin);
+  // The restored view must be the list and give focus back to its play button.
+  await expect(button(page, "清单")).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, "演示")).toBeFocused();
   await expect(items.first()).toHaveAttribute("aria-current", "true");
   expect((await desk()).recent).toEqual(prior.recent);
@@ -616,8 +618,13 @@ test.describe("phone", () => {
       ).toBe(true);
     }
     await page.reload();
+    const savedFeed = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/radar" && url.searchParams.get("status") === "saved";
+    });
     await button(page, "已收藏").tap();
     await button(page, "列表").tap();
+    expect((await savedFeed).ok()).toBe(true);
     await page.locator(`[data-queue-id="${ids[0]}"]`).tap();
     await button(page, "打开阅读器").tap();
     await jump(page, 7);
@@ -650,6 +657,7 @@ test.describe("phone", () => {
     await expect(button(page, "继续演示")).toBeVisible();
     await expect(page.locator("article,textarea")).toHaveCount(0);
     await button(page, "退出演示").tap();
+    await expect(button(page, "清单")).toHaveAttribute("aria-pressed", "true");
     await expect(button(page, "演示")).toBeFocused();
     await button(page, "收起手边").tap();
     await page.goto("/library");
@@ -718,6 +726,7 @@ test("a direct visit cannot project a saved queue and long references keep a one
   await expect(button(page, "继续演示")).toBeVisible();
   await button(page, "退出演示").click();
   await expect(page).toHaveURL("/library");
+  await expect(button(page, "清单")).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, "演示")).toBeFocused();
   await request.delete("/api/papers/" + paperId);
 });

@@ -5,7 +5,7 @@
   position: absolute;
   display: flex;
   flex-direction: column;
-  z-index: 36;
+  z-index: calc(var(--z-popover) + 2);
   width: min(352px, calc(100% - 24px));
   transform: translate(-50%, 10px);
   border-radius: 15px;
@@ -228,7 +228,8 @@
 .glanceScrim {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  z-index: var(--z-drawer);
+  overscroll-behavior: contain;
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -447,7 +448,7 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 45;
+  z-index: calc(var(--z-drawer) + 2);
   width: min(376px, 90vw);
   max-height: min(480px, 72dvh);
   display: flex;
@@ -621,7 +622,7 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 45;
+  z-index: calc(var(--z-drawer) + 2);
   width: min(360px, 90vw);
   max-height: min(440px, 70dvh);
   display: flex;
@@ -856,7 +857,7 @@
   top: 46px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 34;
+  z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -1,3 +1,4 @@
+import { onResume, onStop, stopping, track } from "../../lifecycle";
 import type { DigestDeltaV1 } from "@/shared/work-items-v1";
 import type { Repository } from "../../db";
 import { scheduleReaderEcho } from "../../reader-companion/echo";
@@ -182,8 +183,9 @@ async function run(repo: Repository, c: Claim) {
     clearInterval(pulse);
   }
 }
+
 export async function drainWork(repo: Repository) {
-  while (repo.isOpen()) {
+  while (!stopping() && repo.isOpen()) {
     const c = claim(repo);
     if (!c) return;
     await run(repo, c);
@@ -196,7 +198,7 @@ const globalPumps = globalThis as typeof globalThis & {
 };
 const pumps = (globalPumps.workItemPumps ??= new WeakMap());
 export function startWorkRunner(repo: Repository) {
-  if (!repo.isOpen() || process.env.FOLIO_DISABLE_SCHEDULERS === "1" || process.env.VITEST)
+  if (stopping() || !repo.isOpen() || process.env.FOLIO_DISABLE_SCHEDULERS === "1" || process.env.VITEST)
     return;
   const existing = pumps.get(repo);
   if (existing) {
@@ -206,6 +208,7 @@ export function startWorkRunner(repo: Repository) {
   let busy = false,
     again = false;
   function kick() {
+    if (stopping() || !repo.isOpen()) return;
     if (busy) {
       again = true;
       return;
@@ -213,7 +216,7 @@ export function startWorkRunner(repo: Repository) {
     busy = true;
     setImmediate(async () => {
       try {
-        await drainWork(repo);
+        await track(drainWork(repo));
       } catch {
         /* busy or closed: the lease can be reclaimed */
       } finally {
@@ -225,13 +228,15 @@ export function startWorkRunner(repo: Repository) {
       }
     });
   }
+  function stop() {
+    clearInterval(timer);
+    clearTimeout(reclaim);
+    unsubscribe();
+    pumps.delete(repo);
+    unregister();
+  }
   function tick() {
-    if (!repo.isOpen()) {
-      clearInterval(timer);
-      process.off("openfolio-resumed", tick);
-      pumps.delete(repo);
-      return;
-    }
+    if (stopping() || !repo.isOpen()) return stop();
     try {
       drainWatches(repo);
     } catch {
@@ -240,12 +245,13 @@ export function startWorkRunner(repo: Repository) {
     kick();
   }
   const timer = setInterval(tick, 60000);
+  // A short-lived lease from a previous process may still be valid at boot.
+  const reclaim = setTimeout(kick, leaseMs + 100).unref();
+  const unregister = onStop(stop, repo.client);
   timer.unref();
   pumps.set(repo, kick);
-  process.on("openfolio-resumed", tick);
+  const unsubscribe = onResume(tick);
   connectWatchWakes(repo);
   scheduleReaderEcho(repo);
   tick();
-  // A short-lived lease from a previous process may still be valid at boot.
-  setTimeout(kick, leaseMs + 100).unref();
 }

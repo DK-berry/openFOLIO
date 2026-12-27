@@ -121,12 +121,26 @@ it("resolves unambiguous author-year citations and indexes the library's saved o
   expect(fetch).not.toHaveBeenCalled();
 });
 
-const echoes = async (query = "", page = 1): Promise<ReaderEchoItemV1[]> => {
+// The 10 ms indexing slice may finish partway through even a small fixture.
+// Only the warm-up test below intentionally inspects partial responses.
+const echoes = (query = "", page = 1): Promise<ReaderEchoItemV1[]> => vi.waitUntil(async () => {
   const result = await read(echo(request(undefined,
     `?paperId=source&page=${page}&query=${encodeURIComponent(query)}`)));
   expect(result).toMatchObject({ paperId: "source", page, elapsedMs: expect.any(Number) });
-  return result.items;
-};
+  return result.warming ? false : result.items;
+});
+
+it("marks partial results until later batches have indexed the last paper", async () => {
+  for (let i = 0; i < 50; i++) paper("filler-" + i);
+  paper("last", { title: "Hydrozoan" });
+  const search = () => read(echo(request(undefined, "?paperId=source&page=1&query=Hydrozoan")));
+  expect(await search()).toMatchObject({ warming: true, items: [] });
+  await vi.waitFor(async () => {
+    const result = await search();
+    expect(result.warming).not.toBe(true);
+    expect(result.items).toMatchObject([{ paperId: "last" }]);
+  });
+});
 
 it("retrieves local date-independent page matches from all four sources, excluding this paper", async () => {
   attach("source", ["Oxygen isotope ratios 与沉积物年代", "Carnelian tessera"]);

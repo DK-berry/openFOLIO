@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { z } from "zod";
 import {
@@ -23,7 +23,9 @@ import {
   scholarSearchCandidate,
   type ScholarEdge,
 } from "@/shared";
-import { ToolbarPortal } from "../layout/workspace";
+import dynamic from "next/dynamic";
+import { ToolbarPortal } from "../layout/toolbar-portal";
+import { libraryFetch } from "../api";
 import { Empty, Loading, useToast } from "../ui/feedback";
 import {
   hasMissingScholarLinks,
@@ -31,7 +33,10 @@ import {
   useScholarDrawer,
 } from "./scholar-context";
 import { AddScholarModal } from "./add-scholar-modal";
-import { ScholarGraph } from "./scholar-graph";
+const ScholarGraph = dynamic(
+  () => import("./scholar-graph").then((mod) => mod.ScholarGraph),
+  { ssr: false, loading: () => <Loading /> },
+);
 import styles from "./scholars.module.css";
 
 type ViewMode = "graph" | "list";
@@ -68,7 +73,7 @@ type GraphBundle = {
 };
 
 async function fetchScholarGraphSafe(): Promise<GraphBundle> {
-  const graphRes = await fetch("/api/scholars/graph");
+  const graphRes = await libraryFetch("/api/scholars/graph");
   if (graphRes.ok) {
     const parsed = scholarGraphResponse.parse(await graphRes.json());
     return {
@@ -79,7 +84,7 @@ async function fetchScholarGraphSafe(): Promise<GraphBundle> {
     };
   }
   // Graceful fallback to GET /api/scholars if graph endpoint is not deployed yet
-  const listRes = await fetch("/api/scholars");
+  const listRes = await libraryFetch("/api/scholars");
   if (listRes.status === 404) {
     return { nodes: [], edges: [], missingLinksCount: 0, unavailable: true };
   }
@@ -95,8 +100,11 @@ async function fetchScholarGraphSafe(): Promise<GraphBundle> {
   };
 }
 
-async function searchScholarsSafe(url: string): Promise<CompatibleCandidate[]> {
-  const res = await fetch(url);
+async function searchScholarsSafe(
+  url: string,
+  signal?: AbortSignal,
+): Promise<CompatibleCandidate[]> {
+  const res = await libraryFetch(url, signal ? { signal } : undefined);
   if (!res.ok) return [];
   return searchListSchema.parse(await res.json());
 }
@@ -188,14 +196,26 @@ export function ScholarsView() {
       ? `/api/scholars/search?q=${encodeURIComponent(activeSearchTerm)}`
       : null;
 
+  const searchAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => searchAbortRef.current?.abort(), []);
+
   const {
     data: searchResults,
     isLoading: searching,
     mutate: mutateSearch,
-  } = useSWR(searchKey, searchScholarsSafe, {
-    shouldRetryOnError: false,
-    keepPreviousData: false,
-  });
+  } = useSWR(
+    searchKey,
+    (url: string) => {
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      return searchScholarsSafe(url, controller.signal);
+    },
+    {
+      shouldRetryOnError: false,
+      keepPreviousData: false,
+    },
+  );
 
   const nodes = useMemo(() => data?.nodes ?? [], [data?.nodes]);
   const edges = useMemo(() => data?.edges ?? [], [data?.edges]);
@@ -259,7 +279,7 @@ export function ScholarsView() {
 
     setBusyFollowIds((prev) => new Set(prev).add(cleanId));
     try {
-      const res = await fetch(
+      const res = await libraryFetch(
         `/api/scholars/${encodeURIComponent(cleanId)}/follow`,
         {
           method: isFollowed ? "DELETE" : "PUT",
@@ -330,7 +350,7 @@ export function ScholarsView() {
     if (enrichingAll) return;
     setEnrichingAll(true);
     try {
-      const res = await fetch("/api/scholars/enrich-all", {
+      const res = await libraryFetch("/api/scholars/enrich-all", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -360,7 +380,7 @@ export function ScholarsView() {
     if (syncing) return;
     setSyncing(true);
     try {
-      const res = await fetch("/api/scholars/sync", {
+      const res = await libraryFetch("/api/scholars/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),

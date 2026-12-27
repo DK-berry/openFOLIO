@@ -18,6 +18,7 @@ import {
   updateEvent,
   verified as verifiedSchema,
 } from "@/shared/desktop-update";
+import { libraryFetch } from "../api";
 import { useDesktop } from "../settings/desktop";
 
 const IGNORED_VERSION_KEY = "openfolio:ignored-update-version";
@@ -93,7 +94,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!supported) return;
     let cancelled = false;
-    fetch("/api/desktop/update/status", { cache: "no-store" })
+    libraryFetch("/api/desktop/update/status", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((raw: unknown) => {
         if (cancelled || checkStarted.current || !raw) return;
@@ -143,7 +144,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       setErrorMessage(null);
       setInstallMessage(null);
       try {
-        const res = await fetch("/api/desktop/update/check", {
+        const res = await libraryFetch("/api/desktop/update/check", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({}),
@@ -211,7 +212,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     setInstallMessage(null);
 
     try {
-      const res = await fetch("/api/desktop/update/download", {
+      const res = await libraryFetch("/api/desktop/update/download", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -293,7 +294,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
 
   const cancelDownload = useCallback(async () => {
     downloadAbortRef.current?.abort();
-    await fetch("/api/desktop/update/cancel", { method: "POST" }).catch(
+    await libraryFetch("/api/desktop/update/cancel", { method: "POST" }).catch(
       () => {},
     );
     setProgress(null);
@@ -310,7 +311,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     setPhase("installing");
     setErrorMessage(null);
     try {
-      const res = await fetch("/api/desktop/update/install", {
+      const res = await libraryFetch("/api/desktop/update/install", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ installToken: verified.installToken }),

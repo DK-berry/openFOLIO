@@ -18,12 +18,17 @@ import { z } from "zod";
 import { backfillStatus, directionList, venueList } from "@/shared";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
 import { request, useResource } from "../api";
-import { ToolbarPortal } from "../layout/workspace";
+import dynamic from "next/dynamic";
+import { ToolbarPortal } from "../layout/toolbar-portal";
+import { Loading } from "../ui/feedback";
 import { useSyncJobs, type BackfillStartOptions } from "../sync/sync-context";
 import { Inbox } from "../triage/inbox";
 import { useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
-import { EvolutionTimeline } from "./evolution-timeline";
+const EvolutionTimeline = dynamic(
+  () => import("./evolution-timeline").then((mod) => mod.EvolutionTimeline),
+  { ssr: false, loading: () => <Loading /> },
+);
 import {
   YearRangePicker,
   computeApiYear,

@@ -172,6 +172,7 @@ describe("v0.11.0 Reader Companion contracts & rendering", () => {
           paperId: "paper-self",
           page: 2,
           elapsedMs: 4,
+          warming: true,
           items: [
             {
               id: "self-leak",
@@ -201,6 +202,7 @@ describe("v0.11.0 Reader Companion contracts & rendering", () => {
     );
 
     const res = await fetchLibraryEcho("paper-self", 2);
+    expect(res.warming).toBe(true);
     expect(res.items).toHaveLength(1);
     expect(res.items[0]!.paperId).toBe("paper-other");
 

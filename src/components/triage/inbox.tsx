@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -50,7 +51,7 @@ import { scopedRequest } from "../library/library-session";
 import { libraryFetch, request, useResource } from "../api";
 import { useDesk } from "../desk/provider";
 import { readReturnPoint, saveReturnPoint, forgetReturnPoint } from "../reader/return-point";
-import { ToolbarPortal } from "../layout/workspace";
+import { ToolbarPortal } from "../layout/toolbar-portal";
 import { useSyncJobs } from "../sync/sync-context";
 import { Empty, LoadError, Loading, useToast } from "../ui/feedback";
 import { RadarArt } from "../ui/radar-art";
@@ -142,6 +143,20 @@ type Undo = {
   source?: "low";
   undoPaperId?: string;
 };
+
+const storyCache = new WeakMap<
+  TaggedRadarFeedItem,
+  ReturnType<typeof parsePaperStory>
+>();
+
+function getCachedPaperStory(item: TaggedRadarFeedItem) {
+  let cached = storyCache.get(item);
+  if (!cached) {
+    cached = parsePaperStory(item);
+    storyCache.set(item, cached);
+  }
+  return cached;
+}
 
 export type InboxProps = {
   streamMode?: "latest" | "backfill";
@@ -276,8 +291,16 @@ export function Inbox({
   const directionBarRef = useRef<HTMLElement>(null);
 
   const effectiveDirection = externalDirection ?? direction;
-  const venueMap = new Map(venues.data?.map((v) => [v.id, v]));
-  const directionMap = new Map(directions.data?.map((d) => [d.id, d.name]));
+  const venueItems = venues.data;
+  const directionItems = directions.data;
+  const venueMap = useMemo(
+    () => new Map(venueItems?.map((v) => [v.id, v])),
+    [venueItems],
+  );
+  const directionMap = useMemo(
+    () => new Map(directionItems?.map((d) => [d.id, d.name])),
+    [directionItems],
+  );
   const search = debouncedQuery.trim();
   const syncing = syncBusyOverride ?? (isSyncingLatest || seeding);
   const stream = streamMode === "backfill" ? "backfill" : latestScope;
@@ -470,7 +493,7 @@ export function Inbox({
   const resetSwipeSession = useCallback(() => {
     setSessionStats({ saved: 0, dismissed: 0 });
     setFocusItemId(null);
-  }, []);
+  }, [setSessionStats, setFocusItemId]);
 
   // Refresh feed cleanly when background sync completes or user clicks "立即查看"
   useEffect(() => {
@@ -572,7 +595,7 @@ export function Inbox({
 
   const handleFocusHandled = useCallback(() => {
     setFocusItemId(null);
-  }, []);
+  }, [setFocusItemId]);
 
   async function resolveLibraryPaperId(
     item: RadarFeedItem,
@@ -1003,14 +1026,17 @@ export function Inbox({
     }
   }
 
+  const visibleRowIndexMap = new Map(
+    visibleRows.map((row, idx) => [row.id, idx]),
+  );
+
   function renderQueueItems(items: TaggedRadarFeedItem[]) {
     return items.map((item) => {
       const isSelected = active?.id === item.id;
+      const rowIdx = visibleRowIndexMap.get(item.id) ?? -1;
       const ordinal =
-        streamMode === "backfill"
-          ? pageOffset + visibleRows.indexOf(item) + 1
-          : undefined;
-      const story = parsePaperStory(item);
+        streamMode === "backfill" ? pageOffset + rowIdx + 1 : undefined;
+      const story = getCachedPaperStory(item);
       return (
         <li key={item.id}>
           <button
@@ -1045,7 +1071,7 @@ export function Inbox({
     setDirectionFade((prev) =>
       prev.left === left && prev.right === right ? prev : { left, right },
     );
-  }, []);
+  }, [setDirectionFade]);
 
   const showDirectionBar =
     streamMode === "latest" &&

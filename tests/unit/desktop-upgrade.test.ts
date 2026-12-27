@@ -1,4 +1,4 @@
-import { beforeBoard, beforeWork } from "./legacy-schema";
+import { beforeBoard, beforePlatform, beforeWork } from "./legacy-schema";
 import Database from "better-sqlite3";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
@@ -57,7 +57,7 @@ beforeEach(() => {
   temp = realpathSync(mkdtempSync(join(tmpdir(), "offline-upgrade-")));
   original = join(temp, "original");
   mkdirSync(original);
-  versions = join(original, "v0.12");
+  versions = join(original, "v0.13");
   current = join(versions, "entry", "current");
   vi.stubEnv("OPENFOLIO_ORIGINAL_ROOT", original);
   vi.stubEnv("FOLIO_CLOUD_STORAGE_DIR", join(temp, "cloud"));
@@ -304,7 +304,8 @@ function priorDesktop(restored: boolean, version = "v0.10") {
   ]) {
     const fixture = join(temp, "fixture-" + version, label);
     const repo = openRepository(db(fixture));
-    if (version === "v0.11") beforeBoard(repo.client);
+    if (version === "v0.12") beforePlatform(repo.client);
+    else if (version === "v0.11") beforeBoard(repo.client);
     else beforeWork(repo.client);
     repo.client.prepare("UPDATE research_profile SET markdown=?").run(version + label);
     repo.client.exec(`
@@ -333,10 +334,12 @@ it.each([
   ["v0.10", true],
   ["v0.11", false],
   ["v0.11", true],
+  ["v0.12", false],
+  ["v0.12", true],
 ] as const)(
   "selects the exact %s library (restored=%s) and preserves the rollback pair",
   async (version, restored) => {
-    const older = version === "v0.11" ? priorDesktop(!restored) : undefined;
+    const older = version === "v0.12" ? priorDesktop(false, "v0.11") : version === "v0.11" ? priorDesktop(!restored) : undefined;
     const untouched = older && fingerprint(older.versions);
     const prior = priorDesktop(restored, version);
     const expected = version + (restored ? "restored" : "base");
@@ -352,10 +355,10 @@ it.each([
     expect(repo.client.prepare(profile).pluck().get()).toBe(expected);
     expect(
       repo.client.prepare("SELECT generation FROM engine_generation").pluck().get(),
-    ).toBe("v0.12");
+    ).toBe("v0.13");
     expect(
       repo.client.prepare("SELECT COUNT(*) FROM __drizzle_migrations").pluck().get(),
-    ).toBe(13);
+    ).toBe(14);
     expect(
       repo.client
         .prepare("SELECT object_id FROM work_holds WHERE kind='job'")
@@ -407,7 +410,7 @@ it.each([
   },
 );
 
-for (const version of ["v0.10", "v0.11"]) {
+for (const version of ["v0.10", "v0.11", "v0.12"]) {
   it.each([
     "orphan",
     "current",
@@ -418,7 +421,7 @@ for (const version of ["v0.10", "v0.11"]) {
     "future",
     "symlink",
   ])(`never falls through to an older library for an invalid ${version} %s`, async (fault) => {
-    const older = version === "v0.11" ? priorDesktop(false) : undefined;
+    const older = version === "v0.12" ? priorDesktop(false, "v0.11") : version === "v0.11" ? priorDesktop(false) : undefined;
     const untouched = older && fingerprint(older.versions);
     const prior = priorDesktop(true, version);
     if (fault === "orphan") rmSync(prior.entry, { recursive: true });
@@ -462,17 +465,18 @@ for (const version of ["v0.10", "v0.11"]) {
   );
 }
 
-it.each(["marker", "journal", "missing_table", "replaced", "gallery", "board", "ops", "column"])(
-  "does not adopt a published database with a broken 0.12 %s",
+it.each(["marker", "journal", "missing_table", "replaced", "gallery", "board", "ops", "column", "due"])(
+  "does not adopt a published database with a broken 0.13 %s",
   async (fault) => {
     const current = await start();
+    if (fault === "due") current.client.exec("DROP TABLE platform_due");
     if (fault === "marker") current.client.exec("DELETE FROM engine_generation");
     if (fault === "journal")
       current.client.exec(
-        "UPDATE __drizzle_migrations SET hash=lower(hex(randomblob(32))) WHERE created_at=1797490012000",
+        "UPDATE __drizzle_migrations SET hash=lower(hex(randomblob(32))) WHERE created_at=1797490013000",
       );
     if (fault === "missing_table") current.client.exec("DROP TABLE work_receipts");
-    if (fault === "replaced") beforeBoard(current.client);
+    if (fault === "replaced") beforePlatform(current.client);
     if (fault === "gallery") current.client.exec("DROP TABLE figure_clip_meta");
     if (fault === "board") current.client.exec("DROP TABLE desk_board_state");
     if (fault === "ops") current.client.exec("DROP TABLE desk_board_ops");
@@ -568,6 +572,7 @@ it.each(["manual import", "encrypted restore"])(
     const source = join(temp, "external");
     const from = method === "manual import" ? openRepository(db(source)) : live;
     workFixture(from.client);
+    from.client.exec("INSERT INTO platform_due(name,due_at) VALUES('social',12345)");
     let runId: string;
     if (method === "manual import") {
       ({ runId } = await stage(source, root));
@@ -594,6 +599,7 @@ it.each(["manual import", "encrypted restore"])(
     plan(id, selected);
     const restored = await start();
     expectSuspended(restored.client);
+    expect(restored.client.prepare("SELECT COUNT(*) FROM platform_due").pluck().get()).toBe(0);
     expect(
       restored.client
         .prepare("SELECT id FROM import_runs ORDER BY rowid DESC")
@@ -616,10 +622,11 @@ it.each(["manual import", "encrypted restore"])(
   },
 );
 
-it.each(["0.10", "0.11"])("migrates and pauses an authenticated %s snapshot only inside the restored copy", async (version) => {
+it.each(["0.10", "0.11", "0.12"])("migrates and pauses an authenticated %s snapshot only inside the restored copy", async (version) => {
   const legacy = join(temp, "prior-backup");
   const backup = openRepository(db(legacy));
-  if (version === "0.11") beforeBoard(backup.client);
+  if (version === "0.12") beforePlatform(backup.client);
+  else if (version === "0.11") beforeBoard(backup.client);
   else beforeWork(backup.client);
   backup.client.exec(`
     INSERT INTO jobs(id,kind,status,payload_json,run_at,created_at,updated_at)
@@ -645,7 +652,7 @@ it.each(["0.10", "0.11"])("migrates and pauses an authenticated %s snapshot only
   ).toBe("from backup");
   expect(
     restored.client.prepare("SELECT generation FROM engine_generation").pluck().get(),
-  ).toBe("v0.12");
+  ).toBe("v0.13");
   expect(
     restored.client
       .prepare("SELECT object_id FROM work_holds WHERE kind='job'")
@@ -769,7 +776,7 @@ it("imports a 0.11 desk without copying its generation marker or inventing a cli
   await activate(root, runId);
   plan(basename(root), "restored-" + runId);
   const imported = await start();
-  expect(imported.client.prepare("SELECT generation FROM engine_generation").pluck().get()).toBe("v0.12");
+  expect(imported.client.prepare("SELECT generation FROM engine_generation").pluck().get()).toBe("v0.13");
   expect(snapshot(imported).items).toMatchObject([{ paperId: "ref", changed: false }]);
   expect(snapshot(imported).items[0].clipId).toBeUndefined();
   expect(readBoard(imported).board.presentationOrder).toEqual(["11111111-1111-4111-8111-111111111111"]);

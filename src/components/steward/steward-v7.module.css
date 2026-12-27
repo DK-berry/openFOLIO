@@ -4,7 +4,7 @@
 .checklistWrap {
   position: sticky;
   top: 0;
-  z-index: 12;
+  z-index: var(--z-sticky);
   flex-shrink: 0;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
@@ -555,7 +555,8 @@
 .artifactBackdrop {
   position: fixed;
   inset: 0;
-  z-index: 44;
+  z-index: calc(var(--z-drawer) + 4);
+  overscroll-behavior: contain;
   background: var(--scrim-bg);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
@@ -597,7 +598,7 @@
     align-items: stretch;
     padding: 0;
     padding-right: var(--steward-dock-width, 380px);
-    z-index: 32;
+    z-index: var(--z-popover);
   }
 
   .artifactBackdropDocked .artifactPanel {
@@ -620,7 +621,7 @@
     justify-content: center;
     align-items: center;
     padding: 24px;
-    z-index: 46;
+    z-index: calc(var(--z-drawer) + 5);
   }
 
   .artifactBackdropExpanded .artifactPanel {
@@ -742,7 +743,7 @@
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--shadow-elevated);
-  z-index: 30;
+  z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
   gap: 8px;

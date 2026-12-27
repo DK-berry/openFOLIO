@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { body, parse, respond } from "@/server/http";
 import {
@@ -9,7 +10,9 @@ import {
 
 const serendipityQuery = z.object({ day: z.iso.date().optional() });
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(serendipityResponse, (repo) => {
     const query = parse(
       serendipityQuery,
@@ -19,7 +22,9 @@ export function GET(request: Request) {
   });
 }
 
-export function POST(request: Request) {
+export async function POST(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(serendipityResponse, async (repo) => {
     const input =
       request.body && request.headers.get("content-length") !== "0"

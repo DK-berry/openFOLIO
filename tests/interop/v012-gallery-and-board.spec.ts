@@ -56,22 +56,26 @@ async function decoded(image: Locator) {
 
 async function crop(page: Page, paperId: string, number: number) {
   const field = page.getByLabel("当前页码");
+  const sheet = page.locator(`[data-pdf-page="${number}"]`);
   await expect(field).toBeEnabled();
   if (await field.inputValue() !== String(number)) {
     await field.fill(String(number));
     await field.press("Enter");
+    // The field changes before smooth navigation finishes. Wait for the
+    // reader's arrival cue so the crop starts on the intended, settled page.
+    await expect(sheet.locator('[data-rect-pulse="page"]')).toBeAttached();
   }
-  const sheet = page.locator(`[data-pdf-page="${number}"]`);
   await expect(sheet.getByText(number === 2 ? /Water level/ : /Estuary observations/).first()).toBeAttached();
   await button(page, "框选截图").click();
   const canvas = sheet.locator("canvas").first();
-  await canvas.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  await expect(canvas).toBeInViewport({ ratio: 0.4 });
   await expect(field).toHaveValue(String(number));
   const box = (await canvas.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.06, box.y + box.height * 0.06);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.78, box.y + box.height * (number === 2 ? 0.32 : 0.15), { steps: 12 });
   await page.mouse.up();
+  await expect(button(page, "仅保存剪藏")).toBeVisible();
   const saved = api(page, "/api/papers/" + paperId + "/highlights/area", "POST");
   await button(page, "仅保存剪藏").click();
   const response = await saved;
@@ -118,9 +122,25 @@ test("crop a real PDF, filter and search the gallery, lock and copy the image, t
   await page.goto(origin + "/reader/" + paper);
   const chart = await crop(page, paper, 2);
   const other = await crop(page, paper, 1);
+  // Observe native registrations, leaving the real observer and callbacks in place.
+  await page.addInitScript(() => {
+    const original = IntersectionObserver.prototype.observe;
+    const observers = new Set<IntersectionObserver>();
+    const images = new Set<Element>();
+    IntersectionObserver.prototype.observe = function (target) {
+      if (target.matches("[data-gallery-card] img")) {
+        observers.add(this);
+        images.add(target);
+      }
+      return original.call(this, target);
+    };
+    Reflect.set(window, "clipObservations", () => [observers.size, images.size]);
+  });
   await gallery(page, origin);
   await expect(page.locator("[data-gallery-card]")).toHaveCount(2);
   await decoded(card(page, chart).locator("img"));
+  await decoded(card(page, other).locator("img"));
+  expect(await page.evaluate(() => Reflect.get(window, "clipObservations")())).toEqual([1, 2]);
   await card(page, chart).click();
   const lightbox = page.locator("[data-figure-lightbox]");
   await decoded(lightbox.locator("img"));

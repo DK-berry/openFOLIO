@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { body, respond } from "@/server/http";
 import {
   newsRefreshInput,
@@ -7,7 +8,9 @@ import {
   refreshDailyNews,
 } from "@/server/news";
 
-export function POST(request: Request) {
+export async function POST(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   let sourcesUnavailable = false;
   return respond(
     newsResponseV6,

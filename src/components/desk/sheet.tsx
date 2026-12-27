@@ -2,6 +2,7 @@
 
 import { LibraryClipImage } from "../clip-image";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { leaveWorkspace } from "../reader/return-point";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -19,13 +20,26 @@ import {
 } from "lucide-react";
 import { excerptContext, type DeskChange, type DeskEntry } from "@/shared/desk";
 import type { DeskViewModeV1 } from "@/shared/desk-board-v1";
+import { libraryFetch } from "../api";
 import { useDesk, type ReaderHere } from "./provider";
 import { ContinueReading, Leaves } from "./controls";
 import { beginPresentation } from "./audience-session";
-import { DeskBoardCanvas } from "./desk-board-canvas";
 import { resolveDeskClipAttachment } from "./desk-clip-meta";
 import { SourcePage } from "./source-page";
+import { PanelErrorBoundary } from "../ui/panel-error-boundary";
 import styles from "./desk.module.css";
+
+const DeskBoardCanvas = dynamic(
+  () => import("./desk-board-canvas").then((mod) => mod.DeskBoardCanvas),
+  {
+    ssr: false,
+    loading: () => (
+      <div className={styles.empty} role="status">
+        正在载入手边桌面…
+      </div>
+    ),
+  },
+);
 
 function Label({ item }: { item: DeskEntry }) {
   return (
@@ -47,7 +61,7 @@ function Excerpt({ item, memory }: { item: DeskEntry; memory: ContextMemory }) {
   useEffect(() => {
     if (!expanded || context) return;
     const controller = new AbortController();
-    void fetch("/api/desk", {
+    void libraryFetch("/api/desk", {
       method: "POST",
       signal: controller.signal,
       cache: "no-store",
@@ -225,11 +239,16 @@ export function DeskSheet({
         userScroll.current = false;
         list.current.scrollTop = lastScroll.current;
         lastScroll.current = undefined;
-        // The sheet can open before its first snapshot supplies the play button.
+        // The sheet can open before its first snapshot supplies the play button,
+        // and showModal() auto-focuses the first header control (list/board mode switch).
+        const activeEl = document.activeElement;
         if (
-          document.activeElement === dismiss.current ||
-          document.activeElement === dialog.current ||
-          document.activeElement === document.body
+          !activeEl ||
+          activeEl === dismiss.current ||
+          activeEl === dialog.current ||
+          activeEl === document.body ||
+          (activeEl instanceof Element &&
+            activeEl.getAttribute("data-desk-mode-btn") === "list")
         )
           play.current?.focus({ preventScroll: true });
       } else if (!initialized.current && data.focus) locate(data.focus);
@@ -390,18 +409,24 @@ export function DeskSheet({
             </button>
           </header>
           {isBoard ? (
-            <DeskBoardCanvas
-              session={session}
-              items={data?.items ?? []}
-              onCloseDesk={close}
-              onStartPresentation={(orderedIds) => {
-                try {
-                  beginPresentation(session, orderedIds, 0, { fromBoard: true });
-                } catch {
-                  setMessage("当前窗口无法安全开启演示");
-                }
-              }}
-            />
+            <PanelErrorBoundary
+              panelName="手边二维桌面"
+              resetKey={session}
+              onClose={() => switchMode("list")}
+            >
+              <DeskBoardCanvas
+                session={session}
+                items={data?.items ?? []}
+                onCloseDesk={close}
+                onStartPresentation={(orderedIds) => {
+                  try {
+                    beginPresentation(session, orderedIds, 0, { fromBoard: true });
+                  } catch {
+                    setMessage("当前窗口无法安全开启演示");
+                  }
+                }}
+              />
+            </PanelErrorBoundary>
           ) : (
             <>
               {here && (

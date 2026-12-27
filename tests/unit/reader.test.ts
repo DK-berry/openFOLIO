@@ -13,6 +13,7 @@ import {
   extractPagesBuiltin,
   isValidPdfBuffer,
   PDF_ACCESS_ERROR,
+  PdfConflict,
   readParsedDocument,
   sha256Hex,
   storeAndParsePaperPdf,
@@ -179,6 +180,30 @@ it("validates PDF buffers, extracts page-indexed text, and blocks path traversal
   expect(() => assertPathInside(tempDataDir, join(tempDataDir, "../etc/passwd"))).toThrow();
 });
 
+it("refuses a cached publication when its version changes during the unlocked read", async () => {
+  const repo = repository();
+  const paper = repo.addPaper(paperInput.parse({
+    uniqueKey: "title:publication-race", title: "Publication race", authors: [],
+    externalUrl: "https://example.org/race",
+  }));
+  const { paper: original } = await storeAndParsePaperPdf(repo, paper.id, samplePdf);
+  const parse = JSON.parse;
+  const spy = vi.spyOn(JSON, "parse").mockImplementation((text, reviver) => {
+    if (text.includes("Cross-domain evaluation"))
+      repo.client.prepare("UPDATE papers SET metadata_json=json_set(metadata_json,'$.pdfVersion',77) WHERE id=?")
+        .run(paper.id);
+    return parse(text, reviver);
+  });
+  try {
+    await expect(storeAndParsePaperPdf(repo, paper.id, samplePdf)).rejects.toBeInstanceOf(PdfConflict);
+    expect(repo.getPaper(paper.id)).toMatchObject({
+      pdfPath: original.pdfPath, metadata: { pdfVersion: 77 },
+    });
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 it("downloads OA PDF with SHA-256 verification and records failures cleanly", async () => {
   const repo = repository();
   const created = repo.addPaper(
@@ -211,6 +236,20 @@ it("downloads OA PDF with SHA-256 verification and records failures cleanly", as
   expect(ready.metadata.pdfSha256).toBe(sha256Hex(samplePdf));
   expect(parsed.pageCount).toBe(2);
   expect(readParsedDocument(ready)?.pages[1]?.text).toContain("Cross-domain evaluation");
+
+  const reads: boolean[] = [];
+  const parse = JSON.parse;
+  const spy = vi.spyOn(JSON, "parse").mockImplementation((text, reviver) => {
+    if (text.includes("Cross-domain evaluation")) reads.push(repo.client.inTransaction);
+    return parse(text, reviver);
+  });
+  try {
+    const hit = await storeAndParsePaperPdf(repo, ready.id, samplePdf);
+    expect(hit.paper.pdfPath).toBe(ready.pdfPath);
+    expect(reads).toEqual([false]);
+  } finally {
+    spy.mockRestore();
+  }
 
   const failFetch = vi.fn().mockResolvedValue(
     new Response("Forbidden", { status: 403 }),

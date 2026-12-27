@@ -7,7 +7,7 @@ import type {
   DeskBoardOrganizeResponseV1 as OrganizeResponse,
 } from "@/shared/desk-board-v1";
 import type { Repository } from "../db";
-import { snapshot } from "../db/desk";
+import { deskMaterials } from "../db/desk";
 import { limit, presentation, reconcile } from "./layout";
 import { materials, organize } from "./organize";
 
@@ -68,10 +68,8 @@ function persist(repo: Repository, settings: Settings, revision: number): Board 
   return { revision, mode, viewport, nodes, groups, edges, updatedAt, presentationOrder: presentation({ nodes, groups, edges }) };
 }
 
-// The desk and board have independent revision counters. Reconcile membership
-// under the same writer lock as the revision check, even on the first PUT.
-function current(repo: Repository) {
-  const { items } = snapshot(repo);
+function inspectBoard(repo: Repository, desk = deskMaterials(repo)) {
+  const { items } = desk;
   const row = repo.client.prepare("SELECT * FROM desk_board_state WHERE id=1").get() as {
     revision: number; mode: string; viewport_json: string; nodes_json: string;
     groups_json: string; edges_json: string; updated_at: string;
@@ -83,10 +81,35 @@ function current(repo: Repository) {
   const next = reconcile(saved, items.map((e) => e.id));
   const changed = saved.nodes.length !== next.nodes.length || saved.edges.length !== next.edges.length ||
     saved.nodes.some((n, i) => n !== next.nodes[i]);
-  const board = !row || changed
-    ? persist(repo, { ...saved, ...next }, row ? row.revision + 1 : 0)
-    : { ...saved, revision: row.revision, updatedAt: row.updated_at, presentationOrder: presentation(saved) };
-  return { board, items };
+  if (!row || changed) {
+    return {
+      pending: { settings: { ...saved, ...next }, desk: desk.revision, board: row?.revision },
+      items,
+    };
+  }
+  return {
+    board: { ...saved, revision: row.revision, updatedAt: row.updated_at, presentationOrder: presentation(saved) },
+    items,
+  };
+}
+
+// A writer can change either revision between the two transactions. Re-read
+// slide sources as well, since captions and anchors can change independently.
+function current(repo: Repository, prepared?: ReturnType<typeof inspectBoard>["pending"]) {
+  const desk = deskMaterials(repo);
+  const same = prepared && prepared.desk === desk.revision && prepared.board ===
+    repo.client.prepare("SELECT revision FROM desk_board_state WHERE id=1").pluck().get();
+  const state = same ? { pending: prepared, items: desk.items } : inspectBoard(repo, desk);
+  if (!state.pending) return state;
+  const { settings, board } = state.pending;
+  return { board: persist(repo, settings, board === undefined ? 0 : board + 1), items: state.items };
+}
+
+function readCurrent(repo: Repository) {
+  const state = repo.client.transaction(() => inspectBoard(repo)).deferred();
+  if (!state.pending) return state;
+  // Never upgrade a WAL snapshot to a writer (SQLITE_BUSY_SNAPSHOT).
+  return repo.client.transaction(() => current(repo, state.pending)).immediate();
 }
 
 function conflict(board: Board) {
@@ -97,24 +120,22 @@ function conflict(board: Board) {
 }
 
 export function readBoard(repo: Repository) {
-  return repo.client.transaction(() => ({ board: current(repo).board })).immediate();
+  return { board: readCurrent(repo).board };
 }
 
 // The audience document is allowed to receive the requested slide and its
 // section title only. Revalidate both on every audience heartbeat.
 export function boardSlide(repo: Repository, id: string) {
-  return repo.client.transaction(() => {
-    const { board, items } = current(repo);
-    const node = board.nodes.find((n) => n.id === id);
-    if (!node) return;
-    const groupTitle = board.groups.find((g) => g.id === node.groupId)?.title;
-    if (node.kind === "synthesis_card") {
-      const { kind, title, markdown, citations } = node;
-      return { id, kind, title, markdown, citations, groupTitle };
-    }
-    const item = items.find((entry) => entry.id === id && !entry.changed);
-    if (item) return { ...item, groupTitle };
-  }).immediate();
+  const { board, items } = readCurrent(repo);
+  const node = board.nodes.find((n) => n.id === id);
+  if (!node) return;
+  const groupTitle = board.groups.find((g) => g.id === node.groupId)?.title;
+  if (node.kind === "synthesis_card") {
+    const { kind, title, markdown, citations } = node;
+    return { id, kind, title, markdown, citations, groupTitle };
+  }
+  const item = items.find((entry) => entry.id === id && !entry.changed);
+  if (item) return { ...item, groupTitle };
 }
 
 export function saveBoard(repo: Repository, input: SaveDeskBoardRequestV1) {

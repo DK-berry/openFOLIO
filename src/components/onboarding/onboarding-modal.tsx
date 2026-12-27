@@ -17,7 +17,7 @@ import {
 } from "../brand/openfolio-mark";
 import { type Venue, venueList } from "@/shared";
 import type { Selection } from "@/server/desktop/runtime";
-import { request, useResource } from "../api";
+import { libraryFetch, request, useResource } from "../api";
 import { stewardModelsResponse } from "../steward/chat-contract";
 import { useDesktop } from "../settings/desktop";
 import {
@@ -69,7 +69,7 @@ export function OnboardingModal({
 
   const markOnboardingDone = useCallback(async () => {
     try {
-      await fetch("/api/profile", {
+      await libraryFetch("/api/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ onboardingCompleted: true }),
@@ -122,7 +122,7 @@ export function OnboardingModal({
               model: draft.accountModel.trim(),
               effort: draft.accountEffort,
             };
-            const res = await fetch("/api/desktop", {
+            const res = await libraryFetch("/api/desktop", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ action: "save", selection: nextSelection }),
@@ -140,7 +140,7 @@ export function OnboardingModal({
             model: draft.ollamaModel.trim() || "llama3.2",
             effort: "low",
           };
-          const res = await fetch("/api/desktop", {
+          const res = await libraryFetch("/api/desktop", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "save", selection: nextSelection }),
@@ -187,7 +187,7 @@ export function OnboardingModal({
               model: "",
               effort: "low",
             };
-            const res = await fetch("/api/desktop", {
+            const res = await libraryFetch("/api/desktop", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ action: "save", selection: nextSelection }),

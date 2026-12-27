@@ -650,7 +650,8 @@
 .drawerBackdrop {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: var(--z-overlay);
+  overscroll-behavior: contain;
   background: var(--scrim-bg);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);

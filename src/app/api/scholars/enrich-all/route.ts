@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { and, isNull, like } from "drizzle-orm";
 import { z } from "zod";
 import { count } from "@/shared/domain";
@@ -15,7 +16,9 @@ const response = z.strictObject({
   missingLinksCount: count,
 });
 
-export function POST() {
+export async function POST(request?: Request) {
+  const denied = request && checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(response, async (repo) => {
     const pending = repo.db
       .select()

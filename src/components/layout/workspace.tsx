@@ -1,29 +1,30 @@
 "use client";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  createContext,
-  useContext,
+  useCallback,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
-import useSWR from "swr";
 import { CalendarDays, ChevronDown, ChevronRight, PanelLeft, Sparkles } from "lucide-react";
 import { z } from "zod";
 import { PAPER_COUNT_URL, paperCount, profile } from "@/shared";
 import { RADAR_BACKFILL_COUNT, RADAR_LATEST_COUNT, radarCounts } from "@/shared/radar-feed-contract";
-import { fetchWorkItems } from "../work/work-api";
+import { useWorkItemsSummary } from "../work/use-work-items-summary";
 import workStyles from "../work/work.module.css";
 import { useResource } from "../api";
-import { Feedback } from "../ui/feedback";
+import { Feedback, Loading } from "../ui/feedback";
+import { PanelErrorBoundary } from "../ui/panel-error-boundary";
 import { pages, primaryPages, settingsPages } from "./navigation";
 import { DeskButton, ReadingRail } from "../desk/controls";
 import { Resizer } from "./resizer";
+import { ToolbarPortal, ToolbarSlotContext } from "./toolbar-portal";
 import { paperContext, type PaperContext } from "../steward/chat-contract";
-import { Steward } from "../steward/panel";
+import type { StewardPrefillRequest } from "../steward/panel";
 import { useStewardClient } from "../steward/session";
 import { SyncJobProvider } from "../sync/sync-context";
 import { SyncBanner } from "../sync/sync-banner";
@@ -31,23 +32,38 @@ import {
   ScholarDrawerProvider,
   useScholarDrawer,
 } from "../scholars/scholar-context";
-import { ScholarProfileDrawer } from "../scholars/scholar-drawer";
 import { ThemeSwitcher } from "../theme/theme-switcher";
-import { OnboardingModal } from "../onboarding/onboarding-modal";
 import { useDesktop } from "../settings/desktop";
 import { OpenFolioBrand, OpenFolioMark } from "../brand/openfolio-mark";
 import { TasksWatchPopover } from "../tasks/tasks-watch-popover";
-import { UpdateProvider } from "../update/update-context";
+import { UpdateProvider, useDesktopUpdate } from "../update/update-context";
 import { UpdateBadge } from "../update/update-badge";
-import { UpdateSheetModal } from "../update/update-sheet";
 
-const ToolbarSlotContext = createContext<HTMLDivElement | null>(null);
+export { ToolbarPortal };
 
-export function ToolbarPortal({ children }: { children: ReactNode }) {
-  const slot = useContext(ToolbarSlotContext);
-  if (!slot) return null;
-  return createPortal(children, slot);
-}
+const Steward = dynamic(
+  () => import("../steward/panel").then((mod) => mod.Steward),
+  { ssr: false, loading: () => <Loading /> },
+);
+
+const ScholarProfileDrawer = dynamic(
+  () =>
+    import("../scholars/scholar-drawer").then(
+      (mod) => mod.ScholarProfileDrawer,
+    ),
+  { ssr: false },
+);
+
+const OnboardingModal = dynamic(
+  () =>
+    import("../onboarding/onboarding-modal").then((mod) => mod.OnboardingModal),
+  { ssr: false },
+);
+
+const UpdateSheetModal = dynamic(
+  () => import("../update/update-sheet").then((mod) => mod.UpdateSheetModal),
+  { ssr: false },
+);
 
 function subscribe(callback: () => void) {
   window.addEventListener("resize", callback);
@@ -155,11 +171,17 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   const [nav, setNav] = useState<boolean>();
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [stewardInitial, setStewardInitial] = useState("");
+  const [stewardPrefill, setStewardPrefill] =
+    useState<StewardPrefillRequest | null>(null);
+  const prefillNonceRef = useRef(0);
   const [focusedPaper, setFocusedPaper] = useState<PaperContext | null>(null);
   const steward = useStewardClient(() => {
     setStewardInitial("");
+    setStewardPrefill(null);
     setFocusedPaper(null);
   });
+  const clearStewardPrefill = useCallback(() => setStewardPrefill(null), []);
+  const { sheetOpen: updateSheetOpen } = useDesktopUpdate();
   const [left, setLeft] = useState(220);
   const [right, setRight] = useState(380);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
@@ -172,10 +194,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   const savedCount = savedRes.data?.total ?? 0;
   const latestRadarRes = useResource(RADAR_LATEST_COUNT, radarCounts);
   const backfillRadarRes = useResource(RADAR_BACKFILL_COUNT, radarCounts);
-  const workGateRes = useSWR("/api/work-items", () => fetchWorkItems(), {
-    shouldRetryOnError: false,
-    refreshInterval: 25_000,
-  });
+  const workGateRes = useWorkItemsSummary(20_000);
   const openWorkGateCount = workGateRes.data?.openGateCount ?? 0;
 
   const researcherName = extractResearcherName(profileRes.data?.markdown);
@@ -448,25 +467,19 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                 onAskSteward={(prompt) => {
                   closeScholar();
                   setStewardInitial(prompt);
+                  setStewardPrefill({
+                    nonce: ++prefillNonceRef.current,
+                    prompt,
+                  });
                   setAssistantOpen(true);
-                  window.setTimeout(() => {
-                    window.dispatchEvent(
-                      new CustomEvent("folio:steward-prefill", {
-                        detail: { prompt },
-                      }),
-                    );
-                  }, 40);
                 }}
                 onOpenArtifact={(artifactId) => {
                   closeScholar();
+                  setStewardPrefill({
+                    nonce: ++prefillNonceRef.current,
+                    artifactId,
+                  });
                   setAssistantOpen(true);
-                  window.setTimeout(() => {
-                    window.dispatchEvent(
-                      new CustomEvent("folio:steward-prefill", {
-                        detail: { artifactId },
-                      }),
-                    );
-                  }, 60);
                 }}
               />
               <button
@@ -500,40 +513,54 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
           {children}
         </main>
 
-        <ScholarProfileDrawer />
+        {scholarDrawerOpen && (
+          <PanelErrorBoundary panelName="学者档案抽屉" onClose={closeScholar} compact>
+            <ScholarProfileDrawer />
+          </PanelErrorBoundary>
+        )}
 
-        <OnboardingModal
-          open={onboardingOpen}
-          onClose={() => {
-            setOnboardingOpen(false);
-            try {
-              window.localStorage.setItem(
-                "openfolio:onboarding-dismissed",
-                "1",
-              );
-            } catch {
-              // Ignore storage errors
-            }
-          }}
-          onCompleted={() => {
-            window.dispatchEvent(new Event("folio:sync-completed"));
-          }}
-        />
+        {onboardingOpen && (
+          <OnboardingModal
+            open={onboardingOpen}
+            onClose={() => {
+              setOnboardingOpen(false);
+              try {
+                window.localStorage.setItem(
+                  "openfolio:onboarding-dismissed",
+                  "1",
+                );
+              } catch {
+                // Ignore storage errors
+              }
+            }}
+            onCompleted={() => {
+              window.dispatchEvent(new Event("folio:sync-completed"));
+            }}
+          />
+        )}
 
-        <UpdateSheetModal />
+        {updateSheetOpen && <UpdateSheetModal />}
 
         {assistantOpen && (
           <aside className="inspector" style={{ width: right }}>
             <Resizer side="right" width={right} setWidth={setRight} />
-            <Steward
-              client={steward}
-              initial={stewardInitial}
-              close={() => setAssistantOpen(false)}
-              go={go}
-              focusedPaper={focusedPaper}
-              onClearFocusedPaper={() => setFocusedPaper(null)}
-              dockWidth={right}
-            />
+            <PanelErrorBoundary
+              panelName="openFOLIO 助手"
+              onClose={() => setAssistantOpen(false)}
+              compact
+            >
+              <Steward
+                client={steward}
+                initial={stewardInitial}
+                prefill={stewardPrefill}
+                onPrefillConsumed={clearStewardPrefill}
+                close={() => setAssistantOpen(false)}
+                go={go}
+                focusedPaper={focusedPaper}
+                onClearFocusedPaper={() => setFocusedPaper(null)}
+                dockWidth={right}
+              />
+            </PanelErrorBoundary>
           </aside>
         )}
       </div>

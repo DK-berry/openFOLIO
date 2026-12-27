@@ -11,10 +11,10 @@ import {
   Maximize2,
   X,
 } from "lucide-react";
-import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { paper as paperSchema, paperList, type Paper } from "@/shared";
 import type { ParallelCompareResponseV1 } from "@/shared/reader-companion-v1";
-import { libraryFetch, useResource } from "../api";
+import { useResource } from "../api";
 import { useDesk } from "../desk/provider";
 import { loadPdfJs } from "./pdf-viewer";
 import { fetchParallelCompare } from "./companion-api";
@@ -46,9 +46,11 @@ function SecondaryPdfPageCanvas({
     if (!surface) return;
     let cancelled = false;
     let task: RenderTask | undefined;
+    let renderedPage: PDFPageProxy | undefined;
     void (async () => {
       try {
         const pdfPage = await doc.getPage(page);
+        renderedPage = pdfPage;
         if (cancelled || !surface) return;
         const viewport = pdfPage.getViewport({ scale });
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -62,13 +64,26 @@ function SecondaryPdfPageCanvas({
         await task.promise;
       } catch {
         // Ignore aborted render on rapid scroll/zoom
+      } finally {
+        renderedPage?.cleanup();
       }
     })();
     return () => {
       cancelled = true;
       task?.cancel();
+      renderedPage?.cleanup();
     };
   }, [doc, page, scale]);
+
+  useEffect(() => {
+    const surface = canvasRef.current;
+    return () => {
+      if (surface) {
+        surface.width = 0;
+        surface.height = 0;
+      }
+    };
+  }, []);
 
   return (
     <canvas
@@ -268,14 +283,22 @@ export function ParallelCompareCapsule({
   const [data, setData] = useState<ParallelCompareResponseV1 | null>(initialCompare ?? null);
   const pairKey = `${leftPaperId}::${rightPaperId}`;
   const loadedPairRef = useRef<string | null>(initialCompare ? pairKey : null);
+  const compareAbortRef = useRef<AbortController | null>(null);
+  const compareSeqRef = useRef(0);
 
   useEffect(() => {
     if (loadedPairRef.current !== pairKey) {
+      compareAbortRef.current?.abort();
+      compareAbortRef.current = null;
+      compareSeqRef.current += 1;
+      setLoading(false);
       setData(initialCompare ?? null);
       setOpen(Boolean(initialCompare));
       loadedPairRef.current = initialCompare ? pairKey : null;
     }
   }, [initialCompare, pairKey]);
+
+  useEffect(() => () => compareAbortRef.current?.abort(), []);
 
   async function toggleCompare() {
     if (open) {
@@ -284,16 +307,32 @@ export function ParallelCompareCapsule({
     }
     setOpen(true);
     if (loading || (data && loadedPairRef.current === pairKey)) return;
+    compareAbortRef.current?.abort();
+    const controller = new AbortController();
+    compareAbortRef.current = controller;
+    const seq = ++compareSeqRef.current;
+    const requestedPairKey = pairKey;
     setLoading(true);
     try {
       const res = await fetchParallelCompare(
         { leftPaperId, rightPaperId },
         { leftTitle, rightTitle },
+        controller.signal,
       );
-      loadedPairRef.current = pairKey;
+      if (controller.signal.aborted || seq !== compareSeqRef.current) return;
+      loadedPairRef.current = requestedPairKey;
       setData(res);
+    } catch (error) {
+      if (
+        controller.signal.aborted ||
+        (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        return;
+      }
     } finally {
-      setLoading(false);
+      if (seq === compareSeqRef.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -402,40 +441,55 @@ export function SecondaryParallelPane({
   }, [onTitleResolved, secondaryPaper?.title]);
 
   const hasPdf = secondaryPaper?.pdfStatus === "ready";
-  const pdfKey = `${paperId}:${String(secondaryPaper?.metadata.pdfSha256 ?? secondaryPaper?.pdfPath ?? "")}`;
+  const revision =
+    typeof secondaryPaper?.metadata.pdfSha256 === "string"
+      ? secondaryPaper.metadata.pdfSha256
+      : secondaryPaper?.pdfPath;
+  const pdfVersion =
+    typeof revision === "string" && /^[a-f0-9]{64}$/.test(revision)
+      ? revision
+      : null;
+  const pdfKey = `${paperId}:${String(revision ?? "")}`;
+  if (!hasPdf && loaded !== null) {
+    setLoaded(null);
+  }
 
   useEffect(() => {
-    if (!hasPdf) {
-      return;
-    }
-    const controller = new AbortController();
+    if (!hasPdf) return;
     let cancelled = false;
     let loadingTask: ReturnType<(typeof import("pdfjs-dist"))["getDocument"]> | undefined;
 
     void (async () => {
       try {
-        const [pdfjs, res] = await Promise.all([
-          loadPdfJs(),
-          libraryFetch(`/api/papers/${encodeURIComponent(paperId)}/pdf`, {
-            signal: controller.signal,
-          }),
-        ]);
-        if (!res.ok) throw new Error("pdf_unavailable");
-        const bytes = new Uint8Array(await res.arrayBuffer());
+        const pdfjs = await loadPdfJs();
         if (cancelled) return;
         loadingTask = pdfjs.getDocument({
-          data: bytes,
+          url:
+            `/api/papers/${encodeURIComponent(paperId)}/pdf` +
+            (pdfVersion ? `?v=${pdfVersion}` : ""),
+          httpHeaders: { "X-Library-Session": session },
           verbosity: pdfjs.VerbosityLevel.ERRORS,
         });
         const doc = await loadingTask.promise;
         if (cancelled) return;
-        const sizes: Array<{ width: number; height: number }> = [];
-        for (let p = 1; p <= doc.numPages; p += 1) {
-          const page = await doc.getPage(p);
-          const vp = page.getViewport({ scale: 1 });
-          sizes.push({ width: vp.width, height: vp.height });
-        }
+        const initialCount = Math.min(doc.numPages, 3);
+        const initialBatch = await Promise.all(
+          Array.from({ length: initialCount }, async (_, i) => {
+            const p = await doc.getPage(i + 1);
+            try {
+              const vp = p.getViewport({ scale: 1 });
+              return { width: vp.width, height: vp.height };
+            } finally {
+              p.cleanup();
+            }
+          }),
+        );
         if (cancelled) return;
+        const fallbackSize = initialBatch[0] ?? { width: 612, height: 792 };
+        const sizes: Array<{ width: number; height: number }> = Array.from(
+          { length: doc.numPages },
+          (_, i) => initialBatch[i] ?? { ...fallbackSize },
+        );
         setLoadFailed(false);
         setCurrentPage(1);
         setLoaded({ key: pdfKey, doc, sizes });
@@ -444,6 +498,52 @@ export function SecondaryParallelPane({
         if (containerW > 120) {
           setScale(Math.max(0.45, Math.min(1.6, (containerW - 36) / firstW)));
         }
+
+        if (doc.numPages > initialCount) {
+          for (
+            let start = initialCount + 1;
+            start <= doc.numPages && !cancelled;
+            start += 16
+          ) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            if (cancelled) return;
+            const batch = await Promise.all(
+              Array.from(
+                { length: Math.min(16, doc.numPages - start + 1) },
+                async (_, i) => {
+                  const p = await doc.getPage(start + i);
+                  try {
+                    const vp = p.getViewport({ scale: 1 });
+                    return { index: start + i - 1, width: vp.width, height: vp.height };
+                  } finally {
+                    p.cleanup();
+                  }
+                },
+              ),
+            );
+            if (cancelled) return;
+            setLoaded((prev) => {
+              if (!prev || prev.key !== pdfKey) return prev;
+              let changed = false;
+              const nextSizes = prev.sizes.slice();
+              for (const item of batch) {
+                const cur = nextSizes[item.index];
+                if (
+                  !cur ||
+                  Math.abs(cur.width - item.width) > 0.5 ||
+                  Math.abs(cur.height - item.height) > 0.5
+                ) {
+                  nextSizes[item.index] = {
+                    width: item.width,
+                    height: item.height,
+                  };
+                  changed = true;
+                }
+              }
+              return changed ? { ...prev, sizes: nextSizes } : prev;
+            });
+          }
+        }
       } catch {
         if (!cancelled) setLoadFailed(true);
       }
@@ -451,13 +551,62 @@ export function SecondaryParallelPane({
 
     return () => {
       cancelled = true;
-      controller.abort();
-      void loadingTask?.destroy();
+      void loadingTask?.destroy().catch(() => {});
     };
-  }, [hasPdf, paperId, pdfKey]);
+  }, [hasPdf, paperId, pdfKey, pdfVersion, session]);
 
   const activePdf = loaded?.key === pdfKey ? loaded : null;
   const totalPages = activePdf?.sizes.length ?? 0;
+
+  // Track visible page via IntersectionObserver + rAF instead of full-DOM onScroll getBoundingClientRect
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || !activePdf || totalPages === 0) return;
+    const visible = new Set<HTMLElement>();
+    let frame = 0;
+    const report = () => {
+      const { top, bottom } = scroller.getBoundingClientRect();
+      let bestPage = 0;
+      let maxPixels = 0;
+      for (const node of visible) {
+        const bounds = node.getBoundingClientRect();
+        const pixels =
+          Math.min(bottom, bounds.bottom) - Math.max(top, bounds.top);
+        if (pixels > maxPixels) {
+          maxPixels = pixels;
+          bestPage = Number(node.dataset.secondaryPage) || bestPage;
+        }
+      }
+      if (bestPage > 0) {
+        setCurrentPage((prev) => (prev === bestPage ? prev : bestPage));
+      }
+    };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!(target instanceof HTMLElement)) continue;
+          if (isIntersecting) visible.add(target);
+          else visible.delete(target);
+        }
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(report);
+      },
+      { root: scroller },
+    );
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(report);
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    scroller
+      .querySelectorAll<HTMLElement>("[data-secondary-page]")
+      .forEach((el) => observer.observe(el));
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, [activePdf, totalPages]);
 
   function jumpToPage(nextPage: number) {
     if (!totalPages) return;
@@ -549,26 +698,7 @@ export function SecondaryParallelPane({
         </button>
       </header>
 
-      <div
-        ref={scrollRef}
-        className={styles.secondaryScroll}
-        onScroll={(event) => {
-          if (!activePdf) return;
-          const scroller = event.currentTarget;
-          const top = scroller.getBoundingClientRect().top;
-          const nodes = scroller.querySelectorAll<HTMLElement>("[data-secondary-page]");
-          let bestPage = currentPage;
-          let bestDist = Infinity;
-          nodes.forEach((node) => {
-            const dist = Math.abs(node.getBoundingClientRect().top - top - 20);
-            if (dist < bestDist) {
-              bestDist = dist;
-              bestPage = Number(node.dataset.secondaryPage) || bestPage;
-            }
-          });
-          if (bestPage !== currentPage) setCurrentPage(bestPage);
-        }}
-      >
+      <div ref={scrollRef} className={styles.secondaryScroll}>
         {!secondaryPaper ? (
           <div className={styles.loadingInline} role="status">
             <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { researchTask, taskInput, taskPatch } from "@/shared/research-tasks";
-import { endpoint, body, getId, type Context, InvalidInput } from "../v7-http";
+import { libraryEndpoint, body, getId, type Context, InvalidInput } from "../v7-http";
 import { listDeadlines } from "../deadlines";
 import type { Repository } from "../db";
 
@@ -75,8 +75,8 @@ export function reminders(repo: Repository, now = Date.now()) {
     )
     .sort((a, b) => a.dateIso.localeCompare(b.dateIso));
 }
-export const list = () =>
-  endpoint((repo) => ({
+export const list = (r?: Request) =>
+  libraryEndpoint(r, (repo) => ({
     tasks: repo.client
       .prepare(
         columns + " ORDER BY status DESC,due_date IS NULL,due_date,created_at DESC",
@@ -86,9 +86,9 @@ export const list = () =>
     upcomingDeadlines: reminders(repo),
   }));
 export const add = (r: Request) =>
-  endpoint(async (repo) => createTask(repo, await body(r, taskInput)), 201);
+  libraryEndpoint(r, async (repo) => createTask(repo, await body(r, taskInput)), 201);
 export const update = (r: Request, c: Context) =>
-  endpoint(async (repo) => {
+  libraryEndpoint(r, async (repo) => {
     const id = await getId(c),
       patch = await body(r, taskPatch);
     return repo.client
@@ -117,8 +117,8 @@ export const update = (r: Request, c: Context) =>
       })
       .immediate();
   });
-export const remove = (_: Request, c: Context) =>
-  endpoint(async (repo) => {
+export const remove = (r: Request, c: Context) =>
+  libraryEndpoint(r, async (repo) => {
     if (
       repo.client.prepare("DELETE FROM research_tasks WHERE id=?").run(await getId(c))
         .changes
@@ -126,7 +126,7 @@ export const remove = (_: Request, c: Context) =>
       return { ok: true };
   });
 export const reminder = (r: Request, c: Context) =>
-  endpoint(async (repo) => {
+  libraryEndpoint(r, async (repo) => {
     const id = await getId(c);
     const { action } = await body(
       r,
@@ -147,7 +147,7 @@ export const reminder = (r: Request, c: Context) =>
   });
 
 export const clearCompleted = (request: Request) =>
-  endpoint((repo) => {
+  libraryEndpoint(request, (repo) => {
     const q = new URL(request.url).searchParams;
     if (q.size !== 1 || q.get("completed") !== "1")
       throw new InvalidInput("请指定清理已完成待办");

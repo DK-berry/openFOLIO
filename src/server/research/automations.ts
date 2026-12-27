@@ -1,3 +1,4 @@
+import { onResume, onStop, stopping, track } from "../lifecycle";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { customRule, observationTemplate, rulePatch } from "@/shared/research-tasks";
@@ -376,28 +377,31 @@ export async function automationTick(repo: Repository, now = Date.now()) {
 const runtime = globalThis as typeof globalThis & {
   folioAutomationClocks?: WeakSet<Repository>;
 };
+
 export function startAutomations(repo: Repository) {
   const clocks = (runtime.folioAutomationClocks ??= new WeakSet());
-  if (clocks.has(repo)) return;
+  if (stopping() || clocks.has(repo)) return;
   clocks.add(repo);
   let busy = false;
+  const stop = () => {
+    clearInterval(timer);
+    unsubscribe();
+    clocks.delete(repo);
+    unregister();
+  };
   const tick = () => {
-    if (!repo.isOpen()) {
-      clearInterval(timer);
-      process.off("openfolio-resumed", tick);
-      clocks.delete(repo);
-      return;
-    }
+    if (stopping() || !repo.isOpen()) return stop();
     if (busy) return;
     busy = true;
-    void automationTick(repo)
+    void track(automationTick(repo))
       .catch(() => console.warn("调度暂时不可用"))
       .finally(() => {
         busy = false;
       });
   };
   const timer = setInterval(tick, 60000).unref();
-  process.on("openfolio-resumed", tick);
+  const unregister = onStop(stop, repo.client);
+  const unsubscribe = onResume(tick);
   tick();
 }
 

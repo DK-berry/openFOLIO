@@ -24,7 +24,7 @@
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
   flex-shrink: 0;
-  z-index: 10;
+  z-index: var(--z-sticky);
 }
 
 .boardTopLeft,
@@ -186,7 +186,7 @@
 .edgePopover {
   position: absolute;
   transform: translate(-50%, -115%);
-  z-index: 22;
+  z-index: calc(var(--z-floating) + 2);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -446,7 +446,7 @@
 
 .nodeCard[data-dragging="true"] {
   cursor: grabbing;
-  z-index: 16;
+  z-index: calc(var(--z-sticky) + 6);
   box-shadow: var(--shadow-elevated);
 }
 
@@ -821,7 +821,7 @@
   left: 50%;
   bottom: 18px;
   transform: translateX(-50%);
-  z-index: 20;
+  z-index: var(--z-floating);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -883,7 +883,7 @@
   position: absolute;
   right: 18px;
   bottom: 18px;
-  z-index: 20;
+  z-index: var(--z-floating);
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -947,7 +947,7 @@
   left: 50%;
   top: 56px;
   transform: translateX(-50%);
-  z-index: 24;
+  z-index: calc(var(--z-floating) + 4);
   padding: 7px 14px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--surface) 94%, transparent);

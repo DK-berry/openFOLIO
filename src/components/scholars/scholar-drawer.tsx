@@ -187,7 +187,7 @@ function ScholarDrawerContent({
       setWorksLoading(true);
       setErrorText(null);
       try {
-        const res = await fetch(
+        const res = await libraryFetch(
           `/api/scholars/${encodeURIComponent(cleanId)}`,
           { signal: controller.signal },
         );
@@ -227,6 +227,7 @@ function ScholarDrawerContent({
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
 
     async function resolve() {
       if ("openAlexId" in request) {
@@ -234,10 +235,11 @@ function ScholarDrawerContent({
         const hasInitial = hasInitialRef.current;
         setWorksLoading(true);
         try {
-          const res = await fetch(
+          const res = await libraryFetch(
             `/api/scholars/${encodeURIComponent(cleanId)}`,
+            { signal: controller.signal },
           );
-          if (cancelled) return;
+          if (cancelled || controller.signal.aborted) return;
           if (!res.ok) {
             if (!hasInitial) {
               setErrorText(
@@ -249,15 +251,15 @@ function ScholarDrawerContent({
             return;
           }
           const parsed = scholarDetailSchema.parse(await res.json());
-          if (cancelled) return;
+          if (cancelled || controller.signal.aborted) return;
           setDetail(parsed);
           recordFollowState(parsed.scholar);
         } catch {
-          if (!cancelled && !hasInitial) {
+          if (!cancelled && !controller.signal.aborted && !hasInitial) {
             setErrorText("暂时无法加载该学者的档案。");
           }
         } finally {
-          if (!cancelled) {
+          if (!cancelled && !controller.signal.aborted) {
             setLoading(false);
             setWorksLoading(false);
           }
@@ -269,14 +271,16 @@ function ScholarDrawerContent({
         const params = new URLSearchParams({ q: request.name });
         if (request.doi) params.set("doi", request.doi);
         if (request.workKey) params.set("workKey", request.workKey);
-        const res = await fetch(`/api/scholars/search?${params.toString()}`);
-        if (cancelled) return;
+        const res = await libraryFetch(`/api/scholars/search?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (cancelled || controller.signal.aborted) return;
         if (!res.ok) {
           setErrorText("暂未检索到学者信息，可前往「关注学者」手动搜索。");
           return;
         }
         const list = searchResponseSchema.parse(await res.json());
-        if (cancelled) return;
+        if (cancelled || controller.signal.aborted) return;
 
         if (list.length === 0) {
           setErrorText(`未在学者库中匹配到「${request.name}」。`);
@@ -294,16 +298,17 @@ function ScholarDrawerContent({
         if (autoTarget) {
           if (list.length > 1) setCandidates(list);
           const cleanId = normalizeOpenAlexId(autoTarget.openAlexId);
-          const detailRes = await fetch(
+          const detailRes = await libraryFetch(
             `/api/scholars/${encodeURIComponent(cleanId)}`,
+            { signal: controller.signal },
           );
-          if (cancelled) return;
+          if (cancelled || controller.signal.aborted) return;
           if (!detailRes.ok) {
             setErrorText("暂未找到该学者的公开档案，稍后再试。");
             return;
           }
           const parsed = scholarDetailSchema.parse(await detailRes.json());
-          if (cancelled) return;
+          if (cancelled || controller.signal.aborted) return;
           setDetail(parsed);
           recordFollowState(parsed.scholar);
           return;
@@ -311,11 +316,11 @@ function ScholarDrawerContent({
 
         setCandidates(list);
       } catch {
-        if (!cancelled) {
+        if (!cancelled && !controller.signal.aborted) {
           setErrorText("学者检索暂时不可用，请稍后重试。");
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && !controller.signal.aborted) {
           setLoading(false);
           setWorksLoading(false);
         }
@@ -325,6 +330,7 @@ function ScholarDrawerContent({
     void resolve();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [recordFollowState, request]);
 
@@ -335,7 +341,7 @@ function ScholarDrawerContent({
     const isFollowed = Boolean(s.followedAt);
     setFollowBusy(true);
     try {
-      const res = await fetch(
+      const res = await libraryFetch(
         `/api/scholars/${encodeURIComponent(cleanId)}/follow`,
         {
           method: isFollowed ? "DELETE" : "PUT",
@@ -497,7 +503,7 @@ function ScholarDrawerContent({
     setProfileError(null);
     setSavingProfile(true);
     try {
-      const res = await fetch(`/api/scholars/${encodeURIComponent(cleanId)}`, {
+      const res = await libraryFetch(`/api/scholars/${encodeURIComponent(cleanId)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -539,7 +545,7 @@ function ScholarDrawerContent({
     const cleanId = normalizeOpenAlexId(s.openAlexId);
     setDeleting(true);
     try {
-      const res = await fetch(`/api/scholars/${encodeURIComponent(cleanId)}`, {
+      const res = await libraryFetch(`/api/scholars/${encodeURIComponent(cleanId)}`, {
         method: "DELETE",
       });
       if (!res.ok) throw new Error("delete failed");
@@ -579,7 +585,7 @@ function ScholarDrawerContent({
         orcid: linkDraft.orcid.trim() || null,
         dblpUrl: linkDraft.dblpUrl.trim() || null,
       };
-      const res = await fetch(
+      const res = await libraryFetch(
         `/api/scholars/${encodeURIComponent(cleanId)}/links`,
         {
           method: "PATCH",
@@ -613,7 +619,7 @@ function ScholarDrawerContent({
     const cleanId = normalizeOpenAlexId(detail.scholar.openAlexId);
     setEnrichingLinks(true);
     try {
-      const res = await fetch(
+      const res = await libraryFetch(
         `/api/scholars/${encodeURIComponent(cleanId)}/enrich`,
         {
           method: "POST",

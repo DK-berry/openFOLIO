@@ -19,6 +19,7 @@ import {
   type SourcePaper,
 } from "@/shared/publication-status";
 import { noteLibraryHeader } from "@/app/api/papers/[id]/notes/contract";
+import { libraryFetch, probeLibrarySession } from "../api";
 import { Dialog } from "../ui/feedback";
 import { scopedRequest } from "./library-session";
 import styles from "./paper-review.module.css";
@@ -153,18 +154,15 @@ export function PaperReview({
     try {
       let session = scope;
       if (readerScope) {
-        const res = await fetch(path + "/notes", {
+        const res = await libraryFetch(path + "/notes", {
           method: "HEAD",
           cache: "no-store",
           headers: { [noteLibraryHeader]: readerScope },
         });
         if (!res.ok || res.headers.get(noteLibraryHeader) !== readerScope)
           throw new Error("文库已切换，请刷新");
-        const head = await fetch("/api/collections", {
-          method: "HEAD",
-          cache: "no-store",
-        });
-        session = head.headers.get("X-Library-Session") ?? undefined;
+        const head = await probeLibrarySession();
+        session = head.session ?? undefined;
       }
       if (!session) throw new Error("请刷新后重试");
       const updated = await scopedRequest(

@@ -1,7 +1,8 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  z-index: 43;
+  z-index: calc(var(--z-drawer) + 2);
+  overscroll-behavior: contain;
   background: var(--scrim-bg);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
@@ -29,7 +30,8 @@
   box-shadow:
     -18px 0 48px rgba(15, 23, 42, 0.18),
     -1px 0 0 var(--line);
-  z-index: 44;
+  z-index: calc(var(--z-drawer) + 3);
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   min-height: 0;

@@ -1,8 +1,8 @@
-# openFOLIO 0.12.0 全引擎桌面架构
+# openFOLIO 0.13.0 全引擎桌面架构
 
 ## 运行路径
 
-桌面端使用 Tauri 启动内置的 Node.js 引擎。安装名称为 `openFOLIO 0.12`，应用标识为 `org.openfolio.desktop.v012`。保留旧版安装与原始文库，按[升级与回退说明](../../CHANGELOG.md#安全升级与成对回退)分别使用各自的文库。
+桌面端使用 Tauri 启动内置的 Node.js 引擎。安装名称为 `openFOLIO 0.13`，应用标识为 `org.openfolio.desktop.v013`。保留旧版安装与原始文库，按[升级与回退说明](../../CHANGELOG.md#安全升级与成对回退)分别使用各自的文库。
 
 ```text
 Tauri 2 主进程 ── stdin/stdout 管道 ── Node boot.cjs → standalone server.js
@@ -15,15 +15,23 @@ Tauri 2 主进程 ── stdin/stdout 管道 ── Node boot.cjs → standalone
 
 1. Rust 通过 127.0.0.1:0 选择端口，拒绝 3210，以系统随机源生成每次启动独立的 256 位 OPENFOLIO_SESSION_TOKEN。窗口先显示包内启动页。释放临时端口后才启动内置 Node，只有管道收到该子进程的绑定通知才开始认证健康检查。若绑定失败则停止进入工作区。
 2. Node 从白名单环境和私有管道取得配置。boot.cjs 在加载 Next 前安装 HTTP 请求保护，校验 Host、Origin、会话和扩展权限。Rust 直连检查 GET /api/health，成功后窗口在专用启动页以一次性交换取得 HttpOnly 同源会话。凭据不进入 URL、localStorage、命令行或构建文件。WebView 不开放系统命令。外部 HTTP(S) 链接由系统处理，本地阅读器在工作区打开。
-3. 默认数据根目录为 macOS 的 `~/Library/Application Support/openFOLIO` 和 Windows 的 `%APPDATA%\openFOLIO`。`OPENFOLIO_DATA_DIR` 可指定绝对路径。首次启动时，桌面壳只向引擎提供 `v0.12/` 下的新目录。引擎只读解析 `v0.11/entry/current`，根据其中的 32 位十六进制标识打开对应代目录，再读取 `active-library`，复制选中基础库或恢复库的 SQLite 数据、附件和可迁移设置。仅当没有 `v0.11/` 目录时才检查 `v0.10/`，两者均不存在时再检查 0.9 入口，确认没有历史文库后才建空库。旧代入口损坏或存在待定切换时停止升级，请先用对应版本确认文库。迁移只作用于副本，继承的任务与订阅暂停，须重新确认。检查源文件一致性并通过健康检查后，才发布 `entry/current`。完成激活后开放工作区并启动后台任务。旧版入口保持不变。
-4. macOS 在独立进程组中启动 Node。壳退出或被 SIGKILL 时，监护管道关闭并清理整个组。Windows 在发送启动配置前将 Node 加入带 KILL_ON_JOB_CLOSE 的 Job Object。Node 也在控制管道 EOF 时退出。推理 CLI 继承生命周期，显式发起的官方登录终端由用户控制。
+3. 默认数据根目录为 macOS 的 `~/Library/Application Support/openFOLIO` 和 Windows 的 `%APPDATA%\openFOLIO`。`OPENFOLIO_DATA_DIR` 可指定绝对路径。首次启动时，桌面壳只向引擎提供 `v0.13/` 下的新目录。引擎只读解析 `v0.12/entry/current`，根据其中的 32 位十六进制标识打开对应代目录，再读取 `active-library`，复制选中基础库或恢复库的 SQLite 数据、附件和可迁移设置。仅当没有 `v0.12/` 目录时才依次检查 `v0.11/`、`v0.10/`、0.9 入口，确认没有历史文库后才建空库。旧代入口损坏或存在待定切换时停止升级，请先用对应版本确认文库。迁移只作用于副本，继承的任务与订阅暂停，须重新确认。检查源文件一致性并通过健康检查后，才发布 `entry/current`。完成激活后开放工作区并启动后台任务。旧版入口保持不变。
+4. 正常退出时，桌面壳发出 `drain`。引擎停止接单、定时器和下载监听，等待在途请求和后台任务完成，执行 `wal_checkpoint(PASSIVE)`，回复 `drained` 后退出。引擎等待上限为 4.5 秒，壳独立等待 5 秒。macOS 在独立进程组中启动 Node。壳异常退出时监护管道关闭并清理整个组。Windows 在发送启动配置前将 Node 加入带 KILL_ON_JOB_CLOSE 的 Job Object。推理 CLI 继承生命周期，显式发起的官方登录终端由用户控制。
 5. macOS 读取 scutil 的静态 HTTPS/HTTP 代理。Windows 优先读用户 Internet Settings，再读 WinHTTP。系统未提供时尝试 HTTPS_PROXY。设置可指定无凭据 HTTP(S) 地址、direct 或自动模式，重启生效。引擎与 CLI 获得 HTTP_PROXY、HTTPS_PROXY、ALL_PROXY 和 NO_PROXY=127.0.0.1,localhost,::1。Node 使用 NODE_USE_ENV_PROXY，健康检查显式禁用代理。暂不解析 PAC 脚本。
 
 ## 分代回退和任务恢复
 
+缓存清理、备份检查与下载巡检在当前文库的 `platform_due` 表保存下次执行时间，唤醒后每种到期任务只执行一轮。停止监听或关闭文库时同步移除回调。
+
+`GET /api/desktop/diagnostics` 需当前文库会话。进程内仅保留最近 256 个事件的固定类型与七档耗时，不持久化路径、输入、异常正文、时间戳或密钥。
+
+同卷附件优先写时复制。macOS 上如 Node 的强制克隆接口返回 ENOSYS，引擎调用系统 `/bin/cp -cn` 尝试原生克隆。不支持克隆时可以流式复制。两端始终保留独立文件及 SHA-256 校验。首次写入已共享的数据块仍会分配空间。
+
+`GET /api/desktop/storage-ledger` 需当前文库会话。接口只读汇总数据库、旁路文件与附件的逻辑字节，按代展示当前选择、回退库和暂存副本。响应不含绝对路径、文件名或内部标识。共享块按每个副本计入逻辑字节，因此不能据此估算可释放空间。接口不会清理文件。
+
 同一代内的导入和加密快照恢复都需要重启，通过健康检查后才切换到新副本。确认恢复后台调度后，历史未完成作业仍单独隔离。旧审批不再有效，需要在当前文库新建工单。重新启用订阅时，以当前文库内容建立基线。
 
-跨代回退前请退出新版，完整另存数据根目录，再用旧版和原始目录配对启动。例如回到 0.11 时，使用原来的 0.11 应用和同一数据根目录，让它读取原有的 `v0.11/entry/current`。不要将 `v0.12/` 中的数据库复制到旧代目录。两边后续编辑独立保存，不自动合并。跨代安装需保留旧版应用，发布时不可向旧代签名更新通道提供覆盖安装包。
+跨代回退前请退出新版，完整另存数据根目录，再用旧版和原始目录配对启动。例如回到 0.12 时，使用原来的 0.12 应用和同一数据根目录，让它读取原有的 `v0.12/entry/current`。不要将 `v0.13/` 中的数据库复制到旧代目录。两边后续编辑独立保存，不自动合并。跨代安装需保留旧版应用，发布时不可向旧代签名更新通道提供覆盖安装包。
 
 ## 功能与入口
 

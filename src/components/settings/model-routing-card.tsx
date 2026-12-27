@@ -17,7 +17,7 @@ import {
   type ModelEndpointRef,
   type ModelRoutingConfig,
 } from "@/shared/model-routing";
-import { request, useResource } from "../api";
+import { libraryFetch, request, useResource } from "../api";
 import {
   modelDisplayName,
   stewardModelsResponse,
@@ -321,7 +321,7 @@ export function ModelRoutingCard() {
     if (!agyInstalled || loadedAgyRef.current) return;
     loadedAgyRef.current = true;
     const ctrl = new AbortController();
-    fetch("/api/desktop", {
+    libraryFetch("/api/desktop", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "models" }),

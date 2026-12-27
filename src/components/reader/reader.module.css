@@ -297,7 +297,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  z-index: 20;
+  z-index: var(--z-popover);
 }
 
 .exportMenu a,
@@ -607,7 +607,7 @@
 
 .selectionPopover {
   position: absolute;
-  z-index: 16;
+  z-index: calc(var(--z-sticky) + 6);
   transform: translateX(-50%);
   margin-top: 10px;
   width: max-content;
@@ -2145,8 +2145,9 @@
   .drawerPane {
     position: absolute;
     inset: 0 auto 0 0;
-    z-index: 10;
-    box-shadow: 6px 0 24px #00000024;
+    z-index: var(--z-floating);
+    overscroll-behavior: contain;
+    box-shadow: var(--shadow-elevated);
   }
 }
 
@@ -2164,8 +2165,9 @@
     top: 0;
     bottom: 0;
     width: min(400px, 94vw) !important;
-    z-index: 15;
-    box-shadow: -8px 0 32px #00000028;
+    z-index: calc(var(--z-floating) + 2);
+    overscroll-behavior: contain;
+    box-shadow: var(--shadow-elevated);
   }
   .resizeHandle {
     display: none;

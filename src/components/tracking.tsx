@@ -33,7 +33,7 @@ import {
 } from "@/shared";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
 import { request, useResource } from "./api";
-import { ToolbarPortal } from "./layout/workspace";
+import { ToolbarPortal } from "./layout/toolbar-portal";
 import { useSyncJobs } from "./sync/sync-context";
 import {
   ConfirmDialog,

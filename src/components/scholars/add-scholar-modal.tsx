@@ -16,6 +16,7 @@ import {
   type Scholar,
   type ScholarSearchCandidate,
 } from "@/shared";
+import { libraryFetch } from "../api";
 import { Dialog, useToast } from "../ui/feedback";
 import { normalizeOpenAlexId } from "./scholar-context";
 import styles from "./scholars.module.css";
@@ -83,7 +84,7 @@ export function AddScholarModal({
       setSearching(true);
       setSearchError(null);
       try {
-        const res = await fetch(
+        const res = await libraryFetch(
           `/api/scholars/search?q=${encodeURIComponent(trimmed)}`,
           { signal: controller.signal },
         );
@@ -130,7 +131,7 @@ export function AddScholarModal({
     const isFollowed = Boolean(cand.followedAt);
     setBusyFollowId(cleanId);
     try {
-      const res = await fetch(
+      const res = await libraryFetch(
         `/api/scholars/${encodeURIComponent(cleanId)}/follow`,
         {
           method: isFollowed ? "DELETE" : "PUT",
@@ -205,7 +206,7 @@ export function AddScholarModal({
       if (dblpUrl.trim()) payload.dblpUrl = dblpUrl.trim();
       if (openAlexId.trim()) payload.openAlexId = openAlexId.trim();
 
-      const res = await fetch("/api/scholars", {
+      const res = await libraryFetch("/api/scholars", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

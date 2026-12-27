@@ -107,20 +107,26 @@ export function batchCaptionFigureClips(limit = 8): Promise<BatchCaptionResponse
 async function blobToPngBlob(blob: Blob): Promise<Blob> {
   if (blob.type === "image/png") return blob;
   const url = URL.createObjectURL(blob);
+  const image = new Image();
+  let canvas: HTMLCanvasElement | undefined;
   try {
-    const image = new Image();
     image.src = url;
     await image.decode();
-    const canvas = document.createElement("canvas");
+    canvas = document.createElement("canvas");
     canvas.width = image.naturalWidth;
     canvas.height = image.naturalHeight;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("无法转换剪藏图片");
     context.drawImage(image, 0, 0);
-    const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    const png = await new Promise<Blob | null>((resolve) => canvas!.toBlob(resolve, "image/png"));
     if (!png || png.type !== "image/png") throw new Error("无法转换剪藏图片");
     return png;
   } finally {
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    image.src = "";
     URL.revokeObjectURL(url);
   }
 }

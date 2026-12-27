@@ -112,10 +112,48 @@ function persist(id, value) {
 		send({ op: "vault", seq: n, id, value });
 	});
 }
-control.on("close", () => process.exit(0));
+let closing = false;
+let inflight = 0;
+let idle;
+function shutdown(ack) {
+	if (closing) return;
+	closing = true;
+	// Stop admission immediately. The shell also has an independent deadline
+	// in case synchronous work prevents this timer from running.
+	setTimeout(() => process.exit(1), 4500).unref();
+	const requests = new Promise((resolve) => {
+		idle = () => resolve(undefined);
+		if (!inflight) idle();
+	});
+	const drained = globalThis.openfolioDrain?.(requests) ?? requests;
+	drained.then(
+		() => {
+			if (!ack) process.exit(0);
+			writeControl('OF:{"v":2,"op":"drained"}\n', () => process.exit(0));
+		},
+		() => process.exit(1),
+	);
+}
+function recordNative(timing) {
+	if (!timing) return;
+	const { event, bucket } = timing;
+	if (
+		!["native-spawn", "native-healthy", "native-ready"].includes(event) ||
+		!Number.isInteger(bucket) ||
+		bucket < 0 ||
+		bucket > 6
+	)
+		return;
+	globalThis.openfolioDiagnostics ??= [];
+	const ring = globalThis.openfolioDiagnostics;
+	ring.push({ event, bucket });
+	if (ring.length > 256) ring.splice(0, ring.length - 256);
+}
+control.on("close", () => shutdown(false));
 control.once("frame", (frame) => {
 	let { OPENFOLIO_SESSION_TOKEN: token, keys } = frame;
 	initialized = true;
+	recordNative(frame.timing);
 	if (
 		!/^[a-f0-9]{64}$/.test(token) ||
 		process.env.HOSTNAME !== "127.0.0.1" ||
@@ -142,7 +180,10 @@ control.once("frame", (frame) => {
 	};
 	control.on("frame", (frame) => {
 		if (frame.v === 2) {
+			if (frame.kind === "drain") return shutdown(true);
+			if (frame.kind === "timing") return recordNative(frame.timing);
 			if (frame.kind === "healthy" && commit) {
+				recordNative(frame.timing);
 				const activate = commit;
 				commit = undefined;
 				Promise.resolve()
@@ -152,7 +193,7 @@ control.once("frame", (frame) => {
 						report("activated");
 					})
 					.catch(() => process.exit(1));
-			} else if (frame.kind === "resumed" && activated)
+			} else if (frame.kind === "resumed" && activated && !closing)
 				/** @type {import("node:events").EventEmitter} */ (process).emit(
 					"openfolio-resumed",
 				);
@@ -185,6 +226,15 @@ control.once("frame", (frame) => {
 			return true;
 		}
 		if (event !== "request") return emit.call(this, event, req, res, ...rest);
+		if (closing) {
+			res.writeHead(503, { Connection: "close" });
+			res.end();
+			return true;
+		}
+		inflight++;
+		res.once("close", () => {
+			if (--inflight === 0) idle?.();
+		});
 		if (process.env.OPENFOLIO_SMOKE) {
 			res.once("finish", () => {
 				if (

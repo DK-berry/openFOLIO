@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { LibraryClipImage } from "../clip-image";
 
 import { useEffect, useState } from "react";
@@ -10,7 +11,8 @@ import type {
   FigureGalleryResponseV1,
 } from "@/shared/figure-gallery-v1";
 import { useToast } from "../ui/feedback";
-import { FigureLightbox } from "./figure-lightbox";
+import { PanelErrorBoundary } from "../ui/panel-error-boundary";
+import { useWindowedSlice } from "../ui/use-windowed-slice";
 import {
   batchCaptionFigureClips,
   EMPTY_GALLERY_COUNTS,
@@ -19,6 +21,11 @@ import {
   GALLERY_FILTER_PILLS,
 } from "./gallery-api";
 import styles from "./gallery.module.css";
+
+const FigureLightbox = dynamic(
+  () => import("./figure-lightbox").then((mod) => mod.FigureLightbox),
+  { ssr: false },
+);
 
 export const FIGURE_GALLERY_EMPTY_COPY =
   "在 PDF 阅读器里框选任意架构图、实验曲线、数据表或公式，就会自动汇入全库图鉴，支持按印象一句话搜回";
@@ -102,6 +109,16 @@ export function FigureGalleryView({
 
   const hasFilter = Boolean(debouncedQuery) || clipType !== "all";
   const isCompletelyEmpty = !loading && counts.all === 0 && !hasFilter;
+  const {
+    visibleItems: visibleClips,
+    hasMore: hasMoreClips,
+    loadMore: loadMoreClips,
+    sentinelRef: gallerySentinelRef,
+  } = useWindowedSlice(items, {
+    initialCount: 48,
+    stepCount: 48,
+    resetKey: `${debouncedQuery}|${clipType}|${reloadNonce}`,
+  });
 
   return (
     <section
@@ -245,67 +262,90 @@ export function FigureGalleryView({
             </div>
           </div>
         ) : (
-          <div className={styles.masonry} data-gallery-masonry="true">
-            {items.map((clip) => {
-              const typeLabel = FIGURE_CLIP_TYPE_LABELS[clip.clipType];
-              const hasCaption = Boolean(clip.captionZh.trim());
-              return (
-                <button
-                  key={clip.id}
-                  type="button"
-                  className={styles.card}
-                  data-gallery-card={clip.id}
-                  onClick={() => setActiveClip(clip)}
-                >
-                  <div className={styles.cardImageWrap}>
-                    <LibraryClipImage
-                      src={clip.imageUrl}
-                      width={clip.width}
-                      height={clip.height}
-                      alt={
-                        hasCaption
-                          ? clip.captionZh
-                          : `${clip.paperShortTitle} · 第 ${clip.page} 页`
-                      }
-                      loading="lazy"
-                      className={styles.cardImage}
-                    />
-                    <div className={styles.cardOverlay}>
-                      <div className={styles.overlayTop}>
-                        <span className={styles.overlayMeta}>
+          <>
+            <div className={styles.masonry} data-gallery-masonry="true">
+              {visibleClips.map((clip) => {
+                const typeLabel = FIGURE_CLIP_TYPE_LABELS[clip.clipType];
+                const hasCaption = Boolean(clip.captionZh.trim());
+                return (
+                  <button
+                    key={clip.id}
+                    type="button"
+                    className={styles.card}
+                    data-gallery-card={clip.id}
+                    onClick={() => setActiveClip(clip)}
+                  >
+                    <div className={styles.cardImageWrap}>
+                      <LibraryClipImage
+                        src={clip.imageUrl}
+                        width={clip.width}
+                        height={clip.height}
+                        alt={
+                          hasCaption
+                            ? clip.captionZh
+                            : `${clip.paperShortTitle} · 第 ${clip.page} 页`
+                        }
+                        loading="lazy"
+                        className={styles.cardImage}
+                      />
+                      <div className={styles.cardOverlay}>
+                        <div className={styles.overlayTop}>
+                          <span className={styles.overlayMeta}>
+                            {clip.paperShortTitle} · 第 {clip.page} 页
+                          </span>
+                          <span className={styles.overlayType}>{typeLabel}</span>
+                        </div>
+                        {hasCaption && (
+                          <p className={styles.overlayCaption}>{clip.captionZh}</p>
+                        )}
+                      </div>
+                    </div>
+                    {!hasCaption && (
+                      <div className={styles.cardFooterQuiet}>
+                        <span className={styles.cardFooterText}>
                           {clip.paperShortTitle} · 第 {clip.page} 页
                         </span>
-                        <span className={styles.overlayType}>{typeLabel}</span>
+                        <span className={styles.cardFooterBadge}>
+                          {typeLabel}
+                        </span>
                       </div>
-                      {hasCaption && (
-                        <p className={styles.overlayCaption}>{clip.captionZh}</p>
-                      )}
-                    </div>
-                  </div>
-                  {!hasCaption && (
-                    <div className={styles.cardFooterQuiet}>
-                      <span className={styles.cardFooterText}>
-                        {clip.paperShortTitle} · 第 {clip.page} 页
-                      </span>
-                      <span className={styles.cardFooterBadge}>
-                        {typeLabel}
-                      </span>
-                    </div>
-                  )}
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {hasMoreClips && (
+              <div
+                ref={gallerySentinelRef}
+                className={styles.loadingWrap}
+                data-gallery-window-sentinel="true"
+              >
+                <button
+                  type="button"
+                  className={styles.retryBtn}
+                  onClick={loadMoreClips}
+                >
+                  继续加载更多图鉴（已显示 {visibleClips.length} / {items.length}）
                 </button>
-              );
-            })}
-          </div>
+              </div>
+            )}
+          </>
         )}
       </div>
 
       {activeClip && (
-        <FigureLightbox
-          key={activeClip.id}
-          clip={activeClip}
+        <PanelErrorBoundary
+          panelName="图表灯箱"
+          resetKey={activeClip.id}
           onClose={() => setActiveClip(null)}
-          onClipUpdated={handleClipUpdated}
-        />
+        >
+          <FigureLightbox
+            key={activeClip.id}
+            clip={activeClip}
+            onClose={() => setActiveClip(null)}
+            onClipUpdated={handleClipUpdated}
+          />
+        </PanelErrorBoundary>
       )}
     </section>
   );

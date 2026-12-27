@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readerRestore, type ReaderSettings } from "@/shared/desk";
+import { libraryFetch } from "../api";
 import { useToast } from "../ui/feedback";
 import { useDesk } from "../desk/provider";
 
@@ -53,9 +54,10 @@ export function useReadingPosition(
       const { page, offset, horizontal, lead } = active.point;
       const only = active.activity === undefined;
       active.pending = false;
-      void fetch(url, {
+      void libraryFetch(url, {
         method: "PUT",
         keepalive: true,
+        skipLibraryProbe: true,
         headers: {
           "Content-Type": "application/json",
           "X-Library-Session": session,
@@ -95,7 +97,7 @@ export function useReadingPosition(
     };
     window.addEventListener("pagehide", hide);
     document.addEventListener("visibilitychange", visibility);
-    void fetch(url + "?pdfVersion=" + version, {
+    void libraryFetch(url + "?pdfVersion=" + version, {
       cache: "no-store",
       signal: controller.signal,
       headers: { "X-Library-Session": session },

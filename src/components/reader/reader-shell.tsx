@@ -45,6 +45,7 @@ import { elsevierDoi } from "@/shared/elsevier-doi";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { LibraryChanged, libraryFetch, request, useResource } from "../api";
 import { Feedback, LoadError, Loading, useToast } from "../ui/feedback";
+import { PanelErrorBoundary } from "../ui/panel-error-boundary";
 import { Select } from "../ui/select";
 import { AiInspector, type InspectorTab } from "./ai-inspector";
 import { annotationMarkdown } from "./annotation-format";
@@ -296,7 +297,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     if (!paperRes.data || addingReadingTask) return;
     setAddingReadingTask(true);
     try {
-      const res = await fetch("/api/tasks", {
+      const res = await libraryFetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -843,7 +844,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             .catch(() => [])
         : [];
       controller.signal.throwIfAborted();
-      const check = await fetch(
+      const check = await libraryFetch(
         `/api/papers/${encodeURIComponent(paperId)}/pdf?v=${source.pdfSha256}`,
         {
           method: "HEAD",
@@ -1372,58 +1373,64 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         />
         <div className={companionStyles.parallelSplitHost}>
           <div className={`${styles.readingPane} ${companionStyles.parallelLeftWrap}`}>
-            {!reading.initial ? <Loading /> : <PdfViewer
-              reading={reading}
-              previewControls={previewControls}
-              paper={currentPaper}
-              scale={scale}
-              mode={mode}
-              currentPage={currentPage}
-              highlights={highlights}
-              searchRects={searchRects}
-              jumpTarget={jumpTarget}
-              busyPdf={busyPdf}
-              onDocLoaded={handleDocLoaded}
-              onFitScaleChange={setFitScale}
-              onCurrentPageChange={setCurrentPage}
-              onCreateHighlight={handleCreateHighlight}
-              onSaveClip={handleCreateClip}
-              onSaveQuickExplain={handleSaveQuickExplain}
-              onGlanceCitation={(hint) =>
-                void openGlance(
-                  {
-                    sourcePaperId: paperId,
-                    citationText: hint.citationText,
-                    doi: hint.doi,
-                  },
-                  hint.citationText,
-                )
-              }
-              onAskSelection={(selection, explanation) =>
-                ask({
-                  page: selection.page,
-                  text: selection.text,
-                  question:
-                    "请结合论文上下文解释这段原文，并说明它在方法或结论中的作用。",
-                  askImmediately: !explanation,
-                  stewardPrompt: explanation
-                    ? [
-                        `请结合第 ${selection.page} 页的上下文，继续解释这段原文。`,
-                        `原文摘录：「${selection.text.slice(0, 550)}」`,
-                        `速解参考：${explanation.explanation.slice(0, 330)}`,
-                      ].join("\n")
-                    : undefined,
-                })
-              }
-              onSelectHighlight={(h) => {
-                setDrawerTab("annotations");
-                setDrawerOpen(true);
-                if (!wideRight) setInspectorOpen(false);
-                jumpHighlight(h);
-              }}
-              onDownloadOa={handleDownloadOa}
-              onUploadPdf={handleUploadPdf}
-            />}
+            {!reading.initial ? (
+              <Loading />
+            ) : (
+              <PanelErrorBoundary panelName="PDF 阅读器" resetKey={paperId}>
+                <PdfViewer
+                  reading={reading}
+                  previewControls={previewControls}
+                  paper={currentPaper}
+                  scale={scale}
+                  mode={mode}
+                  currentPage={currentPage}
+                  highlights={highlights}
+                  searchRects={searchRects}
+                  jumpTarget={jumpTarget}
+                  busyPdf={busyPdf}
+                  onDocLoaded={handleDocLoaded}
+                  onFitScaleChange={setFitScale}
+                  onCurrentPageChange={setCurrentPage}
+                  onCreateHighlight={handleCreateHighlight}
+                  onSaveClip={handleCreateClip}
+                  onSaveQuickExplain={handleSaveQuickExplain}
+                  onGlanceCitation={(hint) =>
+                    void openGlance(
+                      {
+                        sourcePaperId: paperId,
+                        citationText: hint.citationText,
+                        doi: hint.doi,
+                      },
+                      hint.citationText,
+                    )
+                  }
+                  onAskSelection={(selection, explanation) =>
+                    ask({
+                      page: selection.page,
+                      text: selection.text,
+                      question:
+                        "请结合论文上下文解释这段原文，并说明它在方法或结论中的作用。",
+                      askImmediately: !explanation,
+                      stewardPrompt: explanation
+                        ? [
+                            `请结合第 ${selection.page} 页的上下文，继续解释这段原文。`,
+                            `原文摘录：「${selection.text.slice(0, 550)}」`,
+                            `速解参考：${explanation.explanation.slice(0, 330)}`,
+                          ].join("\n")
+                        : undefined,
+                    })
+                  }
+                  onSelectHighlight={(h) => {
+                    setDrawerTab("annotations");
+                    setDrawerOpen(true);
+                    if (!wideRight) setInspectorOpen(false);
+                    jumpHighlight(h);
+                  }}
+                  onDownloadOa={handleDownloadOa}
+                  onUploadPdf={handleUploadPdf}
+                />
+              </PanelErrorBoundary>
+            )}
             {preview && (
               <div className={styles.previewBar}>
                 <span role="status">{preview.message}</span>
@@ -1444,12 +1451,18 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 leftTitle={currentPaper.title}
                 rightTitle={parallelTitle}
               />
-              <SecondaryParallelPane
-                key={parallelPaperId}
-                paperId={parallelPaperId}
-                onTitleResolved={setParallelTitle}
+              <PanelErrorBoundary
+                panelName="双文并排副窗"
+                resetKey={parallelPaperId}
                 onClose={exitParallel}
-              />
+              >
+                <SecondaryParallelPane
+                  key={parallelPaperId}
+                  paperId={parallelPaperId}
+                  onTitleResolved={setParallelTitle}
+                  onClose={exitParallel}
+                />
+              </PanelErrorBoundary>
             </>
           )}
 
@@ -1528,33 +1541,37 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             {noteRes.error && !noteRes.changed && !noteRes.data ? (
               <LoadError retry={() => void noteRes.mutate()} />
             ) : (
-              <NoteStudio
-                studio={studio}
-                currentPage={currentPage}
-                highlights={highlights}
-                brief={briefRes.data ?? null}
-                onJumpPage={handleJumpToPage}
-                onJumpHighlight={jumpHighlight}
-                onZoomClip={zoomToClip}
-              />
+              <PanelErrorBoundary panelName="结构化笔记" resetKey={paperId} compact>
+                <NoteStudio
+                  studio={studio}
+                  currentPage={currentPage}
+                  highlights={highlights}
+                  brief={briefRes.data ?? null}
+                  onJumpPage={handleJumpToPage}
+                  onJumpHighlight={jumpHighlight}
+                  onZoomClip={zoomToClip}
+                />
+              </PanelErrorBoundary>
             )}
           </div>
           <div className={styles.studioPanel} hidden={studioTab !== "ai"}>
-            <AiInspector
-              paper={currentPaper}
-              activeTab={activeTab}
-              onTabChange={setActiveTab}
-              brief={briefRes.data ?? null}
-              generatingBrief={generatingBrief}
-              onGenerateBrief={handleGenerateBrief}
-              selectedPassage={selectedPassage}
-              onClearSelectedPassage={(passage) =>
-                setSelectedPassage((current) =>
-                  current === passage ? null : current,
-                )
-              }
-              onJumpToPage={jumpFromAi}
-            />
+            <PanelErrorBoundary panelName="AI 精读助手" resetKey={paperId} compact>
+              <AiInspector
+                paper={currentPaper}
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
+                brief={briefRes.data ?? null}
+                generatingBrief={generatingBrief}
+                onGenerateBrief={handleGenerateBrief}
+                selectedPassage={selectedPassage}
+                onClearSelectedPassage={(passage) =>
+                  setSelectedPassage((current) =>
+                    current === passage ? null : current,
+                  )
+                }
+                onJumpToPage={jumpFromAi}
+              />
+            </PanelErrorBoundary>
           </div>
         </aside>
       </div>

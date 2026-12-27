@@ -7,7 +7,7 @@ import { z } from "zod";
 import { directionList } from "@/shared";
 import type { Insights } from "@/server/analytics/insights";
 import { request, useResource } from "../api";
-import { ToolbarPortal } from "../layout/workspace";
+import { ToolbarPortal } from "../layout/toolbar-portal";
 import { LoadError, Loading } from "../ui/feedback";
 import { Select } from "../ui/select";
 import { ScholarDetail, VenueDetail } from "./insights-detail";

@@ -16,10 +16,25 @@ const ToastContext = createContext<(text: string, error?: boolean) => void>(
 export const useToast = () => useContext(ToastContext);
 export function Feedback({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<{ text: string; error?: boolean }>();
+  const toastRegionRef = useRef<HTMLDivElement>(null);
   const showToast = useCallback((text: string, error?: boolean) => {
     setToast(text ? { text, error } : undefined);
   }, []);
   useEffect(() => {
+    const region = toastRegionRef.current;
+    if (region && typeof region.showPopover === "function") {
+      try {
+        if (toast) {
+          // Re-promote above any newly opened <dialog showModal()> in Top Layer.
+          if (region.matches?.(":popover-open")) region.hidePopover();
+          region.showPopover();
+        } else if (region.matches?.(":popover-open")) {
+          region.hidePopover();
+        }
+      } catch {
+        // Fallback cleanly to fixed z-index positioning if popover API is unavailable.
+      }
+    }
     if (!toast) return;
     const timer = setTimeout(() => setToast(undefined), 3200);
     return () => clearTimeout(timer);
@@ -27,7 +42,14 @@ export function Feedback({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={showToast}>
       {children}
-      <div role="status" className="toast-region">
+      <div
+        ref={toastRegionRef}
+        role="status"
+        aria-live="polite"
+        popover="manual"
+        data-toast-top-layer="true"
+        className="toast-region"
+      >
         {toast && (
           <div className="toast">
             {toast.error ? <CircleAlert /> : <CheckCircle2 />}

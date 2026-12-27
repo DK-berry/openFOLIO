@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { POST as retryRoute } from "@/app/api/jobs/[id]/retry/route";
 import { POST as triggerRoute } from "@/app/api/patrol/trigger/route";
+import { librarySession } from "@/server/library-session";
 import * as database from "@/server/db";
 import * as provider from "@/server/ai/provider";
 import { addMemory } from "@/server/ai/memory";
@@ -843,12 +844,21 @@ it("restricts patrol actions to the local app without consuming a retry", async 
     ]);
     expect(results.map((r) => r.status)).toEqual([403, 403]);
   }
+  for (const session of [null, "stale"]) {
+    const headers = new Headers({ origin: new URL(base).origin });
+    if (session) headers.set("X-Library-Session", session);
+    const denied = await retryRoute(
+      new Request(base + "jobs/" + first.jobId + "/retry", { method: "POST", headers }),
+      context,
+    );
+    expect(denied.status).toBe(403);
+  }
   expect(repo.db.select().from(jobs).all()).toHaveLength(1);
   expect(getJob(repo, first.jobId)?.continuedBy).toBeUndefined();
   const response = await retryRoute(
     new Request(base + "jobs/" + first.jobId + "/retry", {
       method: "POST",
-      headers: { origin: new URL(base).origin },
+      headers: { origin: new URL(base).origin, "X-Library-Session": librarySession },
     }),
     context,
   );

@@ -181,7 +181,7 @@
   max-width: 740px;
   max-height: min(360px, calc(100dvh - 130px));
   overflow-y: auto;
-  z-index: 32;
+  z-index: calc(var(--z-popover) + 2);
   padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid var(--line-strong);
@@ -385,7 +385,7 @@
 
 .managementMenu {
   position: absolute;
-  z-index: 25;
+  z-index: calc(var(--z-floating) + 5);
   top: calc(100% + 6px);
   right: 0;
   display: grid;

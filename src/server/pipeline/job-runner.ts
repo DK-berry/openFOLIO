@@ -33,6 +33,7 @@ import {
 } from "./backfill";
 import { recordPatrolJobSettlement } from "./patrol-state";
 import { sourceEvent } from "../research/work/outbox";
+import { onResume, onStop, stopping, track } from "../lifecycle";
 
 type Stream = JobProgress["stream"];
 type QueueInput = Omit<SyncInput, "candidates">;
@@ -937,12 +938,13 @@ const runtime = globalThis as typeof globalThis & {
 };
 const pumps = (runtime.folioPumps ??= new WeakMap<Repository, Pump>());
 export function startJobRunner(repo: Repository) {
+  if (stopping() || !repo.isOpen()) return;
   // Match startWorkRunner's early return before beginning a detached import.
   // Otherwise even disabled schedulers can outlive a short-lived library.
   if (!process.env.VITEST && process.env.FOLIO_DISABLE_SCHEDULERS !== "1") {
-    void import("../research/work/runner").then(({ startWorkRunner }) => {
-      if (repo.isOpen()) startWorkRunner(repo);
-    });
+    void track(import("../research/work/runner").then(({ startWorkRunner }) => {
+      if (repo.isOpen() && !stopping()) startWorkRunner(repo);
+    })).catch(() => console.warn("后台研究任务未启动"));
   }
   const current = pumps.get(repo);
   if (current) {
@@ -951,11 +953,14 @@ export function startJobRunner(repo: Repository) {
   }
   const busy = new Set<Stream>();
   const controllers = new Map<string, AbortController>();
+  function stop() {
+    clearInterval(timer);
+    unsubscribe();
+    pumps.delete(repo);
+    unregister();
+  }
   function kick() {
-    if (!repo.isOpen()) {
-      clearInterval(timer);
-      return;
-    }
+    if (stopping() || !repo.isOpen()) return stop();
     for (const stream of ["latest", "backfill"] as const) {
       if (busy.has(stream)) continue;
       let row;
@@ -969,18 +974,20 @@ export function startJobRunner(repo: Repository) {
       const { id } = row;
       controllers.set(id, controller);
       busy.add(stream);
-      void execute(repo, row, controller, row.payload as Payload)
+      void track(execute(repo, row, controller, row.payload as Payload))
         .catch(() => {
           // Cancellation and executor errors are durable. A lost lease is reclaimed on a later tick.
         })
         .finally(() => {
           controllers.delete(id);
           busy.delete(stream);
-          setImmediate(kick);
+          if (!stopping()) setImmediate(kick);
         });
     }
   }
   const timer = setInterval(kick, 2000);
+  const unregister = onStop(stop, repo.client);
+  const unsubscribe = onResume(kick);
   timer.unref();
   pumps.set(repo, { controllers, busy, kick });
   setImmediate(kick);

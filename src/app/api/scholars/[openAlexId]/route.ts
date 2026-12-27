@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import {
   patchScholar,
@@ -13,7 +14,9 @@ import {
 import { scholarKey, scholarUpdateInput, scholarRecord } from "@/shared/v6";
 type Context = RouteContext<"/api/scholars/[openAlexId]">;
 
-export function GET(_request: Request, context: Context) {
+export async function GET(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(detailResponse, async (repo) => {
     registerV3SocialAndPulseHooks(repo);
     return scholarDetail(
@@ -23,7 +26,9 @@ export function GET(_request: Request, context: Context) {
   });
 }
 
-export function PATCH(request: Request, context: Context) {
+export async function PATCH(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(z.strictObject({ scholar: scholarRecord }), async (repo) => {
     const id = parse(scholarKey, (await context.params).openAlexId);
     const input = await body(request, scholarUpdateInput, 65536);
@@ -32,7 +37,9 @@ export function PATCH(request: Request, context: Context) {
     if (updated) return { scholar: publicScholar(updated) };
   });
 }
-export function DELETE(_request: Request, context: Context) {
+export async function DELETE(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(
     z.strictObject({ ok: z.literal(true), deleted: scholarKey }),
     async (repo) => {

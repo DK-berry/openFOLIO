@@ -16,6 +16,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { freezeCopiedWork } from "../research/work/holds";
 import { currentGeneration, requireCurrent } from "../import-legacy/generation";
+import { previousGenerations } from "../import-legacy/schema-registry";
 import { identify } from "../import-legacy";
 import {
   assertSame,
@@ -26,14 +27,15 @@ import {
   inventory,
   lockLibrary,
   locked,
+  managedSelection,
   marker,
   markerExists,
   pointer,
+  publishedRoot,
   readDb,
   regular,
   requireSafe,
   sync,
-  validRun,
   type FileRecord,
 } from "../import-legacy/storage";
 import { isValidPdfBuffer } from "../pipeline/pdf";
@@ -187,27 +189,19 @@ function rebind(db: Database.Database, files: FileRecord[], from: string, to: st
 function originalLibrary(original: string) {
   // The presence of a newer tree, even a damaged one, forbids silently
   // selecting stale data from an earlier generation.
-  for (const [version, length] of [["v0.11", 12], ["v0.10", 11]] as const) {
+  for (const version of previousGenerations) {
     if (!markerExists(original, version)) continue;
-    const versions = directory(join(/* turbopackIgnore: true */ original, version));
-    const id = marker(join(versions, "entry"), "current");
-    requireSafe(id && /^[a-f0-9]{32}$/.test(id));
-    const generation = directory(join(versions, id));
+    const generation = publishedRoot(join(/* turbopackIgnore: true */ original, version));
     requireSafe(!markerExists(generation, "next-library"));
-    const selected = marker(generation, "active-library");
-    requireSafe(
-      selected &&
-        (selected === "base" ||
-          (selected.startsWith("restored-") && validRun.test(selected.slice(9)))),
-    );
+    const selected = managedSelection(generation);
     const source = selected === "base" ? generation : join(generation, selected);
     validateDatabase(source);
-    return { source, length };
+    return { source, version };
   }
   const source = join(original, pointer(original));
   if (markerExists(source, "app.db")) {
     validateDatabase(source);
-    return { source, length: undefined };
+    return { source, version: undefined };
   }
   // Orphaned attachments or journals indicate a damaged library, not first use.
   requireSafe(
@@ -255,16 +249,8 @@ async function capture(original: string, root: string) {
   const view = readDb(source);
   try {
     check(view.db);
-    const ledger = identify(view.db);
-    if (selection.length === undefined) requireSafe(ledger.length <= 11);
-    else {
-      requireSafe(ledger.length === selection.length);
-      requireSafe(
-        view.db
-          .prepare("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('desk_state','desk_entries','reader_workspace')")
-          .pluck().get() === 3,
-      );
-    }
+    const { schema } = identify(view.db, selection.version);
+    requireSafe(schema.managed === (selection.version !== undefined));
     const counts = userCounts(view.db);
     const wal = markerExists(source, "app.db-wal");
     const hashes = await databaseHashes(view.db.name, wal);
@@ -362,7 +348,11 @@ export async function prepareDesktopLibrary() {
       repo.health();
       verify?.validate(repo.client);
       requireCurrent(repo.client);
-      if (verify && !verify.fresh) freezeCopiedWork(repo.client);
+      if (verify && !verify.fresh) {
+        // Cached idempotency results refer to the previous engine session.
+        repo.client.exec("DELETE FROM desk_board_ops");
+        freezeCopiedWork(repo.client);
+      }
       if (pending !== undefined) {
         check(repo.client);
         rebind(repo.client, await inventory(data), data, data);

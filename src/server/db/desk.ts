@@ -164,11 +164,18 @@ function recent(repo: Repository) {
   };
 }
 
-export function snapshot(repo: Repository) {
+// Board reconciliation needs membership and a revision, not the reader's
+// recent position. Keep both reads in the caller's SQLite snapshot.
+export function deskMaterials(repo: Repository) {
   const state = repo.client
     .prepare("SELECT revision,focus FROM desk_state")
     .get() as Pick<DeskSnapshot, "revision" | "focus">;
   const items = list(repo);
+  return { ...state, items };
+}
+
+export function snapshot(repo: Repository) {
+  const { items, ...state } = deskMaterials(repo);
   const focus =
     items.find((item) => item.id === state.focus)?.id ?? items[0]?.id ?? null;
   return { items, focus, revision: state.revision, recent: recent(repo) };

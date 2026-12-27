@@ -58,7 +58,8 @@ import { formatVenueTierLabel } from "@/shared/venue-badge";
 import { libraryFetch, request, useResource } from "../api";
 import { saveReturnPoint, readReturnPoint, forgetReturnPoint } from "../reader/return-point";
 import { PutAside } from "../desk/controls";
-import { ToolbarPortal } from "../layout/workspace";
+import { ToolbarPortal } from "../layout/toolbar-portal";
+import { useWindowedSlice } from "../ui/use-windowed-slice";
 import { parseAbstractStructure } from "@/shared/abstract-structure";
 import { decodeHtmlEntities } from "@/shared/html-entities";
 import { isDegenerateRadarCopy } from "@/shared/radar-copy";
@@ -827,6 +828,20 @@ function LibraryContents({
   );
 
   const visibleRowIds = useMemo(() => rows.map((item) => item.id), [rows]);
+  const originIndex = useMemo(
+    () => (origin?.item ? rows.findIndex((item) => item.id === origin.item) : -1),
+    [origin, rows],
+  );
+  const {
+    visibleItems: windowedRows,
+    hasMore: hasMoreRows,
+    loadMore: loadMoreRows,
+    sentinelRef: librarySentinelRef,
+  } = useWindowedSlice(rows, {
+    initialCount: originIndex >= 0 ? Math.max(60, originIndex + 20) : 60,
+    stepCount: 60,
+    resetKey: `${viewMode}|${sortField}|${sortDir}|${search}|${collectionFilter}|${statusFilter}|${directionFilter}|${importanceFilter}|${yearFilter}|${pdfFilter}|${activeView?.id ?? ""}`,
+  });
   const selectedVisibleCount = useMemo(
     () => visibleRowIds.filter((id) => selected.has(id)).length,
     [visibleRowIds, selected],
@@ -1592,7 +1607,7 @@ function LibraryContents({
                     aria-label="我的文献列表"
                     data-view="compact"
                   >
-                    {rows.map((entry) => {
+                    {windowedRows.map((entry) => {
                       const venue = venueMap.get(venueIdOf(entry) ?? "");
                       const pages = pageCountOf(entry);
                       const hasOa = Boolean(entry.oaPdfUrl || entry.arxivId);
@@ -1875,6 +1890,22 @@ function LibraryContents({
                       );
                     })}
                   </ol>
+                  {hasMoreRows && (
+                    <div
+                      ref={librarySentinelRef}
+                      className="center"
+                      style={{ padding: "14px 0" }}
+                      data-library-window-sentinel="true"
+                    >
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={loadMoreRows}
+                      >
+                        继续加载更多文献（已显示 {windowedRows.length} / {rows.length}）
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1885,7 +1916,7 @@ function LibraryContents({
                 aria-label="我的文献列表"
                 data-view="cards"
               >
-                {rows.map((entry) => {
+                {windowedRows.map((entry) => {
                   const venue = venueMap.get(venueIdOf(entry) ?? "");
                   const pages = pageCountOf(entry);
                   const hasOa = Boolean(entry.oaPdfUrl || entry.arxivId);
@@ -2301,6 +2332,22 @@ function LibraryContents({
                   );
                 })}
               </ol>
+              {hasMoreRows && (
+                <div
+                  ref={librarySentinelRef}
+                  className="center"
+                  style={{ padding: "14px 0" }}
+                  data-library-window-sentinel="true"
+                >
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={loadMoreRows}
+                  >
+                    继续加载更多文献（已显示 {windowedRows.length} / {rows.length}）
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </>

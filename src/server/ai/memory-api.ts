@@ -4,17 +4,18 @@ import {
   type MemorySuggestion,
   type ResearchMemory,
 } from "@/shared/research-memory";
-import { body, endpoint, getId, InvalidInput, type Context } from "../v7-http";
+import { body, libraryEndpoint, getId, InvalidInput, type Context } from "../v7-http";
 import { memoryState, memories, addMemory } from "./memory";
-export const listMemory = () => endpoint(memoryState);
+export const listMemory = (r?: Request) => libraryEndpoint(r, memoryState);
 export const createMemory = (r: Request) =>
-  endpoint(
+  libraryEndpoint(
+    r,
     async (repo) =>
       addMemory(repo, { ...(await body(r, memoryInput)), source: "manual" }),
     201,
   );
 export const patchMemory = (r: Request, c: Context) =>
-  endpoint(async (repo) => {
+  libraryEndpoint(r, async (repo) => {
     const id = await getId(c),
       patch = await body(
         r,
@@ -84,8 +85,8 @@ export const patchMemory = (r: Request, c: Context) =>
       })
       .immediate();
   });
-export const forgetMemory = (_: Request, c: Context) =>
-  endpoint(async (repo) => {
+export const forgetMemory = (r: Request, c: Context) =>
+  libraryEndpoint(r, async (repo) => {
     const id = await getId(c);
     const result = repo.client
       .prepare(
@@ -95,7 +96,7 @@ export const forgetMemory = (_: Request, c: Context) =>
     if (result.changes) return { ok: true };
   });
 export const restoreMemory = (r: Request) =>
-  endpoint(async (repo) => {
+  libraryEndpoint(r, async (repo) => {
     const { id } = await body(r, z.strictObject({ id: z.string() }));
     const result = repo.client
       .prepare(
@@ -106,7 +107,7 @@ export const restoreMemory = (r: Request) =>
     return { ok: true };
   });
 export const settings = (r: Request) =>
-  endpoint(async (repo) => {
+  libraryEndpoint(r, async (repo) => {
     const { autoLearn } = await body(r, z.strictObject({ autoLearn: z.boolean() }));
     repo.client.transaction(() => {
       repo.client
@@ -117,7 +118,7 @@ export const settings = (r: Request) =>
     return { ok: true, autoLearn };
   });
 export const decide = (r: Request, c: Context) =>
-  endpoint(async (repo) => {
+  libraryEndpoint(r, async (repo) => {
     const id = await getId(c),
       { decision, content } = await body(
         r,
@@ -161,8 +162,9 @@ export const decide = (r: Request, c: Context) =>
       })
       .immediate();
   });
-export const exportMemory = () =>
-  endpoint(
+export const exportMemory = (r?: Request) =>
+  libraryEndpoint(
+    r,
     (repo) =>
       new Response(
         "# 科研记忆\n\n" +

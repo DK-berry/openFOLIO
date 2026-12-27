@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { scholarCreateInput, scholarRecord } from "@/shared/v6";
 import { createScholar, publicScholar } from "@/server/social/profiles";
@@ -15,7 +16,9 @@ const query = scholarFilters.extend({
     .transform((v) => v === "1")
     .optional(),
 });
-export function GET(request: Request) {
+export async function GET(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(z.array(scholarRecord), (repo) => {
     registerV3SocialAndPulseHooks(repo);
     return listScholars(
@@ -25,7 +28,9 @@ export function GET(request: Request) {
   });
 }
 
-export function POST(request: Request) {
+export async function POST(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(
     z.strictObject({ scholar: scholarRecord }),
     async (repo) => {

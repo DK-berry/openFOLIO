@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { paperCollectionList } from "@/shared";
 import { libraryCriteria } from "@/shared/library-views";
-import { libraryFetch, request } from "../api";
+import { libraryFetch, probeLibrarySession, request } from "../api";
 
 const LIBRARY_STATE_KEY = "openfolio:library-state";
 // Every mount, reconnect or library change checks collections again. A HEAD
@@ -16,10 +16,8 @@ export async function loadLibraryCollections(path: string) {
   // A reused port rejects the old document's session. Confirm the change
   // without a body or query before asking the library page to start afresh.
   if (response.status === 403) {
-    const probe = await fetch("/api/collections", {
-      method: "HEAD", cache: "no-store", redirect: "error",
-    });
-    const current = z.uuid().safeParse(probe.headers.get("X-Library-Session"));
+    const probe = await probeLibrarySession();
+    const current = z.uuid().safeParse(probe.session);
     const owner = document.documentElement.dataset.librarySession;
     if (probe.ok && current.success && owner && owner !== current.data)
       throw new LibrarySessionChanged();
@@ -60,11 +58,8 @@ export async function privateLookup(
     let generation;
     do {
       generation = collectionsGeneration;
-      const probe = await fetch("/api/collections", {
-        method: "HEAD",
-        cache: "no-store",
-      });
-      if (!probe.ok || probe.headers.get("X-Library-Session") !== scope) {
+      const probe = await probeLibrarySession();
+      if (!probe.ok || probe.session !== scope) {
         throw new Error("文库已切换，请刷新后重试");
       }
     } while (generation !== collectionsGeneration);

@@ -51,13 +51,13 @@ node node_modules/vitest/vitest.mjs run tests/unit/library-session.test.ts tests
 )
 ```
 
-## 0.9.0、0.10.0、0.11.0 与 0.12.0 往返
+## 0.9.0 至 0.12.0 与 0.13.0 往返
 
-本地已有公开标签 `v0.9.0`、`v0.10.0` 和 `v0.11.0` 时，执行 `node tests/interop/desktop-upgrade.mjs` 即可离线检查源码版本。脚本使用标签中的实际代码与临时合成库，分别从 0.10 和 0.11 的基础库和已导入恢复库升级，核对旧代整棵目录的文件摘要，再用旧版打开原库，检查两版各自的编辑。0.11 用例另验证历史 PNG 剪藏、手边页码和订阅暂停。0.9 用例覆盖首次复制中断、健康确认、重试、旧入口回退以及两版独立的笔记、问答与附件。
+本地已有公开标签 `v0.9.0`、`v0.10.0`、`v0.11.0` 和 `v0.12.0` 时，执行 `node tests/interop/desktop-upgrade.mjs` 即可离线检查源码版本。脚本使用标签中的实际代码与临时合成库，分别从 0.10、0.11 和 0.12 的基础库和已导入恢复库升级，核对旧代整棵目录的文件摘要，再用旧版打开原库，检查两版各自的编辑。0.11 和 0.12 用例另验证历史 PNG 剪藏、手边页码和订阅暂停。0.12 用例还核对图鉴元数据与附件独立改写。macOS 上脚本会用 Xcode 命令行工具在临时目录编译计量探针，通过 APFS 的共享克隆 ID 与私有字节数确认写时复制。0.9 用例覆盖首次复制中断、健康确认、重试、旧入口回退以及两版独立的笔记、问答与附件。
 
-桌面升级顺序为 `v0.11/entry/current` → 32 位十六进制代目录 → `active-library` → 基础库或恢复库。只在 `v0.12/` 下迁移副本。0.11 目录缺失时才检查 0.10，两者都缺失时再检查 0.9。已有历史但指针损坏或存在待切换请求时应停止升级。更多边界见 [desktop-upgrade.test.ts](../unit/desktop-upgrade.test.ts) 与[安全升级与成对回退](../../CHANGELOG.md#安全升级与成对回退)。
+桌面升级顺序为 `v0.12/entry/current` → 32 位十六进制代目录 → `active-library` → 基础库或恢复库。只在 `v0.13/` 下迁移副本。0.12 目录缺失时才依次检查 0.11、0.10、0.9。已有历史但指针损坏或存在待切换请求时应停止升级。更多边界见 [desktop-upgrade.test.ts](../unit/desktop-upgrade.test.ts) 与[安全升级与成对回退](../../CHANGELOG.md#安全升级与成对回退)。
 
-已有桌面引擎构建时还可执行 `OPENFOLIO_TEST_ENGINE=desktop/src-tauri/engine node tests/interop/desktop-upgrade.mjs`。另可为 Playwright 设置 `OPENFOLIO_PREVIOUS_ENGINE`，指向用上例方法从 v0.9.0、v0.10.0 或 v0.11.0 构建的引擎，以核对真实旧版到当前版本的视图和 PDF。
+已有桌面引擎构建时还可执行 `OPENFOLIO_TEST_ENGINE=desktop/src-tauri/engine node tests/interop/desktop-upgrade.mjs`。另可为 Playwright 设置 `OPENFOLIO_PREVIOUS_ENGINE`，指向用上例方法从 v0.9.0、v0.10.0、v0.11.0 或 v0.12.0 构建的引擎，以核对真实旧版到当前版本的视图和 PDF。
 
 ## 演示隔离
 

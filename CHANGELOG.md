@@ -1,3 +1,53 @@
+# openFOLIO v0.13.0 · Release candidate / 候选版
+
+## English
+
+### Reading and workspace recovery
+
+- **Retry just the affected panel.** The app now has 13 rendering error boundaries. Four cover the app shell, workspace, reader and presentation. Nine isolate Steward, the scholar drawer, Desk, the board, the PDF viewer, the parallel pane, notes, the reading assistant and the figure lightbox. Choose **重试加载** on a failed panel. Stop screen sharing before returning to the workspace from a presentation.
+- **Read large PDFs side by side.** PDF.js loads the second document directly from the local engine. Page visibility guides rendering, and discarded pages release canvas and PDF resources. The engine transfers private buffers to workers, supports cancelling queued inspections and budgets up to two active inspections and 64 MiB of reserved input across them.
+- **Browse large collections.** Library and Gallery reveal rows in batches as you scroll. Clip thumbnails share a visibility observer and evict unused image URLs when the cache exceeds 80 entries. Desk batches drag updates by animation frame and reuses connector geometry. Work item views share a polling cache and suspend polling in hidden tabs.
+- **Keep controls visible.** On supported browsers, notifications use the native popover layer above dialogs. Theme changes use shared layer, radius, glass and timing styles and respect reduced motion. Steward, Desk, the timeline, scholar graph and lightbox load on demand.
+
+### Local engine and privacy
+
+- **Library switches.** Protected browser requests use `libraryFetch` and `X-Library-Session`. Ordinary writes check the session before sending a body. This now covers tasks, Radar sync, scholars, news, memory, backfill, profiles and jobs. If the library changed, refresh before retrying. Radar and timeline views cancel superseded requests. A contract check compares 160 route modules and 235 explicit HTTP methods with their declared policies.
+- **SQLite reads.** Unchanged boards and slides no longer need a write lock. Cached PDF text is read outside the write transaction. Radar uses indexed year ranges and reuses history and scholar lookups across pages. Moving a Desk card no longer rebuilds Gallery search. When the Library Echo API returns `warming: true`, the reader labels partial results and checks again up to three times. You can also choose **重新检索**.
+- **Sleep and quit.** The social cache, backup scheduler and downloads watcher record due times to coalesce repeated wakes. On normal quit the engine stops taking work, waits for tracked tasks and attempts a SQLite checkpoint before acknowledging shutdown. A timeout still forces exit.
+- **Local inspection.** The session-protected `GET /api/desktop/diagnostics` returns up to 256 in-memory events with fixed names and duration buckets. It excludes paths, paper titles, queries and secrets. `GET /api/desktop/storage-ledger` reports logical database and attachment bytes by generation and why copies are retained. It never deletes files. Shared blocks count toward each copy, so totals cannot predict free space after deletion.
+- **Builds and checks.** Standalone tracing excludes repository docs, tests, desktop sources and unrelated SQLite binaries. The browser decodes HTML entities without bundling the full lookup table. Test runs isolate host model and schedule flags and give Desk and workspace scenarios separate libraries.
+
+### Upgrade and rollback
+
+1. This is a source candidate. Check [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) for published builds. Save drafts, quit every version and verify a backup of **the old app and its complete data root**, including selectors, SQLite sidecars, attachments and settings. Keep access to the original OS credentials. Install **openFOLIO 0.13** separately. Its application ID is `org.openfolio.desktop.v013`.
+2. First launch reads `v0.12/entry/current` and the selected directory’s `active-library` to find the base or restored library. Only an absent generation permits fallback to 0.11, then 0.10, then the unversioned 0.9 library. A damaged selector, pending switch or unknown schema stops migration. Resolve it with the matching app. A single schema capability registry (`SchemaCapabilityRegistry`) defines the accepted migration history, tables and columns for each generation. The engine checks these requirements before upgrading an independent copy under `v0.13/`. It checks the source and the new library before publishing the new selector.
+3. APFS copy-on-write lets same-volume attachments share blocks until edited. The files remain independently writable, with no hard links and SHA-256 verification on both sides. Allow room for a full byte copy if cloning is unavailable, plus a temporary SQLite snapshot. Check paper counts, notes, PDFs, clips and board layouts. Review paused jobs and confirm subscriptions again.
+4. To roll back, quit 0.13, preserve a separate copy of the new data and reopen **0.12 with its original data root**. Each version keeps its own edits. Never replace an old database or edit selectors by hand.
+
+## 简体中文
+
+### 精读与工作区恢复
+
+- **单独重试出错的面板。** 全应用共 13 处渲染错误边界。4 处覆盖全局、工作区、精读页和演示页，另 9 处分别保护管家、学者抽屉、手边、二维桌面、PDF 阅读器、双文并排副窗、结构化笔记、AI 精读助手和图表灯箱。面板出错时可点「重试加载」。演示中断后，请先停止屏幕共享再返回工作台。
+- **并排阅读大 PDF。** PDF.js 直接从本机引擎加载第二篇论文，按可见页安排渲染，及时释放画布和 PDF 页面资源。引擎向工作线程移交独占缓冲区，排队中的检查可以取消。同时最多运行两项检查，合计预留的输入数据不超过 64 MiB。
+- **浏览大型文库。** 文献和图鉴随滚动分批显示。剪藏缩略图共用可见性观察器，缓存超过 80 项时优先释放闲置图片地址。手边桌面按动画帧合并拖动操作，复用连线位置计算结果。工单视图共用轮询缓存，标签页隐藏时暂停轮询。
+- **弹窗与主题。** 支持原生 Popover 的浏览器可在对话框上方显示提示。界面统一管理层级、圆角、磨砂效果和动效时长，切换主题时遵循系统的减少动态效果设置。管家、手边、演进时间线、学者图谱和灯箱按需加载。
+
+### 本机引擎与隐私
+
+- **切换文库。** 受保护的浏览器请求通过 `libraryFetch` 携带 `X-Library-Session`，常规写入会在发送正文前核对会话。本轮扩展到任务、雷达同步、学者、新闻、记忆、补档、个人档案和后台作业。遇到文库已切换提示，请刷新后重试。雷达和时间线会取消已被新请求取代的旧请求。契约测试逐项核对 160 个路由模块、235 个显式 HTTP 方法的策略声明。
+- **SQLite 读取。** 浏览已同步的桌面和幻灯片无需写锁，缓存 PDF 解析文本的读取移到写事务外。雷达按年份范围走索引，翻页复用历史汇总和学者映射。移动手边卡片不再触发图鉴搜索索引重建。「库内回响」收到 `warming: true` 时，会提示本地索引仍在更新、结果可能不完整，并最多自动复查三次。也可点「重新检索」。
+- **唤醒与退出。** 社交缓存、备份调度和下载目录监听记录下次运行时间，合并重复唤醒。正常退出时，引擎停止认领新任务，等待已跟踪的任务收尾，尝试执行 SQLite 检查点后再向桌面壳确认。超时仍会强制退出。
+- **本机检查。** 两个只读接口均要求当前文库会话。`GET /api/desktop/diagnostics` 在内存中最多保留 256 条固定事件名和耗时区间，不记录路径、论文标题、查询内容或密钥。`GET /api/desktop/storage-ledger` 按代列出数据库与附件的逻辑字节数和副本保护原因，绝不自动清理。共享数据块会分别计入每个副本，因此不能据此推算可释放空间。
+- **构建与验证。** Web 独立产物的文件追踪排除了仓库文档、测试、桌面端源码和无关平台的 SQLite 二进制文件。浏览器解码 HTML 实体无需打包完整对照表。测试隔离宿主机模型与调度开关，手边和工作区场景使用独立文库。
+
+### 安全升级与成对回退
+
+1. 本条介绍源码候选版，已发布的安装包以 [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) 为准。保存草稿，完全退出所有版本，备份并核验**旧应用与完整原数据根目录**，包括入口指针、SQLite 配套文件、附件和设置。保留原系统凭据。单独安装 **openFOLIO 0.13**，应用标识为 `org.openfolio.desktop.v013`。
+2. 首次启动时只读解析 `v0.12/entry/current` 及所选目录的 `active-library`，定位基础库或恢复库。仅当对应代目录不存在时，才依次查找 0.11、0.10 和未分代的 0.9 原库。入口损坏、存在待切换请求或遇到未知架构时会停止迁移，请用对应版本处理。引擎依照统一的架构能力清单（`SchemaCapabilityRegistry`）逐代核验迁移历史、必需表和列，只升级 `v0.13/` 下的独立副本。源库一致性和新库健康检查通过后才发布新入口。
+3. 同卷 APFS 附件采用写时复制，修改前可共享数据块。两端文件独立可写，分别核对 SHA-256，禁止硬链接。请为 SQLite 临时快照预留空间，不支持克隆时还需要完整副本的空间。升级后请核对文献数量、笔记、PDF、剪藏及桌面布局，检查已暂停的任务并重新确认订阅。
+4. 回退时完全退出 0.13，另存新版数据，再用 **0.12 应用打开原数据根目录**。两版修改不会自动合并。请勿覆盖旧库或手动修改入口指针。
+
 # openFOLIO v0.12.0 · Release candidate / 候选版
 
 ## English

@@ -1,9 +1,12 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { count } from "@/shared/domain";
 import { respond } from "@/server/http";
 import { syncScholars, registerV3SocialAndPulseHooks } from "@/server/social";
 
-export function POST() {
+export async function POST(request?: Request) {
+  const denied = request && checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(
     z.strictObject({
       syncedScholars: count,

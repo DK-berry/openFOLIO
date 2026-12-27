@@ -1,6 +1,7 @@
 import { radarTarget } from "@/server/papers/radar-evidence";
 import { revise } from "../papers/review";
 import { prepareDesk } from "./desk-schema";
+import { closeLibrary } from "../lifecycle";
 import { holdRestoredLibrary } from "../import-legacy/lease";
 import { initializeReadModel, scheduleFieldIndex } from "./read-model";
 import { reconcileRanks, calibrate } from "../deadlines/ccf-7th";
@@ -16,7 +17,7 @@ import {
   requireWritableLocation,
   validRun,
 } from "../import-legacy/storage";
-import { currentGeneration, currentLedgerLength, generationLedger, requireCurrent } from "../import-legacy/generation";
+import { currentGeneration, generationLedger, requireCurrent } from "../import-legacy/generation";
 import { basename, dirname, join } from "node:path";
 import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -293,7 +294,7 @@ export function openRepository(filename: string, options: {
   const db = drizzle(client, { casing: "snake_case" });
   try {
     if (direct || options.desktop === "existing") requireCurrent(client);
-    if (options.desktop === "captured") requireSafe(generationLedger(client).length < currentLedgerLength);
+    if (options.desktop === "captured") requireSafe(generationLedger(client).schema.generation !== currentGeneration);
     client.pragma("foreign_keys = ON");
     client.pragma("journal_mode = WAL");
     migrate(db, {
@@ -358,6 +359,7 @@ export function openRepository(filename: string, options: {
       }
     },
     close: () => {
+      closeLibrary(client);
       client.close();
       lease?.close();
     },

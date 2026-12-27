@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { desktopInput } from "@/server/desktop/input";
 import {
   accounts,
   selected,
@@ -19,7 +20,7 @@ import {
 
 import { workspaceStatus } from "@/server/seed/bootstrap";
 import { repository } from "@/server/db";
-const DESKTOP_VERSION = "0.12.0";
+const DESKTOP_VERSION = "0.13.0";
 
 function compareSemver(a: string, b: string): number {
   const pa = a.replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
@@ -62,8 +63,8 @@ export function GET() {
 export async function POST(request: Request) {
   const native = globalThis.openfolio;
   if (!native) return new Response(null, { status: 404 });
-  const body = action.safeParse(await request.json().catch(() => null));
-  if (!body.success) return Response.json({ ok: false }, { status: 400 });
+  const body = await desktopInput(request, action);
+  if (!body.success) return Response.json({ ok: false }, { status: body.status });
   const started = Date.now();
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(18000)]);
   const reply = (ok: boolean, extra: object = {}) =>

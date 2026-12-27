@@ -1,7 +1,6 @@
 import { freezeCopiedWork } from "../research/work/holds";
-import {
-  currentLedgerLength, generationLedger, requireCurrent, spatialTables, workTables,
-} from "./generation";
+import { generationLedger, requireCurrent } from "./generation";
+import { spatialTables, workTables } from "./schema-registry";
 import { restoredLibraryInUse } from "./lease";
 import {
   legacyCopiesResponseSchema,
@@ -66,14 +65,14 @@ function count(db: Database.Database) {
     ]),
   );
 }
-export function identify(db: Database.Database) {
-  const ledger = generationLedger(db);
+export function identify(db: Database.Database, generation?: string) {
+  const result = generationLedger(db, generation);
   const tables = db
     .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
     .pluck()
     .all() as string[];
   requireSafe(entities.every((t) => tables.includes(t)));
-  if (ledger.length === 6)
+  if (result.schema.strictEntities)
     requireSafe(
       tables.every(
         (t) =>
@@ -85,14 +84,14 @@ export function identify(db: Database.Database) {
           ),
       ),
     );
-  return ledger;
+  return result;
 }
 export function inspect(source: string) {
   const view = readDb(source),
     db = view.db;
   try {
     return db.transaction(() => {
-      const ledger = identify(db);
+      const { ledger } = identify(db);
       check(db);
       requireSafe(view.unchanged());
       return { version: ledger.length, counts: count(db) };
@@ -140,9 +139,9 @@ function transfer(
     from.pragma("trusted_schema=OFF");
     from.pragma("query_only=ON");
     check(from);
-    const ledger = identify(from);
+    const { ledger, schema } = identify(from);
     const tables = [...entities];
-    if (ledger.length > 6) {
+    if (!schema.strictEntities) {
       const extra = from
         .prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")
         .pluck()
@@ -190,13 +189,7 @@ function transfer(
           (client.pragma('table_info("' + t + '")') as { name: string; type: string }[])
             .map((c) => [c.name, c.type])
             .sort();
-        const added: string[] = [];
-        if (t === "desk_entries" && ledger.length < currentLedgerLength)
-          added.push("clip_id");
-        if (ledger.length === 9) {
-          if (t === "workspace_state") added.push("onboarding_completed");
-          if (t === "research_tasks") added.push("radar_item_id", "source_url");
-        }
+        const added = schema.missing[t] ?? [];
         assertSame(
           columns(from),
           columns(db).filter(([name]) => !added.includes(name)),

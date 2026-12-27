@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { PDFDocumentLoadingTask, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import type { Anchor } from "@/shared/desk";
 import { rectStyle } from "../reader/types";
 import { useDesk } from "./provider";
@@ -28,8 +28,10 @@ export function SourcePage({
   );
   const { page, version } = anchor;
   useEffect(() => {
+    const node = canvas.current;
     let loading: PDFDocumentLoadingTask | undefined;
     let render: RenderTask | undefined;
+    let renderedPage: PDFPageProxy | undefined;
     let disposed = false;
     void (async () => {
       const { loadPdfJs } = await import("../reader/pdf-viewer");
@@ -44,17 +46,25 @@ export function SourcePage({
       });
       const doc = await loading.promise;
       const source = await doc.getPage(page);
-      const node = canvas.current;
+      renderedPage = source;
       if (disposed || !node) return;
-      const base = source.getViewport({ scale: 1 });
-      const viewport = source.getViewport({
-        scale: Math.min(1920 / base.width, 3000 / base.height),
-      });
-      node.width = Math.ceil(viewport.width);
-      node.height = Math.ceil(viewport.height);
-      render = source.render({ canvas: node, viewport });
-      await render.promise;
-      if (!disposed) setStatus("ready");
+      try {
+        const base = source.getViewport({ scale: 1 });
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const targetW = projecting
+          ? 1920
+          : Math.min(1920, Math.max(960, Math.round((node.parentElement?.clientWidth || 960) * dpr)));
+        const viewport = source.getViewport({
+          scale: Math.min(targetW / base.width, 3000 / base.height),
+        });
+        node.width = Math.ceil(viewport.width);
+        node.height = Math.ceil(viewport.height);
+        render = source.render({ canvas: node, viewport });
+        await render.promise;
+        if (!disposed) setStatus("ready");
+      } finally {
+        source.cleanup();
+      }
     })().catch(() => {
       if (!disposed) {
         setStatus("error");
@@ -64,9 +74,14 @@ export function SourcePage({
     return () => {
       disposed = true;
       render?.cancel();
+      renderedPage?.cleanup();
       void loading?.destroy().catch(() => {});
+      if (node) {
+        node.width = 0;
+        node.height = 0;
+      }
     };
-  }, [session, page, paperId, version, onUnavailable]);
+  }, [session, page, paperId, projecting, version, onUnavailable]);
   useEffect(() => {
     if (status === "ready" && !projecting)
       mark.current?.scrollIntoView({ block: "center", behavior: "instant" });

@@ -43,6 +43,7 @@ import {
   useScholarDrawer,
 } from "../scholars/scholar-context";
 import { PutAside } from "../desk/controls";
+import { libraryFetch } from "../api";
 import { useToast } from "../ui/feedback";
 import { cleanAcademicTitle, EditorialAbstract } from "./editorial-abstract";
 import {
@@ -246,7 +247,7 @@ export function SwipeFeed({
     if (addingTaskId === item.id || readingTaskIds.has(item.id)) return;
     setAddingTaskId(item.id);
     try {
-      const res = await fetch("/api/tasks", {
+      const res = await libraryFetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

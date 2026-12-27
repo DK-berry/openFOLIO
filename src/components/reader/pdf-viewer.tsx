@@ -170,6 +170,10 @@ export function PdfViewer({
     return grouped;
   }, [highlights]);
 
+  if (!hasPdf && loaded !== null) {
+    setLoaded(null);
+  }
+
   useEffect(() => {
     if (!hasPdf) return;
     let cancelled = false;
@@ -190,8 +194,12 @@ export function PdfViewer({
         const initialBatch = await Promise.all(
           Array.from({ length: initialCount }, async (_, i) => {
             const p = await doc.getPage(i + 1);
-            const { width, height } = p.getViewport({ scale: 1 });
-            return { width, height };
+            try {
+              const { width, height } = p.getViewport({ scale: 1 });
+              return { width, height };
+            } finally {
+              p.cleanup();
+            }
           }),
         );
         if (cancelled) return;
@@ -217,8 +225,12 @@ export function PdfViewer({
                 { length: Math.min(16, doc.numPages - start + 1) },
                 async (_, i) => {
                   const p = await doc.getPage(start + i);
-                  const { width, height } = p.getViewport({ scale: 1 });
-                  return { index: start + i - 1, width, height };
+                  try {
+                    const { width, height } = p.getViewport({ scale: 1 });
+                    return { index: start + i - 1, width, height };
+                  } finally {
+                    p.cleanup();
+                  }
                 },
               ),
             );

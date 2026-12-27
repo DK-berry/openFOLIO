@@ -27,7 +27,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import useSWR, { useSWRConfig } from "swr";
+import { useSWRConfig } from "swr";
 import { z } from "zod";
 import {
   aiModelProviderId,
@@ -99,7 +99,7 @@ import v7Styles from "./steward-v7.module.css";
 import workStyles from "../work/work.module.css";
 import { WorkItemsView } from "../work/work-items-view";
 import { WatchesView } from "../work/watches-view";
-import { fetchWorkItems } from "../work/work-api";
+import { useWorkItemsSummary } from "../work/use-work-items-summary";
 
 const endpoint = "/api/steward/chat";
 const v7HistoryEndpoint = "/api/steward/chat?version=7";
@@ -1168,12 +1168,20 @@ type TurnMeta = {
 
 type StewardSubview = "chat" | "work" | "watches" | "artifacts" | "memory";
 
+export type StewardPrefillRequest = {
+  nonce: number;
+  prompt?: string;
+  artifactId?: string;
+};
+
 type StewardProps = {
   close: () => void;
   go: (path: string) => void;
   initial: string;
   focusedPaper?: PaperContext | null;
   onClearFocusedPaper?: () => void;
+  prefill?: StewardPrefillRequest | null;
+  onPrefillConsumed?: () => void;
   dockWidth?: number;
 };
 
@@ -1200,6 +1208,8 @@ function Conversation({
   initial,
   focusedPaper,
   onClearFocusedPaper,
+  prefill,
+  onPrefillConsumed,
   dockWidth = 380,
 }: StewardProps & { client: StewardClient }) {
   const pathname = usePathname() ?? "/triage";
@@ -1253,10 +1263,7 @@ function Conversation({
     mutate: updateHistory,
   } = useStewardResource(client, v7HistoryEndpoint, chatHistoryV7);
   const artifactsRes = useStewardResource(client, artifactsEndpoint, artifactListSchema);
-  const workItemsSummaryRes = useSWR("/api/work-items", () => fetchWorkItems(), {
-    shouldRetryOnError: false,
-    refreshInterval: 20_000,
-  });
+  const workItemsSummaryRes = useWorkItemsSummary(20_000);
   const openGateCount = workItemsSummaryRes.data?.openGateCount ?? 0;
   const modelsRes = useResource("/api/models", stewardModelsResponse);
   const routingRes = useResource("/api/models/routing", modelRoutingStatus);
@@ -1354,6 +1361,37 @@ function Conversation({
     return () =>
       window.removeEventListener("folio:steward-prefill", handlePrefill);
   }, [artifactMap]);
+
+  const consumedPrefillNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!prefill || consumedPrefillNonceRef.current === prefill.nonce) return;
+    if (prefill.prompt) {
+      const prompt = prefill.prompt;
+      const nonce = prefill.nonce;
+      const frame = requestAnimationFrame(() => {
+        if (consumedPrefillNonceRef.current === nonce) return;
+        consumedPrefillNonceRef.current = nonce;
+        setSubview("chat");
+        setDraft(prompt);
+        composer.current?.focus();
+        onPrefillConsumed?.();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (prefill.artifactId) {
+      const found = artifactMap.get(prefill.artifactId);
+      if (found) {
+        const nonce = prefill.nonce;
+        const frame = requestAnimationFrame(() => {
+          if (consumedPrefillNonceRef.current === nonce) return;
+          consumedPrefillNonceRef.current = nonce;
+          setOpenArtifact(found);
+          onPrefillConsumed?.();
+        });
+        return () => cancelAnimationFrame(frame);
+      }
+    }
+  }, [artifactMap, onPrefillConsumed, prefill]);
 
   useEffect(() => {
     if (!pending) return;

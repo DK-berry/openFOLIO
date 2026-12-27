@@ -13,7 +13,7 @@ use std::{
     net::TcpListener,
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::Mutex,
+    sync::{mpsc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -25,6 +25,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 struct Engine {
     child: Child,
     input: Arc<Mutex<std::process::ChildStdin>>,
+    drained: mpsc::Receiver<()>,
     #[cfg(unix)]
     guard: Option<Child>,
     #[cfg(windows)]
@@ -32,6 +33,22 @@ struct Engine {
 }
 impl Drop for Engine {
     fn drop(&mut self) {
+        // A blocked vault response or saturated pipe must never prevent the
+        // process-tree fallback. Bound both writing and waiting for the ACK.
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let input = self.input.clone();
+            let _ = thread::Builder::new().spawn(move || {
+                if let Ok(mut pipe) = input.lock() {
+                    let _ = writeln!(pipe, "{}", json!({"v":2,"kind":"drain"}));
+                }
+            });
+            if self.drained.recv_timeout(Duration::from_secs(5)).is_ok() {
+                let until = Instant::now() + Duration::from_millis(200);
+                while Instant::now() < until && matches!(self.child.try_wait(), Ok(None)) {
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
+        }
         #[cfg(unix)]
         if let Some(mut guard) = self.guard.take() {
             drop(guard.stdin.take());
@@ -40,6 +57,10 @@ impl Drop for Engine {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+fn timing(event: &'static str, ms: u128) -> Value {
+    let bucket = [10, 50, 250, 1000, 5000, 30000].partition_point(|limit| *limit < ms);
+    json!({"event":event, "bucket":bucket})
 }
 fn random() -> String {
     let mut bytes = [0; 32];
@@ -244,8 +265,10 @@ fn start(
         let _ = child.kill();
         let _ = child.wait();
     })?;
+    let (ack, drained) = mpsc::channel();
     let engine = Engine {
         child,
+        drained,
         input: input.clone(),
         #[cfg(unix)]
         guard: None,
@@ -276,7 +299,8 @@ fn start(
         if writeln!(
             &mut *input.lock().unwrap(),
             "{}",
-            json!({"OPENFOLIO_SESSION_TOKEN":token,"keys":keys})
+            json!({"OPENFOLIO_SESSION_TOKEN":token,"keys":keys,
+                "timing":timing("native-spawn", spawn_ms-window_ms)})
         )
         .is_err()
         {
@@ -336,7 +360,8 @@ fn start(
                     if writeln!(
                         &mut *input.lock().unwrap(),
                         "{}",
-                        json!({"v":2,"kind":"healthy"})
+                        json!({"v":2,"kind":"healthy",
+                            "timing":timing("native-healthy",health_ms-listening_ms)})
                     )
                     .is_err()
                     {
@@ -348,6 +373,15 @@ fn start(
                         break;
                     };
                     activated = true;
+                    if writeln!(
+                        &mut *input.lock().unwrap(),
+                        "{}",
+                        json!({"v":2,"kind":"timing","timing":timing("native-ready",started.elapsed().as_millis())})
+                    )
+                    .is_err()
+                    {
+                        break;
+                    }
                     if updates.cleanup(&data).is_err() {
                         eprintln!("Update cache cleanup deferred");
                     }
@@ -414,6 +448,9 @@ fn start(
                 }
                 Some("done") if test => {
                     handle.exit(0);
+                }
+                Some("drained") if msg["v"] == 2 => {
+                    let _ = ack.send(());
                     return;
                 }
                 _ => {}
@@ -545,6 +582,16 @@ fn main() {
     });
 }
 #[test]
+fn native_events_are_bucketed() {
+    assert_eq!(
+        timing("native-spawn", 10),
+        json!({"event":"native-spawn","bucket":0})
+    );
+    assert_eq!(timing("native-healthy", 11)["bucket"], 1);
+    assert_eq!(timing("native-ready", u128::MAX)["bucket"], 6);
+}
+
+#[test]
 fn distinct_sessions() {
     assert_ne!(random(), random());
     assert_eq!(random().len(), 64)
@@ -572,7 +619,7 @@ fn upgrade_only_proposes_an_unpublished_directory_in_this_generation() {
     let root = std::env::temp_dir().join(random());
     let id = "0123456789abcdef0123456789abcdef";
     let restored = "restored-00000000-0000-4000-8000-000000000000";
-    for version in ["v0.10", "v0.11"] {
+    for version in ["v0.10", "v0.11", "v0.12"] {
         let previous = root.join(version);
         fs::create_dir_all(previous.join("entry")).unwrap();
         fs::write(previous.join("entry/current"), id).unwrap();
@@ -585,12 +632,12 @@ fn upgrade_only_proposes_an_unpublished_directory_in_this_generation() {
     // launch the new engine with a writable path into the old selection.
     let (base, data) = library::plan(&root).unwrap();
     assert_eq!(base, data);
-    assert_eq!(base.parent().unwrap(), root.join("v0.12"));
+    assert_eq!(base.parent().unwrap(), root.join("v0.13"));
     let name = base.file_name().unwrap().to_str().unwrap();
     assert_eq!(name.len(), 32);
     assert!(name.bytes().all(|c| c.is_ascii_hexdigit()));
-    assert!(!root.join("v0.12").exists());
-    for version in ["v0.10", "v0.11"] {
+    assert!(!root.join("v0.13").exists());
+    for version in ["v0.10", "v0.11", "v0.12"] {
         let previous = root.join(version);
         assert_eq!(
             fs::read_to_string(previous.join("entry/current")).unwrap(),
@@ -616,11 +663,11 @@ fn restored_library_is_selected_only_with_a_local_database() {
     fs::write(root.join("active-library"), "../invalid").unwrap();
     let (base, initial) = library::plan(&root).unwrap();
     assert_eq!(initial, base);
-    assert_eq!(base.parent().unwrap(), root.join("v0.12"));
+    assert_eq!(base.parent().unwrap(), root.join("v0.13"));
     fs::create_dir_all(&base).unwrap();
-    fs::create_dir(root.join("v0.12/entry")).unwrap();
+    fs::create_dir(root.join("v0.13/entry")).unwrap();
     assert!(library::plan(&root).is_err());
-    let current = root.join("v0.12/entry/current");
+    let current = root.join("v0.13/entry/current");
     fs::write(&current, "../invalid").unwrap();
     assert!(library::plan(&root).is_err());
     fs::write(&current, base.file_name().unwrap().to_str().unwrap()).unwrap();

@@ -1,4 +1,5 @@
 import type { Repository } from "../db";
+import { yearWindow } from "../db/radar-feed";
 import { backfillJobs } from "../pipeline/job-runner";
 import { bounds, listYears } from "@/shared/backfill-range";
 import { parseReadScope } from "@/shared/backfill-range";
@@ -22,16 +23,20 @@ export function getBackfillStatus(repo: Repository, q: Record<string, string> = 
   const byDirection: Record<string, number> = Object.create(null);
   const byYear = { "2026": 0, "2025": 0, "2024": 0, pre2024: 0 };
   return repo.client.transaction(() => {
+    const selection = q.years?.split(",").map(Number);
+    const window = yearWindow(selection);
+    const range = Boolean(q.yearFrom || (q.year && q.year !== "classic"));
     const args = {
-      lo: String(lo),
-      hi: String(hi + 1),
+      lo: window?.lo ?? String(lo),
+      hi: window?.hi ?? (range ? hi + "\uffff" : String(hi + 1)),
       venue: q.venueId ?? null,
       dir: q.directionId ?? null,
       classic: q.year === "classic" ? 1 : 0,
-      years: q.years ? JSON.stringify(q.years.split(",").map(Number)) : null,
+      years: selection ? JSON.stringify(selection) : null,
     };
     const where = ` FROM radar_feed_facts e
  WHERE e.stream='backfill' AND e.effective_date>=@lo AND e.effective_date<@hi
+ ${range ? "AND (e.publication_date>=@lo OR nullif(trim(e.publication_date),'') IS NULL)" : ""}
  ${args.venue !== null ? "AND e.venue_id=@venue" : ""}
  ${args.dir !== null ? "AND e.id IN (SELECT item_id FROM radar_feed_directions WHERE stream='backfill' AND direction_id=@dir)" : ""}
  ${args.years ? "AND CAST(substr(e.effective_date,1,4) AS INTEGER) IN (SELECT value FROM json_each(@years))" : ""}

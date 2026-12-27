@@ -202,14 +202,14 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
       await addForm.locator('[data-memory-add-submit="true"]').click();
       await expect(memManager).toContainText(memText);
 
-      // Check prompt preview & export link
+      // A direct href would lose the library session on navigation.
       await memManager.getByText(/查看发送给 AI 的记忆摘要/).click();
       await expect(
         memManager.locator('[data-memory-prompt-preview="true"]'),
       ).toContainText(memText);
-      await expect(
-        memManager.locator('[data-memory-export-link="true"]'),
-      ).toHaveAttribute("href", "/api/memory/export");
+      const exported = page.waitForEvent("download");
+      await memManager.locator('[data-memory-export-link="true"]').click();
+      expect((await exported).suggestedFilename()).toBe("research-memory.md");
 
       // Toggle autoLearn switch cleanly
       const autoSwitch = memManager.locator('[data-memory-autolearn="true"]');

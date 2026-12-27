@@ -1,7 +1,10 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { parse, respond } from "@/server/http";
 import { getNews, newsQuery, newsResponseV6 } from "@/server/news";
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(newsResponseV6, (repo) => {
     const query = parse(
       newsQuery,

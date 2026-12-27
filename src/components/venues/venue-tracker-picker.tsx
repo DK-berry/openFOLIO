@@ -10,7 +10,7 @@ import {
 import { z } from "zod";
 import { type Venue, venue } from "@/shared";
 import { validIssn } from "@/shared/issn";
-import { request } from "../api";
+import { libraryFetch, request } from "../api";
 import styles from "./recommend.module.css";
 
 export type RecommendRow = {
@@ -101,7 +101,7 @@ export function useVenueRecommend() {
     setStatus(null);
     setProgress({ step: 1, elapsedMs: 0 });
     try {
-      const res = await fetch("/api/desktop/recommend", {
+      const res = await libraryFetch("/api/desktop/recommend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ topic: trimmed }),

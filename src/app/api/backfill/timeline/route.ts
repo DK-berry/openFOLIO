@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { archiveYearsQuery } from "@/shared/backfill-range";
 import { archiveQuery } from "@/server/analytics/backfill-status";
 import {
@@ -67,6 +68,8 @@ type TimelineRow = Omit<
 };
 
 export async function GET(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   const url = new URL(request.url);
   if (url.searchParams.get("mode") === "overview")
     return respond(backfillTimelineOverview, (repo) =>

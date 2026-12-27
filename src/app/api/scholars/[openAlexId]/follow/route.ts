@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import {
   compatibleScholar as scholar,
@@ -23,9 +24,13 @@ function change(request: Request, context: Context, follow: boolean) {
     if (row) return { scholar: row };
   });
 }
-export function PUT(request: Request, context: Context) {
+export async function PUT(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return change(request, context, true);
 }
-export function DELETE(request: Request, context: Context) {
+export async function DELETE(request: Request, context: Context) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return change(request, context, false);
 }

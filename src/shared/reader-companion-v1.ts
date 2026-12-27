@@ -44,6 +44,7 @@ export interface ReaderEchoItemV1 {
 export interface ReaderEchoResponseV1 {
   paperId: string;
   page: number;
+  warming?: boolean; // 索引正在预热，当前命中可能不完整。
   items: ReaderEchoItemV1[]; // 最多 4 条，严格排除当前 paperId，纯本地 FTS5
   elapsedMs: number;
 }

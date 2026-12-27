@@ -75,7 +75,8 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  z-index: 48;
+  z-index: var(--z-modal);
+  overscroll-behavior: contain;
   background: var(--scrim-bg);
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);

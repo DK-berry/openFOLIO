@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
-import { AlertTriangle, ChevronDown, Home, RotateCcw } from "lucide-react";
+import { AlertTriangle, Home, RotateCcw } from "lucide-react";
 import styles from "./boundary.module.css";
 
 type WorkspaceErrorProps = {
@@ -10,31 +9,7 @@ type WorkspaceErrorProps = {
   reset: () => void;
 };
 
-function readErrorDetails(error: unknown): {
-  message: string | null;
-  digest: string | null;
-} {
-  if (error instanceof Error) {
-    const digest =
-      "digest" in error && typeof error.digest === "string" && error.digest.trim()
-        ? error.digest.trim()
-        : null;
-    const message = error.message.trim() || null;
-    return { message, digest };
-  }
-  if (typeof error === "string" && error.trim()) {
-    return { message: error.trim(), digest: null };
-  }
-  return { message: null, digest: null };
-}
-
-export default function WorkspaceError({ error, reset }: WorkspaceErrorProps) {
-  useEffect(() => {
-    console.error(error);
-  }, [error]);
-
-  const { message, digest } = readErrorDetails(error);
-
+export default function WorkspaceError({ reset }: WorkspaceErrorProps) {
   return (
     <section
       className={styles.workspaceStage}
@@ -66,25 +41,6 @@ export default function WorkspaceError({ error, reset }: WorkspaceErrorProps) {
             返回待审阅
           </Link>
         </div>
-
-        <details className={styles.details}>
-          <summary className={styles.detailsSummary}>
-            <ChevronDown aria-hidden="true" />
-            查看技术详情
-          </summary>
-          <div className={styles.detailsBody}>
-            <p className={styles.detailsRow}>
-              <span className={styles.detailsLabel}>错误信息：</span>
-              {message ?? "未提供额外错误信息"}
-            </p>
-            {digest && (
-              <p className={styles.detailsRow}>
-                <span className={styles.detailsLabel}>错误标识：</span>
-                {digest}
-              </p>
-            )}
-          </div>
-        </details>
       </div>
     </section>
   );
