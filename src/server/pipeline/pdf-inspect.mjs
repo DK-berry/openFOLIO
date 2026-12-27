@@ -2,17 +2,22 @@ import { parentPort, workerData } from "node:worker_threads";
 import { extractPagesBuiltin } from "./pdf-text.mjs";
 
 if (workerData.mode === "builtin") {
+  parentPort.postMessage("ready");
   parentPort.postMessage(extractPagesBuiltin(Buffer.from(workerData.bytes)));
 } else {
   await inspect();
 }
 
 async function inspect() {
+  // Inspection never renders to a canvas. Avoid enumerating installed fonts
+  // when PDF.js finds its optional native canvas dependency on the host.
+  process.env.DISABLE_SYSTEM_FONTS_LOAD = "1";
   const { getDocument, VerbosityLevel } =
     await import("pdfjs-dist/legacy/build/pdf.mjs");
   // Load the handler explicitly so PDF.js finds it in the production bundle.
   await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
 
+  parentPort.postMessage("ready");
   const task = getDocument({
     data: workerData.bytes,
     stopAtErrors: true,

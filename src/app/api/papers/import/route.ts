@@ -8,6 +8,7 @@ import { arxivRelation, type Evidence } from "@/shared/publication-status";
 import { z } from "zod";
 import { body, failure, InvalidInput, multipartBody, parse, respond } from "@/server/http";
 import { repository } from "@/server/db";
+import { PdfInspectionError } from "@/server/pipeline/pdf-worker";
 
 import {
   computeUniqueKey,
@@ -374,6 +375,8 @@ export async function POST(request: Request) {
     if (error instanceof PdfConflict) return failure(409, "CONFLICT", error.message);
     if (error instanceof PdfTooLarge)
       return failure(413, "INVALID_INPUT", error.message);
+    if (error instanceof PdfInspectionError)
+      return failure(400, "INVALID_INPUT", error.message);
     if (error instanceof InvalidInput)
       return failure(error.status, "INVALID_INPUT", error.message, error.issues);
     return failure(

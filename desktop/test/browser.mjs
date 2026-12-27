@@ -99,7 +99,10 @@ export async function verifyBrowser(engine, base, cookie) {
 		const fixture = buildFixturePdf([
 			"A synthetic paper for desktop regression testing. ".repeat(20),
 		]);
+		const uploadStarted = performance.now();
 		const upload = await ctx.request.post(`${base}/api/papers/import`, {
+			// Allow the engine to report its own startup or parsing deadline.
+			timeout: 90_000,
 			multipart: {
 				title: "Desktop fixture",
 				file: {
@@ -109,7 +112,12 @@ export async function verifyBrowser(engine, base, cookie) {
 				},
 			},
 		});
-		assert.equal(upload.status(), 201, await upload.text());
+		const elapsed = Math.round(performance.now() - uploadStarted);
+		assert.equal(
+			upload.status(),
+			201,
+			`PDF upload (${elapsed} ms): ${await upload.text()}`,
+		);
 		const { paper } = await upload.json();
 		const probeSession = await ctx.request.head(`${base}/api/collections`);
 		const session = probeSession.headers()["x-library-session"];

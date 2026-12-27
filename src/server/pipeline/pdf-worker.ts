@@ -6,8 +6,10 @@ let active = 0;
 const waiting: Array<() => void> = [];
 
 export class PdfInspectionError extends Error {
-  constructor() {
-    super("无法读取 PDF 内容，文件可能已损坏、超出解析限制或受密码保护");
+  constructor(timeout?: "startup" | "processing") {
+    super(timeout === "startup" ? "PDF 解析器启动超时，请稍后重试"
+      : timeout === "processing" ? "PDF 内容解析超时，请检查文件后重试"
+      : "无法读取 PDF 内容，文件可能已损坏、超出解析限制或受密码保护");
   }
 }
 
@@ -45,11 +47,20 @@ function runWorker<T>(
       resourceLimits: { maxOldGenerationSizeMb: 192 },
     });
     const fail = () => reject(new PdfInspectionError());
-    const timer = setTimeout(fail, 20_000);
-    worker.once("message", resolve);
+    // 'online' precedes the PDF.js imports. Give cold module loading its own
+    // bound without extending the time allowed to process untrusted bytes.
+    let timer = setTimeout(() => reject(new PdfInspectionError("startup")), 45_000);
+    function ready(message: unknown) {
+      if (message !== "ready") return fail();
+      clearTimeout(timer);
+      timer = setTimeout(() => reject(new PdfInspectionError("processing")), 20_000);
+      worker.once("message", resolve);
+    }
+    worker.once("message", ready);
     worker.once("error", fail);
     worker.once("exit", fail);
     cleanup = async () => {
+      worker.off("message", ready);
       clearTimeout(timer);
       await worker.terminate();
     };
