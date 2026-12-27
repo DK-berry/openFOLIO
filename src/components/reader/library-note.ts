@@ -58,6 +58,10 @@ export function useLibraryNote(paperId: string, libraryScope: string) {
         const response = await libraryFetch(url, {
           method: "PUT",
           signal,
+          // Notes enforce persistent per-SQLite ownership via X-Note-Library
+          // and libraryScope so an open tab can reconnect after a same-library
+          // restart and still receive 412 if the library actually switched.
+          skipLibraryProbe: true,
           headers: { "Content-Type": "application/json" },
           // A pre-scope engine rejects unknown JSON fields, unlike headers.
           body: JSON.stringify({ markdown, expectedRevision, libraryScope }),
