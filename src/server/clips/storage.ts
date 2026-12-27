@@ -7,6 +7,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -34,6 +35,53 @@ export function clipExtension(bytes: Buffer) {
   return null;
 }
 
+// Read only the fixed-size image headers. Never allocate a raster based on
+// an unchecked upload, including when the optional codec is unavailable.
+function dimensions(bytes: Buffer, format: "png" | "webp") {
+  if (format === "png") {
+    if (bytes.length >= 33 && bytes.readUInt32BE(8) === 13 && bytes.toString("latin1", 12, 16) === "IHDR")
+      return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  } else if (bytes.length >= 30) {
+    switch (bytes.toString("latin1", 12, 16)) {
+      case "VP8X":
+        return { width: bytes.readUIntLE(24, 3) + 1, height: bytes.readUIntLE(27, 3) + 1 };
+      case "VP8L":
+        if (bytes[20] !== 0x2f) return;
+        const bits = bytes.readUInt32LE(21);
+        return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+      case "VP8 ":
+        return { width: bytes.readUInt16LE(26) & 0x3fff, height: bytes.readUInt16LE(28) & 0x3fff };
+    }
+  }
+}
+
+export async function prepareClip(bytes: Buffer) {
+  const format = clipExtension(bytes);
+  if (!format) throw new Error("无效的剪藏图片");
+  const size = dimensions(bytes, format);
+  if (!size || !size.width || !size.height)
+    return { bytes, mimeType: `image/${format}`, width: null, height: null };
+  const { width, height } = size;
+  if (format === "png" && width <= 8192 && height <= 8192 && width * height <= 12_000_000) {
+    try {
+      // Reuse PDF.js's optional prebuilt codec. A minimal standalone build
+      // may omit it. Quality 100 uses lossless WebP for small text and lines.
+      const { createCanvas, loadImage } = await import(/* webpackIgnore: true */ "@napi-rs/canvas");
+      const image = await loadImage(bytes);
+      if (image.width === width && image.height === height) {
+        const canvas = createCanvas(width, height);
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        const smaller = await canvas.encode("webp", 100);
+        if (smaller.length < bytes.length && clipExtension(smaller) === "webp")
+          return { bytes: smaller, mimeType: "image/webp", ...size };
+      }
+    } catch {
+      // Keep the original PNG if decoding or encoding isn't available.
+    }
+  }
+  return { bytes, mimeType: `image/${format}`, ...size };
+}
+
 function paperDirectory(paperId: string, create = false) {
   if (!isClipPaperId(paperId)) return null;
   const base = getDataDir();
@@ -53,19 +101,23 @@ function paperDirectory(paperId: string, create = false) {
   return directory;
 }
 
-function clipLocation(paperId: string, imagePath: string) {
+export function clipFile(paperId: string, imagePath: string) {
+  if (typeof imagePath !== "string") return null;
   const [root, owner, filename, ...rest] = imagePath.split("/");
   if (root !== "clips" || owner !== paperId || rest.length || !filename)
     return null;
   const match = CLIP_NAME.exec(filename);
   if (!match || match[0] !== filename) return null;
-  const directory = paperDirectory(paperId);
-  return directory
-    ? {
-        path: join(/*turbopackIgnore: true*/ directory, filename),
-        extension: match[1],
-      }
-    : null;
+  return { filename, extension: match[1] };
+}
+
+function clipLocation(paperId: string, imagePath: string) {
+  const file = clipFile(paperId, imagePath);
+  const directory = file && paperDirectory(paperId);
+  return file && directory ? {
+    path: join(/*turbopackIgnore: true*/ directory, file.filename),
+    extension: file.extension,
+  } : null;
 }
 
 export function storeClip(paperId: string, bytes: Buffer) {
@@ -115,6 +167,12 @@ export function openClip(paperId: string, imagePath: string) {
     try {
       const stats = fstatSync(fd);
       if (!stats.isFile() || stats.size < 8 || stats.size > MAX_CLIP_BYTES) {
+        closeSync(fd);
+        return null;
+      }
+      const header = Buffer.alloc(12);
+      readSync(fd, header, 0, header.length, 0);
+      if (clipExtension(header) !== location.extension) {
         closeSync(fd);
         return null;
       }

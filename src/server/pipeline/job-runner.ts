@@ -937,9 +937,13 @@ const runtime = globalThis as typeof globalThis & {
 };
 const pumps = (runtime.folioPumps ??= new WeakMap<Repository, Pump>());
 export function startJobRunner(repo: Repository) {
-  void import("../research/work/runner").then(({ startWorkRunner }) => {
-    if (repo.isOpen()) startWorkRunner(repo);
-  });
+  // Match startWorkRunner's early return before beginning a detached import.
+  // Otherwise even disabled schedulers can outlive a short-lived library.
+  if (!process.env.VITEST && process.env.FOLIO_DISABLE_SCHEDULERS !== "1") {
+    void import("../research/work/runner").then(({ startWorkRunner }) => {
+      if (repo.isOpen()) startWorkRunner(repo);
+    });
+  }
   const current = pumps.get(repo);
   if (current) {
     setImmediate(current.kick);

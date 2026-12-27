@@ -125,10 +125,23 @@
   margin: auto;
   padding: 0;
   border: 1px solid var(--line-strong);
+  border-radius: 16px;
   box-shadow: var(--shadow-elevated);
   color: var(--ink);
   background: var(--surface);
   overflow: hidden;
+  transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sheet[data-board-mode="true"] {
+  width: min(1360px, 95vw);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+}
+.sheet[data-board-mode="true"]::backdrop {
+  background: var(--scrim-bg);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 .sheet[open] {
   animation: open 0.15s ease-out;
@@ -163,6 +176,72 @@
   display: flex;
   flex-direction: column;
   height: min(850px, 89dvh);
+}
+.boardDocument {
+  display: flex;
+  flex-direction: column;
+  height: min(880px, 92dvh);
+}
+.modeSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  margin-left: 8px;
+  border-radius: 10px;
+  background: var(--fill);
+}
+.sheet .modeBtn {
+  min-height: 28px;
+  height: 28px;
+  min-width: 0;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 530;
+  color: var(--muted);
+  gap: 5px;
+}
+.sheet .modeBtn[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.listClipPreview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+.listClipPreview img {
+  width: 84px;
+  height: 58px;
+  object-fit: cover;
+  border-radius: 7px;
+  flex-shrink: 0;
+  background: var(--panel);
+}
+.listClipMeta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.listClipMeta strong {
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.listClipMeta span {
+  font-size: 11.5px;
+  color: var(--muted);
 }
 .sheet header {
   flex: none;
@@ -468,10 +547,15 @@
   line-height: 1.42;
   letter-spacing: 0;
 }
-.slide:has(blockquote, .proof) h2 {
-  font-size: clamp(15px, 1.45vw, 26px);
+.slide:has(blockquote, .proof, .slideClipWrap) h2 {
+  font-size: clamp(15px, 1.45vw, 24px);
   max-width: 45em;
-  margin-top: 20px;
+  margin-top: 8px;
+}
+.slide:has(.slideClipWrap) h2 {
+  color: var(--muted);
+  font-weight: 540;
+  margin-top: 4px;
 }
 .slide .label {
   font-size: clamp(13px, 1.2vw, 20px);
@@ -492,6 +576,74 @@
   height: 100%;
   object-fit: contain;
   box-shadow: none;
+}
+.slideClipWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: min(1040px, 86vw);
+}
+.slideClipImg {
+  max-width: 100%;
+  max-height: min(50dvh, 500px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 14px;
+  box-shadow: var(--shadow-elevated);
+  background: #ffffff;
+}
+.slideClipCaption {
+  font-size: clamp(18px, 1.85vw, 26px);
+  line-height: 1.45;
+  color: var(--ink);
+  max-width: 42em;
+  margin: 0;
+}
+.slideKicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 580;
+  letter-spacing: 0.01em;
+}
+.slideSynthesisBody {
+  text-align: left;
+  width: min(820px, 84vw);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 26px;
+  border-radius: 16px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  font-size: clamp(16px, 1.55vw, 24px);
+  line-height: 1.6;
+  color: var(--ink);
+}
+.slideSynthesisBody p {
+  margin: 0;
+}
+.slideCitations {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: min(820px, 84vw);
+}
+.slideCitationPill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
 }
 @media (max-width: 1000px) {
   .compact span,

@@ -1,5 +1,9 @@
 import { publicationStatus } from "@/shared/publication-status";
 import { randomUUID } from "node:crypto";
+import { clipImageUrl } from "../clips/access";
+import { clipFile, isClipPaperId } from "../clips/storage";
+import { clipSource } from "../gallery";
+import { publicText } from "../research/work/public-text";
 import {
   anchor,
   type DeskChange,
@@ -43,7 +47,8 @@ function list(repo: Repository, removed = 0) {
   const rows = repo.client
     .prepare(
       `
-    SELECT d.id, d.anchor_json AS location, d.changed,
+    SELECT d.id, d.anchor_json AS location, d.changed, d.clip_id AS clipId,
+      h.page AS clipPage, h.image_path AS clipPath, m.caption_zh AS captionZh,
       coalesce(p.title,r.title) AS title, p.id AS paperId, coalesce(d.radar_id,p.radar_item_id) AS radarId,
       p.unique_key AS uniqueKey,
       CASE WHEN length(p.metadata_json)<=262144 THEN p.metadata_json END AS metadata,
@@ -53,6 +58,9 @@ function list(repo: Repository, removed = 0) {
     FROM desk_entries d
     LEFT JOIN radar_items r ON r.id=d.radar_id
     LEFT JOIN papers p ON p.id=d.paper_id OR p.radar_item_id=d.radar_id
+    LEFT JOIN highlights h ON h.id=d.clip_id AND h.paper_id=d.paper_id
+      AND h.kind='area' AND h.image_path IS NOT NULL
+    LEFT JOIN figure_clip_meta m ON m.highlight_id=h.id
     WHERE d.removed=? AND (p.id IS NOT NULL OR r.id IS NOT NULL)
     ORDER BY d.rank, d.id LIMIT 80
   `,
@@ -61,6 +69,10 @@ function list(repo: Repository, removed = 0) {
     id: string;
     location: string | null;
     changed: number;
+    clipId: string | null;
+    clipPage: number | null;
+    clipPath: string | null;
+    captionZh: string | null;
   })[];
   return rows.map((row): DeskEntry => {
     let status = "";
@@ -91,7 +103,18 @@ function list(repo: Repository, removed = 0) {
         /* Never project an invalid anchor. */
       }
     }
+    const clip = row.clipId && row.paperId && row.clipPage &&
+      isClipPaperId(row.paperId) && isClipPaperId(row.clipId) &&
+      row.clipPath && clipFile(row.paperId, row.clipPath)
+      ? {
+          clipId: row.clipId,
+          imageUrl: clipImageUrl(row.paperId, row.clipId),
+          page: row.clipPage,
+          captionZh: publicText(row.captionZh ?? ""),
+        }
+      : undefined;
     return {
+      ...clip,
       id: row.id,
       title: row.title,
       paperId: row.paperId,
@@ -99,7 +122,7 @@ function list(repo: Repository, removed = 0) {
       citation: citation(row),
       status,
       anchor: target,
-      changed: Boolean(row.changed || (row.location && !target)),
+      changed: Boolean(row.changed || (row.location && !target) || (row.clipId && !clip)),
     };
   });
 }
@@ -141,7 +164,7 @@ function recent(repo: Repository) {
   };
 }
 
-export function snapshot(repo: Repository): DeskSnapshot {
+export function snapshot(repo: Repository) {
   const state = repo.client
     .prepare("SELECT revision,focus FROM desk_state")
     .get() as Pick<DeskSnapshot, "revision" | "focus">;
@@ -154,12 +177,16 @@ export function snapshot(repo: Repository): DeskSnapshot {
 function resolve(repo: Repository, source: DeskReference) {
   if ("paperId" in source) {
     const paper = repo.getPaper(source.paperId) ?? changed();
+    const clipId = "clipId" in source ? source.clipId : undefined;
+    if (clipId !== undefined && clipSource(repo, clipId)?.paperId !== paper.id)
+      throw new InvalidInput("这张剪藏已不存在或不属于所选论文");
     if (source.anchor) {
       checkSource(paper, source.anchor.version, source.anchor.page);
     }
     return {
       paperId: paper.id,
       radarId: paper.radarItemId,
+      clipId,
       anchor: source.anchor ?? null,
       identity: source.anchor
         ? (sourceIdentity(paper.pdfPath) ?? changed())
@@ -177,11 +204,11 @@ function resolve(repo: Repository, source: DeskReference) {
     | { radarId: string; paperId: string | null }
     | undefined;
   if (!row) throw new InvalidInput("这篇论文已不在待审阅中");
-  return { ...row, anchor: null };
+  return { ...row, clipId: undefined, anchor: null };
 }
 
 export function sameReference(
-  a: Pick<DeskEntry, "paperId" | "radarId" | "anchor">,
+  a: Pick<DeskEntry, "paperId" | "radarId" | "anchor" | "clipId">,
   b: typeof a,
 ) {
   if (
@@ -189,6 +216,7 @@ export function sameReference(
     !(a.radarId && a.radarId === b.radarId)
   )
     return false;
+  if (a.clipId || b.clipId) return a.clipId === b.clipId;
   const first = a.anchor,
     second = b.anchor;
   if (!first || !second) return first === second;
@@ -248,13 +276,14 @@ export async function editDesk(
         const id = randomUUID();
         repo.client
           .prepare(
-            `INSERT INTO desk_entries(id,paper_id,radar_id,anchor_json,rank)
-        VALUES(?,?,?,?,(SELECT coalesce(max(rank),0)+1 FROM desk_entries))`,
+            `INSERT INTO desk_entries(id,paper_id,radar_id,clip_id,anchor_json,rank)
+        VALUES(?,?,?,?,?,(SELECT coalesce(max(rank),0)+1 FROM desk_entries))`,
           )
           .run(
             id,
             source.paperId,
             source.paperId ? null : source.radarId,
+            source.clipId ?? null,
             source.anchor
               ? JSON.stringify({ ...source.anchor, identity: source.identity })
               : null,

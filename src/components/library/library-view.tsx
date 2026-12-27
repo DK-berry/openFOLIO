@@ -20,6 +20,7 @@ import {
   FileUp,
   Folder,
   GitBranch,
+  Images,
   LayoutGrid,
   List,
   LoaderCircle,
@@ -100,13 +101,15 @@ import {
 } from "./library-session";
 import { publicationStatus } from "@/shared/publication-status";
 import { PaperReview, PublicationHint } from "./paper-review";
+import { FigureGalleryView } from "../gallery/figure-gallery-view";
+import { fetchGalleryClips } from "../gallery/gallery-api";
 import styles from "./library.module.css";
 
 const statusTabs = [["all", "全部"], ...readStatuses] as const;
 const VIEW_STORAGE_KEY = "folio-library-view";
 const VIEW_CHANGE_EVENT = "folio:library-view-change";
 
-type LibraryViewMode = "compact" | "cards";
+type LibraryViewMode = "compact" | "cards" | "gallery";
 
 function subscribeViewMode(callback: () => void) {
   window.addEventListener("storage", callback);
@@ -120,7 +123,7 @@ function subscribeViewMode(callback: () => void) {
 function readStoredViewMode(): LibraryViewMode {
   try {
     const raw = window.localStorage.getItem(VIEW_STORAGE_KEY);
-    if (raw === "cards" || raw === "compact") return raw;
+    if (raw === "cards" || raw === "compact" || raw === "gallery") return raw;
   } catch {
     // Ignore storage access failures in restricted environments.
   }
@@ -415,7 +418,7 @@ function ScopedLibrary(props: LibraryProps) {
     const timer = setInterval(async () => {
       if (document.hidden) return;
       try {
-        const response = await fetch("/api/library-views", {
+        const response = await libraryFetch("/api/library-views", {
           method: "HEAD",
           cache: "no-store",
           headers: { "X-Library-Session": scope },
@@ -518,6 +521,23 @@ function LibraryContents({
     () => "compact" as const,
   );
   const compact = viewMode === "compact";
+  const gallery = viewMode === "gallery";
+  const [galleryTotal, setGalleryTotal] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    if (gallery) return;
+    void fetchGalleryClips({ limit: 1 }, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setGalleryTotal(res.counts.all);
+        }
+      })
+      .catch(() => {
+        // Silent badge fetch: gallery view itself surfaces any errors.
+      });
+    return () => controller.abort();
+  }, [scope, gallery]);
 
   const [collectionFilter, setCollectionFilter] = useState(
     initial.collectionFilter,
@@ -674,9 +694,9 @@ function LibraryContents({
   const venuesRes = useResource("/api/venues", venueList);
 
   // A late category row can add height to every card above the reading point.
-  const measuringCards = !compact && (directionsRes.isLoading || venuesRes.isLoading);
+  const measuringCards = viewMode === "cards" && (directionsRes.isLoading || venuesRes.isLoading);
   useEffect(() => {
-    if (!origin || !paperData || didRestore.current || measuringCards) return;
+    if (!origin || !paperData || didRestore.current || measuringCards || viewMode === "gallery") return;
     const frame = requestAnimationFrame(() => {
       const host = scrollArea.current;
       if (origin.mode !== viewMode) {
@@ -706,7 +726,7 @@ function LibraryContents({
     if (!host || !row) return;
     saveReturnPoint({
       session: scope, route:"library", paper: entry.id, item: entry.id,
-      mode: viewMode, view: activeView?.id ?? null, updated:activeView?.updatedAt,
+      mode: viewMode === "cards" ? "cards" : "compact", view: activeView?.id ?? null, updated:activeView?.updatedAt,
       top:row.getBoundingClientRect().top - host.getBoundingClientRect().top,
       scroll:host.scrollTop, criteria:current,
     });
@@ -1076,7 +1096,7 @@ function LibraryContents({
       <ToolbarPortal>
         <div className={styles.toolbarControls}>
           <div className={styles.toolbarRight}>
-            <label className={"search " + styles.searchWrap}>
+            {!gallery && <label className={"search " + styles.searchWrap}>
               <Search />
               <input
                 type="search"
@@ -1091,7 +1111,7 @@ function LibraryContents({
                 }}
                 onChange={(e) => setQuery(e.target.value)}
               />
-            </label>
+            </label>}
             <button
               type="button"
               className="primary"
@@ -1119,7 +1139,7 @@ function LibraryContents({
         }}
       />
 
-      <SavedViews
+      {!gallery && <SavedViews
         scope={scope}
         current={{ ...current, query: query.trim() }}
         active={activeView}
@@ -1130,32 +1150,12 @@ function LibraryContents({
         collections={collections}
         directions={directions}
         count={rows.length}
-      />
+      />}
 
-      {papersRes.error || preview.error ? (
+      {!gallery && (papersRes.error || preview.error) ? (
         <LoadError retry={() => void refreshPapers()} />
-      ) : !paperData || pendingEmpty ? (
+      ) : !gallery && (!paperData || pendingEmpty) ? (
         <Loading />
-      ) : !hasAnyPapers && !hasFilters && !activeView ? (
-        <Empty
-          icon={<BookOpen size={42} className="accent" />}
-          title="还没有收藏论文"
-          description="在「待审阅」里点收藏，或把论文链接、DOI、PDF 直接添加进来。"
-        >
-          <div className={styles.emptyActions}>
-            <button
-              type="button"
-              className="primary"
-              onClick={() => setShowImport(true)}
-            >
-              <Plus />
-              添加论文
-            </button>
-            <Link className="secondary" href="/triage">
-              前往待审阅
-            </Link>
-          </div>
-        </Empty>
       ) : (
         <>
           <div
@@ -1164,22 +1164,24 @@ function LibraryContents({
             role="toolbar"
             aria-label="文献筛选与排序"
           >
-            <div className={styles.controlStatus}>
-              <div className="tabs" role="group" aria-label="阅读状态筛选">
-                {statusTabs.map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={statusFilter === value}
-                    onClick={() => setStatusFilter(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            {!gallery ? (
+              <>
+                <div className={styles.controlStatus}>
+                  <div className="tabs" role="group" aria-label="阅读状态筛选">
+                    {statusTabs.map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={statusFilter === value}
+                        onClick={() => setStatusFilter(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-            <div className={styles.controlFilters}>
+                <div className={styles.controlFilters}>
               <CollectionMenu
                 groups={collections}
                 current={collectionFilter}
@@ -1398,10 +1400,17 @@ function LibraryContents({
                 </button>
               </div>
             </div>
+              </>
+            ) : (
+              <div className={styles.galleryBarLead}>
+                <Images size={15} className="accent" aria-hidden="true" />
+                <span>全库视觉图鉴</span>
+              </div>
+            )}
 
             <div className={styles.controlMeta}>
               <span className={styles.countLabel} data-library-count="true">
-                共 {rows.length} 篇
+                {gallery ? `共 ${galleryTotal} 张图表` : `共 ${rows.length} 篇`}
               </span>
               <div className="tabs" role="group" aria-label="文献显示方式">
                 <button
@@ -1417,16 +1426,33 @@ function LibraryContents({
                   type="button"
                   aria-label="卡片视图"
                   title="卡片视图"
-                  aria-pressed={!compact}
+                  aria-pressed={viewMode === "cards"}
                   onClick={() => writeStoredViewMode("cards")}
                 >
                   <LayoutGrid size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={styles.galleryTabBtn}
+                  data-library-gallery-tab="true"
+                  aria-label="图鉴视图"
+                  title="图鉴"
+                  aria-pressed={gallery}
+                  onClick={() => writeStoredViewMode("gallery")}
+                >
+                  <Images size={14} aria-hidden="true" />
+                  <span>图鉴</span>
+                  {galleryTotal > 0 && (
+                    <span className={styles.galleryTabBadge}>
+                      {galleryTotal > 99 ? "99+" : galleryTotal}
+                    </span>
+                  )}
                 </button>
               </div>
             </div>
           </div>
 
-          {(activeChips.length > 0 || activeView) && (
+          {!gallery && (activeChips.length > 0 || activeView) && (
             <div
               className={styles.activeFilterBar}
               data-active-filter-bar="true"
@@ -1457,7 +1483,29 @@ function LibraryContents({
             </div>
           )}
 
-          {rows.length === 0 ? (
+          {gallery ? (
+            <FigureGalleryView onTotalChange={setGalleryTotal} />
+          ) : !hasAnyPapers && !hasFilters && !activeView ? (
+            <Empty
+              icon={<BookOpen size={42} className="accent" />}
+              title="还没有收藏论文"
+              description="在「待审阅」里点收藏，或把论文链接、DOI、PDF 直接添加进来。"
+            >
+              <div className={styles.emptyActions}>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => setShowImport(true)}
+                >
+                  <Plus />
+                  添加论文
+                </button>
+                <Link className="secondary" href="/triage">
+                  前往待审阅
+                </Link>
+              </div>
+            </Empty>
+          ) : rows.length === 0 ? (
             <Empty
               icon={<Search size={32} />}
               title="没有符合条件的论文"
@@ -1772,7 +1820,7 @@ function LibraryContents({
                               assignedDirections={assignedDirIds}
                               onDirection={id => void togglePaperDirection(entry,id)}
                               onAddReadingList={() => {
-                                void fetch("/api/tasks", {
+                                void libraryFetch("/api/tasks", {
                                   method: "POST",
                                   headers: { "Content-Type": "application/json" },
                                   body: JSON.stringify({
@@ -2186,7 +2234,7 @@ function LibraryContents({
                             groups={collections}
                             assignedIds={assignedGroupIds}
                             onAddReadingList={() => {
-                              void fetch("/api/tasks", {
+                              void libraryFetch("/api/tasks", {
                                 method: "POST",
                                 headers: { "Content-Type": "application/json" },
                                 body: JSON.stringify({
@@ -2258,7 +2306,7 @@ function LibraryContents({
         </>
       )}
 
-      {selected.size > 0 && (
+      {!gallery && selected.size > 0 && (
         <BatchBar
           count={selected.size}
           warnings={allPapers.filter(entry => selected.has(entry.id) && publicationStatus(entry).text).length}

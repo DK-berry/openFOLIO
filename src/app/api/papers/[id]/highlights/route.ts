@@ -4,6 +4,7 @@ import { z } from "zod";
 import { body, getId, respond, type Context } from "@/server/http";
 import { highlights } from "@/server/db/schema";
 import { highlight } from "@/shared";
+import { authorizeClipReader } from "@/server/clips/access";
 
 const highlightListSchema = z.array(highlight);
 
@@ -20,6 +21,7 @@ export async function GET(request: Request, context: Context) {
   return respond(highlightListSchema, async (repo) => {
     const paperId = await getId(context);
     if (!repo.getPaper(paperId)) return;
+    authorizeClipReader(request, paperId);
     return repo.db
       .select()
       .from(highlights)

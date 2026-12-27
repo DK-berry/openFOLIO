@@ -1,5 +1,7 @@
 "use client";
 
+import { LibraryClipImage } from "../clip-image";
+
 import Link from "next/link";
 import { leaveWorkspace } from "../reader/return-point";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -9,14 +11,19 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowUpRight,
+  LayoutDashboard,
+  List,
   Minus,
   Play,
   X,
 } from "lucide-react";
 import { excerptContext, type DeskChange, type DeskEntry } from "@/shared/desk";
+import type { DeskViewModeV1 } from "@/shared/desk-board-v1";
 import { useDesk, type ReaderHere } from "./provider";
 import { ContinueReading, Leaves } from "./controls";
 import { beginPresentation } from "./audience-session";
+import { DeskBoardCanvas } from "./desk-board-canvas";
+import { resolveDeskClipAttachment } from "./desk-clip-meta";
 import { SourcePage } from "./source-page";
 import styles from "./desk.module.css";
 
@@ -101,6 +108,26 @@ function Excerpt({ item, memory }: { item: DeskEntry; memory: ContextMemory }) {
   );
 }
 
+const DESK_MODE_KEY = "openfolio:desk-view-mode";
+
+function readStoredDeskMode(): DeskViewModeV1 {
+  try {
+    const raw = window.sessionStorage.getItem(DESK_MODE_KEY);
+    if (raw === "board" || raw === "list") return raw;
+  } catch {
+    // Ignore storage access errors.
+  }
+  return "list";
+}
+
+function writeStoredDeskMode(mode: DeskViewModeV1) {
+  try {
+    window.sessionStorage.setItem(DESK_MODE_KEY, mode);
+  } catch {
+    // Ignore storage write errors.
+  }
+}
+
 export function DeskSheet({
   here,
   restore,
@@ -109,6 +136,13 @@ export function DeskSheet({
   restore?: number;
 }) {
   const { data, error, close, edit, busy, refresh, session } = useDesk();
+  const [viewMode, setViewMode] = useState<DeskViewModeV1>(() =>
+    typeof window !== "undefined" ? readStoredDeskMode() : "list",
+  );
+  function switchMode(next: DeskViewModeV1) {
+    setViewMode(next);
+    writeStoredDeskMode(next);
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState("");
@@ -264,10 +298,12 @@ export function DeskSheet({
     if (source) setSource(undefined);
     else close();
   }
+  const isBoard = viewMode === "board" && !original;
   return createPortal(
     <dialog
       ref={dialog}
       className={styles.sheet}
+      data-board-mode={isBoard ? "true" : undefined}
       aria-label="手边"
       onCancel={(e) => {
         e.preventDefault();
@@ -294,15 +330,42 @@ export function DeskSheet({
           />
         </section>
       ) : (
-        <section className={styles.document}>
+        <section className={isBoard ? styles.boardDocument : styles.document}>
           <header>
             <Leaves size={24} />
             <h2>手边</h2>
             {data?.items.length ? (
-              <small>连读 · {data.items.length} 份</small>
+              <small>{isBoard ? `桌面 · ${data.items.length} 份` : `连读 · ${data.items.length} 份`}</small>
             ) : null}
+            <div
+              className={styles.modeSwitch}
+              role="group"
+              aria-label="手边视图切换"
+              data-desk-mode-switch="true"
+            >
+              <button
+                type="button"
+                className={styles.modeBtn}
+                data-desk-mode-btn="list"
+                aria-pressed={viewMode === "list"}
+                onClick={() => switchMode("list")}
+              >
+                <List size={14} aria-hidden="true" />
+                <span>清单</span>
+              </button>
+              <button
+                type="button"
+                className={styles.modeBtn}
+                data-desk-mode-btn="board"
+                aria-pressed={viewMode === "board"}
+                onClick={() => switchMode("board")}
+              >
+                <LayoutDashboard size={14} aria-hidden="true" />
+                <span>桌面</span>
+              </button>
+            </div>
             <div className={styles.spacer} />
-            {available.length > 0 && (
+            {!isBoard && available.length > 0 && (
               <button
                 ref={play}
                 className={styles.play}
@@ -326,7 +389,22 @@ export function DeskSheet({
               <X />
             </button>
           </header>
-          {here && (
+          {isBoard ? (
+            <DeskBoardCanvas
+              session={session}
+              items={data?.items ?? []}
+              onCloseDesk={close}
+              onStartPresentation={(orderedIds) => {
+                try {
+                  beginPresentation(session, orderedIds, 0, { fromBoard: true });
+                } catch {
+                  setMessage("当前窗口无法安全开启演示");
+                }
+              }}
+            />
+          ) : (
+            <>
+              {here && (
             <div className={styles.here}>
               <button
                 disabled={busy || !data}
@@ -436,6 +514,30 @@ export function DeskSheet({
                     </button>
                   </div>
                   <h3 tabIndex={-1}>{item.title}</h3>
+                  {(() => {
+                    const clip = resolveDeskClipAttachment(item);
+                    if (!clip) return null;
+                    return (
+                      <div className={styles.listClipPreview}>
+                        <LibraryClipImage
+                          src={clip.imageUrl}
+                          loading="lazy"
+                          alt={
+                            clip.captionZh ||
+                            `${clip.paperShortTitle} 第 ${clip.page} 页`
+                          }
+                        />
+                        <div className={styles.listClipMeta}>
+                          <strong>
+                            {clip.captionZh || `图表剪藏 · 第 ${clip.page} 页`}
+                          </strong>
+                          <span>
+                            {clip.paperShortTitle} · 第 {clip.page} 页
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <Excerpt
                     key={String(item.changed)}
                     item={item}
@@ -496,6 +598,8 @@ export function DeskSheet({
                 </button>
               )}
             </div>
+          )}
+            </>
           )}
         </section>
       )}

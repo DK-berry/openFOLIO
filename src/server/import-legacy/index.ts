@@ -1,5 +1,7 @@
 import { freezeCopiedWork } from "../research/work/holds";
-import { generationLedger, requireCurrent, workTables } from "./generation";
+import {
+  currentLedgerLength, generationLedger, requireCurrent, spatialTables, workTables,
+} from "./generation";
 import { restoredLibraryInUse } from "./lease";
 import {
   legacyCopiesResponseSchema,
@@ -151,6 +153,10 @@ function transfer(
           !derivedTables.has(t) &&
           !t.startsWith("sqlite_") &&
           !t.includes("_fts") &&
+          // Neither the source generation marker nor cached request results
+          // should overwrite the destination's fresh engine state.
+          t !== "engine_generation" &&
+          t !== "desk_board_ops" &&
           t !== "__drizzle_migrations"
         ) {
           requireSafe(
@@ -184,14 +190,13 @@ function transfer(
           (client.pragma('table_info("' + t + '")') as { name: string; type: string }[])
             .map((c) => [c.name, c.type])
             .sort();
-        const added =
-          ledger.length !== 9
-            ? []
-            : t === "workspace_state"
-              ? ["onboarding_completed"]
-              : t === "research_tasks"
-                ? ["radar_item_id", "source_url"]
-                : [];
+        const added: string[] = [];
+        if (t === "desk_entries" && ledger.length < currentLedgerLength)
+          added.push("clip_id");
+        if (ledger.length === 9) {
+          if (t === "workspace_state") added.push("onboarding_completed");
+          if (t === "research_tasks") added.push("radar_item_id", "source_url");
+        }
         assertSame(
           columns(from),
           columns(db).filter(([name]) => !added.includes(name)),
@@ -289,6 +294,8 @@ function transfer(
           ...tables,
           "workspace_state",
           ...workTables,
+          ...spatialTables,
+          "desk_entries",
           "import_job_holds",
           "import_runs",
           "__drizzle_migrations",

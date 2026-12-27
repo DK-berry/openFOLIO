@@ -1,8 +1,26 @@
 import type Database from "better-sqlite3";
 
+// Reverse only the 0.12 additive schema in disposable test fixtures.
+export function beforeBoard(db: Database.Database) {
+  db.exec(`
+    DROP TABLE desk_board_ops;
+    DROP TABLE desk_board_state;
+    DROP TABLE figure_clip_meta;
+    ALTER TABLE desk_entries DROP COLUMN clip_id;
+    DROP TABLE engine_generation;
+    CREATE TABLE engine_generation (
+      id INTEGER PRIMARY KEY CHECK(id=1),
+      generation TEXT NOT NULL CHECK(generation='v0.11')
+    );
+    INSERT INTO engine_generation VALUES(1,'v0.11');
+    DELETE FROM __drizzle_migrations WHERE created_at > 1797490011000;
+  `);
+}
+
 // Reproduce the last pre-work schema, including the 11-row journal shared
 // by 0.9 and 0.10. Their desk tables distinguish the two desktop generations.
 export function beforeWork(db: Database.Database) {
+  beforeBoard(db);
   const triggers = db
     .prepare(
       "SELECT name FROM sqlite_schema WHERE type='trigger' AND name GLOB 'watch_*'",

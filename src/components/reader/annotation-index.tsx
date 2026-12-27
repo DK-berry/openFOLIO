@@ -1,7 +1,8 @@
 "use client";
 
+import { LibraryClipImage } from "../clip-image";
+
 import { useState } from "react";
-import Image from "next/image";
 import { Pencil, Trash2 } from "lucide-react";
 import type { Highlight } from "@/shared";
 import { ConfirmDialog } from "../ui/feedback";
@@ -25,8 +26,8 @@ export type AnnotationActions = {
 
 export function ClipImage({ highlight }: { highlight: Highlight }) {
   return (
-    <Image
-      unoptimized
+    <LibraryClipImage
+      loading="lazy"
       src={clipImageUrl(highlight)}
       alt={highlight.text || `第 ${highlight.page} 页图表剪藏`}
       width={320}

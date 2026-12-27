@@ -240,7 +240,10 @@ async function streamCompletion(
   return { content, tokens };
 }
 
+type ClipImage = { mimeType: "image/png" | "image/webp"; bytes: Buffer };
+
 async function postCompletion<T>(input: {
+  image?: ClipImage;
   resolved?: ResolvedAiConfig;
   onDelta?: (text: string) => void;
   system?: string;
@@ -284,7 +287,17 @@ async function postCompletion<T>(input: {
     ...(input.onDelta ? { stream: true } : {}),
     ...(input.responseFormat ? { response_format: { type: "json_object" } } : {}),
     ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
-    messages,
+    messages: input.image
+      ? [...messages.slice(0, -1), {
+          role: "user",
+          content: [
+            { type: "text", text: input.prompt },
+            { type: "image_url", image_url: {
+              url: `data:${input.image.mimeType};base64,${input.image.bytes.toString("base64")}`,
+            } },
+          ],
+        }]
+      : messages,
   });
   const fast = fastRetryMode();
   let lastError: unknown;
@@ -298,6 +311,7 @@ async function postCompletion<T>(input: {
     const timeout = AbortSignal.timeout(input.timeoutMs ?? 30000);
     const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
     if (config.baseUrl.startsWith("https://cli.invalid/")) {
+      if (input.image) throw new Error("此通道不支持剪藏图片");
       const answer = await complete(
         config.selection ?? selected(),
         messages.map((m) => m.role + "\n" + m.content).join("\n\n"),
@@ -388,6 +402,7 @@ async function postCompletion<T>(input: {
 }
 
 export async function chatJson<T>(options: {
+  image?: ClipImage;
   maxTokens?: number;
   resolved?: ResolvedAiConfig;
   onDelta?: (text: string) => void;
@@ -401,6 +416,7 @@ export async function chatJson<T>(options: {
   signal?: AbortSignal;
 }) {
   const result = await postCompletion({
+    image: options.image,
     maxTokens: options.maxTokens,
     system: options.system,
     prompt: options.prompt,

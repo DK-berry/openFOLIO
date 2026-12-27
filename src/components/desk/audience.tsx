@@ -1,8 +1,13 @@
 "use client";
 
+import { LibraryClipImage } from "../clip-image";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Maximize, Minimize, X } from "lucide-react";
 import { deskEntry, type DeskEntry } from "@/shared/desk";
+import type { DeskBoardNodeV1 } from "@/shared/desk-board-v1";
+import { libraryFetch } from "../api";
+import { resolveDeskClipAttachment } from "./desk-clip-meta";
 import {
   readTicket,
   saveTicket,
@@ -12,8 +17,128 @@ import {
 import { SourcePage } from "./source-page";
 import styles from "./desk.module.css";
 
-type View = { item: DeskEntry; index: number; count: number };
+export type AudienceSlide =
+  | {
+      kind: "desk_item";
+      id: string;
+      item: DeskEntry;
+      groupTitle?: string;
+    }
+  | {
+      kind: "synthesis_card";
+      id: string;
+      node: Pick<DeskBoardNodeV1, "id" | "kind" | "title" | "markdown" | "citations">;
+      groupTitle?: string;
+    };
+
+type View = { slide: AudienceSlide; index: number; count: number };
 type Screen = View | "paused" | "loading" | "unavailable" | "closed";
+
+export function isSynthesisSlideId(id: string): boolean {
+  return id.startsWith("syn_");
+}
+
+export function renderSynthesisLines(markdown: string): string[] {
+  return markdown
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) =>
+      line
+        .replace(/^#+\s+/, "")
+        .replace(/^[-*]\s+/, "• ")
+        .replace(/\*\*([^*]+)\*\*/g, "$1"),
+    );
+}
+
+export function AudienceSlideContent({
+  slide,
+  onUnavailable,
+}: {
+  slide: AudienceSlide;
+  onUnavailable?: () => void;
+}) {
+  if (slide.kind === "synthesis_card") {
+    const lines = renderSynthesisLines(slide.node.markdown ?? "");
+    return (
+      <article
+        key={slide.id}
+        className={styles.slide}
+        data-present-id={slide.id}
+        data-present-kind="synthesis_card"
+      >
+        {slide.groupTitle && (
+          <span className={styles.slideKicker}>{slide.groupTitle}</span>
+        )}
+        <h2>{slide.node.title || "本节提纲"}</h2>
+        {lines.length > 0 && (
+          <div className={styles.slideSynthesisBody}>
+            {lines.map((line, idx) => (
+              <p key={idx}>{line}</p>
+            ))}
+          </div>
+        )}
+        {slide.node.citations && slide.node.citations.length > 0 && (
+          <div className={styles.slideCitations}>
+            {slide.node.citations.map((cite, idx) => (
+              <span key={`${cite.paperId}-${idx}`} className={styles.slideCitationPill}>
+                {cite.paperTitle}
+                {cite.page ? ` · 第 ${cite.page} 页` : ""}
+              </span>
+            ))}
+          </div>
+        )}
+      </article>
+    );
+  }
+
+  const { item, groupTitle } = slide;
+  const clip = resolveDeskClipAttachment(item);
+  return (
+    <article
+      key={item.id}
+      className={styles.slide}
+      data-present-id={item.id}
+      data-present-kind={clip ? "figure_clip" : "desk_item"}
+    >
+      {groupTitle && <span className={styles.slideKicker}>{groupTitle}</span>}
+      {clip && !item.anchor?.selection ? (
+        <div className={styles.slideClipWrap}>
+          <LibraryClipImage
+            src={clip.imageUrl}
+            onUnavailable={onUnavailable}
+            alt={clip.captionZh || `${clip.paperShortTitle} 第 ${clip.page} 页`}
+            className={styles.slideClipImg}
+          />
+          {clip.captionZh && (
+            <p className={styles.slideClipCaption}>{clip.captionZh}</p>
+          )}
+        </div>
+      ) : (
+        <>
+          {item.anchor?.selection && (
+            <blockquote>{item.anchor.selection.text}</blockquote>
+          )}
+          {item.anchor && item.paperId && !item.anchor.selection && (
+            <SourcePage
+              paperId={item.paperId}
+              anchor={item.anchor}
+              projecting
+              onUnavailable={onUnavailable}
+            />
+          )}
+        </>
+      )}
+      <h2>{item.title}</h2>
+      <span className={styles.label}>
+        {item.citation}
+        {(clip?.page || item.anchor?.page) &&
+          ` · 第 ${clip?.page ?? item.anchor?.page} 页`}
+        {item.status && ` · ${item.status}`}
+      </span>
+    </article>
+  );
+}
 
 export function Audience({ session }: { session: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -28,7 +153,7 @@ export function Audience({ session }: { session: string }) {
   const armed = useRef(false);
   const active = useRef(false);
   const returnSession = useRef<string | null>(null);
-  const item = typeof screen === "object" ? screen.item : null;
+  const currentSlide = typeof screen === "object" ? screen.slide : null;
 
   const pause = useCallback(
     (reason: "paused" | "closed" | "unavailable" = "paused") => {
@@ -69,28 +194,36 @@ export function Audience({ session }: { session: string }) {
         if (request.current === controller) pause("paused");
       }, 5000);
       try {
-        const response = await fetch("/api/desk", {
+        const response = await libraryFetch("/api/desk", {
           cache: "no-store",
-          redirect: "error",
           signal: controller.signal,
-          headers: { "X-Library-Session": session, "X-Folio-Audience": id },
+          headers: {
+            "X-Library-Session": session,
+            "X-Folio-Audience": id,
+            ...(ticket.fromBoard ? { "X-Folio-Board": "1" } : {}),
+          },
         });
         if (controller.signal.aborted) return;
         if (!response.ok) {
-          pause(
-            response.status === 403
-              ? "closed"
-              : response.status === 404
-                ? "unavailable"
-                : "paused",
-          );
+          pause(response.status === 403 ? "closed" : response.status === 404 ? "unavailable" : "paused");
           return;
         }
-        const entry = deskEntry.parse(await response.json());
+        const data = await response.json();
         if (controller.signal.aborted) return;
-        if (entry.id !== id || entry.changed) {
+        if (data.id !== id || data.changed) {
           pause("unavailable");
           return;
+        }
+        const groupTitle = typeof data.groupTitle === "string" ? data.groupTitle : undefined;
+        let slide: AudienceSlide;
+        if (isSynthesisSlideId(id)) {
+          if (!ticket.fromBoard || data.kind !== "synthesis_card") {
+            pause("unavailable");
+            return;
+          }
+          slide = { kind: "synthesis_card", id, node: data, groupTitle };
+        } else {
+          slide = { kind: "desk_item", id, item: deskEntry.parse(data), groupTitle };
         }
         if (!check) {
           saveTicket({ ...ticket, current: id, pending: false });
@@ -101,7 +234,7 @@ export function Audience({ session }: { session: string }) {
         }
         active.current = true;
         if (dialog.current) delete dialog.current.dataset.covered;
-        setScreen({ item: entry, index, count: ticket.order.length });
+        setScreen({ slide, index, count: ticket.order.length });
       } catch {
         if (!controller.signal.aborted) pause();
       } finally {
@@ -172,7 +305,7 @@ export function Audience({ session }: { session: string }) {
   }, [load, pause, session]);
 
   useEffect(() => {
-    if (!item) return;
+    if (!currentSlide) return;
     const check = () => void load(readTicket(), 0, true);
     const timer = setInterval(check, 2500);
     const channel =
@@ -186,7 +319,7 @@ export function Audience({ session }: { session: string }) {
       channel?.close();
       window.removeEventListener("focus", check);
     };
-  }, [item, load]);
+  }, [currentSlide, load]);
 
   useEffect(() => {
     if (!dialog.current?.contains(document.activeElement))
@@ -251,7 +384,7 @@ export function Audience({ session }: { session: string }) {
           start.current = null;
         }}
       >
-        {(item || screen === "loading") && (
+        {(currentSlide || screen === "loading") && (
           <button
             className={styles.exit}
             ref={exitButton}
@@ -275,26 +408,11 @@ export function Audience({ session }: { session: string }) {
             {full ? <Minimize /> : <Maximize />}
           </button>
         )}
-        {item ? (
-          <article key={item.id} className={styles.slide}>
-            {item.anchor?.selection && (
-              <blockquote>{item.anchor.selection.text}</blockquote>
-            )}
-            {item.anchor && item.paperId && !item.anchor.selection && (
-              <SourcePage
-                paperId={item.paperId}
-                anchor={item.anchor}
-                projecting
-                onUnavailable={unavailable}
-              />
-            )}
-            <h2>{item.title}</h2>
-            <span className={styles.label}>
-              {item.citation}
-              {item.anchor && ` · 第 ${item.anchor.page} 页`}
-              {item.status && ` · ${item.status}`}
-            </span>
-          </article>
+        {currentSlide ? (
+          <AudienceSlideContent
+            slide={currentSlide}
+            onUnavailable={unavailable}
+          />
         ) : (
           <div className={styles.cover}>
             <p>

@@ -38,12 +38,18 @@
 
 ---
 
-## New in 0.11.0
+## 0.12.0 release candidate
 
-- **Steward work items** resume in the same library after a restart. Decide how to handle gaps, inspect evidence cell by cell, return to a verified PDF page and export Markdown or CSV. Watch a research direction, saved view or evidence table for changes.
-- **PDF reading** brings together click-to-preview citations, quiet matches from your local library, two papers side by side and a three-row comparison. Select text for a quick explanation and save it to your notes or draft a follow-up. Explanations and comparisons can use a configured model or fall back to local material.
+**From a PDF figure to a group presentation**
 
-**Upgrading from 0.10?** Save drafts, quit the old app and verify a backup of the old app and its entire data root. Allow space for a full copy and a temporary SQLite snapshot. Install **openFOLIO 0.11** separately. It copies the active library into `openFOLIO/v0.11/`. To roll back, save the new copy and reopen the old app with its original library. Changes do not merge. [Read the upgrade and rollback guide](CHANGELOG.md#upgrade-and-rollback).
+1. **Clip a figure.** In the PDF reader, choose **框选截图**, drag over a diagram, chart, table or formula and save it. Existing PNG clips remain readable. New clips use WebP when an encoder is available and the result is smaller. Otherwise the original PNG is kept.
+2. **Find it again.** Open **我的文献 → 图鉴** in `/library`. Search across papers by caption, tags, annotation, title, venue or year. Narrow the results by type, open a clip and jump back to its PDF page. Editing a caption protects it from automatic and batch updates.
+3. **Arrange the evidence.** Choose **放到手边** and open **手边 → 桌面**. Drag clips, papers and excerpts into sections. Connect the dots on two cards and add a relationship label. Select cards to group by topic (**按主题自动摆群**) or draft an editable outline (**生成本节提纲**) with page references where available. With no selection, both actions use the full board.
+4. **Present the board.** Choose **开始演示** to open `/present`. The presentation follows section order and card positions, with ungrouped cards last. Check the full board, including section names, clips and outlines, before sharing the presentation window. Stop sharing before leaving presentation mode.
+
+**Before clipping sensitive material**, check the fast model setting. A compatible provider can receive a crop, paper title and page automatically when the clip is saved. Search runs locally in SQLite FTS5. Without a model, **补全图注** uses source details or annotations, and the board can still group cards and draft outlines locally.
+
+**Upgrading from 0.11?** Save drafts, quit all versions and verify a backup of the old app and its entire data root. Allow space for a full copy and a temporary SQLite snapshot. Run **openFOLIO 0.12** separately. It copies the active 0.11 library, including a restored selection, into `v0.12/` under the same data root. For rollback, preserve the new copy and reopen the original library with the 0.11 app. Changes do not merge. [Read the upgrade and rollback guide](CHANGELOG.md#upgrade-and-rollback).
 
 ## Why openFOLIO?
 
@@ -105,7 +111,7 @@ Manage preferences across a **macOS Sequoia 5-group layout** with unified Apple 
 ## Core Capabilities
 
 <details open>
-<summary><strong>7 integrated local workspaces + Research Tasks &amp; Active Watch Rules</strong></summary>
+<summary><strong>Local workspaces, research tasks and watches</strong></summary>
 
 1. **Triage (`/triage`)**: Dual Swipe-card and List modes with relevance scoring, Chinese takeaways, transfer notes, 6.5s Undo on save/dismiss, and one-click Add to Reading List.
 2. **Historical Backfill (`/backfill`)**: Dynamic `2000–current year` range selector, 3×9 annual coverage popover, missing-year resume, and interactive Evolution Timeline.
@@ -115,6 +121,8 @@ Manage preferences across a **macOS Sequoia 5-group layout** with unified Apple 
 6. **Venues &amp; Deadlines (`/venues`)**: Cross-disciplinary venue coverage audits, 60-second concurrent OpenAlex/Crossref verification, CCF-calibrated deadline timelines, release watches, and `.ics` calendar export.
 7. **Academic Insights (`/insights`)**: Latest-first 27-year venue × year heatmaps, prolific scholar rankings, and interactive co-authorship graphs.
 8. **Tasks &amp; Active Watch Popover**: Lightweight toolbar popover combining your Reading List, 14-day submission reminders, custom research tasks ("Ask Assistant"), and scheduled patrol / release / weekly digest rules.
+9. **Figure &amp; Clip Gallery** in `/library` brings region clips together across papers, with type filters, editable captions and direct links to the original PDF pages.
+10. **Desk Spatial Board** in 手边 combines cards, labeled links, topic groups and editable outlines. Start `/present` from the board to follow the saved layout.
 
 </details>
 
@@ -130,10 +138,10 @@ Manage preferences across a **macOS Sequoia 5-group layout** with unified Apple 
 
 ### 1. Download Desktop Installer &amp; Verify SHA-256
 
-For a first installation, get the official installer from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) and verify its digest against `SHA256SUMS.txt`:
+This README describes the 0.12.0 source candidate. Check [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) for available versions and verify the chosen installer against its matching `SHA256SUMS.txt`. To try this candidate from source, see [Build from Source](#build-from-source).
 
-- **macOS 13+ (Apple Silicon)**: Open `openFOLIO_<version>_arm64.dmg`, drag **openFOLIO 0.11** into `Applications`, and launch that copy.
-- **Windows 10 / 11 (x64)**: Run `openFOLIO-<version>-windows-x86_64-setup.exe` in its own **openFOLIO 0.11** directory. Setup may fetch **WebView2 Runtime** if it is missing.
+- **macOS 13+ (Apple Silicon)**. Open `openFOLIO_<version>_arm64.dmg`, drag the versioned application into `Applications` and keep earlier versions intact.
+- **Windows 10 / 11 (x64)**. Run `openFOLIO-<version>-windows-x86_64-setup.exe` in its own installation directory. Setup may fetch **WebView2 Runtime** if it is missing.
 
 > [!NOTE]
 > **First-launch OS prompts on community / unsigned builds**: Until full notarization and Authenticode signing are enabled on a release tag, macOS Gatekeeper or Windows SmartScreen may warn about an unidentified developer. Always verify the release tag and `SHA-256` checksum from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases) first—on macOS, allow openFOLIO via **System Settings → Privacy &amp; Security → Open Anyway**; on Windows, select **More info → Run anyway** only for a verified release. Never disable system-wide security protections.
@@ -166,19 +174,20 @@ flowchart LR
   Shell -->|"stdin/stdout pipe + 256-bit session token"| Engine
   Shell <-->|"API keys &amp; backup key"| Keychain
   Engine <-->|"Local-only read/write"| DB
-  Engine -.->|"On-demand prompts"| AI
+  Engine -.->|"Configured prompts and clip captions"| AI
   Engine -.->|"On-demand metadata &amp; venue checks"| Meta
 ```
 
 ### Honest Privacy &amp; Zero-Telemetry Boundary
 
-We never collect analytics, device IDs, or usage telemetry, and we never claim "zero-network cloud AI." Every network boundary is explicit and opt-in:
+openFOLIO collects no analytics, device IDs or usage telemetry. Network requests depend on your settings. Review the selected model provider before saving a clip or organizing a board.
 
 | Data / Feature | Where It Lives / Goes | Default Behavior |
 | :--- | :--- | :--- |
-| **SQLite DB, PDFs, Highlights, Notes, Memory** | In your active local library. Version 0.11 uses `v0.11/` under the default data root at `~/Library/Application Support/openFOLIO` on macOS or `%APPDATA%\openFOLIO` on Windows | Local-only; openFOLIO operates zero cloud servers |
+| **SQLite DB, PDFs, clips, notes and Desk** | The 0.12 desktop app uses `v0.12/` under the default data root at `~/Library/Application Support/openFOLIO` on macOS or `%APPDATA%\openFOLIO` on Windows | Stored locally. Gallery search builds an in-memory index on demand. |
 | **API Keys &amp; Backup Master Keys** | Desktop: macOS Keychain / Windows Credential Manager | Never written to disk in plaintext in desktop mode; self-hosted Web dev mode recommends environment variables or an explicitly confirmed local `0600` config |
-| **Encrypted `.folio` Backups** | User-selected local folder or cloud-sync folder (iCloud Drive / OneDrive / Google Drive) | Opt-in. Desk items and reading positions stay on the device. Keep a complete local copy for rollback. |
+| **Encrypted `.folio` backups** | User-selected local folder or cloud-sync folder | Include gallery metadata, manual captions, saved board layouts, their active source cards and outlines. Exclude reading positions, removed cards and cached board operation results. Keep a complete local copy for rollback. |
+| **Captioning and board organization** | The configured fast model may receive a crop, title and page when saving or captioning. Grouping and drafting may send short card excerpts, captions, outline text and paper metadata. | Select a trusted local model or disable models before handling sensitive content. Offline clips can stay pending until you fill in their captions. |
 | **Publication check** | Crossref receives the selected DOI | Triggered for one paper. Review the publisher’s notice before citing. |
 | **Venue Radar, Search &amp; Deadlines** | Public OpenAlex, Crossref, OpenReview, or official conference feeds | On-demand / user-configured sync; sends only venue IDs, ISSNs, or queries—never bypasses paywalls |
 | **Cloud AI / Official CLIs / Local Ollama** | Sends the selected prompt, abstract, or PDF excerpt to the provider you chose | Opt-in; choose local **Ollama** or No-AI mode to keep prompts 100% local |
@@ -208,6 +217,8 @@ cd desktop
 npm ci
 npm run build
 ```
+
+The [interoperability guide](tests/interop/README.md) covers isolated Playwright runs against a production build, 0.11 feature regressions and upgrades from earlier libraries.
 
 <details>
 <summary><strong>Full desktop packaging &amp; Rust verification commands</strong></summary>

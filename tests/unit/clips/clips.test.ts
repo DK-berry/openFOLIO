@@ -19,6 +19,7 @@ import { GET as getImage } from "@/app/api/papers/[id]/highlights/[highlightId]/
 import { POST as createArea } from "@/app/api/papers/[id]/highlights/area/route";
 import { MAX_CLIP_BYTES, storeClip } from "@/server/clips/storage";
 import { repository } from "@/server/db";
+import { librarySession } from "@/server/library-session";
 import { highlights, notes, papers } from "@/server/db/schema";
 import { annotationMarkdown } from "@/components/reader/annotation-format";
 import { highlight, paperInput, type Highlight } from "@/shared";
@@ -89,7 +90,7 @@ function upload(
 
 function readImage(highlight: Pick<Highlight, "paperId" | "id">) {
   return getImage(
-    new Request(`${origin}/image`),
+    new Request(`${origin}/image`, { headers: { "X-Library-Session": librarySession } }),
     context(highlight.paperId, highlight.id),
   );
 }
@@ -122,7 +123,10 @@ it.each([
     const streamed = await readImage(created);
     expect(streamed.status).toBe(200);
     expect(streamed.headers.get("Content-Type")).toBe(`image/${extension}`);
-    expect(streamed.headers.get("Cache-Control")).toBe("private, max-age=3600");
+    expect(streamed.headers.get("Cache-Control")).toBe("private, no-store");
+    expect((await getImage(
+      new Request(`${origin}/image`), context(paper.id, created.id),
+    )).status).toBe(403);
     expect(Buffer.from(await streamed.arrayBuffer())).toEqual(bytes);
     expect(
       (await readImage({ ...created, paperId: createPaper().id })).status,

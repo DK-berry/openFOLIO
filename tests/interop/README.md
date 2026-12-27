@@ -1,13 +1,23 @@
 # 本地引擎跨版本验收
 
-## 0.11 双核浏览器验收
+## 0.12.0 候选版图鉴、桌面与演示验收
 
-在已安装根目录依赖和对应 Chromium 的工作树中运行以下两条命令。无需构建桌面安装包。测试使用生产构建生成的独立服务和合成 PDF，每例单独创建、关闭和清理临时文库，拦截对外连接。工单测试会在同一临时端口重启服务，核对决策、事件游标、原页与导出。其余两例覆盖订阅差量和双文精读。
+从仓库根目录执行。先安装根目录锁文件对应的依赖和 Playwright Chromium，再生成 Next.js 生产构建。使用 [next-library.ts](./next-library.ts) 启动 `.next/standalone` 的隔离实例。每例独占随机回环端口、临时目录和 SQLite 文库，使用合成材料，禁用模型和定时调度，拦截对外连接。无需启动开发服务或构建桌面安装包。
 
 ```sh
 npm run build
-node node_modules/@playwright/test/cli.js test --config tests/interop/playwright.config.ts v011-dual-core.spec.ts
+node node_modules/@playwright/test/cli.js test --config tests/interop/playwright.config.ts tests/interop/v012-gallery-and-board.spec.ts --repeat-each=2
+node node_modules/@playwright/test/cli.js test --config tests/interop/playwright.config.ts tests/interop/v011-dual-core.spec.ts --repeat-each=2
 ```
+
+两组用例都串行重复两次，每次重新创建文库并在结束后清理。生产构建可以复用，源码变化后请重新构建。
+
+- **0.12 图鉴与桌面。** 从 PDF 区域剪藏开始，核对「我的文献 → 图鉴」检索与编辑、放到手边、桌面整理与提纲、`/present` 演示。离线用例不依赖外部图像模型。编码器不可用或转换后没有缩小时，保留 PNG 是正常结果。
+- **0.11 功能回归。** 在同一份候选构建上运行 [v011-dual-core.spec.ts](./v011-dual-core.spec.ts)。工单测试会在同一临时端口重启服务，核对决策、事件游标、原页与导出。另两例覆盖订阅差量和双文精读。真实旧版文库升级与成对回退由下方的 `desktop-upgrade.mjs` 单独验证。
+
+### Production browser checks
+
+Run the commands above from the repository root with Node 24, locked dependencies and matching Playwright Chromium installed. Both suites use the standalone production build. Each repeat starts a fresh local server and temporary library with models and scheduled tasks disabled. The 0.12 suite exercises the gallery, Desk and `/present`. The 0.11 suite checks work items, watches and PDF reading against the same candidate. Use `node tests/interop/desktop-upgrade.mjs` with the three local release tags below to check older libraries separately.
 
 ## 桌面内置引擎
 
@@ -41,9 +51,13 @@ node node_modules/vitest/vitest.mjs run tests/unit/library-session.test.ts tests
 )
 ```
 
-## 0.9.0、0.10.0 与 0.11.0 往返
+## 0.9.0、0.10.0、0.11.0 与 0.12.0 往返
 
-本地已有公开标签 `v0.9.0` 和 `v0.10.0` 时，执行 `node tests/interop/desktop-upgrade.mjs` 即可离线检查源码版本。脚本分别用 0.10 的基础库和实际导入的恢复库升级，核对旧代整棵目录的文件摘要与两代各自的编辑。已有桌面引擎构建时还可执行 `OPENFOLIO_TEST_ENGINE=desktop/src-tauri/engine node tests/interop/desktop-upgrade.mjs`。脚本使用标签中的代码和临时合成库，检查首次复制中断、健康确认、重试、旧入口回退以及两版独立的笔记、问答与附件。另可为 Playwright 设置 `OPENFOLIO_PREVIOUS_ENGINE`，指向用上例方法从 v0.9.0 或 v0.10.0 构建的引擎，以核对真实旧版到当前版本的视图和 PDF。
+本地已有公开标签 `v0.9.0`、`v0.10.0` 和 `v0.11.0` 时，执行 `node tests/interop/desktop-upgrade.mjs` 即可离线检查源码版本。脚本使用标签中的实际代码与临时合成库，分别从 0.10 和 0.11 的基础库和已导入恢复库升级，核对旧代整棵目录的文件摘要，再用旧版打开原库，检查两版各自的编辑。0.11 用例另验证历史 PNG 剪藏、手边页码和订阅暂停。0.9 用例覆盖首次复制中断、健康确认、重试、旧入口回退以及两版独立的笔记、问答与附件。
+
+桌面升级顺序为 `v0.11/entry/current` → 32 位十六进制代目录 → `active-library` → 基础库或恢复库。只在 `v0.12/` 下迁移副本。0.11 目录缺失时才检查 0.10，两者都缺失时再检查 0.9。已有历史但指针损坏或存在待切换请求时应停止升级。更多边界见 [desktop-upgrade.test.ts](../unit/desktop-upgrade.test.ts) 与[安全升级与成对回退](../../CHANGELOG.md#安全升级与成对回退)。
+
+已有桌面引擎构建时还可执行 `OPENFOLIO_TEST_ENGINE=desktop/src-tauri/engine node tests/interop/desktop-upgrade.mjs`。另可为 Playwright 设置 `OPENFOLIO_PREVIOUS_ENGINE`，指向用上例方法从 v0.9.0、v0.10.0 或 v0.11.0 构建的引擎，以核对真实旧版到当前版本的视图和 PDF。
 
 ## 演示隔离
 

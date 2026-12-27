@@ -57,6 +57,13 @@
       "when": 1797490011000,
       "tag": "0011_v011_work_and_echo",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797490012000,
+      "tag": "0012_v012_gallery_and_board",
+      "breakpoints": true
     }
   ]
 }

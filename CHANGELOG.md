@@ -1,3 +1,45 @@
+# openFOLIO v0.12.0 · Release candidate / 候选版
+
+## English
+
+### From a PDF figure to a presentation
+
+1. In the PDF reader, choose **框选截图**, drag over a figure, table or formula and save the clip. Open **我的文献 → 图鉴** in `/library`. Older PNG clips appear alongside new ones. The reader keeps the original PNG when WebP encoding is unavailable, fails or produces a larger file.
+2. Search for words you remember from a caption, tag, annotation, paper title, venue or year. Use the type filters to narrow the results. Open a clip to check the source page, edit its caption and up to five keywords or change its type. Automatic captioning and **补全图注** skip manual edits.
+3. Choose **放到手边**, then **手边 → 桌面**. Drag papers, excerpts and clips into sections. Connect two cards using their edge dots and label the relationship. Select cards for **按主题自动摆群** or **生成本节提纲**. With no selection, these actions use the whole board. Edit the resulting outline and check the references. Page numbers come from page-linked sources.
+4. Choose **开始演示** to open `/present`. Playback follows section order and card positions, with ungrouped cards last. Card selection only limits the scope of organizing. Review all cards, section titles and visible PDF content before sharing the presentation window. Stop sharing before choosing **退出演示**.
+
+**Privacy and offline use.** Search uses a local, in-memory SQLite FTS5 index. With a compatible fast model configured, saving a clip can automatically send the cropped image, paper title and page to that provider for a Chinese caption. Organizing the board can send short card excerpts, captions, paper metadata and outline text. For sensitive material, disable models or choose a trusted local model before clipping. Without a model, new clips can stay pending. **补全图注** can use local annotations or source details, and local rules can still group cards and draft an outline.
+
+**Encrypted backups.** Snapshots keep gallery metadata, manual captions, saved board layouts, active source cards for a saved board and editable outlines. Reading positions, removed cards and cached board operation results are excluded. Keep a full copy of the data root for rollback.
+
+### Upgrade and rollback
+
+1. Save drafts and quit all versions. Back up and verify **the original application and the complete data root** together, including generation folders, selectors, SQLite files and sidecars, PDFs, extracted text, clips and settings. Keep the original OS credentials available. Allow space for a full copy and a temporary SQLite snapshot. Keep **openFOLIO 0.12** separate from the old application. This entry describes the source candidate. Check the release page separately for published builds.
+2. On first launch, the desktop engine reads `v0.11/entry/current` under the original data root. Its 32-character hexadecimal ID selects a directory whose `active-library` points to `base` or a restored library. The engine migrates an independent copy under `v0.12/` and publishes its selector only after consistency and health checks. A damaged selector or pending switch stops the upgrade. Resolve it with the matching old app. Only if the 0.11 directory is absent does the engine check 0.10, then 0.9 if 0.10 is absent. An empty library is created only when there is no earlier library.
+3. Check paper counts, notes, sample PDFs, clips and Desk references. Copied jobs and watches are paused. Review schedules, recreate unfinished work items and confirm watch scopes in the new library.
+4. To roll back, quit 0.12, save a separate full copy and open **0.11 with its original data root**. Each application keeps its own edits. Never downgrade a database in place or move selectors by hand. Switching a library within 0.12 does not change application versions.
+
+## 简体中文
+
+### 从 PDF 剪藏到组会演示
+
+1. 在 PDF 精读中点「框选截图」，框住图表、数据表或公式并保存。打开「我的文献 → 图鉴」（`/library`），即可看到新剪藏和旧版 PNG 剪藏。无法编码 WebP、转换失败或文件没有变小时，保留原始 PNG。
+2. 用记得的图注、标签、批注、论文标题、刊会或年份搜索，再按类型筛选。点开剪藏可跳回 PDF 原页、修改图注与分类，并编辑最多五个关键词。自动生成和「补全图注」会跳过人工修改。
+3. 点「放到手边」，打开「手边 → 桌面」。把论文、摘录和剪藏拖入分区，依次点两张卡片边缘的圆点连线，写下关系。选中卡片后点「按主题自动摆群」或「生成本节提纲」。未选卡片时整理整个桌面。提纲卡可以编辑，有原页定位的材料会附上页码，汇报前请核对出处。
+4. 点「开始演示」进入 `/present`。按分区顺序和区内卡片位置播放，未分组卡片排在最后。勾选卡片只限定整理范围，演示前请检查整个桌面、分区名称和 PDF 页面上的信息。只共享演示窗口，先停止共享，再点「退出演示」。
+
+**隐私和离线使用。** 图鉴检索使用本机内存中的 SQLite FTS5 索引。配置兼容的快速模型后，保存剪藏可能自动将框选图片、论文标题和页码发送给所选服务生成中文图注。整理桌面时可能发送卡片中的简短摘录、图注、论文信息和提纲片段。处理敏感材料前，请先停用模型或选择可信的本地模型。无模型时，新剪藏可保留为待补全状态。「补全图注」可根据本地批注或来源信息生成基础说明，摆群和提纲也能使用本地规则完成。
+
+**加密备份。** 快照保留图鉴元数据、手工图注、已保存的桌面布局及其在用来源卡片、可编辑提纲。阅读位置、已移除卡片和桌面操作结果缓存不进入快照。跨代回退仍需另存完整数据根目录。
+
+### 安全升级与成对回退
+
+1. 保存草稿并完全退出各版应用。成对备份并核验**旧应用和完整原数据根目录**，包括各代目录、入口指针、SQLite 数据库及配套文件、PDF、解析文本、剪藏与设置。保留原系统凭据。预留完整副本及 SQLite 临时快照所需的空间。**openFOLIO 0.12** 与旧应用分开存放。本条记录描述源码候选版，安装包以发布页实际提供的版本为准。
+2. 首次启动时，桌面引擎只读解析原根目录中的 `v0.11/entry/current`，按 32 位十六进制标识定位代目录，再由 `active-library` 选择 `base` 基础库或恢复库。只在 `v0.12/` 下迁移独立副本，核验源库一致性并通过健康检查后才发布新入口。旧入口损坏或存在待切换请求时停止升级，请先用对应旧版处理。仅当 0.11 目录不存在时才检查 0.10，0.10 也不存在时再检查 0.9。确认没有历史文库后才新建空库。
+3. 核对论文数量、笔记、抽样 PDF、剪藏和手边引用。副本中的任务和订阅暂停。请检查调度设置，在新库中新建未完成的工单，重新确认订阅范围。
+4. 回退时完全退出 0.12，另存新版完整副本，再用 **0.11 应用打开原数据根目录**。两版编辑彼此独立，不会自动合并。禁止就地降级数据库或手改入口指针。0.12 内切换文库不会回退应用版本。
+
 # openFOLIO v0.11.0
 
 ## English

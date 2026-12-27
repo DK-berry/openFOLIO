@@ -1,0 +1,212 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import type {
+  DeskBoardStateV1 as Board, DeskBoardNodeV1 as Node,
+  DeskBoardOrganizeRequestV1 as Request, DeskBoardOrganizeResponseV1 as Result,
+} from "@/shared/desk-board-v1";
+import type { Repository } from "../db";
+import type { DeskEntry } from "@/shared/desk";
+import { InvalidInput } from "../http";
+import { fastAnswer, fastModel } from "../reader-companion/fast";
+import { publicText } from "../research/work/public-text";
+import { arrange, besideSelection } from "./layout";
+
+type Card = {
+  node: Node;
+  title: string;
+  text: string;
+  direction?: string;
+  venue?: string;
+  citations: NonNullable<Node["citations"]>;
+};
+type Section = { title: string; cards: Card[]; summary?: string };
+const line = (s: string, n: number) => publicText(s).replace(/\s+/g, " ").trim().slice(0, n);
+function clipLabel(s: string, n: number) {
+  const clean = publicText(s).replace(/\s+/g, " ").trim();
+  if (clean.length <= n) return clean;
+  const budget = Math.max(1, n - 1);
+  let cut = clean.slice(0, budget);
+  if (/[A-Za-z0-9]/.test(clean[budget] ?? "") && /[A-Za-z0-9]$/.test(cut)) {
+    const space = cut.lastIndexOf(" ");
+    if (space >= Math.floor(budget * 0.45)) cut = cut.slice(0, space);
+  }
+  return cut.replace(/[\s·\-:：,，;；]+$/, "") + "…";
+}
+
+export function materials(repo: Repository, board: Board, items: DeskEntry[], input: Request): Card[] {
+  const selection = new Set(input.selectedNodeIds);
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const nodes = new Map(board.nodes.map((node) => [node.id, node]));
+  const ids = board.presentationOrder.filter((id) => !selection.size || selection.has(id));
+  if (selection.size && ids.length !== selection.size) throw new InvalidInput("请选择桌面中的卡片");
+  // Fetch only the selected cards' grouping hints, not entire papers, PDFs,
+  // abstracts or direction prompts. Older libraries can have missing metadata.
+  const rows = repo.client.prepare(`
+    WITH sources AS (
+      SELECT d.id, CASE WHEN json_valid(p.metadata_json) THEN p.metadata_json END AS meta,
+        CASE WHEN json_valid(p.direction_ids_json) AND p.direction_ids_json <> '[]'
+          THEN p.direction_ids_json WHEN json_valid(r.matched_direction_ids_json)
+          THEN r.matched_direction_ids_json END AS directions,
+        r.venue_full_name AS journal, r.venue_id AS venueId
+      FROM desk_entries d
+      LEFT JOIN papers p ON p.id=d.paper_id OR p.radar_item_id=d.radar_id
+      LEFT JOIN radar_items r ON r.id=coalesce(d.radar_id, p.radar_item_id)
+      WHERE d.id IN (SELECT value FROM json_each(?))
+    )
+    SELECT s.id,
+      (SELECT d.name FROM json_each(s.directions) dir JOIN directions d ON d.id=dir.value LIMIT 1) AS direction,
+      coalesce(json_extract(s.meta,'$.venueAbbr'), json_extract(s.meta,'$.venue'), s.journal, v.abbr) AS venue
+    FROM sources s LEFT JOIN venues v ON v.id=coalesce(json_extract(s.meta,'$.venueId'), s.venueId)
+  `).all(JSON.stringify(ids)) as { id: string; direction: string | null; venue: unknown }[];
+  const hints = new Map(rows.map((r) => [r.id, r]));
+  return ids.map((id) => {
+    const node = nodes.get(id)!;
+    if (node.kind === "synthesis_card") return {
+      node, title: node.title || "汇报提纲", text: line(node.markdown ?? "", 360),
+      citations: node.citations ?? [],
+    };
+    const item = byId.get(id)!;
+    const info = hints.get(id);
+    const direction = info?.direction || undefined;
+    const venue = typeof info?.venue === "string" ? info.venue : undefined;
+    const title = line(item.title, 4096);
+    // Never reuse a replaced attachment's excerpt or page, or invent a page
+    // number for a paper-level reference.
+    const page = item.changed ? undefined : item.page ?? item.anchor?.page;
+    const quote = item.changed ? "" : item.captionZh || item.anchor?.selection?.text;
+    return {
+      node, title, direction, venue, text: line(quote ?? "", 360),
+      citations: item.paperId ? [{ paperId: item.paperId, paperTitle: title, page }] : [],
+    };
+  });
+}
+
+const words = new Intl.Segmenter("zh", { granularity: "word" });
+function keywords(card: Card) {
+  const tokens = [...words.segment(card.title.slice(0, 180) + " " + card.text.slice(0, 140))];
+  return new Set(tokens.filter((w) => w.isWordLike && w.segment.length >= 2 &&
+    !/^(?:of|in|at|an|on|the|to|for|via|from|and|with|based|研究|分析|基于|\d+)$/i.test(w.segment))
+    .map((w) => w.segment.toLowerCase()).slice(0, 24));
+}
+
+// Prefer shared metadata to incidental words. A label covering every remaining
+// card cannot partition the selection; keep looking for a more specific one.
+function cluster(cards: Card[]): Section[] {
+  const labels = new Map<string, { title: string; weight: number; members: Set<Card> }>();
+  for (const card of cards) {
+    function add(key: string, title: string, weight: number) {
+      if (!labels.has(key)) labels.set(key, { title, weight, members: new Set() });
+      labels.get(key)!.members.add(card);
+    }
+    if (card.direction) add("d:" + card.direction, "方向 · " + card.direction, 4);
+    if (card.citations.length === 1) add("p:" + card.citations[0].paperId, "论文 · " + card.title, 3);
+    if (card.venue) add("v:" + card.venue, "刊会 · " + card.venue, 2);
+    for (const word of keywords(card)) add("k:" + word, "主题 · " + word, 1);
+  }
+  const sections: Section[] = [];
+  let rest = cards;
+  while (rest.length) {
+    const candidates = [...labels.values()].map((l) => ({
+      ...l, cards: rest.filter((c) => l.members.has(c)),
+    })).sort((a, b) => b.weight - a.weight || b.cards.length - a.cards.length);
+    const split = sections.length < 3 && candidates.find((c) =>
+      c.cards.length >= 2 && c.cards.length < rest.length);
+    const part = split ? split.cards : sections.length ? rest : rest.slice(0, Math.ceil(rest.length / 2));
+    const match = candidates.find((label) => part.every((c) => label.members.has(c)));
+    const title = clipLabel(match?.title ?? ("材料 · " + part[0].title), 24);
+    sections.push({ title: sections.some((s) => s.title === title) ? clipLabel("补充材料 · " + part[0].title, 24) : title, cards: part });
+    rest = rest.filter((c) => !part.includes(c));
+  }
+  return sections;
+}
+
+function outlineSections(board: Board, cards: Card[]): Section[] {
+  const sections = new Map<string, Section>();
+  for (const card of cards) {
+    const id = card.node.groupId ?? "";
+    const title = board.groups.find((g) => g.id === id)?.title || "相关材料";
+    if (!sections.has(id)) sections.set(id, { title, cards: [] });
+    sections.get(id)!.cards.push(card);
+  }
+  return sections.size > 1 || !sections.has("") ? [...sections.values()] : cluster(cards);
+}
+
+const planSchema = z.object({
+  sections: z.array(z.object({
+    title: z.string().trim().min(1).max(24),
+    summary: z.string().trim().max(160).optional(),
+    indexes: z.array(z.int().nonnegative()).min(1).max(160),
+  })).min(1).max(4),
+});
+
+async function suggest(cards: Card[], input: Request, signal: AbortSignal): Promise<Section[] | undefined> {
+  const model = fastModel();
+  if (!model) return;
+  const size = Math.min(180, Math.floor(8000 / cards.length));
+  const data = await fastAnswer(model, signal, planSchema,
+    "按主题返回 sections 数组，2 到 4 组，只有一张卡片时为 1 组。每组含简短中文 title 及 indexes 数组。" +
+    "输入卡片的 index 须各出现一次。不要输出页码或引用。" +
+    (input.action === "draft_outline" ? "按汇报逻辑排列，每组附一句基于材料的中文 summary。" : ""),
+    {
+      focus: input.focusPrompt,
+      cards: cards.map((c, index) => ({
+        index, title: line(c.title, size), text: line(c.text, size),
+        direction: c.direction?.slice(0, 24), venue: c.venue?.slice(0, 24), page: c.citations[0]?.page,
+      })),
+    },
+  );
+  if (!data || data.sections.length < Math.min(2, cards.length)) return;
+  const used = data.sections.flatMap((s) => s.indexes).sort((a, b) => a - b);
+  if (used.length !== cards.length || used.some((value, i) => i !== value)) return;
+  return data.sections.map((s) => ({
+    title: line(s.title, 24), summary: line(s.summary ?? "", 160),
+    cards: s.indexes.map((index) => cards[index]),
+  }));
+}
+
+function draft(board: Board, sections: Section[], focus?: string): Node {
+  const cards = sections.flatMap((s) => s.cards);
+  const citations = new Map<string, Card["citations"][number]>();
+  const lines: string[] = [];
+  for (const section of sections) {
+    lines.push("## " + line(section.title, 80));
+    if (section.summary) lines.push(section.summary);
+    for (const card of section.cards) {
+      for (const source of card.citations) {
+        citations.set(JSON.stringify([source.paperId, source.page]), source);
+      }
+      const page = card.citations.length === 1 ? card.citations[0].page : undefined;
+      const ref = "《" + line(card.title, 100) + "》" + (page ? "，第 " + page + " 页" : "");
+      lines.push("- " + (card.text ? line(card.text, 160) + "（" + ref + "）" : ref));
+    }
+    lines.push("");
+  }
+  return {
+    id: "syn_" + randomUUID(), kind: "synthesis_card", width: 360,
+    ...besideSelection(board, cards.map((c) => c.node), 360),
+    title: line(focus || "汇报提纲", 120), markdown: lines.join("\n").trim(),
+    citations: [...citations.values()].slice(0, 160), updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function organize(board: Board, cards: Card[], input: Request, signal: AbortSignal): Promise<Result> {
+  const { action } = input;
+  if (!cards.length) return { action, board, summary: "请先将材料放到手边", offlineFallback: true };
+  if (action === "draft_outline" && board.nodes.filter((n) => n.kind === "synthesis_card").length >= 80)
+    throw new InvalidInput("提纲卡已满，请先移除一些");
+  const plan = await suggest(cards, input, signal);
+  const offlineFallback = !plan;
+  if (action === "auto_cluster") {
+    const sections = plan ?? cluster(cards);
+    const arranged = arrange(board, sections.map((s) => ({ title: s.title, nodes: s.cards.map((c) => c.node) })));
+    return {
+      action, board: { ...board, ...arranged, mode: "board" }, offlineFallback, createdGroupCount: sections.length,
+      summary: `已将 ${cards.length} 张卡片整理为 ${sections.length} 个分区`,
+    };
+  }
+  const createdSynthesisNode = draft(board, plan ?? outlineSections(board, cards), input.focusPrompt);
+  return {
+    action, board: { ...board, mode: "board", nodes: [...board.nodes, createdSynthesisNode] },
+    offlineFallback, createdSynthesisNode, summary: `已根据 ${cards.length} 张卡片生成汇报提纲`,
+  };
+}

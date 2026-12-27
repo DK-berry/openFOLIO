@@ -348,7 +348,7 @@ export function markerExists(root: string, name: string) {
 }
 
 // Reject both a legacy desktop parent and any direct target inside its
-// 0.10 tree, including attempts to create a missing file through a symlink.
+// older managed trees, including attempts to create a missing file through a symlink.
 export function requireWritableLocation(root: string) {
   let existing = resolve(root);
   while (!lstatSync(existing, { throwIfNoEntry: false })) {
@@ -357,10 +357,10 @@ export function requireWritableLocation(root: string) {
     existing = parent;
   }
   const target = resolve(realpathSync(existing), relative(existing, resolve(root)));
-  requireSafe(!target.split(sep).some((part) => part.toLowerCase() === "v0.10"));
+  requireSafe(!target.split(sep).some((part) => /^v0\.1[01]$/i.test(part)));
   const owner = basename(target).startsWith("restored-") ? dirname(target) : target;
   for (const path of new Set([owner, target]))
-    requireSafe(!markerExists(path, "v0.10") && !markerExists(path, "v0.11"));
+    requireSafe(["v0.10", "v0.11", "v0.12"].every((name) => !markerExists(path, name)));
 }
 
 export function lockLibrary(root: string) {

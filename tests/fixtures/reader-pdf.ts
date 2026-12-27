@@ -1,4 +1,6 @@
-export function buildFixturePdf(pages: string[], doi?: string): Buffer {
+export function buildFixturePdf(
+  pages: string[], doi?: string, drawings: Record<number, string> = {},
+): Buffer {
   const objects: string[] = [];
   const pageObjNums: number[] = [];
   const fontObjNum = 3 + pages.length * 2;
@@ -40,7 +42,7 @@ export function buildFixturePdf(pages: string[], doi?: string): Buffer {
         ? `50 720 Td\n(${escaped}) Tj`
         : `0 -22 Td\n(${escaped}) Tj`;
     });
-    const stream = `BT\n/F1 13 Tf\n${commands.join("\n")}\nET\n`;
+    const stream = `BT\n/F1 13 Tf\n${commands.join("\n")}\nET\n${drawings[i + 1] ?? ""}`;
 
     objects.push(
       `${pageObjNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontObjNum} 0 R >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`,

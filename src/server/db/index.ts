@@ -16,7 +16,7 @@ import {
   requireWritableLocation,
   validRun,
 } from "../import-legacy/storage";
-import { generationLedger, requireCurrent } from "../import-legacy/generation";
+import { currentGeneration, currentLedgerLength, generationLedger, requireCurrent } from "../import-legacy/generation";
 import { basename, dirname, join } from "node:path";
 import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -250,7 +250,7 @@ export function openRepository(filename: string, options: {
     const data = dirname(filename);
     const child = basename(data);
     requireSafe(
-      dirname(root) === join(original, "v0.11") &&
+      dirname(root) === join(original, currentGeneration) &&
         /^[a-f0-9]{32}$/.test(basename(root)) &&
         filename === join(process.env.FOLIO_DATA_DIR!, "app.db") &&
         (data === root ||
@@ -293,7 +293,7 @@ export function openRepository(filename: string, options: {
   const db = drizzle(client, { casing: "snake_case" });
   try {
     if (direct || options.desktop === "existing") requireCurrent(client);
-    if (options.desktop === "captured") requireSafe(generationLedger(client).length < 12);
+    if (options.desktop === "captured") requireSafe(generationLedger(client).length < currentLedgerLength);
     client.pragma("foreign_keys = ON");
     client.pragma("journal_mode = WAL");
     migrate(db, {

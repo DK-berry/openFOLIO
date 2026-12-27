@@ -20,16 +20,6 @@ export function prepareDesk(client: Database.Database) {
       focus TEXT
     );
     INSERT OR IGNORE INTO desk_state(singleton) VALUES(1);
-    CREATE TABLE IF NOT EXISTS desk_entries (
-      id TEXT PRIMARY KEY,
-      paper_id TEXT REFERENCES papers(id) ON DELETE CASCADE,
-      radar_id TEXT REFERENCES radar_items(id) ON DELETE CASCADE,
-      rank INTEGER NOT NULL,
-      removed INTEGER NOT NULL DEFAULT 0,
-      anchor_json TEXT,
-      changed INTEGER NOT NULL DEFAULT 0,
-      CHECK ((paper_id IS NULL) <> (radar_id IS NULL))
-    );
     CREATE TRIGGER IF NOT EXISTS desk_after_delete AFTER DELETE ON desk_entries BEGIN
       UPDATE desk_state SET revision=revision+1,
         focus=CASE WHEN focus=OLD.id THEN NULL ELSE focus END;

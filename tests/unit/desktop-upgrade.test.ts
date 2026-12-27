@@ -1,4 +1,4 @@
-import { beforeWork } from "./legacy-schema";
+import { beforeBoard, beforeWork } from "./legacy-schema";
 import Database from "better-sqlite3";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
@@ -18,6 +18,10 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openRepository } from "@/server/db";
+import { editDesk, snapshot } from "@/server/db/desk";
+import { readBoard, organizeBoard } from "@/server/desk/board";
+import { figureClip } from "@/server/gallery";
+import { storeClip } from "@/server/clips/storage";
 import { importRequest } from "@/server/import-legacy/api";
 import { prepareDesktopLibrary } from "@/server/db/desktop-library";
 import {
@@ -53,7 +57,7 @@ beforeEach(() => {
   temp = realpathSync(mkdtempSync(join(tmpdir(), "offline-upgrade-")));
   original = join(temp, "original");
   mkdirSync(original);
-  versions = join(original, "v0.11");
+  versions = join(original, "v0.12");
   current = join(versions, "entry", "current");
   vi.stubEnv("OPENFOLIO_ORIGINAL_ROOT", original);
   vi.stubEnv("FOLIO_CLOUD_STORAGE_DIR", join(temp, "cloud"));
@@ -281,9 +285,9 @@ it("stages import, restore and rollback in the selected generation and protects 
   expect(existsSync(join(original, "active-library"))).toBe(false);
 });
 
-function priorDesktop(restored: boolean) {
-  seed();
-  const versions = join(original, "v0.10");
+function priorDesktop(restored: boolean, version = "v0.10") {
+  if (!existsSync(db(original))) seed();
+  const versions = join(original, version);
   const id = randomBytes(16).toString("hex");
   const entry = join(versions, "entry");
   const base = join(versions, id);
@@ -298,10 +302,11 @@ function priorDesktop(restored: boolean) {
     [base, "base"],
     [backup, "restored"],
   ]) {
-    const fixture = join(temp, label);
+    const fixture = join(temp, "fixture-" + version, label);
     const repo = openRepository(db(fixture));
-    beforeWork(repo.client);
-    repo.client.prepare("UPDATE research_profile SET markdown=?").run(label);
+    if (version === "v0.11") beforeBoard(repo.client);
+    else beforeWork(repo.client);
+    repo.client.prepare("UPDATE research_profile SET markdown=?").run(version + label);
     repo.client.exec(`
       INSERT INTO jobs(id,kind,status,payload_json,run_at,created_at,updated_at)
       VALUES ('pending','radar','pending','{}','','',''),('finished','radar','succeeded','{}','','','');
@@ -323,10 +328,18 @@ function fingerprint(dir: string) {
     .sort();
 }
 
-it.each([false, true])(
-  "selects the exact 0.10 library (restored=%s) and preserves the rollback pair",
-  async (restored) => {
-    const prior = priorDesktop(restored);
+it.each([
+  ["v0.10", false],
+  ["v0.10", true],
+  ["v0.11", false],
+  ["v0.11", true],
+] as const)(
+  "selects the exact %s library (restored=%s) and preserves the rollback pair",
+  async (version, restored) => {
+    const older = version === "v0.11" ? priorDesktop(!restored) : undefined;
+    const untouched = older && fingerprint(older.versions);
+    const prior = priorDesktop(restored, version);
+    const expected = version + (restored ? "restored" : "base");
     const snapshot = fingerprint(prior.versions);
     const legacy = hash(db(original));
     const active = restored ? prior.backup : prior.base;
@@ -336,15 +349,13 @@ it.each([false, true])(
     ).rejects.toThrow();
     const repo = await start();
     const profile = "SELECT markdown FROM research_profile";
-    expect(repo.client.prepare(profile).pluck().get()).toBe(
-      restored ? "restored" : "base",
-    );
+    expect(repo.client.prepare(profile).pluck().get()).toBe(expected);
     expect(
       repo.client.prepare("SELECT generation FROM engine_generation").pluck().get(),
-    ).toBe("v0.11");
+    ).toBe("v0.12");
     expect(
       repo.client.prepare("SELECT COUNT(*) FROM __drizzle_migrations").pluck().get(),
-    ).toBe(12);
+    ).toBe(13);
     expect(
       repo.client
         .prepare("SELECT object_id FROM work_holds WHERE kind='job'")
@@ -384,7 +395,8 @@ it.each([false, true])(
     expect(fingerprint(prior.versions)).toEqual(snapshot);
     expect(hash(db(original))).toBe(legacy);
     const old = new Database(db(active), { readonly: true });
-    expect(old.prepare(profile).pluck().get()).toBe(restored ? "restored" : "base");
+    expect(old.prepare(profile).pluck().get()).toBe(expected);
+    if (older) expect(fingerprint(older.versions)).toEqual(untouched);
     old.close();
     const reopened = await start();
     expect(reopened.client.prepare(profile).pluck().get()).toBe("new only");
@@ -395,67 +407,76 @@ it.each([false, true])(
   },
 );
 
-it.each([
-  "orphan",
-  "current",
-  "pending",
-  "active",
-  "missing",
-  "journal",
-  "future",
-  "symlink",
-])("never falls through to 0.9 for an invalid 0.10 %s", async (fault) => {
-  const prior = priorDesktop(true);
-  if (fault === "orphan") rmSync(prior.entry, { recursive: true });
-  if (fault === "current") writeFileSync(join(prior.entry, "current"), "../old");
-  if (fault === "pending") writeFileSync(join(prior.base, "next-library"), "base");
-  if (fault === "active") rmSync(join(prior.base, "active-library"));
-  if (fault === "missing") rmSync(db(prior.backup));
-  if (fault === "symlink") {
-    rmSync(prior.backup, { recursive: true });
-    symlinkSync(original, prior.backup, "junction");
-  }
-  if (fault === "journal" || fault === "future") {
-    const old = new Database(db(prior.backup));
-    old.exec(
-      fault === "journal"
-        ? "UPDATE __drizzle_migrations SET hash=lower(hex(randomblob(32))) WHERE created_at=1797490010000"
-        : "INSERT INTO __drizzle_migrations(hash,created_at) VALUES(lower(hex(randomblob(32))),1797490020000)",
-    );
-    old.close();
-  }
-  const before = hash(db(original));
-  await expect(prepareDesktopLibrary()).rejects.toThrow();
-  expect(existsSync(current)).toBe(false);
-  expect(hash(db(original))).toBe(before);
-});
-
-it.each(["selection", "generation", "pending"])(
-  "revalidates both 0.10 selectors before publishing after %s changes",
-  async (change) => {
-    const prior = priorDesktop(true);
-    const launch = await prepareDesktopLibrary();
-    if (change === "selection") writeFileSync(join(prior.base, "active-library"), "base");
-    if (change === "generation")
-      writeFileSync(join(prior.entry, "current"), "a".repeat(32));
-    if (change === "pending") writeFileSync(join(prior.base, "next-library"), "base");
-    await expect(launch.activate()).rejects.toThrow();
-    launch.repo.close();
+for (const version of ["v0.10", "v0.11"]) {
+  it.each([
+    "orphan",
+    "current",
+    "pending",
+    "active",
+    "missing",
+    "journal",
+    "future",
+    "symlink",
+  ])(`never falls through to an older library for an invalid ${version} %s`, async (fault) => {
+    const older = version === "v0.11" ? priorDesktop(false) : undefined;
+    const untouched = older && fingerprint(older.versions);
+    const prior = priorDesktop(true, version);
+    if (fault === "orphan") rmSync(prior.entry, { recursive: true });
+    if (fault === "current") writeFileSync(join(prior.entry, "current"), "../old");
+    if (fault === "pending") writeFileSync(join(prior.base, "next-library"), "base");
+    if (fault === "active") rmSync(join(prior.base, "active-library"));
+    if (fault === "missing") rmSync(db(prior.backup));
+    if (fault === "symlink") {
+      rmSync(prior.backup, { recursive: true });
+      symlinkSync(original, prior.backup, "junction");
+    }
+    if (fault === "journal" || fault === "future") {
+      const old = new Database(db(prior.backup));
+      old.exec(
+        fault === "journal"
+          ? "UPDATE __drizzle_migrations SET hash=lower(hex(randomblob(32))) WHERE created_at=1797490010000"
+          : "INSERT INTO __drizzle_migrations(hash,created_at) VALUES(lower(hex(randomblob(32))),1797490020000)",
+      );
+      old.close();
+    }
+    const before = hash(db(original));
+    await expect(prepareDesktopLibrary()).rejects.toThrow();
     expect(existsSync(current)).toBe(false);
-  },
-);
+    expect(hash(db(original))).toBe(before);
+    if (older) expect(fingerprint(older.versions)).toEqual(untouched);
+  });
 
-it.each(["marker", "journal", "missing_table", "replaced"])(
-  "does not adopt a published database with a broken 0.11 %s",
+  it.each(["selection", "generation", "pending"])(
+    `revalidates both ${version} selectors before publishing after %s changes`,
+    async (change) => {
+      const prior = priorDesktop(true, version);
+      const launch = await prepareDesktopLibrary();
+      if (change === "selection") writeFileSync(join(prior.base, "active-library"), "base");
+      if (change === "generation")
+        writeFileSync(join(prior.entry, "current"), "a".repeat(32));
+      if (change === "pending") writeFileSync(join(prior.base, "next-library"), "base");
+      await expect(launch.activate()).rejects.toThrow();
+      launch.repo.close();
+      expect(existsSync(current)).toBe(false);
+    },
+  );
+}
+
+it.each(["marker", "journal", "missing_table", "replaced", "gallery", "board", "ops", "column"])(
+  "does not adopt a published database with a broken 0.12 %s",
   async (fault) => {
     const current = await start();
     if (fault === "marker") current.client.exec("DELETE FROM engine_generation");
     if (fault === "journal")
       current.client.exec(
-        "UPDATE __drizzle_migrations SET hash=lower(hex(randomblob(32))) WHERE created_at=1797490011000",
+        "UPDATE __drizzle_migrations SET hash=lower(hex(randomblob(32))) WHERE created_at=1797490012000",
       );
     if (fault === "missing_table") current.client.exec("DROP TABLE work_receipts");
-    if (fault === "replaced") beforeWork(current.client);
+    if (fault === "replaced") beforeBoard(current.client);
+    if (fault === "gallery") current.client.exec("DROP TABLE figure_clip_meta");
+    if (fault === "board") current.client.exec("DROP TABLE desk_board_state");
+    if (fault === "ops") current.client.exec("DROP TABLE desk_board_ops");
+    if (fault === "column") current.client.exec("ALTER TABLE desk_entries DROP COLUMN clip_id");
     current.close();
     const before = hash(db(root));
     expect(() => openRepository(db(root))).toThrow();
@@ -595,10 +616,11 @@ it.each(["manual import", "encrypted restore"])(
   },
 );
 
-it("migrates and pauses an authenticated 0.10 snapshot only inside the restored copy", async () => {
+it.each(["0.10", "0.11"])("migrates and pauses an authenticated %s snapshot only inside the restored copy", async (version) => {
   const legacy = join(temp, "prior-backup");
   const backup = openRepository(db(legacy));
-  beforeWork(backup.client);
+  if (version === "0.11") beforeBoard(backup.client);
+  else beforeWork(backup.client);
   backup.client.exec(`
     INSERT INTO jobs(id,kind,status,payload_json,run_at,created_at,updated_at)
       VALUES ('old','radar','pending','{}','','','');
@@ -623,7 +645,7 @@ it("migrates and pauses an authenticated 0.10 snapshot only inside the restored 
   ).toBe("from backup");
   expect(
     restored.client.prepare("SELECT generation FROM engine_generation").pluck().get(),
-  ).toBe("v0.11");
+  ).toBe("v0.12");
   expect(
     restored.client
       .prepare("SELECT object_id FROM work_holds WHERE kind='job'")
@@ -663,3 +685,112 @@ it("refuses to initialize an unmanaged import or cleanup lock in an unversioned 
   await expect(listCopies(legacy)).rejects.toThrow();
   expect(fingerprint(legacy)).toEqual(before);
 });
+
+it.each(["manual import", "encrypted restore"])(
+  "preserves manual gallery metadata, source cards, layout and drafts without replaying cached operations on %s",
+  async (method) => {
+    vi.stubEnv("FOLIO_DISABLE_LLM", "1");
+    const live = await start();
+    const source = method === "manual import" ? join(temp, "portable") : root;
+    const from = source === root ? live : openRepository(db(source));
+    vi.stubEnv("FOLIO_DATA_DIR", source);
+    const bytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const path = storeClip("paper", bytes);
+    from.client.exec(`
+      INSERT INTO papers(id,title,unique_key,external_url,created_at,updated_at)
+        VALUES('paper','研究记录','title:sample','https://example.org','','');
+    `);
+    from.client.prepare(`
+      INSERT INTO highlights(id,paper_id,page,rects_json,text,color,created_at,updated_at,kind,image_path)
+        VALUES('clip','paper',7,'[]','area','#fff','','','area',?)
+    `).run(path);
+    from.client.prepare(`
+      INSERT INTO figure_clip_meta(highlight_id,clip_type,caption_zh,tags_json,caption_status,width,height,byte_size,mime_type,updated_at)
+        VALUES('clip','chart','趋势对比','["趋势"]','manual',1,1,?,'image/png','')
+    `).run(bytes.length);
+    const desk = await editDesk(from, snapshot(from).revision, {
+      action: "add", source: { paperId: "paper", clipId: "clip" },
+    });
+    const startBoard = readBoard(from).board;
+    const arranged = await organizeBoard(from, {
+      action: "draft_outline", requestId: "draft", expectedRevision: startBoard.revision,
+    }, AbortSignal.timeout(1000));
+    if (arranged instanceof Response) throw Error("Expected an offline outline");
+    expect(arranged.createdSynthesisNode?.markdown).toContain("趋势对比");
+    const cached = "SELECT COUNT(*) FROM desk_board_ops";
+    expect(from.client.prepare(cached).pluck().get()).toBe(1);
+    vi.stubEnv("FOLIO_DATA_DIR", root);
+    let selected;
+    if (method === "manual import") {
+      const { runId } = await stage(source, root);
+      await activate(root, runId);
+      selected = "restored-" + runId;
+    } else {
+      vi.stubGlobal("openfolio", { keys: { backup: randomBytes(32).toString("hex") } });
+      const targetDir = join(temp, "archives");
+      mkdirSync(targetDir);
+      await updateBackupSettings({ targetDir });
+      selected = (await restoreDesktopBackup((await runBackup()).snapshot)).library;
+    }
+    expect(from.client.prepare(cached).pluck().get()).toBe(1);
+    if (from !== live) from.close();
+    live.close();
+    plan(basename(root), selected);
+    const restored = await start();
+    expect(figureClip(restored, "clip")).toMatchObject({
+      captionStatus: "manual", captionZh: "趋势对比", tags: ["趋势"],
+      clipType: "chart", width: 1, height: 1, byteSize: bytes.length, page: 7,
+    });
+    expect(readFileSync(join(root, selected, path))).toEqual(bytes);
+    expect(snapshot(restored).items).toEqual(desk.items);
+    expect(readBoard(restored).board).toEqual(arranged.board);
+    expect(restored.client.prepare(cached).pluck().get()).toBe(0);
+    restored.close();
+  },
+);
+
+it("imports a 0.11 desk without copying its generation marker or inventing a clip reference", async () => {
+  const source = join(temp, "external");
+  const old = openRepository(db(source));
+  beforeBoard(old.client);
+  old.client.exec(`
+    INSERT INTO papers(id,title,unique_key,external_url,created_at,updated_at)
+      VALUES('ref','Observations','title:ref','https://example.org','','');
+    INSERT INTO desk_entries(id,paper_id,rank)
+      VALUES('11111111-1111-4111-8111-111111111111','ref',1);
+  `);
+  old.close();
+  const original = fingerprint(source);
+  (await start()).close();
+  const { runId } = await stage(source, root);
+  await activate(root, runId);
+  plan(basename(root), "restored-" + runId);
+  const imported = await start();
+  expect(imported.client.prepare("SELECT generation FROM engine_generation").pluck().get()).toBe("v0.12");
+  expect(snapshot(imported).items).toMatchObject([{ paperId: "ref", changed: false }]);
+  expect(snapshot(imported).items[0].clipId).toBeUndefined();
+  expect(readBoard(imported).board.presentationOrder).toEqual(["11111111-1111-4111-8111-111111111111"]);
+  imported.close();
+  expect(fingerprint(source)).toEqual(original);
+});
+
+it.each(["generation", "work table", "prior ledger"])(
+  "rejects a broken 0.11 %s even with a valid 0.10 fallback",
+  async (fault) => {
+    const older = priorDesktop(false);
+    const prior = priorDesktop(true, "v0.11");
+    const damaged = new Database(db(prior.backup));
+    if (fault === "generation") damaged.exec("DELETE FROM engine_generation");
+    if (fault === "work table") damaged.exec("DROP TABLE work_receipts");
+    if (fault === "prior ledger")
+      damaged.exec("DELETE FROM __drizzle_migrations WHERE created_at=1797490011000");
+    damaged.close();
+    const before = [fingerprint(older.versions), fingerprint(prior.versions)];
+    await expect(prepareDesktopLibrary()).rejects.toThrow();
+    expect(existsSync(current)).toBe(false);
+    expect([fingerprint(older.versions), fingerprint(prior.versions)]).toEqual(before);
+  },
+);

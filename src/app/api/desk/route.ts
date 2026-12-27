@@ -7,14 +7,37 @@ import {
   presentationEntry,
   snapshot,
 } from "@/server/db/desk";
-import { deskMutation } from "@/shared/desk";
+import { boardSlide } from "@/server/desk/board";
+import { deskMutation, slideId } from "@/shared/desk";
+import { id } from "@/shared/domain";
+
+// Resolve display fields from the current library, never trust a client URL.
+const mutation = z.union([
+  deskMutation,
+  deskMutation.extend({
+    change: z.strictObject({
+      action: z.literal("add"),
+      source: z.strictObject({
+        paperId: id,
+        clipId: id,
+        imageUrl: z.string().max(1024).optional(),
+        page: z.int().positive().optional(),
+        captionZh: z.string().max(2000).optional(),
+      }),
+    }),
+  }),
+]);
 
 export function GET(request: Request) {
   return (
     checkLibraryRequest(request) ??
     endpoint((repo) => {
       const item = request.headers.get("X-Folio-Audience");
-      if (item !== null) return presentationEntry(repo, z.uuid().parse(item));
+      if (item !== null) {
+        if (request.headers.get("X-Folio-Board") === "1")
+          return boardSlide(repo, slideId.parse(item));
+        return presentationEntry(repo, z.uuid().parse(item));
+      }
       return repo.client.transaction(() => snapshot(repo))();
     })
   );
@@ -34,7 +57,7 @@ export function PATCH(request: Request) {
   return (
     checkLibraryRequest(request) ??
     endpoint(async (repo) => {
-      const { revision, change } = await body(request, deskMutation, 24576);
+      const { revision, change } = await body(request, mutation, 24576);
       return editDesk(repo, revision, change);
     })
   );

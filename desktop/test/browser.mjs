@@ -111,11 +111,16 @@ export async function verifyBrowser(engine, base, cookie) {
 		});
 		assert.equal(upload.status(), 201, await upload.text());
 		const { paper } = await upload.json();
+		const probeSession = await ctx.request.head(`${base}/api/collections`);
+		const session = probeSession.headers()["x-library-session"];
+		assert(session);
+		const headers = { "X-Library-Session": session };
 		const clips = `${base}/api/papers/${paper.id}/highlights`;
 		const image = readFileSync(
 			join(engine, "extensions/folio-connector/icons/folio-32.png"),
 		);
 		const created = await ctx.request.post(`${clips}/area`, {
+			headers,
 			multipart: {
 				page: "1",
 				rects: JSON.stringify([{ x: 0.1, y: 0.2, width: 0.3, height: 0.4 }]),
@@ -124,10 +129,30 @@ export async function verifyBrowser(engine, base, cookie) {
 		});
 		assert.equal(created.status(), 201, await created.text());
 		const clip = await created.json();
-		const bytes = await ctx.request.get(`${clips}/${clip.id}/image`);
-		assert.deepEqual(await bytes.body(), image);
+		const imagePath = `${clips}/${clip.id}/image`;
+		assert.equal((await ctx.request.get(imagePath)).status(), 403);
+		const bytes = await ctx.request.get(imagePath, { headers });
+		assert.equal(bytes.status(), 200);
+		const mime = bytes.headers()["content-type"];
+		assert.match(mime, /^image\/(png|webp)$/);
+		if (mime === "image/png") assert.deepEqual(await bytes.body(), image);
+		const gallery = await ctx.request.get(
+			`${base}/api/gallery/clips?paperId=${paper.id}`,
+			{ headers },
+		);
+		assert.equal(gallery.status(), 200);
+		const [item] = (await gallery.json()).items;
+		assert.equal(item.id, clip.id);
+		assert.equal(item.mimeType, mime);
+		const dimensions = await page.evaluate(async (url) => {
+			const img = new Image();
+			img.src = url;
+			await img.decode();
+			return [img.naturalWidth, img.naturalHeight];
+		}, item.imageUrl);
+		assert.deepEqual(dimensions, [32, 32]);
 		assert.equal(
-			(await ctx.request.get(`${clips}/missing/image`)).status(),
+			(await ctx.request.get(`${clips}/missing/image`, { headers })).status(),
 			404,
 		);
 		const pdfPath = `/api/papers/${paper.id}/pdf`;

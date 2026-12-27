@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { freezeCopiedWork } from "../research/work/holds";
-import { requireCurrent } from "../import-legacy/generation";
+import { currentGeneration, requireCurrent } from "../import-legacy/generation";
 import { identify } from "../import-legacy";
 import {
   assertSame,
@@ -39,6 +39,7 @@ import {
 import { isValidPdfBuffer } from "../pipeline/pdf";
 import { openRepository } from "./index";
 import { derivedTables } from "./read-model";
+import { sourceIdentity } from "./reading-source";
 
 // SQLite's backup API sees committed WAL frames. The source connection itself
 // is on a private DB + WAL copy so even recovery cannot touch the old library.
@@ -53,10 +54,13 @@ function userCounts(db: Database.Database) {
   for (const name of tables) {
     if (name.startsWith("sqlite_") || derivedTables.has(name)) continue;
     const quoted = '"' + name.replaceAll('"', '""') + '"';
+    // Rebinding a PDF path fires 0.11's watch trigger. Only task history
+    // persists across generations, the copied outbox is discarded on freeze.
+    const where = name === "work_events" ? " WHERE item_id IS NOT NULL" : "";
     counts.set(
       name,
       db
-        .prepare("SELECT count(*) FROM " + quoted)
+        .prepare("SELECT count(*) FROM " + quoted + where)
         .pluck()
         .get() as number,
     );
@@ -129,6 +133,17 @@ function rebind(db: Database.Database, files: FileRecord[], from: string, to: st
     const update = db.prepare(
       "UPDATE papers SET pdf_path=?, parsed_md_path=? WHERE id=?",
     );
+    const hasDesk = db.prepare(
+      "SELECT 1 FROM sqlite_schema WHERE name='desk_entries' AND type='table'",
+    ).get();
+    const anchored = new Set(hasDesk ? db.prepare(
+      "SELECT DISTINCT paper_id FROM desk_entries WHERE changed=0 AND anchor_json IS NOT NULL",
+    ).pluck().all() : []);
+    const bindAnchor = anchored.size ? db.prepare(`
+      UPDATE desk_entries SET anchor_json=json_set(anchor_json,'$.identity',?)
+      WHERE paper_id=? AND changed=0 AND anchor_json IS NOT NULL
+        AND CASE WHEN json_valid(anchor_json) THEN json_extract(anchor_json,'$.version') END=?
+    `) : undefined;
     for (const paper of papers) {
       const { pdf_path: pdf, parsed_md_path: parsed, sha } = paper;
       requireSafe(pdf || (!sha && !parsed && paper.pdf_status !== "ready"));
@@ -136,6 +151,12 @@ function rebind(db: Database.Database, files: FileRecord[], from: string, to: st
       const nextParsed = parsed && map(parsed, "parsed");
       if (pdf !== nextPdf || parsed !== nextParsed)
         update.run(nextPdf, nextParsed, paper.id);
+      // A byte-verified copy has a new file identity. Never carry a stale
+      // excerpt over to a different PDF version, even on a pending restore.
+      if (bindAnchor && anchored.has(paper.id) && nextPdf && sha) {
+        const identity = sourceIdentity(nextPdf);
+        if (identity) bindAnchor.run(identity, paper.id, sha);
+      }
     }
     for (const [table, column, kind] of [
       ["highlights", "image_path", "clips"],
@@ -164,8 +185,11 @@ function rebind(db: Database.Database, files: FileRecord[], from: string, to: st
 // The previous managed root has its own explicit "base" marker. Never use
 // pointer(original) for it: that is the independent pre-0.10 selection.
 function originalLibrary(original: string) {
-  if (markerExists(original, "v0.10")) {
-    const versions = directory(join(original, "v0.10"));
+  // The presence of a newer tree, even a damaged one, forbids silently
+  // selecting stale data from an earlier generation.
+  for (const [version, length] of [["v0.11", 12], ["v0.10", 11]] as const) {
+    if (!markerExists(original, version)) continue;
+    const versions = directory(join(/* turbopackIgnore: true */ original, version));
     const id = marker(join(versions, "entry"), "current");
     requireSafe(id && /^[a-f0-9]{32}$/.test(id));
     const generation = directory(join(versions, id));
@@ -178,12 +202,12 @@ function originalLibrary(original: string) {
     );
     const source = selected === "base" ? generation : join(generation, selected);
     validateDatabase(source);
-    return { source, managed: true };
+    return { source, length };
   }
   const source = join(original, pointer(original));
   if (markerExists(source, "app.db")) {
     validateDatabase(source);
-    return { source, managed: false };
+    return { source, length: undefined };
   }
   // Orphaned attachments or journals indicate a damaged library, not first use.
   requireSafe(
@@ -232,13 +256,13 @@ async function capture(original: string, root: string) {
   try {
     check(view.db);
     const ledger = identify(view.db);
-    requireSafe(ledger.length < 12);
-    if (selection.managed) {
-      requireSafe(ledger.length === 11);
+    if (selection.length === undefined) requireSafe(ledger.length <= 11);
+    else {
+      requireSafe(ledger.length === selection.length);
       requireSafe(
         view.db
-          .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='desk_state'")
-          .get(),
+          .prepare("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('desk_state','desk_entries','reader_workspace')")
+          .pluck().get() === 3,
       );
     }
     const counts = userCounts(view.db);
@@ -304,7 +328,7 @@ export async function prepareDesktopLibrary() {
   const original = directory(process.env.OPENFOLIO_ORIGINAL_ROOT!);
   const root = process.env.OPENFOLIO_LIBRARY_ROOT!;
   const data = process.env.FOLIO_DATA_DIR!;
-  const versions = join(original, "v0.11");
+  const versions = join(original, currentGeneration);
   const id = basename(root);
   requireSafe(
     !process.env.FOLIO_DB_PATH && dirname(root) === versions && /^[a-f0-9]{32}$/.test(id),

@@ -4,7 +4,7 @@ import {
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { prepareDesk } from "../db/desk-schema";
-import { generationLedger, requireCurrent } from "../import-legacy/generation";
+import { currentLedgerLength, generationLedger, requireCurrent } from "../import-legacy/generation";
 import { freezeCopiedWork, scrubWorkSnapshot } from "../research/work/holds";
 import { clipExtension } from "@/server/clips/storage";
 import { safeDownloadJob } from "@/server/pipeline/pdf";
@@ -580,8 +580,14 @@ async function makeSnapshot(path: string) {
     if (snapshot.prepare("SELECT 1 FROM pragma_table_info('papers') WHERE name = 'metadata_json'").get())
       snapshot.exec(`UPDATE papers SET metadata_json = json_set(metadata_json, '$.pdfError', 'PDF 下载与解析失败')
         WHERE json_type(metadata_json, '$.pdfError') = 'text'`);
-    // Reading and presentation state stays on this device. Older snapshots may lack these tables.
-    for (const name of ["desk_entries", "desk_state", "reader_workspace", "paper_reading_positions"]) {
+    // Keep committed board layouts, their source cards and captions. Discard
+    // local reading/focus history, undo entries and cached operation responses.
+    if (tables.get("desk_entries")) {
+      if (tables.get("desk_board_state") && snapshot.prepare("SELECT 1 FROM desk_board_state").get()) {
+        snapshot.exec("DELETE FROM desk_entries WHERE removed<>0");
+      } else snapshot.exec("DELETE FROM desk_entries");
+    }
+    for (const name of ["desk_board_ops", "desk_state", "reader_workspace", "paper_reading_positions"]) {
       if (tables.get(name)) snapshot.exec(`DELETE FROM ${name}`);
     }
     scrubWorkSnapshot(snapshot);
@@ -852,7 +858,7 @@ async function readBackupPreferences() {
 const restore = `# 恢复 openFOLIO 文库
 
 桌面版请在「偏好与设置 → 数据备份」选择包含 Folio-Backups 的目录，选中加密快照并确认恢复。需要原系统凭据库中的备份密钥。换机前请先通过系统的安全迁移工具迁移凭据并验证可恢复性，保留旧设备与文库。
-校验通过后完全退出并重新打开应用。默认目录为 macOS ~/Library/Application Support/openFOLIO 或 Windows %APPDATA%/openFOLIO。新版文库位于其下的 v0.11 目录，包含独立的 app.db、pdfs、parsed 和 clips。旧版仍打开原库，两边的新增内容独立保存，不会自动合并。请勿手动移动入口文件。请重新确认下载监听、备份和模型设置。
+校验通过后完全退出并重新打开应用。默认目录为 macOS ~/Library/Application Support/openFOLIO 或 Windows %APPDATA%/openFOLIO。新版文库位于其下的 v0.12 目录，包含独立的 app.db、pdfs、parsed 和 clips。旧版仍打开原库，两边的新增内容独立保存，不会自动合并。请勿手动移动入口文件。请重新确认下载监听、备份和模型设置。
 `;
 
 function snapshotName(date: Date) {
@@ -1101,9 +1107,9 @@ export async function restoreDesktopBackup(name: string) {
       const hasLedger = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drizzle_migrations'").get();
       if (gate || hasLedger) {
         // Migrate only the authenticated, unpublished copy. A pending pointer
-        // must never grant an ordinary 0.10 file permission to migrate.
+        // must never grant an older file permission to migrate.
         const ledger = generationLedger(db);
-        if (ledger.length < 12) {
+        if (ledger.length < currentLedgerLength) {
           migrate(drizzle(db), { migrationsFolder: join(process.cwd(), "drizzle") });
           prepareDesk(db);
         }

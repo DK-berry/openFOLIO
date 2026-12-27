@@ -29,12 +29,18 @@ export const anchor = z.strictObject({
   selection: selection.optional(),
 });
 export type Anchor = z.infer<typeof anchor>;
+const clipKey = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 export const deskReference = z.union([
   z.strictObject({ paperId: id, anchor: anchor.optional() }),
+  z.strictObject({ paperId: clipKey, clipId: clipKey, anchor: z.never().optional() }),
   z.strictObject({ radarId: id }),
 ]);
 export type DeskReference = z.infer<typeof deskReference>;
 const key = z.uuid();
+export const slideId = z.union([
+  key,
+  z.string().refine((value) => value.startsWith("syn_") && key.safeParse(value.slice(4)).success),
+]);
 export const deskChange = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("add"), source: deskReference }),
   z.strictObject({
@@ -62,7 +68,17 @@ export const deskEntry = sourceTitle.extend({
   id: key,
   anchor: anchor.nullable(),
   changed: z.boolean(),
-});
+  clipId: clipKey.optional(),
+  page: page.optional(),
+  captionZh: z.string().optional(),
+  imageUrl: z.string().max(512).optional(),
+}).refine((item) => {
+  if (item.clipId === undefined)
+    return item.imageUrl === undefined && item.page === undefined && item.captionZh === undefined;
+  if (!clipKey.safeParse(item.paperId).success || !item.page || item.anchor || item.radarId) return false;
+  const path = `/api/papers/${item.paperId}/highlights/${item.clipId}/image?key=`;
+  return item.imageUrl?.startsWith(path) && /^[a-zA-Z0-9_-]{43}$/.test(item.imageUrl.slice(path.length));
+}, "剪藏来源无效");
 export type DeskEntry = z.infer<typeof deskEntry>;
 export const deskSnapshot = z.object({
   revision: z.int().nonnegative(),

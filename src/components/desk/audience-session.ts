@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { slideId } from "@/shared/desk";
 import { viewId } from "@/shared/library-views";
 
 // Tab-local references only. A fresh document never receives a note, a
@@ -31,10 +32,11 @@ const origin = z.object({
   scroll: z.number().nonnegative(),
 });
 const ticket = origin.extend({
-  order: z.array(z.uuid()).min(1).max(80),
-  current: z.uuid(),
+  order: z.array(slideId).min(1).max(160),
+  current: slideId,
   pending: z.boolean(),
-});
+  fromBoard: z.boolean().optional(),
+}).refine(({ current, order }) => order.includes(current) && new Set(order).size === order.length);
 export type AudienceTicket = z.infer<typeof ticket>;
 
 // Private history entries, including BFCache restores, must not paint behind
@@ -90,6 +92,7 @@ export function beginPresentation(
   session: string,
   order: string[],
   scroll: number,
+  options?: { fromBoard?: boolean },
 ) {
   const [, route, paper] = location.pathname.split("/");
   const view = viewId.safeParse(
@@ -100,6 +103,7 @@ export function beginPresentation(
     order,
     current: order[0],
     pending: true,
+    fromBoard: options?.fromBoard ? true : undefined,
     scroll: Math.max(0, scroll),
     route,
     paper:

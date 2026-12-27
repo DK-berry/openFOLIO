@@ -167,6 +167,38 @@
   justify-content: center;
 }
 
+.controlMeta :global(.tabs button).galleryTabBtn {
+  width: auto;
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 530;
+  white-space: nowrap;
+}
+
+.galleryTabBadge {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+  min-width: 17px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.galleryBarLead {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--ink);
+  margin-right: auto;
+}
+
 .countLabel {
   font-size: 12px;
   font-weight: 500;

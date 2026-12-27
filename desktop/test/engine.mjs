@@ -14,7 +14,7 @@ const { version } = JSON.parse(
 const engine = resolve(process.argv[2] || "src-tauri/engine");
 // Use a physical library root even when the system temp directory is an alias.
 const data = mkdtempSync(join(realpathSync(tmpdir()), "of-engine-"));
-const library = join(data, "v0.11", randomBytes(16).toString("hex"));
+const library = join(data, "v0.12", randomBytes(16).toString("hex"));
 const backup = mkdtempSync(join(tmpdir(), "of-backup-"));
 const bind = createServer().listen(0, "127.0.0.1");
 await once(bind, "listening");
@@ -116,6 +116,8 @@ try {
 		"/api/desktop",
 		"/api/venues",
 		"/api/connector/health",
+		"/api/gallery/clips",
+		"/api/desk/board",
 		"/triage",
 	]) {
 		assert.equal((await fetch(base + route)).status, 401);
@@ -141,8 +143,8 @@ try {
 	assert.equal(
 		join(
 			data,
-			"v0.11",
-			readFileSync(join(data, "v0.11", "entry", "current"), "utf8"),
+			"v0.12",
+			readFileSync(join(data, "v0.12", "entry", "current"), "utf8"),
 		),
 		library,
 	);
@@ -161,6 +163,20 @@ try {
 		assert.equal((await fetch(base + route, { headers })).status, 401);
 	headers.authorization = "";
 	headers.cookie = cookie;
+	const librarySession = (
+		await fetch(`${base}/api/collections`, { method: "HEAD", headers })
+	).headers.get("X-Library-Session");
+	assert(librarySession);
+	for (const path of ["/api/gallery/clips", "/api/desk/board"]) {
+		assert.equal((await fetch(base + path, { headers })).status, 403);
+		const response = await fetch(base + path, {
+			headers: { ...headers, "X-Library-Session": librarySession },
+		});
+		assert.equal(response.status, 200, path);
+		const result = await response.json();
+		if (path === "/api/gallery/clips") assert.equal(result.counts.all, 0);
+		else assert.deepEqual(result.board.presentationOrder, []);
+	}
 	const checkUrl = `${base}/api/desktop/update/check`;
 	assert.equal(
 		(await fetch(checkUrl, { method: "POST", headers })).status,

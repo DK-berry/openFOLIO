@@ -442,11 +442,11 @@ describe("downloads watcher", () => {
       doi,
     );
     const source = join(downloadsDir, "1-s2.0-S0000000026000010-main.pdf");
-    const watchTime = Date.now();
     expect((await action({ action: "start_watch" })).status).toBe(200);
+    // Anchor the simulated rounding to the active watcher, excluding the
+    // time to start it when the full suite is running concurrently.
+    const roundedTime = new Date(Date.now() - 5);
     writeFileSync(source, bytes);
-    // Linux can round a file's modification time below the watcher's start.
-    const roundedTime = new Date(watchTime - 5);
     utimesSync(source, roundedTime, roundedTime);
     await vi.waitFor(
       () => {
