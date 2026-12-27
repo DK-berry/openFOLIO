@@ -1,3 +1,4 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import { researchContext } from "../ai/research-context";
 import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -826,19 +827,19 @@ function paperLabel(paperId: string, paperMeta: Record<string, PaperMeta>) {
   return meta.year ? `${meta.title} (${meta.year})` : meta.title;
 }
 
+function matrixHeaders(output?: OutputContext) {
+  return output?.locale === "en-US"
+    ? ["Paper", "Research question", "Theoretical framework", "Methods and architecture",
+      "Datasets and metrics", "Limitations", "Research gap"]
+    : ["论文", "核心研究问题", "理论锚点", "核心方法与架构", "数据集与评测指标", "核心局限性", "可切入 Gap"];
+}
+
 export function matrixToMarkdown(
   rows: readonly MatrixRow[],
   paperMeta: Record<string, PaperMeta>,
+  output?: OutputContext,
 ) {
-  const header = [
-    "论文",
-    "核心研究问题",
-    "理论锚点",
-    "核心方法与架构",
-    "数据集与评测指标",
-    "核心局限性",
-    "可切入 Gap",
-  ];
+  const header = matrixHeaders(output);
   const lines = [
     "| " + header.join(" | ") + " |",
     "| " + header.map(() => "---").join(" | ") + " |",
@@ -884,6 +885,7 @@ function escapeLatex(value: string) {
 export function matrixToLatex(
   rows: readonly MatrixRow[],
   paperMeta: Record<string, PaperMeta>,
+  output?: OutputContext,
 ) {
   const width =
     "@{}p{0.2\\linewidth}p{0.13\\linewidth}p{0.11\\linewidth}p{0.14\\linewidth}p{0.13\\linewidth}p{0.13\\linewidth}p{0.13\\linewidth}@{}";
@@ -891,7 +893,7 @@ export function matrixToLatex(
     "% Requires ctex or xeCJK for Chinese text",
     "\\begin{tabular}{" + width + "}",
     "\\toprule",
-    "论文 & 核心研究问题 & 理论锚点 & 核心方法与架构 & 数据集与评测指标 & 核心局限性 & 可切入 Gap \\\\",
+    matrixHeaders(output).join(" & ") + " \\\\",
     "\\midrule",
   ];
   for (const row of rows) {
@@ -914,9 +916,10 @@ export function exportMatrix(
   repo: Repository,
   format: "markdown" | "latex",
   directionId?: string,
+  output?: OutputContext,
 ) {
   const { rows, paperMeta } = listMatrix(repo, directionId);
   return format === "latex"
-    ? matrixToLatex(rows, paperMeta)
-    : matrixToMarkdown(rows, paperMeta);
+    ? matrixToLatex(rows, paperMeta, output)
+    : matrixToMarkdown(rows, paperMeta, output);
 }

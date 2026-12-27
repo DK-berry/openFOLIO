@@ -1,3 +1,4 @@
+import { outputContext } from "@/i18n/server/request";
 import { chatHistoryV7, chatTurnV7 } from "@/shared/steward-v7";
 import { directionHistory, recoveredDirections } from "@/server/ai/direction-review";
 import { cancelDirectionReviews, startRun } from "@/server/ai/orchestrator";
@@ -182,7 +183,7 @@ export async function POST(request: Request) {
         }
       : paperContext;
     const steward = createSteward(repo, { conversationId });
-    const options = { paperContext: focused, provider, model, turnId, channel, effort };
+    const options = { output: outputContext(request), paperContext: focused, provider, model, turnId, channel, effort };
     if (version === 7 || request.headers.get("x-folio-events") === "v7") {
       liveResponse = startRun(repo, request, message, conversationId, options);
       return null;

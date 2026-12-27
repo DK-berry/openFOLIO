@@ -1,3 +1,6 @@
+import { briefProjection } from "@/server/ai/paper-brief";
+import type { OutputContext } from "@/i18n/core/locale";
+import { outputContext } from "@/i18n/server/request";
 import { checkLookup } from "@/server/library-session";
 import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -10,7 +13,6 @@ import {
   CLIP_LINE,
   HIGHLIGHT_COLORS,
   clipImageUrl,
-  highlightCategory,
 } from "@/components/reader/annotation-format";
 import type { Highlight, Note, Paper } from "@/shared";
 
@@ -30,7 +32,9 @@ function buildObsidianExport(
   entries: Highlight[],
   note: Note | null,
   origin: string,
+  output: OutputContext,
 ) {
+  const en = output.locale === "en-US";
   const citekey = /^@\w+\{([^,]+),/.exec(buildBibtex(paper))?.[1] ?? paper.id;
   const frontmatter = {
     title: paper.title,
@@ -59,7 +63,7 @@ function buildObsidianExport(
       .map((h) => [h.id, h]),
   );
   const image = (h: Highlight) =>
-    `![图表剪藏 p.${h.page}](${origin}${clipImageUrl(h)})`;
+    `![${en ? "Figure clip" : "图表剪藏"} p.${h.page}](${origin}${clipImageUrl(h)})`;
   if (note?.markdown.trim()) {
     const markdown = note.markdown
       .trim()
@@ -70,16 +74,24 @@ function buildObsidianExport(
         return clip ? `[p.${clip.page}]\n\n${image(clip)}` : line;
       })
       .join("\n");
-    lines.push("", "## 结构化笔记", "", markdown);
+    lines.push("", en ? "## Structured notes" : "## 结构化笔记", "", markdown);
   }
-  if (paper.briefMd) lines.push("", "## AI 精读简报", "", paper.briefMd.trim());
+  if (paper.briefMd) lines.push("", en ? "## AI reading brief" : "## AI 精读简报", "", paper.briefMd.trim());
   if (paper.transferMd)
-    lines.push("", "## 科研迁移视角", "", paper.transferMd.trim());
-  for (const group of [
-    ...HIGHLIGHT_COLORS.map(({ label }) => label),
-    "图表与公式剪藏",
-  ]) {
-    const members = entries.filter((h) => highlightCategory(h) === group);
+    lines.push("", en ? "## Applications to my research" : "## 科研迁移视角", "", paper.transferMd.trim());
+  const englishLabels = {
+    "#FDE047": "Key findings", "#86EFAC": "Methods",
+    "#93C5FD": "Experimental data", "#FCA5A5": "Limitations and questions",
+  };
+  const groups = HIGHLIGHT_COLORS.map(({ hex, label }) => en ? englishLabels[hex] : label);
+  groups.push(en ? "Figure and formula clips" : "图表与公式剪藏");
+  for (const [index, group] of groups.entries()) {
+    const members = entries.filter((h) => {
+      if (h.kind === "area") return index === HIGHLIGHT_COLORS.length;
+      const color = h.color.toLowerCase();
+      return index === Math.max(0, HIGHLIGHT_COLORS.findIndex(({ hex, legacy }) =>
+        color === hex.toLowerCase() || color === legacy));
+    });
     if (!members.length) continue;
     lines.push("", `## ${group}`, "");
     for (const h of members) {
@@ -104,6 +116,7 @@ function safeDownloadStem(title: string): string {
 }
 
 export async function GET(request: Request, context: Context) {
+  const output = outputContext(request);
   const rejected = checkLookup(request);
   if (rejected) return rejected;
   let paperId: string;
@@ -126,7 +139,7 @@ export async function GET(request: Request, context: Context) {
     return failure(404, "NOT_FOUND", "未找到该论文");
   }
 
-  const paper = storedPaper.parse(row);
+  const paper: Paper = storedPaper.parse(row);
   const stem = safeDownloadStem(paper.title);
 
   if (format === "bib" || format === "bibtex") {
@@ -141,6 +154,13 @@ export async function GET(request: Request, context: Context) {
     });
   }
 
+  if (paper.metadata.briefAlternate) {
+    const requested = briefProjection(paper, output);
+    if (requested) {
+      paper.briefMd = requested.briefMd;
+      paper.transferMd = requested.transferMd;
+    }
+  }
   const paperHighlights = repo.db
     .select()
     .from(highlights)
@@ -163,8 +183,10 @@ export async function GET(request: Request, context: Context) {
           paperHighlights,
           paperNote,
           new URL(request.url).origin,
+          output,
         )
       : buildMarkdownExport({
+          output,
           paper,
           highlights: paperHighlights,
           note: paperNote,
@@ -173,6 +195,8 @@ export async function GET(request: Request, context: Context) {
   return new Response(md, {
     status: 200,
     headers: {
+      "Content-Language": output.locale,
+      "Cache-Control": "private, no-store",
       "Content-Type": "text/markdown; charset=utf-8",
       "Content-Disposition": `attachment; filename="${stem}.md"`,
       "X-Content-Type-Options": "nosniff",

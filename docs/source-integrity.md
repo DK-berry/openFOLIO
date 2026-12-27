@@ -24,7 +24,7 @@
 | Nextcloud Contacts · [AGPL-3.0-or-later](https://github.com/nextcloud/contacts/blob/2721deeb0226a1e263424e5d029b239691f7046f/src/components/ContactDetails/ContactDetailsProperty.vue#L1-L10) | [逐属性赋值](https://github.com/nextcloud/contacts/blob/2721deeb0226a1e263424e5d029b239691f7046f/src/components/ContactDetails/ContactDetailsProperty.vue#L348-L398)、[多值模型测试](https://github.com/nextcloud/contacts/blob/2721deeb0226a1e263424e5d029b239691f7046f/tests/javascript/models/contact.test.js#L12-L48)和[交互保存测试](https://github.com/nextcloud/contacts/blob/2721deeb0226a1e263424e5d029b239691f7046f/tests/javascript/e2e/contact.spec.ts#L12-L29) | 沿用按属性编辑的交互粒度，作者保留顺序。独立增加两值对照和撤销，不允许空响应执行删除。 |
 | Zotero · [AGPL-3.0-or-later](https://github.com/zotero/zotero/blob/d2eb57063907a3dcbaba0f507463989e38339617/chrome/content/zotero/xpcom/retractions.js#L1-L23) | [引用提醒](https://github.com/zotero/zotero/blob/d2eb57063907a3dcbaba0f507463989e38339617/chrome/content/zotero/xpcom/retractions.js#L118-L154)和[测试](https://github.com/zotero/zotero/blob/d2eb57063907a3dcbaba0f507463989e38339617/test/tests/retractionsTest.js#L317-L353)区分状态和展示。[附件处理](https://github.com/zotero/zotero/blob/d2eb57063907a3dcbaba0f507463989e38339617/chrome/content/zotero/mergeItems.mjs#L137-L200)及[带批注附件测试](https://github.com/zotero/zotero/blob/d2eb57063907a3dcbaba0f507463989e38339617/test/tests/mergeItemsTest.js#L873-L905)区分文件、文本和注释。 | 在引用位置给出提示，按篇手动核查。附件按字节保守处理，不按文本合并。参考[关联条目](https://www.zotero.org/support/related)与[引用提示](https://www.zotero.org/blog/retracted-item-notifications/)。 |
 
-[Crossref 版本原则](https://www.crossref.org/documentation/principles-practices/best-practices/versioning/)和[预印本关系建议](https://www.crossref.org/pdfs/preprint-ag-recommendations-2022-07.pdf#page=8)分别涉及作品版本与显式关系。同一 DOI 不能保证不同时点取得的文件相同。
+[Crossref 版本原则](https://www.crossref.org/documentation/principles-practices/best-practices/versioning/)和[预印本关联说明](https://www.crossref.org/blog/discovering-relationships-between-preprints-and-journal-articles/)分别涉及作品版本与显式关系。同一 DOI 不能保证不同时点取得的文件相同。
 
 ## 样本与验证
 
@@ -47,13 +47,14 @@
 
 ### 升级与回退
 
-已入库证据保存在 `metadata_json.publicationEvidence`，字段状态保存在 `metadata_json.sourceReview`。未收藏的巡检记录在当前库的 `v3_cache` 暂存精简证据，写入一年到期时间。版本核查复用已有字段。其他功能会为文库增加表，请遵循[完整文库的成对回退步骤](../CHANGELOG.md#安全升级与成对回退)，保留旧应用和旧库。
+已入库证据保存在 `metadata_json.publicationEvidence`，字段状态保存在 `metadata_json.sourceReview`。未收藏的巡检记录在当前库的 `v3_cache` 暂存精简证据，写入一年到期时间。版本核查复用已有字段。其他功能会为文库增加表，请遵循[完整文库的成对回退步骤](TROUBLESHOOTING.md#4-backups)，保留旧应用和旧库。
 
 仍需注意每篇只有一个当前附件，每字段只保留一次撤销。离线时不能确认出版方最新决定。自指 DOI 会打开来源提供的同一条目，可能没有独立通知页。上游后续更正不一定撤销旧断言，有矛盾时需人工查看来源。
 
-## 复跑
+<details>
+<summary>开发者验证命令（含可选联网样本）</summary>
 
-在独立工作树和全新临时目录中，使用锁文件对应依赖与现有 Playwright 浏览器。运行前将 `PLAYWRIGHT_BROWSERS_PATH` 指向浏览器缓存。以下命令使用干净环境隔离账号、路径和凭据。测试配置会为每次浏览器运行创建独立文库并选取临时端口。先分别执行各文件，分诊场景需要空库。
+请先按[贡献指南](../CONTRIBUTING.md)安装依赖，并准备 Playwright 浏览器。运行前将 `PLAYWRIGHT_BROWSERS_PATH` 指向浏览器缓存。以下命令使用干净环境隔离账号、路径和凭据。测试配置会为每次浏览器运行创建独立文库并选取临时端口。先分别执行各文件，分诊场景需要空库。
 
 ```sh
 work=$(mktemp -d)
@@ -91,20 +92,4 @@ browser_test env FOLIO_READER_TEST_PDF="$work/reference-test.pdf" playwright tes
   --workers=1 tests/e2e/reader-citations.spec.ts -g 'public PDF' --output="$work/reader-public"
 ```
 
-仓库默认生产测试配置使用 `next start`，会显示 standalone 提醒。最终复测也直接运行了构建出的独立服务。将 `.next/static` 复制到本次构建的 `.next/standalone/.next/static`，另存以下临时配置为 `$work/standalone.cjs`，在上述 Playwright 命令加 `--config="$work/standalone.cjs"`。它复用仓库的端口、临时库和健康探针。
-
-```js
-const path = require("node:path");
-const root = process.cwd();
-const base = require(path.join(root, "playwright.config.ts")).default;
-module.exports = {
-  ...base,
-  testDir: path.join(root, "tests/e2e"),
-  webServer: {
-    ...base.webServer,
-    cwd: root,
-    command: "node .next/standalone/server.js",
-    env: { ...base.webServer.env, HOSTNAME: "127.0.0.1", PORT: process.env.PLAYWRIGHT_PORT }
-  }
-};
-```
+</details>

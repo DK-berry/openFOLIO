@@ -5,7 +5,10 @@ import useSWR, { useSWRConfig } from "swr";
 import { Search } from "lucide-react";
 import { z } from "zod";
 import { directionList } from "@/shared";
+import { minYear } from "@/shared/backfill-range";
 import type { Insights } from "@/server/analytics/insights";
+import { useFormat } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import { request, useResource } from "../api";
 import { ToolbarPortal } from "../layout/toolbar-portal";
 import { LoadError, Loading } from "../ui/feedback";
@@ -21,22 +24,11 @@ import {
 import { ScholarsView } from "./scholars-view";
 import styles from "./insights.module.css";
 
-const views = {
-  venues: "刊会统计",
-  scholars: "学者分布",
-  graph: "合作图谱",
-} as const;
-export type InsightsView = keyof typeof views;
-const venues = { all: "全部", conference: "会议", journal: "期刊" } as const;
-export type InsightsVenueType = keyof typeof venues;
-const scopes = { all: "全部高产学者", followed: "仅已关注学者" } as const;
-export type InsightsScholarScope = keyof typeof scopes;
+export type InsightsView = "venues" | "scholars" | "graph";
+export type InsightsVenueType = "all" | "conference" | "journal";
+export type InsightsScholarScope = "all" | "followed";
+
 const insightsResponse = z.custom<Insights>();
-const percentage = new Intl.NumberFormat("zh-CN", {
-  style: "percent",
-  maximumFractionDigits: 1,
-});
-import {minYear} from "@/shared/backfill-range";
 const FIRST_YEAR = minYear;
 
 export type InsightsFilterState = {
@@ -125,27 +117,33 @@ export function deriveYearAxis(
       : (fallbackMaxYear ?? new Date().getFullYear()),
     selectedYear ?? FIRST_YEAR,
   );
-  const minYear = Math.min(
+  const minYearVal = Math.min(
     FIRST_YEAR,
     validApiYears.length > 0 ? Math.min(...validApiYears) : FIRST_YEAR,
     selectedYear ?? FIRST_YEAR,
   );
   const options: string[] = [];
-  for (let year = maxYear; year >= minYear; year -= 1) {
+  for (let year = maxYear; year >= minYearVal; year -= 1) {
     options.push(String(year));
   }
-  return { options, allLabel: `${minYear}–${maxYear}` };
+  return { options, allLabel: `${minYearVal}–${maxYear}` };
 }
 
 function Overview({ summary }: { summary?: Insights["summary"] }) {
+  const t = useT("scholars");
+  const fmt = useFormat();
   const metrics = [
-    ["统计文献数", summary && formatCount(summary.paperCount)],
-    ["覆盖刊会数", summary && formatCount(summary.venueCount)],
-    ["高产学者数", summary && formatCount(summary.scholarCount)],
-    ["近 3 年占比", summary && percentage.format(summary.recent3Share)],
-  ];
+    [t("metricPapers"), summary && formatCount(summary.paperCount)],
+    [t("metricVenues"), summary && formatCount(summary.venueCount)],
+    [t("metricScholars"), summary && formatCount(summary.scholarCount)],
+    [t("metricRecent3Share"), summary && fmt.percent(summary.recent3Share)],
+  ] as const;
   return (
-    <dl className={styles.overview} aria-label="统计概览" aria-live="polite">
+    <dl
+      className={styles.overview}
+      aria-label={t("overviewAria")}
+      aria-live="polite"
+    >
       {metrics.map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>
@@ -157,6 +155,22 @@ function Overview({ summary }: { summary?: Insights["summary"] }) {
 }
 
 export function AcademicInsights() {
+  const t = useT("scholars");
+  const views: Record<InsightsView, string> = {
+    venues: t("viewVenues"),
+    scholars: t("viewScholars"),
+    graph: t("viewGraph"),
+  };
+  const venueTypes: Record<InsightsVenueType, string> = {
+    all: t("venueTypeAll"),
+    conference: t("venueTypeConference"),
+    journal: t("venueTypeJournal"),
+  };
+  const scopes: Record<InsightsScholarScope, string> = {
+    all: t("scopeAll"),
+    followed: t("scopeFollowed"),
+  };
+
   const [view, setView] = useState<InsightsView>("venues");
   const [yearRange, setYearRange] = useState("all");
   const [directionId, setDirectionId] = useState("");
@@ -169,7 +183,6 @@ export function AcademicInsights() {
   const [knownYears, setKnownYears] = useState<number[]>([]);
   const urlReadyRef = useRef(false);
 
-  // Hydrate filters from URL query after mount and listen to browser back/forward
   useEffect(() => {
     if (typeof window === "undefined") return;
     const applyFromLocation = () => {
@@ -196,13 +209,15 @@ export function AcademicInsights() {
 
   useEffect(() => {
     const trimmed = query.trim();
-    const timer = setTimeout(() => {
-      setDebouncedQuery(trimmed);
-    }, trimmed ? 200 : 0);
+    const timer = setTimeout(
+      () => {
+        setDebouncedQuery(trimmed);
+      },
+      trimmed ? 200 : 0,
+    );
     return () => clearTimeout(timer);
   }, [query]);
 
-  // Sync active view and filters back to URL query (omitting defaults)
   useEffect(() => {
     if (typeof window === "undefined" || !urlReadyRef.current) return;
     const qs = buildInsightsPageQuery({
@@ -273,6 +288,7 @@ export function AcademicInsights() {
     return () =>
       window.removeEventListener("folio:scholars-updated", refreshScholarStats);
   }, [mutateCache]);
+
   const selectedVenue =
     view === "venues"
       ? data?.venues.find((venue) => venue.venueId === selected)
@@ -281,13 +297,14 @@ export function AcademicInsights() {
     view === "scholars"
       ? data?.scholars.find((scholar) => scholar.id === selected)
       : undefined;
+
   return (
     <>
       <ToolbarPortal>
         <div
           className={`tabs ${styles.toolbarTabs}`}
           role="group"
-          aria-label="学术洞察视图"
+          aria-label={t("viewsToolbarAria")}
         >
           {(Object.keys(views) as InsightsView[]).map((key) => (
             <button
@@ -309,19 +326,23 @@ export function AcademicInsights() {
       ) : (
         <div className={styles.scroll}>
           <div className={styles.container}>
-            <div className={styles.filters} role="group" aria-label="统计筛选">
+            <div
+              className={styles.filters}
+              role="group"
+              aria-label={t("filtersAria")}
+            >
               <label className={styles.select}>
-                <span>年份</span>
+                <span>{t("labelYear")}</span>
                 <Select
                   size="sm"
                   variant="inline"
-                  aria-label="年份范围"
+                  aria-label={t("yearRangeAria")}
                   value={yearRange}
                   onChange={(event) => setYearRange(event.target.value)}
                 >
                   <option value="all">{yearAxis.allLabel}</option>
-                  <option value="recent3">近 3 年</option>
-                  <option value="pre2024">2024 年以前</option>
+                  <option value="recent3">{t("yearRecent3")}</option>
+                  <option value="pre2024">{t("yearPre2024")}</option>
                   {yearAxis.options.map((year) => (
                     <option key={year} value={year}>
                       {year}
@@ -330,15 +351,15 @@ export function AcademicInsights() {
                 </Select>
               </label>
               <label className={styles.select}>
-                <span>方向</span>
+                <span>{t("labelDirection")}</span>
                 <Select
                   size="sm"
                   variant="inline"
-                  aria-label="研究方向"
+                  aria-label={t("directionAria")}
                   value={directionId}
                   onChange={(event) => setDirectionId(event.target.value)}
                 >
-                  <option value="">全部方向</option>
+                  <option value="">{t("allDirectionsOption")}</option>
                   {directions?.map((direction) => (
                     <option value={direction.id} key={direction.id}>
                       {direction.name}
@@ -346,45 +367,51 @@ export function AcademicInsights() {
                   ))}
                 </Select>
               </label>
-              <div className="tabs" role="group" aria-label="刊会类型">
-                {(Object.keys(venues) as InsightsVenueType[]).map((key) => (
+              <div className="tabs" role="group" aria-label={t("venueTypeAria")}>
+                {(Object.keys(venueTypes) as InsightsVenueType[]).map((key) => (
                   <button
                     type="button"
                     key={key}
                     aria-pressed={key === venueType}
                     onClick={() => setVenueType(key)}
                   >
-                    {venues[key]}
+                    {venueTypes[key]}
                   </button>
                 ))}
               </div>
               {isValidating && data && (
                 <span className={styles.updatingBadge} role="status">
-                  正在更新…
+                  {t("updatingStatus")}
                 </span>
               )}
             </div>
             <Overview summary={data?.summary} />
             {view === "scholars" && (
               <div className={styles.filters}>
-                <div className="tabs" role="group" aria-label="学者范围">
-                  {(Object.keys(scopes) as InsightsScholarScope[]).map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={key === scholarScope}
-                      onClick={() => setScholarScope(key)}
-                    >
-                      {scopes[key]}
-                    </button>
-                  ))}
+                <div
+                  className="tabs"
+                  role="group"
+                  aria-label={t("scholarScopeAria")}
+                >
+                  {(Object.keys(scopes) as InsightsScholarScope[]).map(
+                    (key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={key === scholarScope}
+                        onClick={() => setScholarScope(key)}
+                      >
+                        {scopes[key]}
+                      </button>
+                    ),
+                  )}
                 </div>
                 <label className={styles.search}>
                   <Search size={15} aria-hidden="true" />
                   <input
                     type="search"
-                    aria-label="搜索学者或刊会"
-                    placeholder="搜索姓名、机构或刊会"
+                    aria-label={t("searchInsightsAria")}
+                    placeholder={t("searchInsightsPlaceholder")}
                     value={query}
                     maxLength={512}
                     onChange={(event) => setQuery(event.target.value)}

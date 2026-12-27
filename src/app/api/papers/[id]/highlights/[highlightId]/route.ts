@@ -1,3 +1,4 @@
+import { removeEnglishCaptions } from "@/server/gallery/caption-projection";
 import { checkBrowserLibrary } from "@/server/library-session";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -56,8 +57,10 @@ export function DELETE(request: Request, context: HighlightContext) {
         )
         .returning()
         .get();
-      if (deleted?.kind === "area" && deleted.imagePath)
+      if (deleted?.kind === "area" && deleted.imagePath) {
+        removeEnglishCaptions(repo, paperId, highlightId);
         removeClip(paperId, deleted.imagePath);
+      }
       return deleted;
     });
   });

@@ -1,4 +1,42 @@
 /* global chrome, document */
+function msg(key, fallback, substitutions) {
+  const value =
+    typeof chrome !== "undefined" &&
+    chrome.i18n &&
+    typeof chrome.i18n.getMessage === "function"
+      ? chrome.i18n.getMessage(key, substitutions)
+      : "";
+  if (value) return value;
+  if (!substitutions) return fallback;
+  const list = Array.isArray(substitutions) ? substitutions : [substitutions];
+  return fallback.replace(/\$(\d+)/g, (_, idx) => String(list[Number(idx) - 1] ?? ""));
+}
+
+function hydrateDocumentI18n() {
+  if (
+    typeof chrome !== "undefined" &&
+    chrome.i18n &&
+    typeof chrome.i18n.getUILanguage === "function"
+  ) {
+    const uiLang = chrome.i18n.getUILanguage();
+    if (uiLang) document.documentElement.lang = uiLang;
+  }
+  for (const el of document.querySelectorAll("[data-i18n]")) {
+    const key = el.getAttribute("data-i18n");
+    if (!key) continue;
+    const translated = msg(key, el.textContent?.trim() ?? "");
+    if (translated) el.textContent = translated;
+  }
+  for (const el of document.querySelectorAll("[data-i18n-placeholder]")) {
+    const key = el.getAttribute("data-i18n-placeholder");
+    if (!key) continue;
+    const translated = msg(key, el.getAttribute("placeholder") ?? "");
+    if (translated) el.setAttribute("placeholder", translated);
+  }
+}
+
+hydrateDocumentI18n();
+
 let FOLIO = "http://127.0.0.1:13210";
 const connection = document.querySelector("#connection");
 const title = document.querySelector("#title");
@@ -16,8 +54,10 @@ const pairPanel = document.querySelector("#pair-panel");
 let paper;
 let connected = false;
 let paired = false;
-const pendingDownload =
-  "openFOLIO 已准备接收。请在原页面下载 PDF，并在 10 分钟内保存到 openFOLIO 的下载目录。";
+const pendingDownload = msg(
+  "pendingDownload",
+  "openFOLIO 已准备接收。请在原页面下载 PDF，并在 10 分钟内保存到 openFOLIO 的下载目录。",
+);
 
 async function readPaper() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -42,7 +82,8 @@ async function readPaper() {
     (/(?:^|\.)sciencedirect\.com$/.test(page.hostname) &&
       /\/pdfft\/?$/.test(page.pathname))
   ) {
-    const fileName = page.pathname.split("/").at(-1) || "PDF 论文";
+    const fileName =
+      page.pathname.split("/").at(-1) || msg("pdfFallbackName", "PDF 论文");
     return {
       title: tab.title || fileName,
       pdfUrl: page.href,
@@ -61,7 +102,10 @@ function showReader(result, downloaded = false) {
   reader.href = FOLIO + result.readerUrl;
   if (paired) {
     reader.removeAttribute("href");
-    reader.textContent = "已入库，请在 openFOLIO 桌面端打开精读";
+    reader.textContent = msg(
+      "savedPaired",
+      "已入库，请在 openFOLIO 桌面端打开精读",
+    );
     reader.hidden = false;
     send.hidden = true;
     fallback.hidden = true;
@@ -70,7 +114,16 @@ function showReader(result, downloaded = false) {
     feedback.textContent = "";
     return;
   }
-  reader.textContent = `${downloaded ? "✅ 已自动入库" : "已入库"}（共 ${result.pagesCount} 页）· 在 openFOLIO 打开精读 ↗`;
+  const pages = String(result.pagesCount);
+  reader.textContent = downloaded
+    ? msg(
+        "savedAutoReader",
+        "✅ 已自动入库（共 $1 页）· 在 openFOLIO 打开精读 ↗",
+        [pages],
+      )
+    : msg("savedReader", "已入库（共 $1 页）· 在 openFOLIO 打开精读 ↗", [
+        pages,
+      ]);
   reader.hidden = false;
   send.hidden = true;
   fallback.hidden = true;
@@ -94,23 +147,26 @@ async function refreshDownloadStatus() {
   }
 }
 
-document.querySelector("#connect").addEventListener("click",async()=>{
-  const code=document.querySelector("#pair").value.trim();
-  if(!/^[1-9]\d{3,4}\.[0-9a-f]{64}$/.test(code)||Number(code.split(".")[0])===3210){
-    connection.textContent="配对码无效";
+document.querySelector("#connect").addEventListener("click", async () => {
+  const code = document.querySelector("#pair").value.trim();
+  if (
+    !/^[1-9]\d{3,4}\.[0-9a-f]{64}$/.test(code) ||
+    Number(code.split(".")[0]) === 3210
+  ) {
+    connection.textContent = msg("invalidPairCode", "配对码无效");
     return;
   }
-  await chrome.storage.session.set({folioPair:code});
+  await chrome.storage.session.set({ folioPair: code });
   await initialize();
 });
 async function initialize() {
-  const {folioPair}=await chrome.storage.session.get("folioPair");
+  const { folioPair } = await chrome.storage.session.get("folioPair");
   paired = Boolean(folioPair);
-  if(folioPair)FOLIO="http://127.0.0.1:"+folioPair.split(".")[0];
+  if (folioPair) FOLIO = "http://127.0.0.1:" + folioPair.split(".")[0];
   const [health, article] = await Promise.allSettled([
     fetch(FOLIO + "/api/connector/health", {
-      redirect:"error",
-      headers:folioPair?{"X-Folio-Connector":folioPair.split(".")[1]}:{},
+      redirect: "error",
+      headers: folioPair ? { "X-Folio-Connector": folioPair.split(".")[1] } : {},
       signal: AbortSignal.timeout(3000),
     }).then((response) => (response.ok ? response.json() : null)),
     readPaper(),
@@ -118,23 +174,23 @@ async function initialize() {
   connected = health.status === "fulfilled" && health.value?.app === "folio";
   connection.dataset.connected = String(connected);
   connection.textContent = connected
-    ? "已连接本机 openFOLIO"
-    : "未连接，请粘贴桌面端配对码或检查 openFOLIO";
+    ? msg("connected", "已连接本机 openFOLIO")
+    : msg("disconnected", "未连接，请粘贴桌面端配对码或检查 openFOLIO");
   if (pairPanel) {
     pairPanel.open = !connected;
   }
 
   paper = article.status === "fulfilled" ? article.value : undefined;
-  title.textContent = paper?.title || "未识别到论文";
+  title.textContent = paper?.title || msg("unrecognizedPaper", "未识别到论文");
   if (paper?.doi) {
     doi.textContent = "DOI " + paper.doi;
     doi.hidden = false;
   }
   if (paper?.pdfUrl) {
-    pdfState.textContent = "已发现 PDF";
+    pdfState.textContent = msg("pdfFound", "已发现 PDF");
     send.disabled = !connected;
   } else if (paper) {
-    pdfState.textContent = "未发现 PDF 链接";
+    pdfState.textContent = msg("pdfNotFound", "未发现 PDF 链接");
     showFallback();
   }
   await refreshDownloadStatus();
@@ -143,7 +199,7 @@ async function initialize() {
 send.addEventListener("click", async () => {
   if (!paper?.pdfUrl || !connected) return;
   send.disabled = true;
-  feedback.textContent = "正在获取并发送 PDF…";
+  feedback.textContent = msg("sendingPdf", "正在获取并发送 PDF…");
   try {
     const origins = [
       ...new Set(
@@ -155,7 +211,10 @@ send.addEventListener("click", async () => {
     ];
     const permitted =
       !origins.length || (await chrome.permissions.request({ origins }));
-    if (!permitted) throw new Error("浏览器未允许访问 PDF 所在网站。");
+    if (!permitted)
+      throw new Error(
+        msg("permissionDenied", "浏览器未允许访问 PDF 所在网站。"),
+      );
     const result = await chrome.runtime.sendMessage({ type: "import", paper });
     if (result?.pageDownload && result.registered) {
       feedback.textContent = "";
@@ -168,7 +227,7 @@ send.addEventListener("click", async () => {
       diagnostic.hidden = !result?.detail;
       diagnosticMessage.textContent = result?.detail ?? "";
       if (result?.registered) fallback.textContent = pendingDownload;
-      throw new Error(result?.message || "发送失败，请重试。");
+      throw new Error(result?.message || msg("sendFailed", "发送失败，请重试。"));
     }
     showReader(result);
   } catch (error) {
@@ -186,7 +245,9 @@ prepare.addEventListener("click", async () => {
       paper,
     });
     if (!result?.ok)
-      throw new Error(result?.message || "无法登记下载，请重试。");
+      throw new Error(
+        result?.message || msg("prepareFailed", "无法登记下载，请重试。"),
+      );
     fallback.textContent = pendingDownload;
     prepare.hidden = true;
   } catch (error) {

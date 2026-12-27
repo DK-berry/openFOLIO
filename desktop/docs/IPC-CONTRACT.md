@@ -1,4 +1,4 @@
-# openFOLIO 0.7.0 接口契约
+# openFOLIO 0.14.0 接口契约
 
 适用于完整引擎的 WebView。原 0.4 静态壳 invoke 命令已退役。组件使用同源相对路径和 fetch，无需读取原生密钥或端口。开发环境可用 GET /api/desktop 判断运行模式。
 
@@ -16,7 +16,9 @@
 
 - 导入使用同源 `/api/desktop/import` 下的接口。POST inspect 打开系统目录选择器，返回有效期 5 分钟的 sourceHandle、版本、计数。POST start 传 sourceHandle，得到 jobId。GET status?jobId=… 轮询到 ready 后使用 runId。POST cancel 传 jobId。POST activate 或 rollback 传 runId，收到 restartRequired 后重启。新库默认暂停定时器。GET status 不带 jobId 可查询当前 runId、jobsPaused 和 pendingReview。POST resume 传 `{runId,confirm:true}` 并重启，仅恢复正常调度。旧任务保持隔离。
 - 更新使用 `/api/desktop/update`。POST check 获取 runId、版本、更新说明及目标包。POST download 传 runId，读取 SSE，事件按 `src/shared/desktop-update.ts` 验证。GET status 查询 phase。POST cancel 取消当前下载。仅 verified 事件产生有效期 10 分钟的 installToken，POST install 只接受此凭证。先备份数据库，再由原生进程复核包并打开安装器。社区包校验用于发现传输损坏，不能证明发布者身份。
-- Rust 命令只允许 choose_library、check_update、download_update、verify_update、install_update、cancel_update。选择器路径、更新地址和校验清单均在可信后端处理。界面不得提交下载地址、可执行路径、命令或散列覆盖值。
+- 壳首次启动按系统首选语言选择本地启动页和错误页，首行的 uiLocale 形如 `{"preference":"system","locale":"en-US"}`。原根目录中的 ui-preferences.v1.json 仅保存版本与用户偏好，跟随系统时每次启动重新解析。文库切换、备份或升级均不复制此文件。
+- GET /api/ui-locale 返回当前偏好与有效语言；PUT /api/ui-locale 接收 `{"preference":"system"}`（另可选 zh-CN、en-US）。桌面 v2 的 get_ui_locale 和 set_ui_locale 返回同一形状的 uiLocale，写入原子替换成功后再更新引擎快照。
+- Rust 命令只允许 get_ui_locale、set_ui_locale、choose_library、check_update、download_update、verify_update、install_update、cancel_update。选择器路径、更新地址和校验清单均在可信后端处理。界面不得提交下载地址、可执行路径、命令或散列覆盖值。
 
 ## 构建更新包
 

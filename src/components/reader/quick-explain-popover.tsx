@@ -2,26 +2,42 @@
 
 import { useEffect, useState } from "react";
 import { LoaderCircle, MessageCircle, NotebookPen, Sparkles, X } from "lucide-react";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import type {
   QuickExplainRequestV1,
   QuickExplainResponseV1,
 } from "@/shared/reader-companion-v1";
 import type { PopoverPlacement } from "./selection-popover";
-import {
-  fetchQuickExplain,
-  QUICK_EXPLAIN_MODE_LABELS,
-} from "./companion-api";
+import { fetchQuickExplain } from "./companion-api";
 import styles from "./companion.module.css";
 
 const MODE_CHOICES: Array<{
   id: NonNullable<QuickExplainRequestV1["mode"]>;
-  label: string;
+  labelKey:
+    | "quickModeAuto"
+    | "quickModeTerm"
+    | "quickModeFormula"
+    | "quickModeTranslate";
 }> = [
-  { id: "auto", label: "自动" },
-  { id: "term", label: "术语" },
-  { id: "formula", label: "公式" },
-  { id: "translate", label: "译文" },
+  { id: "auto", labelKey: "quickModeAuto" },
+  { id: "term", labelKey: "quickModeTerm" },
+  { id: "formula", labelKey: "quickModeFormula" },
+  { id: "translate", labelKey: "quickModeTranslate" },
 ];
+
+const RESULT_MODE_KEYS: Record<
+  QuickExplainResponseV1["mode"],
+  | "quickModeTermFull"
+  | "quickModeFormulaFull"
+  | "quickModeTranslateFull"
+  | "quickModePassageFull"
+> = {
+  term: "quickModeTermFull",
+  formula: "quickModeFormulaFull",
+  translate: "quickModeTranslateFull",
+  passage: "quickModePassageFull",
+};
 
 export type QuickExplainPopoverProps = {
   paperId: string;
@@ -46,9 +62,11 @@ export function QuickExplainPopover({
   onAskSteward,
   onClose,
 }: QuickExplainPopoverProps) {
+  const t = useT("reader");
+  const { locale } = useLocale();
   const [mode, setMode] =
     useState<NonNullable<QuickExplainRequestV1["mode"]>>("auto");
-  const requestKey = `${paperId}:${page}:${mode}:${selectedText}`;
+  const requestKey = `${paperId}:${page}:${mode}:${locale}:${selectedText}`;
   const [fetched, setFetched] = useState<{
     key: string;
     data: QuickExplainResponseV1;
@@ -69,6 +87,7 @@ export function QuickExplainPopover({
         mode,
       },
       controller.signal,
+      locale,
     )
       .then((data) => {
         if (!controller.signal.aborted) {
@@ -79,7 +98,7 @@ export function QuickExplainPopover({
         // Handled by offline fallback inside fetchQuickExplain
       });
     return () => controller.abort();
-  }, [mode, page, paperId, requestKey, selectedText, surroundingContext, useInitial]);
+  }, [locale, mode, page, paperId, requestKey, selectedText, surroundingContext, useInitial]);
 
   const result = useInitial
     ? initialResult ?? null
@@ -103,7 +122,7 @@ export function QuickExplainPopover({
       data-selection-popover="quick-explain"
       data-quick-explain-card="true"
       role="dialog"
-      aria-label="原位速解"
+      aria-label={t("quickExplainTitle")}
       className={`${styles.quickExplainCard} ${
         placement.above ? styles.quickExplainAbove : ""
       }`}
@@ -118,17 +137,17 @@ export function QuickExplainPopover({
       <div className={styles.quickExplainHead}>
         <span className={styles.modeTag}>
           <Sparkles size={11} aria-hidden="true" />
-          {result ? QUICK_EXPLAIN_MODE_LABELS[result.mode] : "原位速解"}
+          {result ? t(RESULT_MODE_KEYS[result.mode]) : t("quickExplainTitle")}
         </span>
         {result?.offlineFallback && (
           <span className={styles.offlinePill} data-quick-explain-offline="true">
-            本地离线兜底
+            {t("quickExplainOfflineBadge")}
           </span>
         )}
         <button
           type="button"
           className={styles.iconCloseBtn}
-          aria-label="关闭速解"
+          aria-label={t("closeQuickExplainAria")}
           onClick={onClose}
         >
           <X aria-hidden="true" />
@@ -138,7 +157,7 @@ export function QuickExplainPopover({
       <div
         className={styles.quickExplainModes}
         role="group"
-        aria-label="速解方式"
+        aria-label={t("quickExplainModeAria")}
       >
         {MODE_CHOICES.map((choice) => (
           <button
@@ -148,7 +167,7 @@ export function QuickExplainPopover({
             aria-pressed={mode === choice.id}
             onClick={() => setMode(choice.id)}
           >
-            {choice.label}
+            {t(choice.labelKey)}
           </button>
         ))}
       </div>
@@ -157,7 +176,7 @@ export function QuickExplainPopover({
         {loading ? (
           <div className={styles.loadingInline} role="status">
             <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-            <span>正在提炼这段内容的简明解释…</span>
+            <span>{t("quickExplainLoading")}</span>
           </div>
         ) : result ? (
           <>
@@ -166,7 +185,7 @@ export function QuickExplainPopover({
             {result.formulaBreakdown && result.formulaBreakdown.length > 0 && (
               <ul
                 className={styles.formulaList}
-                aria-label="公式符号对照"
+                aria-label={t("formulaBreakdownAria")}
                 data-formula-breakdown="true"
               >
                 {result.formulaBreakdown.map((item, idx) => (
@@ -191,7 +210,7 @@ export function QuickExplainPopover({
             onClick={() => void handleSave()}
           >
             <NotebookPen aria-hidden="true" />
-            <span>{saving ? "写入中…" : "记入笔记"}</span>
+            <span>{saving ? t("writingNote") : t("saveToNote")}</span>
           </button>
           <button
             type="button"
@@ -200,7 +219,7 @@ export function QuickExplainPopover({
             onClick={() => onAskSteward(result)}
           >
             <MessageCircle aria-hidden="true" />
-            <span>继续问管家</span>
+            <span>{t("askStewardMore")}</span>
           </button>
         </div>
       )}

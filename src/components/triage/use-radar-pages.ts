@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import useSWRInfinite from "swr/infinite";
+import { useT } from "@/i18n/client/use-t";
 import { TaggedRadarListSchema } from "@/server/deadlines/schemas";
 import { RADAR_PAGE_SIZE, radarPageMeta } from "@/shared/radar-feed-contract";
 import type { z } from "zod";
@@ -37,6 +38,7 @@ export function parseRadarFeedMetaHeader(
 async function fetchPage(
   url: string,
   session: string,
+  invalidResponseMessage: (status: number) => string,
   signal?: AbortSignal,
 ): Promise<Page> {
   const { path, headers } = await privateLookup(session, url);
@@ -62,9 +64,7 @@ async function fetchPage(
     );
   }
   if (!hasJson) {
-    throw new Error(
-      `服务端返回了无效响应（HTTP ${response.status}），请稍后重试`,
-    );
+    throw new Error(invalidResponseMessage(response.status));
   }
   const items = TaggedRadarListSchema.parse(json);
   return {
@@ -77,6 +77,7 @@ async function fetchPage(
 }
 
 export function useRadarPages(url: string | null, refreshFirstPage = false) {
+  const t = useT("triage");
   const { session } = useDesk();
   const inflightRef = useRef<Map<string, AbortController>>(new Map());
   // SWR starts the next filter's request in a layout effect. Dispose of
@@ -104,7 +105,12 @@ export function useRadarPages(url: string | null, refreshFirstPage = false) {
       const controller = new AbortController();
       inflightRef.current.set(path, controller);
       try {
-        return await fetchPage(path, session, controller.signal);
+        return await fetchPage(
+          path,
+          session,
+          (status) => t("invalidServerResponse", { status }),
+          controller.signal,
+        );
       } finally {
         if (inflightRef.current.get(path) === controller) {
           inflightRef.current.delete(path);

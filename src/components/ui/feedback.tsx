@@ -1,4 +1,6 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
+
 import {
   createContext,
   useCallback,
@@ -69,6 +71,7 @@ export function Dialog({
   close: () => void;
   children: ReactNode;
 }) {
+  const t = useT("core");
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = ref.current!;
@@ -90,7 +93,7 @@ export function Dialog({
           <button
             type="button"
             className="icon"
-            aria-label="关闭"
+            aria-label={t("close")}
             onClick={close}
           >
             <X />
@@ -110,13 +113,14 @@ export function ConfirmDialog({
   close: () => void;
   confirm: () => Promise<void>;
 }) {
+  const t = useT("core");
   const [pending, setPending] = useState(false);
   return (
-    <Dialog title="确认删除" close={close}>
-      <p className="muted">删除「{name}」后无法恢复。已收录的论文会保留。</p>
+    <Dialog title={t("confirmDelete")} close={close}>
+      <p className="muted">{t("deletePrompt", { name })}</p>
       <footer>
         <button type="button" className="secondary" onClick={close}>
-          取消
+          {t("cancel")}
         </button>
         <button
           type="button"
@@ -131,30 +135,30 @@ export function ConfirmDialog({
             }
           }}
         >
-          删除
+          {t("remove")}
         </button>
       </footer>
     </Dialog>
   );
 }
 export function Loading() {
+  const t = useT("core");
   return (
     <div role="status" className="center">
       <LoaderCircle className="animate-spin" />
-      正在载入…
+      {t("busy")}
     </div>
   );
 }
 export function LoadError({ retry }: { retry: () => void }) {
+  const t = useT("core");
   return (
     <div role="alert" className="center">
       <CircleAlert />
-      <h2>无法载入数据</h2>
-      <p className="muted">
-        本地数据暂时未能响应，请点击重试；若持续失败，可前往设置检查后台状态或重新打开应用。
-      </p>
+      <h2>{t("loadFailed")}</h2>
+      <p className="muted">{t("loadHelp")}</p>
       <button type="button" className="secondary" onClick={retry}>
-        重试
+        {t("retry")}
       </button>
     </div>
   );

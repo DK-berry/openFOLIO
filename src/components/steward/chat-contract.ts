@@ -18,7 +18,7 @@ export const stewardModelsResponse = aiModelsResponse.extend({
 
 export const modelIdMaxLength = 120;
 export const modelId = z.string().trim().min(1).max(modelIdMaxLength)
-  .regex(/^[a-z0-9][a-z0-9._:/@+~-]*$/i, "模型 ID 仅支持字母、数字和 . _ : / @ + ~ -");
+  .regex(/^[a-z0-9][a-z0-9._:/@+~-]*$/i);
 export const deepSeekFlash = "deepseek-flash";
 export const modelsDiscoveryResponse = z.object({
   ok: z.boolean(),

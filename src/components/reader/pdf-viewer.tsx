@@ -18,6 +18,8 @@ import {
   RotateCcw,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import type { Highlight, Paper } from "@/shared";
 import { elsevierDoi } from "@/shared/elsevier-doi";
 import { useDesk } from "../desk/provider";
@@ -115,6 +117,8 @@ export function PdfViewer({
   onDownloadOa: () => Promise<void>;
   onUploadPdf: (file: File, source?: "browser") => Promise<void>;
 }) {
+  const t = useT("reader");
+  const { locale } = useLocale();
   const { session } = useDesk();
   const { initial, save } = reading;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -472,7 +476,7 @@ export function PdfViewer({
     const card = view.querySelector<HTMLElement>(`[data-pdf-page="${page}"]`)?.getBoundingClientRect();
     restoredKeyRef.current = pdfKey;
     if (!card) {
-      jumpToast.current("此版 PDF 无法恢复原位置，请重新定位", true);
+      jumpToast.current(t("pdfRestorePositionFailed"), true);
       return;
     }
     positionRef.current = { page, offset };
@@ -485,7 +489,7 @@ export function PdfViewer({
       behavior: "instant",
     });
     rememberScroll(view);
-  }, [initial, pdfKey, fitReadyKey, onCurrentPageChange]);
+  }, [initial, pdfKey, fitReadyKey, onCurrentPageChange, t]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -560,7 +564,7 @@ export function PdfViewer({
         page,
         rects: rect ? jumpTarget.rects : undefined,
       });
-      jumpToast.current(`已定位到第 ${page} 页`);
+      jumpToast.current(t("pdfJumpedToPage", { page }));
       dismiss = setTimeout(() => setPulse(null), 2400);
     }
     frame = requestAnimationFrame(reveal);
@@ -568,7 +572,7 @@ export function PdfViewer({
       cancelAnimationFrame(frame);
       clearTimeout(dismiss);
     };
-  }, [pdf, jumpTarget, pdfKey, save, onCurrentPageChange]);
+  }, [pdf, jumpTarget, pdfKey, save, onCurrentPageChange, t]);
 
   if (!hasPdf) {
     const canDownloadPdf = Boolean(
@@ -581,14 +585,23 @@ export function PdfViewer({
       typeof paper.metadata.pdfError === "string" && paper.metadata.pdfError
         ? paper.metadata.pdfError
         : null;
+    const isEn = locale === "en-US";
     const friendlyError = rawPdfError
       ? /未获取到这篇论文的 PDF/.test(rawPdfError)
-        ? rawPdfError
+        ? isEn
+          ? "Couldn’t fetch the PDF automatically. Drag and drop or upload a local PDF file instead."
+          : rawPdfError
         : /SHA-256|校验/i.test(rawPdfError)
-          ? "PDF 文件处理失败，请重试或换一个本地 PDF 上传。"
+          ? isEn
+            ? "PDF processing failed. Try again or upload a different local PDF."
+            : "PDF 文件处理失败，请重试或换一个本地 PDF 上传。"
           : /暂无开放获取|no oa/i.test(rawPdfError)
-            ? "暂未找到开放获取的 PDF，可直接拖入或选择本地 PDF 文件。"
-            : "自动下载未成功，可直接拖入或选择本地 PDF 文件。"
+            ? isEn
+              ? "No open-access PDF found. Drag and drop or choose a local PDF file."
+              : "暂未找到开放获取的 PDF，可直接拖入或选择本地 PDF 文件。"
+            : isEn
+              ? "Automatic download failed. Drag and drop or choose a local PDF file."
+              : "自动下载未成功，可直接拖入或选择本地 PDF 文件。"
       : null;
 
     const abstractSections = formatReaderAbstract(paper.abstract);
@@ -603,7 +616,7 @@ export function PdfViewer({
         dropped.type === "application/pdf" ||
         dropped.name.toLowerCase().endsWith(".pdf");
       if (!isPdf) {
-        toast("请拖入 .pdf 格式的论文文件", true);
+        toast(t("pdfDropInvalid"), true);
         return;
       }
       void onUploadPdf(dropped);
@@ -645,13 +658,9 @@ export function PdfViewer({
                 </span>
                 <div className={styles.uploadDropCopy}>
                   <strong>
-                    {dragActive
-                      ? "松开即可上传本地 PDF"
-                      : "拖入本地 PDF 到此处，或点击上传开始精读"}
+                    {dragActive ? t("pdfDropRelease") : t("pdfDropPrompt")}
                   </strong>
-                  <span>
-                    支持本地 .pdf 全文解析、划词高亮、框选截图与页码溯源问答
-                  </span>
+                  <span>{t("pdfDropSub")}</span>
                 </div>
               </div>
 
@@ -668,7 +677,7 @@ export function PdfViewer({
                   ) : (
                     <FileUp />
                   )}
-                  上传本地 PDF
+                  {t("uploadLocalPdf")}
                 </button>
 
                 {canDownloadPdf && (
@@ -683,7 +692,7 @@ export function PdfViewer({
                     ) : (
                       <Download />
                     )}
-                    尝试自动获取
+                    {t("tryAutoFetch")}
                   </button>
                 )}
 
@@ -695,7 +704,7 @@ export function PdfViewer({
                     className="secondary"
                   >
                     <ExternalLink />
-                    打开原文
+                    {t("openOriginal")}
                   </a>
                 )}
               </div>
@@ -704,7 +713,7 @@ export function PdfViewer({
                 ref={uploadInputRef}
                 type="file"
                 accept="application/pdf,.pdf"
-                aria-label="上传论文 PDF"
+                aria-label={t("uploadPaperPdfAria")}
                 style={{ display: "none" }}
                 onChange={(e) => {
                   const picked = e.target.files?.[0];
@@ -714,16 +723,14 @@ export function PdfViewer({
               />
             </div>
 
-            <p className="muted">
-              也可在日常浏览器打开原文下载（需在设置中开启下载目录监听）或点右上角 openFOLIO Connector 一键发送。
-            </p>
+            <p className="muted">{t("connectorHint")}</p>
 
             {friendlyError && (
               <div role="alert" className={styles.friendlyErrorBox}>
                 <p>{friendlyError}</p>
                 {rawPdfError && (
                   <details className={styles.errorDetails}>
-                    <summary>查看技术详情</summary>
+                    <summary>{t("viewTechDetails")}</summary>
                     <span>{rawPdfError}</span>
                   </details>
                 )}
@@ -732,7 +739,9 @@ export function PdfViewer({
 
             <div className={styles.emptyMeta}>
               <span>
-                {paper.pdfStatus === "failed" ? "暂无本地 PDF" : "摘要预览模式"}
+                {paper.pdfStatus === "failed"
+                  ? t("noLocalPdfBadge")
+                  : t("abstractPreviewBadge")}
               </span>
               {paper.publishedAt && (
                 <span>· {paper.publishedAt.slice(0, 10)}</span>
@@ -743,7 +752,7 @@ export function PdfViewer({
                   target="_blank"
                   rel="noreferrer"
                 >
-                  出版商页面
+                  {t("publisherPage")}
                 </a>
               )}
               {paper.arxivId && (
@@ -752,7 +761,7 @@ export function PdfViewer({
                   target="_blank"
                   rel="noreferrer"
                 >
-                  arXiv 免费版
+                  {t("arxivFree")}
                 </a>
               )}
             </div>
@@ -781,18 +790,13 @@ export function PdfViewer({
                   ))}
                 </div>
               ) : (
-                <p className={styles.abstractPara}>
-                  暂无摘要信息。上传本地 PDF 后即可流畅阅读、划线批注与向 AI 提问。
-                </p>
+                <p className={styles.abstractPara}>{t("noAbstractHint")}</p>
               )}
             </div>
 
             <details className={styles.institutionDownload}>
-              <summary>通过机构下载本篇</summary>
-              <p>
-                请在已登录机构账号的常用浏览器中打开下方校方入口并下载 PDF。机构访问状态以校方页面显示为准，本篇
-                PDF 尚未核对。
-              </p>
+              <summary>{t("institutionSummary")}</summary>
+              <p>{t("institutionIntro")}</p>
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -808,29 +812,29 @@ export function PdfViewer({
                     url.username ||
                     url.password
                   ) {
-                    toast("请输入学校图书馆的公开 HTTPS 资源入口", true);
+                    toast(t("institutionInvalidUrl"), true);
                     return;
                   }
                   window.open(url.href, "_blank", "noopener,noreferrer");
                 }}
               >
                 <label>
-                  学校图书馆公开资源入口
+                  {t("institutionUrlLabel")}
                   <input name="portal" type="url" required />
                 </label>
-                <button className="secondary">打开机构入口</button>
+                <button className="secondary">{t("institutionOpenBtn")}</button>
               </form>
               <p>
-                从校方入口进入出版商，搜索
+                {t("institutionGuidePrefix")}
                 {paper.doi ? (
                   <>
                     {" "}
                     DOI <code>{paper.doi}</code>
                   </>
                 ) : (
-                  "上方论文标题"
+                  t("institutionGuideTitleFallback")
                 )}
-                。 若文章页提供 PDF 下载，将文件保存到本机后交给 openFOLIO 核对。
+                {t("institutionGuideSuffix")}
               </p>
               <button
                 type="button"
@@ -838,13 +842,13 @@ export function PdfViewer({
                 disabled={busyPdf}
                 onClick={() => browserPdfRef.current?.click()}
               >
-                核对并添加下载的 PDF
+                {t("institutionVerifyBtn")}
               </button>
               <input
                 ref={browserPdfRef}
                 type="file"
                 accept="application/pdf,.pdf"
-                aria-label="选择浏览器下载的论文 PDF"
+                aria-label={t("institutionFileAria")}
                 hidden
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -860,21 +864,24 @@ export function PdfViewer({
   }
 
   return (
-    <div ref={scrollRef} className={styles.pdfPane} aria-label="PDF 阅读区">
+    <div
+      ref={scrollRef}
+      className={styles.pdfPane}
+      data-pdf-pane="true"
+      aria-label={t("pdfPaneAria")}
+    >
       <div className={styles.pagesStack}>
         {loadingPdf && (
           <div role="status" className="center">
             <LoaderCircle className="animate-spin" />
-            正在渲染 PDF 页面…
+            {t("renderingPdfPages")}
           </div>
         )}
 
         {loadError && (
           <div role="alert" className={styles.emptyReaderCard}>
-            <h2>PDF 渲染遇到问题</h2>
-            <p className="muted">
-              当前 PDF 暂时无法显示，你可以先重试加载，或重新上传本地 PDF 文件。
-            </p>
+            <h2>{t("pdfRenderErrorTitle")}</h2>
+            <p className="muted">{t("pdfRenderErrorDesc")}</p>
             <div className={styles.pdfActionGrid} style={{ marginTop: 14 }}>
               <button
                 type="button"
@@ -886,7 +893,7 @@ export function PdfViewer({
                 }}
               >
                 <RotateCcw />
-                重试加载
+                {t("retryLoad")}
               </button>
               <button
                 type="button"
@@ -895,13 +902,13 @@ export function PdfViewer({
                 onClick={() => uploadInputRef.current?.click()}
               >
                 <FileUp />
-                重新上传 PDF
+                {t("reuploadPdf")}
               </button>
               <input
                 ref={uploadInputRef}
                 type="file"
                 accept="application/pdf,.pdf"
-                aria-label="重新上传 PDF"
+                aria-label={t("reuploadPdfAria")}
                 style={{ display: "none" }}
                 onChange={(e) => {
                   const picked = e.target.files?.[0];

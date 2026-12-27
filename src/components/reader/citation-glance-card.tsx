@@ -11,8 +11,9 @@ import {
   Maximize2,
   X,
 } from "lucide-react";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import type { ReaderGlanceResponseV1 } from "@/shared/reader-companion-v1";
-import { READ_STATUS_LABELS } from "./companion-api";
 import styles from "./companion.module.css";
 
 export type CitationGlanceCardProps = {
@@ -30,6 +31,13 @@ function renderStars(rating?: number): string | null {
   return "★".repeat(count);
 }
 
+const READ_STATUS_KEY_MAP = {
+  unread: "statusUnread",
+  reading: "statusReading",
+  read: "statusRead",
+  archived: "statusArchived",
+} as const;
+
 export function CitationGlanceCard({
   loading,
   data,
@@ -38,23 +46,45 @@ export function CitationGlanceCard({
   onCopyQuery,
   onClose,
 }: CitationGlanceCardProps) {
+  const t = useT("reader");
+  const { locale } = useLocale();
   const paper = data?.paper;
   const canParallel = Boolean(paper && (paper.hasLocalPdf || data?.inLibrary));
   const stars = renderStars(paper?.starRating);
   const statusText = paper?.readStatus
-    ? READ_STATUS_LABELS[paper.readStatus] ?? paper.readStatus
+    ? paper.readStatus in READ_STATUS_KEY_MAP
+      ? t(
+          READ_STATUS_KEY_MAP[
+            paper.readStatus as keyof typeof READ_STATUS_KEY_MAP
+          ],
+        )
+      : paper.readStatus
     : null;
   const metaParts = paper
     ? [
         paper.authors.length > 0
           ? paper.authors.length > 3
-            ? `${paper.authors.slice(0, 3).join(", ")} 等`
+            ? t("authorsEtAlShort", {
+                authors: paper.authors.slice(0, 3).join(", "),
+              })
             : paper.authors.join(", ")
           : null,
         paper.venue?.trim() || null,
         paper.year ? String(paper.year) : null,
       ].filter(Boolean)
     : [];
+
+  const digestText = paper
+    ? locale === "en-US"
+      ? paper.tldrEn?.trim() ||
+        paper.abstractSnippet?.trim() ||
+        paper.tldrZh?.trim() ||
+        ""
+      : paper.tldrZh?.trim() ||
+        paper.abstractSnippet?.trim() ||
+        paper.tldrEn?.trim() ||
+        ""
+    : "";
 
   return (
     <div
@@ -66,14 +96,14 @@ export function CitationGlanceCard({
       <div
         className={styles.glanceCard}
         role="dialog"
-        aria-label="引文轻瞥"
+        aria-label={t("glanceTitle")}
         data-citation-glance-card="true"
         onClick={(event) => event.stopPropagation()}
       >
         <div className={styles.glanceHeader}>
           <span className={styles.glanceEyebrow}>
             <Eye size={13} aria-hidden="true" />
-            引文轻瞥
+            {t("glanceTitle")}
             {citationLabel ? ` · ${citationLabel}` : ""}
           </span>
 
@@ -88,7 +118,7 @@ export function CitationGlanceCard({
                   onClick={() => onParallelCompare(paper.id)}
                 >
                   <Columns2 aria-hidden="true" />
-                  <span>并排对照</span>
+                  <span>{t("parallelCompare")}</span>
                 </button>
                 <Link
                   href={`/reader/${encodeURIComponent(paper.id)}`}
@@ -96,14 +126,14 @@ export function CitationGlanceCard({
                   data-glance-open-btn="true"
                 >
                   <Maximize2 aria-hidden="true" />
-                  <span>全屏打开</span>
+                  <span>{t("openFullscreen")}</span>
                 </Link>
               </>
             )}
             <button
               type="button"
               className={styles.iconCloseBtn}
-              aria-label="关闭轻瞥"
+              aria-label={t("closeGlanceAria")}
               onClick={onClose}
             >
               <X aria-hidden="true" />
@@ -115,7 +145,7 @@ export function CitationGlanceCard({
           {loading ? (
             <div className={styles.loadingInline} role="status">
               <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
-              <span>正在检索库内与引用信息…</span>
+              <span>{t("glanceLoading")}</span>
             </div>
           ) : data?.found && paper ? (
             <>
@@ -124,13 +154,20 @@ export function CitationGlanceCard({
                 {data.inLibrary ? (
                   <span className={styles.libraryBadge}>
                     <BookOpen size={11} aria-hidden="true" />
-                    已在文献库
+                    {t("inLibraryBadge")}
                   </span>
                 ) : (
-                  <span className={styles.notInLibBadge}>未入库</span>
+                  <span className={styles.notInLibBadge}>
+                    {t("notInLibraryBadge")}
+                  </span>
                 )}
                 {stars && (
-                  <span className={styles.starBadge} aria-label={`重要度 ${paper.starRating} 星`}>
+                  <span
+                    className={styles.starBadge}
+                    aria-label={t("starRatingAria", {
+                      rating: paper.starRating ?? 1,
+                    })}
+                  >
                     {stars}
                   </span>
                 )}
@@ -138,7 +175,9 @@ export function CitationGlanceCard({
                   <span className={styles.notInLibBadge}>{statusText}</span>
                 )}
                 {paper.hasLocalPdf && (
-                  <span className={styles.notInLibBadge}>本地 PDF 就绪</span>
+                  <span className={styles.notInLibBadge}>
+                    {t("localPdfReady")}
+                  </span>
                 )}
               </div>
 
@@ -146,10 +185,8 @@ export function CitationGlanceCard({
                 <div className={styles.glanceMetaRow}>{metaParts.join(" · ")}</div>
               )}
 
-              {(paper.tldrZh || paper.abstractSnippet) && (
-                <p className={styles.glanceDigest}>
-                  {paper.tldrZh || paper.abstractSnippet}
-                </p>
+              {digestText && (
+                <p className={styles.glanceDigest}>{digestText}</p>
               )}
             </>
           ) : (
@@ -158,11 +195,9 @@ export function CitationGlanceCard({
                 {data?.externalHint?.matchedTitle ||
                   data?.externalHint?.citationText ||
                   citationLabel ||
-                  "未在本地文库中找到对应论文"}
+                  t("glanceNotFoundTitle")}
               </h3>
-              <p className={styles.quickText}>
-                本地文献库暂未收录这条引用，可通过下方学术检索入口直接定位原文，或点击空白处返回当前阅读位置。
-              </p>
+              <p className={styles.quickText}>{t("glanceExternalDesc")}</p>
               {data?.externalHint?.searchQuery && (
                 <div className={styles.externalLinksRow}>
                   <a
@@ -172,7 +207,7 @@ export function CitationGlanceCard({
                     className={`${styles.glanceActionBtn} ${styles.glanceActionAccent}`}
                   >
                     <ExternalLink aria-hidden="true" />
-                    <span>Google Scholar 检索</span>
+                    <span>{t("searchGoogleScholar")}</span>
                   </a>
                   <a
                     href={`https://openalex.org/works?page=1&filter=default.search:${encodeURIComponent(data.externalHint.searchQuery)}`}
@@ -181,7 +216,7 @@ export function CitationGlanceCard({
                     className={styles.glanceActionBtn}
                   >
                     <ExternalLink aria-hidden="true" />
-                    <span>OpenAlex 检索</span>
+                    <span>{t("searchOpenAlex")}</span>
                   </a>
                   {onCopyQuery && (
                     <button
@@ -192,7 +227,7 @@ export function CitationGlanceCard({
                       }
                     >
                       <Copy aria-hidden="true" />
-                      <span>复制检索词</span>
+                      <span>{t("copySearchQuery")}</span>
                     </button>
                   )}
                 </div>

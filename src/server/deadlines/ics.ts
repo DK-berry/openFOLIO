@@ -1,3 +1,4 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import type { ConferenceDeadlineItem } from "./types";
 
 function escape(value: string) {
@@ -23,11 +24,19 @@ function fold(line: string) {
 function stamp(iso: string) {
   return iso.slice(0, 19).replace(/[-:]/g, "") + "Z";
 }
-export function calendar(items: ConferenceDeadlineItem[], now = Date.now()) {
+const englishLabels = {
+  abstract: "Abstract deadline", submission: "Submission deadline",
+  review_release: "Reviews released", rebuttal: "Rebuttal deadline",
+  notification: "Decision notification", camera_ready: "Camera-ready deadline",
+  conference: "Conference starts",
+};
+
+export function calendar(items: ConferenceDeadlineItem[], now = Date.now(), output?: OutputContext) {
+  const en = output?.locale === "en-US";
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Folio//Conference Deadlines//ZH",
+    "PRODID:-//Folio//Conference Deadlines//" + (en ? "EN" : "ZH"),
     "CALSCALE:GREGORIAN",
   ];
   for (const item of items) {
@@ -42,9 +51,9 @@ export function calendar(items: ConferenceDeadlineItem[], now = Date.now()) {
       const round = (rounds.get(m.type) ?? 0) + 1;
       rounds.set(m.type, round);
       if (Date.parse(m.dateIso) < now) continue;
-      const title = item.title + " " + item.year + " · " + m.label;
+      const title = item.title + " " + item.year + " · " + (en ? englishLabels[m.type] : m.label);
       const description = [
-        item.domainCore ? "领域核心会议" : "CCF " + item.ccfRank,
+        item.domainCore ? (en ? "Core conference" : "领域核心会议") : "CCF " + item.ccfRank,
         m.comment,
         item.websiteUrl,
       ]

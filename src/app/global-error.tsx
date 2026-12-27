@@ -1,13 +1,19 @@
 "use client";
 
+import { documentLocale, htmlLang } from "@/i18n/core/locale";
+import en from "@/i18n/messages/core/en-US";
+import zh from "@/i18n/messages/core/zh-CN";
+
 type GlobalErrorProps = {
   error: Error & { digest?: string };
   reset: () => void;
 };
 
 export default function GlobalError({ reset }: GlobalErrorProps) {
+  const locale = documentLocale();
+  const messages = locale === "en-US" ? en : zh;
   return (
-    <html lang="zh-CN">
+    <html lang={htmlLang[locale]} data-locale={locale}>
       <body
         style={{
           margin: 0,
@@ -45,10 +51,12 @@ export default function GlobalError({ reset }: GlobalErrorProps) {
               letterSpacing: "0.02em",
             }}
           >
-            openFOLIO · 应用恢复
+            {messages.appRecovery}
           </p>
-          <h1 style={{ margin: "0 0 10px", fontSize: "20px", lineHeight: 1.35 }}>
-            应用遇到意外中断
+          <h1
+            style={{ margin: "0 0 10px", fontSize: "20px", lineHeight: 1.35 }}
+          >
+            {messages.appFailed}
           </h1>
           <p
             style={{
@@ -58,7 +66,7 @@ export default function GlobalError({ reset }: GlobalErrorProps) {
               color: "#646873",
             }}
           >
-            请尝试恢复界面，或重新加载工作台。恢复后请检查上次编辑的内容。
+            {messages.appHelp}
           </p>
           <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
             <button
@@ -75,7 +83,7 @@ export default function GlobalError({ reset }: GlobalErrorProps) {
                 cursor: "pointer",
               }}
             >
-              重新恢复界面
+              {messages.appRestore}
             </button>
             <a
               href="/triage"
@@ -92,7 +100,7 @@ export default function GlobalError({ reset }: GlobalErrorProps) {
                 alignItems: "center",
               }}
             >
-              返回待审阅
+              {messages.backToReview}
             </a>
           </div>
         </main>

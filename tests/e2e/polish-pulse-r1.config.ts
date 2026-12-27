@@ -50,7 +50,7 @@ export default defineConfig({
   testMatch: "polish-pulse-r1.spec.ts",
   outputDir: resolve(db, "../results"),
   workers: 1,
-  use: { baseURL, trace: "retain-on-failure", screenshot: "only-on-failure" },
+  use: { locale: "zh-CN", baseURL, trace: "retain-on-failure", screenshot: "only-on-failure" },
   webServer: {
     cwd,
     command: `node node_modules/next/dist/bin/next ${mode} -H 127.0.0.1 -p ${port}`,

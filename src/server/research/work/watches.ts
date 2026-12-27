@@ -1,3 +1,4 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import { randomUUID } from "node:crypto";
 import { shanghaiDay, type Repository } from "@/server/db";
 import { InvalidInput } from "@/server/http";
@@ -251,19 +252,20 @@ export function drainWatches(repo: Repository, nowMs = Date.now()): void {
   }).immediate();
 }
 
-function change(row: Member): Pick<DigestDeltaV1["items"][number], "changeType" | "reason"> {
-  if (!row.pending_digest) return { changeType: "removed", reason: "已离开跟进范围" };
-  if (!row.digest) return { changeType: "added", reason: "新进入跟进范围" };
+function change(row: Member, en: boolean): Pick<DigestDeltaV1["items"][number], "changeType" | "reason"> {
+  if (!row.pending_digest) return { changeType: "removed", reason: (en ? "No longer in scope" : "已离开跟进范围") };
+  if (!row.digest) return { changeType: "added", reason: (en ? "Newly in scope" : "新进入跟进范围") };
   if (row.pending_pdf_digest && row.pdf_digest !== row.pending_pdf_digest)
-    return { changeType: "pdf_ready", reason: "本地 PDF 已就绪或更新" };
-  if (row.digest !== row.pending_digest) return { changeType: "field_accepted", reason: "文献信息已更新" };
-  if (row.pending_review_digest) return { changeType: "gap", reason: "来源提供了待核对字段" };
-  return { changeType: "gap", reason: "本地 PDF 暂不可用" };
+    return { changeType: "pdf_ready", reason: (en ? "Local PDF available or updated" : "本地 PDF 已就绪或更新") };
+  if (row.digest !== row.pending_digest) return { changeType: "field_accepted", reason: (en ? "Paper details updated" : "文献信息已更新") };
+  if (row.pending_review_digest) return { changeType: "gap", reason: (en ? "Source fields need review" : "来源提供了待核对字段") };
+  return { changeType: "gap", reason: (en ? "Local PDF unavailable" : "本地 PDF 暂不可用") };
 }
 
 // Read the last materialized window. No runner, polling, model or implicit
 // acknowledgment; COUNTs remain exact even when the item list is capped.
-export function readDelta(repo: Repository, key: string): DigestDeltaV1 | undefined {
+export function readDelta(repo: Repository, key: string, output?: OutputContext): DigestDeltaV1 | undefined {
+  const en = output?.locale === "en-US";
   const db = repo.client;
   const w = binding(repo, key);
   if (!w) return;
@@ -283,23 +285,28 @@ export function readDelta(repo: Repository, key: string): DigestDeltaV1 | undefi
       ELSE (SELECT title FROM radar_items WHERE id=substr(m.subject_id,3)) END AS title
     FROM watch_members m WHERE ` + pending + " ORDER BY subject_id LIMIT 200").all(key)
     .map(row => {
-      const fields = change(row);
+      const fields = change(row, en);
       if (row.subject_id.startsWith("r:") && fields.changeType === "added")
-        fields.reason = "雷达新增候选，尚未入库";
+        fields.reason = (en ? "New radar candidate, not yet in your library" : "雷达新增候选，尚未入库");
       return {
         paperId: row.subject_id.slice(2),
-        title: publicText(row.title ?? "已移除文献").slice(0, 512),
+        ...(row.subject_id.startsWith("r:") ? { target: "triage" as const } : {}),
+        title: publicText(row.title ?? (en ? "Removed paper" : "已移除文献")).slice(0, 512),
         ...fields,
       };
     });
   const gaps = [];
-  if (window.incomplete) gaps.push("最近一次相关巡检未完整结束，结果仅含已提交内容");
-  if (items.length < total) gaps.push("仅列出前 200 条，统计包含全部变更");
-  const summaryLines = [
+  if (window.incomplete) gaps.push((en ? "The last scan was interrupted. Only committed changes are shown." : "最近一次相关巡检未完整结束，结果仅含已提交内容"));
+  if (items.length < total) gaps.push((en ? "Showing the first 200 changes. Totals include all changes." : "仅列出前 200 条，统计包含全部变更"));
+  const summaryLines = en ? [
+    total ? `${addedCount} added, ${changedCount} updated, ${removedCount} removed` : "No changes",
+  ] : [
     total ? "新增 " + addedCount + " 篇，更新 " + changedCount + " 篇，移出 " + removedCount + " 篇"
       : "暂无新增或变更",
   ];
-  if (awaitingReviewCount) summaryLines.push("其中 " + awaitingReviewCount + " 篇有待核对字段");
+  if (awaitingReviewCount) summaryLines.push(en
+    ? `Papers with fields to review: ${awaitingReviewCount}`
+    : "其中 " + awaitingReviewCount + " 篇有待核对字段");
   return {
     watchId: key, windowStart: window.start, windowEnd: window.end,
     addedCount, changedCount, removedCount, awaitingReviewCount,

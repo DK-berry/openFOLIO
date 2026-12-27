@@ -18,11 +18,13 @@ import {
   researchMemory,
   type ResearchMemory,
 } from "@/shared/research-memory";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useT } from "@/i18n/client/use-t";
 import { downloadLibraryFile, libraryFetch, request, useResource } from "../api";
 import { LoadError, Loading, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import {
-  MEMORY_CATEGORY_LABELS,
+  getMemoryCategoryLabel,
   MemorySuggestionBar,
 } from "./memory-suggestion-bar";
 import styles from "./memory.module.css";
@@ -37,26 +39,37 @@ const memoryStateSchema = z.object({
 const okSchema = z.object({ ok: z.boolean() });
 const settingsSchema = z.object({ ok: z.boolean(), autoLearn: z.boolean() });
 
-const SOURCE_LABELS: Record<ResearchMemory["source"], string> = {
-  manual: "来自手动添加",
-  steward_chat: "来自助手对话",
-  triage_feedback: "从待审阅收藏与略过中学习",
-  library_rating: "从文献星级与笔记中学习",
-};
-
 type FilterCategory = "all" | ResearchMemory["category"];
 
 const CATEGORIES = memoryCategory.options;
 
-export function MemoryManager({
-  variant = "settings",
-  onBack,
-}: {
+export type MemoryManagerProps = {
   variant?: "settings" | "drawer";
   onBack?: () => void;
-}) {
+};
+
+export function MemoryManager(props: MemoryManagerProps) {
+  return (
+    <LazyScope ns="memory" fallback={<Loading />}>
+      <MemoryManagerBody {...props} />
+    </LazyScope>
+  );
+}
+
+function MemoryManagerBody({
+  variant = "settings",
+  onBack,
+}: MemoryManagerProps) {
+  const t = useT("memory");
   const toast = useToast();
   const { data, error, mutate } = useResource("/api/memory", memoryStateSchema);
+
+  const sourceLabels: Record<ResearchMemory["source"], string> = {
+    manual: t("sourceManual"),
+    steward_chat: t("sourceStewardChat"),
+    triage_feedback: t("sourceTriageFeedback"),
+    library_rating: t("sourceLibraryRating"),
+  };
 
   const [filter, setFilter] = useState<FilterCategory>("all");
   const [adding, setAdding] = useState(false);
@@ -105,7 +118,7 @@ export function MemoryManager({
     try {
       await downloadLibraryFile("/api/memory/export", "research-memory.md");
     } catch {
-      toast("无法导出科研记忆，请刷新文库后重试", true);
+      toast(t("exportFailedToast"), true);
     } finally {
       setBusy(false);
     }
@@ -124,11 +137,11 @@ export function MemoryManager({
       await mutate({ ...data, autoLearn: next.autoLearn }, false);
       toast(
         next.autoLearn
-          ? "已开启自动学习科研偏好"
-          : "已暂停自动学习，仅保留手动记忆",
+          ? t("autoLearnEnabledToast")
+          : t("autoLearnPausedToast"),
       );
     } catch {
-      toast("更新自动学习开关失败，请重试", true);
+      toast(t("autoLearnFailedToast"), true);
     } finally {
       setBusy(false);
     }
@@ -146,12 +159,12 @@ export function MemoryManager({
       setNewContent("");
       setAdding(false);
       await mutate();
-      toast("已新增一条科研记忆");
-    } catch (error) {
+      toast(t("addedMemoryToast"));
+    } catch (err) {
       toast(
-        error instanceof Error && error.message
-          ? error.message
-          : "新增记忆失败，请检查内容后重试",
+        err instanceof Error && err.message
+          ? err.message
+          : t("addMemoryFailedToast"),
         true,
       );
     } finally {
@@ -166,25 +179,26 @@ export function MemoryManager({
     const revisionToSend = editRevision ?? currentItem?.revision;
     setBusy(true);
     try {
-      const response = await libraryFetch(`/api/memory/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          category: editCategory,
-          content,
-          ...(typeof revisionToSend === "number"
-            ? { expectedRevision: revisionToSend }
-            : {}),
-        }),
-      });
+      const response = await libraryFetch(
+        `/api/memory/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            category: editCategory,
+            content,
+            ...(typeof revisionToSend === "number"
+              ? { expectedRevision: revisionToSend }
+              : {}),
+          }),
+        },
+      );
       if (!response.ok) {
         const isConflict =
           response.status === 409 ||
           response.status === 412 ||
           response.status === 428;
-        let msg = isConflict
-          ? "该记忆已在别处更新，已保留你的草稿并同步最新版本号，请再次点击保存"
-          : "保存编辑失败，请重试";
+        let msg = isConflict ? t("conflictToast") : t("saveEditFailedToast");
         try {
           const errJson = (await response.json()) as {
             error?: { message?: string };
@@ -208,12 +222,12 @@ export function MemoryManager({
       setEditingId(null);
       setEditRevision(undefined);
       await mutate();
-      toast("记忆已更新");
-    } catch (error) {
+      toast(t("updatedMemoryToast"));
+    } catch (err) {
       toast(
-        error instanceof Error && error.message
-          ? error.message
-          : "保存编辑失败，请重试",
+        err instanceof Error && err.message
+          ? err.message
+          : t("saveEditFailedToast"),
         true,
       );
       const refreshed = await mutate();
@@ -238,7 +252,7 @@ export function MemoryManager({
       );
       await mutate();
     } catch {
-      toast("切换记忆状态失败", true);
+      toast(t("toggleFailedToast"), true);
     } finally {
       setBusy(false);
     }
@@ -256,7 +270,7 @@ export function MemoryManager({
       await mutate();
       setUndoItem({ id: item.id, content: item.content });
     } catch {
-      toast("遗忘失败，请重试", true);
+      toast(t("forgetFailedToast"), true);
     } finally {
       setBusy(false);
     }
@@ -270,10 +284,10 @@ export function MemoryManager({
       await request("/api/memory/restore", okSchema, "POST", { id: target.id });
       setUndoItem(null);
       await mutate();
-      toast("已撤销遗忘，记忆已恢复");
+      toast(t("restoredMemoryToast"));
     } catch {
       setUndoItem(null);
-      toast("撤销时间已过，可手动重新添加", true);
+      toast(t("restoreExpiredToast"), true);
     } finally {
       setBusy(false);
     }
@@ -288,12 +302,12 @@ export function MemoryManager({
       {variant === "drawer" && (
         <div className={styles.drawerControlsRow}>
           <label className={styles.autoLearnPill}>
-            <span>自动学习</span>
+            <span>{t("autoLearnShort")}</span>
             <button
               type="button"
               role="switch"
               className="switch"
-              aria-label="自动从阅读行为学习科研偏好"
+              aria-label={t("autoLearnAria")}
               aria-checked={data.autoLearn}
               disabled={busy}
               data-memory-autolearn="true"
@@ -307,7 +321,7 @@ export function MemoryManager({
             onClick={() => setAdding((prev) => !prev)}
           >
             <Plus size={13} aria-hidden="true" />
-            新增记忆
+            {t("addMemory")}
           </button>
         </div>
       )}
@@ -315,7 +329,7 @@ export function MemoryManager({
       <div
         className={styles.filterRow}
         role="group"
-        aria-label="按分类筛选科研记忆"
+        aria-label={t("filterByCategoryAria")}
       >
         <button
           type="button"
@@ -323,7 +337,7 @@ export function MemoryManager({
           aria-pressed={filter === "all"}
           onClick={() => setFilter("all")}
         >
-          <span>全部</span>
+          <span>{t("filterAll")}</span>
           <span className={styles.filterCount}>{counts.all}</span>
         </button>
         {CATEGORIES.map((cat) => (
@@ -335,7 +349,7 @@ export function MemoryManager({
             data-memory-filter={cat}
             onClick={() => setFilter(cat)}
           >
-            <span>{MEMORY_CATEGORY_LABELS[cat]}</span>
+            <span>{getMemoryCategoryLabel(cat, t)}</span>
             <span className={styles.filterCount}>{counts[cat]}</span>
           </button>
         ))}
@@ -353,7 +367,7 @@ export function MemoryManager({
           <div className={styles.composerRow}>
             <Select
               size="md"
-              aria-label="选择记忆分类"
+              aria-label={t("selectCategoryAria")}
               value={newCategory}
               onChange={(event) =>
                 setNewCategory(memoryCategory.parse(event.target.value))
@@ -361,15 +375,15 @@ export function MemoryManager({
             >
               {CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
-                  {MEMORY_CATEGORY_LABELS[cat]}
+                  {getMemoryCategoryLabel(cat, t)}
                 </option>
               ))}
             </Select>
             <input
-              aria-label="输入科研记忆内容"
+              aria-label={t("inputContentAria")}
               className={styles.textInput}
               maxLength={300}
-              placeholder="例如：优先关注带完整消融实验与开源代码的实证论文…"
+              placeholder={t("inputPlaceholder")}
               value={newContent}
               onChange={(event) => setNewContent(event.target.value)}
             />
@@ -384,7 +398,7 @@ export function MemoryManager({
                 setNewContent("");
               }}
             >
-              取消
+              {t("cancel")}
             </button>
             <button
               type="submit"
@@ -392,7 +406,7 @@ export function MemoryManager({
               disabled={busy || !newContent.trim()}
               data-memory-add-submit="true"
             >
-              保存记忆
+              {t("saveMemory")}
             </button>
           </div>
         </form>
@@ -405,9 +419,7 @@ export function MemoryManager({
 
       {visibleItems.length === 0 ? (
         <p className="muted py-4 text-center">
-          {items.length === 0
-            ? "还没有科研记忆。点击「新增记忆」告诉 AI 你的精读风格与方法偏好，或在日常筛选中逐步积累。"
-            : "当前分类下还没有记忆条目。"}
+          {items.length === 0 ? t("emptyAll") : t("emptyFiltered")}
         </p>
       ) : (
         <div className={styles.memoryList} data-memory-list="true">
@@ -431,7 +443,7 @@ export function MemoryManager({
                     <div className={styles.composerRow}>
                       <Select
                         size="md"
-                        aria-label="修改记忆分类"
+                        aria-label={t("editCategoryAria")}
                         value={editCategory}
                         onChange={(event) =>
                           setEditCategory(
@@ -441,12 +453,12 @@ export function MemoryManager({
                       >
                         {CATEGORIES.map((cat) => (
                           <option key={cat} value={cat}>
-                            {MEMORY_CATEGORY_LABELS[cat]}
+                            {getMemoryCategoryLabel(cat, t)}
                           </option>
                         ))}
                       </Select>
                       <input
-                        aria-label="修改记忆内容"
+                        aria-label={t("editContentAria")}
                         className={styles.textInput}
                         maxLength={300}
                         value={editContent}
@@ -460,7 +472,7 @@ export function MemoryManager({
                         disabled={busy}
                         onClick={() => setEditingId(null)}
                       >
-                        取消
+                        {t("cancel")}
                       </button>
                       <button
                         type="submit"
@@ -468,7 +480,7 @@ export function MemoryManager({
                         disabled={busy || !editContent.trim()}
                         data-memory-edit-save={item.id}
                       >
-                        保存修改
+                        {t("saveChanges")}
                       </button>
                     </div>
                   </form>
@@ -479,17 +491,20 @@ export function MemoryManager({
                         className={styles.catBadge}
                         data-cat={item.category}
                       >
-                        {MEMORY_CATEGORY_LABELS[item.category]}
+                        {getMemoryCategoryLabel(item.category, t)}
                       </span>
                       <p className={styles.memoryContent}>
                         {item.category === "dislike"
-                          ? item.content.replace(/^(?:不感兴趣|减少关注)[：:]\s*/, "")
+                          ? item.content.replace(
+                              /^(?:不感兴趣|减少关注|Dislike|Avoid)[：:]\s*/i,
+                              "",
+                            )
                           : item.content}
                       </p>
                     </div>
                     <div className={styles.memoryFooter}>
                       <span className={styles.memoryMeta}>
-                        {item.sourceDetail || SOURCE_LABELS[item.source]} ·{" "}
+                        {item.sourceDetail || sourceLabels[item.source]} ·{" "}
                         {item.updatedAt.slice(0, 10)}
                       </span>
                       <div className={styles.memoryActions}>
@@ -497,7 +512,9 @@ export function MemoryManager({
                           type="button"
                           role="switch"
                           className="switch"
-                          aria-label={`启用或暂停记忆：${item.content}`}
+                          aria-label={t("toggleMemoryAria", {
+                            content: item.content,
+                          })}
                           aria-checked={item.enabled}
                           disabled={busy}
                           onClick={() => void handleToggleEnabled(item)}
@@ -515,7 +532,7 @@ export function MemoryManager({
                           }}
                         >
                           <Pencil aria-hidden="true" />
-                          编辑
+                          {t("edit")}
                         </button>
                         <button
                           type="button"
@@ -525,7 +542,7 @@ export function MemoryManager({
                           onClick={() => void handleForget(item)}
                         >
                           <Trash2 aria-hidden="true" />
-                          遗忘
+                          {t("forget")}
                         </button>
                       </div>
                     </div>
@@ -541,11 +558,10 @@ export function MemoryManager({
         <details className={styles.previewDetails}>
           <summary>
             <ChevronRight size={13} aria-hidden="true" />
-            查看发送给 AI 的记忆摘要（只读预览 · {data.promptPreview.length}{" "}
-            字）
+            {t("previewSummary", { count: data.promptPreview.length })}
           </summary>
           <pre className={styles.previewBox} data-memory-prompt-preview="true">
-            {data.promptPreview || "当前暂无启用的记忆条目。"}
+            {data.promptPreview || t("previewEmpty")}
           </pre>
         </details>
 
@@ -557,7 +573,7 @@ export function MemoryManager({
           data-memory-export-link="true"
         >
           <Download aria-hidden="true" />
-          导出 research-memory.md
+          {t("exportMarkdown")}
         </button>
       </div>
     </>
@@ -567,7 +583,7 @@ export function MemoryManager({
     <div role="status" className="toast-region">
       <div className={`toast ${styles.undoToast}`}>
         <CheckCircle2 aria-hidden="true" />
-        <span>已遗忘「{undoItem.content.slice(0, 20)}」</span>
+        <span>{t("forgotToast", { snippet: undoItem.content.slice(0, 20) })}</span>
         <button
           type="button"
           className={styles.undoBtn}
@@ -575,7 +591,7 @@ export function MemoryManager({
           data-memory-undo-btn="true"
           onClick={() => void handleUndoForget()}
         >
-          撤销
+          {t("undo")}
         </button>
       </div>
     </div>
@@ -590,14 +606,14 @@ export function MemoryManager({
               <button
                 type="button"
                 className="icon"
-                aria-label="返回助手对话"
+                aria-label={t("backToChatAria")}
                 onClick={onBack}
               >
                 <ArrowLeft aria-hidden="true" />
               </button>
             )}
             <span className={styles.drawerTitle}>
-              科研记忆（{items.length}）
+              {t("drawerTitle", { count: items.length })}
             </span>
           </div>
           <button
@@ -607,7 +623,7 @@ export function MemoryManager({
             className={styles.textActionBtn}
           >
             <Download aria-hidden="true" />
-            导出
+            {t("exportShort")}
           </button>
         </div>
         <div className={styles.drawerScroll}>{bodyContent}</div>
@@ -620,7 +636,7 @@ export function MemoryManager({
     <section
       id="memory"
       className={styles.section}
-      aria-label="透明科研记忆"
+      aria-label={t("sectionAria")}
       data-settings-memory="true"
       data-memory-manager="settings"
     >
@@ -628,22 +644,20 @@ export function MemoryManager({
         <div className={styles.sectionTitleGroup}>
           <h2>
             <Brain aria-hidden="true" />
-            科研记忆
+            {t("sectionTitle")}
           </h2>
-          <p className="muted">
-            透明展示 AI 记住的偏好，按条可编辑、可暂停、可一键遗忘；所有记忆仅存于本机 SQLite。
-          </p>
+          <p className="muted">{t("sectionDesc")}</p>
         </div>
 
         <div className={styles.headerControls}>
           {data && (
             <label className={styles.autoLearnPill}>
-              <span>自动从阅读行为学习</span>
+              <span>{t("autoLearnFull")}</span>
               <button
                 type="button"
                 role="switch"
                 className="switch"
-                aria-label="自动从阅读行为学习"
+                aria-label={t("autoLearnFull")}
                 aria-checked={data.autoLearn}
                 disabled={busy}
                 data-memory-autolearn="true"
@@ -658,7 +672,7 @@ export function MemoryManager({
             onClick={() => setAdding((prev) => !prev)}
           >
             <Plus size={14} aria-hidden="true" />
-            新增记忆
+            {t("addMemory")}
           </button>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { checkLibraryRequest } from "@/server/library-session";
-import { localDecision } from "@/server/http";
+import { localDecision, reasonHeaders } from "@/server/http";
 import { endpoint } from "@/server/v7-http";
 import { publicJson } from "./public-text";
 
@@ -9,6 +9,17 @@ export function localJson(value: unknown, status = 200) {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      ...(status >= 400
+        ? reasonHeaders(
+            status === 409
+              ? "CONFLICT"
+              : status === 404
+                ? "NOT_FOUND"
+                : status >= 500
+                  ? "INTERNAL_ERROR"
+                  : "INVALID_INPUT",
+          )
+        : {}),
     },
   });
 }

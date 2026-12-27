@@ -1,3 +1,7 @@
+import { getRenderSeed } from "@/i18n/server/render-seed";
+import { load } from "@/i18n/server/load";
+import { htmlLang } from "@/i18n/core/locale";
+import { LocaleProvider, MessagesScope } from "@/i18n/client/provider";
 import { AUDIENCE_BOOT } from "@/components/desk/audience-session";
 import { DeskProvider } from "@/components/desk/provider";
 import { librarySession } from "@/server/library-session";
@@ -9,21 +13,24 @@ import {
 } from "@/components/theme/theme-provider";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "openFOLIO · 你的本地开源科研雷达",
-  description:
-    "openFOLIO · 你的本地开源科研雷达 — 每天帮你挑出值得读的高相关论文，顺畅阅读与记录。",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { locale } = await getRenderSeed();
+  const { messages } = await load(locale, "core");
+  return { title: messages.appTitle, description: messages.appDescription };
+}
 
 export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const seed = await getRenderSeed();
+  const core = await load(seed.locale, "core");
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html
-      lang="zh-CN"
+      lang={htmlLang[seed.locale]}
+      data-locale={seed.locale}
       data-library-session={librarySession}
       data-theme="light"
       suppressHydrationWarning
@@ -39,9 +46,13 @@ export default async function RootLayout({
         />
       </head>
       <body>
-        <ThemeProvider>
-          <DeskProvider session={librarySession}>{children}</DeskProvider>
-        </ThemeProvider>
+        <LocaleProvider seed={seed}>
+          <MessagesScope pack={core}>
+            <ThemeProvider>
+              <DeskProvider session={librarySession}>{children}</DeskProvider>
+            </ThemeProvider>
+          </MessagesScope>
+        </LocaleProvider>
       </body>
     </html>
   );

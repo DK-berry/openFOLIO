@@ -1,18 +1,14 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import { ChevronRight, Download, ShieldCheck, X } from "lucide-react";
 import { useDesktopUpdate } from "./update-context";
 import styles from "./update.module.css";
 
 export function UpdateBadge() {
-  const {
-    phase,
-    info,
-    progress,
-    badgeDismissed,
-    setSheetOpen,
-    dismissBadge,
-  } = useDesktopUpdate();
+  const t = useT("shell");
+  const { phase, info, progress, badgeDismissed, setSheetOpen, dismissBadge } =
+    useDesktopUpdate();
 
   const visible =
     !badgeDismissed &&
@@ -27,15 +23,17 @@ export function UpdateBadge() {
   const label =
     phase === "downloading"
       ? progress && progress.totalBytes > 0
-        ? `更新下载中 ${progress.percent}%`
+        ? t("downloadingPercent", { percent: progress.percent })
         : progress && progress.downloadedBytes > 0
-          ? `更新下载中 ${(progress.downloadedBytes / (1024 * 1024)).toFixed(1)} MB`
-          : "更新下载中…"
+          ? t("downloadingBytes", {
+              size: (progress.downloadedBytes / (1024 * 1024)).toFixed(1),
+            })
+          : t("downloading")
       : phase === "verifying"
-        ? "正在核验 SHA-256…"
+        ? t("verifying")
         : isVerified
-          ? "更新已就绪 · 安装"
-          : `新版本 v${info?.latest ?? ""}`;
+          ? t("ready")
+          : t("version", { version: info?.latest ?? "" });
 
   return (
     <div
@@ -63,7 +61,7 @@ export function UpdateBadge() {
         <button
           type="button"
           className={styles.capsuleDismiss}
-          aria-label="收起新版本提示"
+          aria-label={t("dismissVersion")}
           onClick={dismissBadge}
         >
           <X aria-hidden="true" />

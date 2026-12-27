@@ -2,6 +2,7 @@ import { modelRoutingConfig, type ModelEndpointRef } from "@/shared/model-routin
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { desktopMessages } from "./messages";
 import { modelId } from "@/components/steward/chat-contract";
 
 type BoundKey = { apiKey: string; keyBaseUrl: string };
@@ -14,6 +15,10 @@ declare global {
         };
         persist: (id: string, key: BoundKey | null) => Promise<void>;
         connector: string;
+        readonly uiLocale?: Readonly<{
+          preference: "system" | "zh-CN" | "en-US";
+          locale: "zh-CN" | "en-US";
+        }>;
         ready?: (activate: () => Promise<void>) => void;
         native?: (
           op: string,
@@ -97,7 +102,7 @@ export function desktopModel(choice = selected()) {
       : choice.mode === "agy" || choice.mode === "gemini"
         ? ("gemini" as const)
         : ("openai" as const),
-    providerLabel: ollama ? "本地 Ollama" : choice.mode,
+    providerLabel: ollama ? desktopMessages()("localModel") : choice.mode,
     model,
     modelLabel: model,
     baseUrl: ollama

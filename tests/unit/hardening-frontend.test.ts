@@ -1,3 +1,5 @@
+import shellZh from "@/i18n/messages/shell/zh-CN";
+import shellEn from "@/i18n/messages/shell/en-US";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -262,7 +264,9 @@ describe("EvolutionTimeline lightweight endpoint with 404 fallback", () => {
 describe("Frontend hardening invariants & navigation consistency", () => {
   it("unifies /scholars navigation label to 学术洞察", () => {
     const scholarsNav = primaryPages.find((item) => item.path === "/scholars");
-    expect(scholarsNav?.name).toBe("学术洞察");
+    expect(scholarsNav?.name).toBe("scholars");
+    expect(shellZh[scholarsNav!.name]).toBe("学术洞察");
+    expect(shellEn[scholarsNav!.name]).toBe("Research insights");
   });
 
   it("keys ReaderShell by paperId and provides reader route error boundary", () => {

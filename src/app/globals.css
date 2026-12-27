@@ -263,6 +263,31 @@ aside {
   overflow-x: hidden;
   overscroll-behavior: contain;
 }
+.language-picker { padding: 0 12px 8px; flex: none; text-align: center; }
+.language-picker [role="group"] {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--fill);
+}
+.language-picker button {
+  flex: 1;
+  border-radius: 7px;
+  padding: 4px 2px;
+  min-height: 26px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.language-picker button:hover { color: var(--ink); }
+.language-picker button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow);
+}
+.language-picker [role="alert"] { color: var(--danger); }
 .sidebar header {
   padding: 0 12px 0 16px;
   min-height: 52px;

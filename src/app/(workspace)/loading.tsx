@@ -1,12 +1,15 @@
+"use client";
+import { useT } from "@/i18n/client/use-t";
 import styles from "./boundary.module.css";
 
 export default function WorkspaceLoading() {
+  const t = useT("core");
   return (
     <section
       className={styles.loadingStage}
       role="status"
       aria-busy="true"
-      aria-label="正在加载工作区内容"
+      aria-label={t("workspaceLoading")}
       data-workspace-loading="true"
     >
       <div className={styles.loadingColumn} aria-hidden="true">

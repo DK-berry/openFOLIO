@@ -9,7 +9,9 @@ import type {
   DeskBoardViewportV1,
   SaveDeskBoardRequestV1,
 } from "@/shared/desk-board-v1";
-import { formatHttpErrorMessage, libraryFetch } from "../api";
+import type { Translator } from "@/i18n/core/types";
+import type { Spec } from "@/i18n/messages/desk/spec";
+import { formatHttpErrorMessage, libraryFetch, errors } from "../api";
 
 export const MIN_BOARD_ZOOM = 0.4;
 export const MAX_BOARD_ZOOM = 1.8;
@@ -20,13 +22,13 @@ export const MAX_CARD_WIDTH = 460;
 
 export const BOARD_GROUP_TONES: ReadonlyArray<{
   value: DeskBoardGroupToneV1;
-  label: string;
+  label: DeskBoardGroupToneV1;
 }> = [
-  { value: "neutral", label: "中性灰" },
-  { value: "blue", label: "清澈蓝" },
-  { value: "amber", label: "琥珀金" },
-  { value: "emerald", label: "青翠绿" },
-  { value: "violet", label: "静谧紫" },
+  { value: "neutral", label: "neutral" },
+  { value: "blue", label: "blue" },
+  { value: "amber", label: "amber" },
+  { value: "emerald", label: "emerald" },
+  { value: "violet", label: "violet" },
 ];
 
 export class BoardConflictError extends Error {
@@ -34,8 +36,12 @@ export class BoardConflictError extends Error {
   readonly currentRevision: number;
   readonly board: DeskBoardStateV1;
 
-  constructor(board: DeskBoardStateV1, currentRevision: number, message?: string) {
-    super(message || "桌面已在别处更新，已同步最新版本");
+  constructor(
+    board: DeskBoardStateV1,
+    currentRevision: number,
+    message?: string,
+  ) {
+    super(message || errors()("desk_boardConflict"));
     this.name = "BoardConflictError";
     this.board = board;
     this.currentRevision = currentRevision;
@@ -44,7 +50,10 @@ export class BoardConflictError extends Error {
 
 export function clampZoom(zoom: number): number {
   if (!Number.isFinite(zoom)) return 1;
-  return Math.min(MAX_BOARD_ZOOM, Math.max(MIN_BOARD_ZOOM, Number(zoom.toFixed(3))));
+  return Math.min(
+    MAX_BOARD_ZOOM,
+    Math.max(MIN_BOARD_ZOOM, Number(zoom.toFixed(3))),
+  );
 }
 
 export function clampCardWidth(width: number): number {
@@ -53,7 +62,10 @@ export function clampCardWidth(width: number): number {
 }
 
 export function createClientId(prefix: string): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
     return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
   }
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -78,7 +90,10 @@ export function computePresentationOrder(
   const ordered: string[] = [];
   const seen = new Set<string>();
 
-  if (Array.isArray(board.presentationOrder) && board.presentationOrder.length > 0) {
+  if (
+    Array.isArray(board.presentationOrder) &&
+    board.presentationOrder.length > 0
+  ) {
     for (const id of board.presentationOrder) {
       if (validNodeIds.has(id) && !seen.has(id)) {
         ordered.push(id);
@@ -95,18 +110,26 @@ export function computePresentationOrder(
 
   const remaining = [...board.nodes]
     .filter((node) => {
-      const key = node.kind === "desk_item" ? (node.deskItemId ?? node.id) : node.id;
+      const key =
+        node.kind === "desk_item" ? (node.deskItemId ?? node.id) : node.id;
       return validNodeIds.has(key) && !seen.has(key);
     })
     .sort((a, b) => {
-      const ga = a.groupId && groupRank.has(a.groupId) ? groupRank.get(a.groupId)! : Number.MAX_SAFE_INTEGER;
-      const gb = b.groupId && groupRank.has(b.groupId) ? groupRank.get(b.groupId)! : Number.MAX_SAFE_INTEGER;
+      const ga =
+        a.groupId && groupRank.has(a.groupId)
+          ? groupRank.get(a.groupId)!
+          : Number.MAX_SAFE_INTEGER;
+      const gb =
+        b.groupId && groupRank.has(b.groupId)
+          ? groupRank.get(b.groupId)!
+          : Number.MAX_SAFE_INTEGER;
       if (ga !== gb) return ga - gb;
       return a.y - b.y || a.x - b.x || a.id.localeCompare(b.id, "en");
     });
 
   for (const node of remaining) {
-    const key = node.kind === "desk_item" ? (node.deskItemId ?? node.id) : node.id;
+    const key =
+      node.kind === "desk_item" ? (node.deskItemId ?? node.id) : node.id;
     if (!seen.has(key)) {
       ordered.push(key);
       seen.add(key);
@@ -218,14 +241,23 @@ export function computeFitViewport(
   const contentHeight = Math.max(180, maxY - minY);
   const availW = Math.max(320, canvasWidth - padding * 2);
   const availH = Math.max(240, canvasHeight - padding * 2 - 64);
-  const zoom = clampZoom(Math.min(1.05, availW / contentWidth, availH / contentHeight));
-  const panX = Math.round((canvasWidth - contentWidth * zoom) / 2 - minX * zoom);
-  const panY = Math.round((canvasHeight - 48 - contentHeight * zoom) / 2 - minY * zoom);
+  const zoom = clampZoom(
+    Math.min(1.05, availW / contentWidth, availH / contentHeight),
+  );
+  const panX = Math.round(
+    (canvasWidth - contentWidth * zoom) / 2 - minX * zoom,
+  );
+  const panY = Math.round(
+    (canvasHeight - 48 - contentHeight * zoom) / 2 - minY * zoom,
+  );
 
   return { panX, panY, zoom };
 }
 
-export function formatSynthesisCardMarkdown(node: DeskBoardNodeV1): string {
+export function formatSynthesisCardMarkdown(
+  node: DeskBoardNodeV1,
+  boardText: Translator<Spec>,
+): string {
   const lines: string[] = [];
   if (node.title?.trim()) {
     lines.push(`## ${node.title.trim()}`);
@@ -236,9 +268,11 @@ export function formatSynthesisCardMarkdown(node: DeskBoardNodeV1): string {
   }
   if (node.citations?.length) {
     lines.push("");
-    lines.push("### 来源引用");
+    lines.push(boardText("sources"));
     for (const cite of node.citations) {
-      const pageSuffix = cite.page ? ` · 第 ${cite.page} 页` : "";
+      const pageSuffix = cite.page
+        ? " " + boardText("pageSuffix", { page: cite.page })
+        : "";
       lines.push(`- ${cite.paperTitle}${pageSuffix}`);
     }
   }
@@ -247,10 +281,17 @@ export function formatSynthesisCardMarkdown(node: DeskBoardNodeV1): string {
 
 function isBoard(value: unknown): value is DeskBoardStateV1 {
   const board = value as Partial<DeskBoardStateV1> | null;
-  return Boolean(board && Number.isSafeInteger(board.revision) &&
-    Number.isFinite(board.viewport?.panX) && Number.isFinite(board.viewport?.panY) &&
-    Number.isFinite(board.viewport?.zoom) && Array.isArray(board.nodes) &&
-    Array.isArray(board.groups) && Array.isArray(board.edges) && Array.isArray(board.presentationOrder));
+  return Boolean(
+    board &&
+    Number.isSafeInteger(board.revision) &&
+    Number.isFinite(board.viewport?.panX) &&
+    Number.isFinite(board.viewport?.panY) &&
+    Number.isFinite(board.viewport?.zoom) &&
+    Array.isArray(board.nodes) &&
+    Array.isArray(board.groups) &&
+    Array.isArray(board.edges) &&
+    Array.isArray(board.presentationOrder),
+  );
 }
 
 // The engine owns both the model and its offline fallback. An unreachable
@@ -261,9 +302,12 @@ async function boardRequest(
   payload?: SaveDeskBoardRequestV1 | DeskBoardOrganizeRequestV1,
   signal?: AbortSignal,
 ) {
-  const path = method === "POST" ? "/api/desk/board/organize" : "/api/desk/board";
+  const path =
+    method === "POST" ? "/api/desk/board/organize" : "/api/desk/board";
   const response = await libraryFetch(path, {
-    method, signal, cache: "no-store",
+    method,
+    signal,
+    cache: "no-store",
     headers: {
       ...(session && { "X-Library-Session": session }),
       ...(payload && { "Content-Type": "application/json" }),
@@ -272,20 +316,29 @@ async function boardRequest(
   });
   const json = await response.json().catch(() => null);
   if (response.status === 409 && isBoard(json?.board)) {
-    throw new BoardConflictError(json.board, json.board.revision, formatHttpErrorMessage(409, json));
+    throw new BoardConflictError(json.board, json.board.revision);
   }
-  if (!response.ok) throw new Error(formatHttpErrorMessage(response.status, json));
-  if (!isBoard(json?.board)) throw new Error("桌面响应无效，请重新加载");
-  return { ...json, board: json.board } as { board: DeskBoardStateV1 } & Partial<DeskBoardOrganizeResponseV1>;
+  if (!response.ok)
+    throw new Error(
+      formatHttpErrorMessage(response.status, json, response.headers),
+    );
+  if (!isBoard(json?.board)) throw new Error(errors()("desk_invalid"));
+  return { ...json, board: json.board } as {
+    board: DeskBoardStateV1;
+  } & Partial<DeskBoardOrganizeResponseV1>;
 }
 
 export function fetchDeskBoard(signal?: AbortSignal, session?: string) {
   return boardRequest("GET", session, undefined, signal);
 }
 
-export async function saveDeskBoard(payload: SaveDeskBoardRequestV1, session?: string) {
+export async function saveDeskBoard(
+  payload: SaveDeskBoardRequestV1,
+  session?: string,
+) {
   const result = await boardRequest("PUT", session, payload);
-  if (result.board.revision <= payload.expectedRevision) throw new Error("未能确认桌面已保存");
+  if (result.board.revision <= payload.expectedRevision)
+    throw new Error(errors()("desk_notSaved"));
   return result;
 }
 
@@ -294,9 +347,13 @@ export async function organizeDeskBoard(
   session?: string,
 ): Promise<DeskBoardOrganizeResponseV1> {
   const result = await boardRequest("POST", session, request);
-  if (result.action !== request.action || typeof result.offlineFallback !== "boolean" ||
-    typeof result.summary !== "string" || result.board.revision <= request.expectedRevision) {
-    throw new Error("未能确认整理结果，请重试");
+  if (
+    result.action !== request.action ||
+    typeof result.offlineFallback !== "boolean" ||
+    typeof result.summary !== "string" ||
+    result.board.revision <= request.expectedRevision
+  ) {
+    throw new Error(errors()("desk_arrangeFailed"));
   }
   return result as DeskBoardOrganizeResponseV1;
 }

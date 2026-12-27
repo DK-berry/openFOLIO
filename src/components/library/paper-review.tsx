@@ -1,13 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import { paper as schema, type Paper } from "@/shared";
 import {
-  fieldLabels,
   getReview,
   pendingCount,
   reviewFields,
   type Field,
+  type Origin,
   type ReviewAction,
 } from "@/shared/paper-review";
 import { identifiers } from "@/shared/identifiers";
@@ -24,11 +27,44 @@ import { Dialog } from "../ui/feedback";
 import { scopedRequest } from "./library-session";
 import styles from "./paper-review.module.css";
 
-function show(value: string | string[] | null) {
-  return (Array.isArray(value) ? value.join("\n") : value) || "暂无";
+const EN_KIND_LABELS: Record<Evidence["kind"], string> = {
+  retraction: "Retraction",
+  correction: "Correction",
+  concern: "Expression of concern",
+  reinstatement: "Reinstatement",
+  update: "Other update",
+  unflagged: "No retraction flag",
+  preprint: "Preprint",
+  published: "Published version",
+};
+
+const FIELD_KEYS: Record<
+  Field,
+  "reviewFieldTitle" | "reviewFieldAuthors" | "reviewFieldPublishedAt" | "reviewFieldAbstract"
+> = {
+  title: "reviewFieldTitle",
+  authors: "reviewFieldAuthors",
+  publishedAt: "reviewFieldPublishedAt",
+  abstract: "reviewFieldAbstract",
+};
+
+function show(value: string | string[] | null, emptyLabel: string) {
+  return (Array.isArray(value) ? value.join("\n") : value) || emptyLabel;
 }
 
-export function PublicationHint({
+export function PublicationHint(props: {
+  paper: SourcePaper;
+  onOpen?: () => void;
+  always?: boolean;
+}) {
+  return (
+    <LazyScope ns="library" fallback={null}>
+      <PublicationHintBody {...props} />
+    </LazyScope>
+  );
+}
+
+function PublicationHintBody({
   paper,
   onOpen,
   always,
@@ -37,14 +73,16 @@ export function PublicationHint({
   onOpen?: () => void;
   always?: boolean;
 }) {
-  const { text, evidence } = publicationStatus(paper);
+  const t = useT("library");
+  const { locale, nowMs } = useLocale();
+  const { text, evidence } = publicationStatus(paper, nowMs, locale);
   const count = pendingCount(paper);
   const hint =
     text ||
     (count
-      ? count + " 项待核对"
+      ? t("reviewPendingCount", { count })
       : evidence.some((item) => item.role === "version")
-        ? "关联版本"
+        ? t("reviewLinkedVersion")
         : "");
   if (!hint && !always) return null;
   const className = text ? styles.warning : styles.hint;
@@ -53,9 +91,9 @@ export function PublicationHint({
       type="button"
       className={className}
       onClick={onOpen}
-      title="版本与修订"
+      title={t("reviewTitle")}
     >
-      {hint || "核对"}
+      {hint || t("reviewVerifyBtn")}
     </button>
   ) : (
     <span className={className}>{hint}</span>
@@ -63,23 +101,31 @@ export function PublicationHint({
 }
 
 function Assertion({ item }: { item: Evidence }) {
+  const t = useT("library");
+  const { locale } = useLocale();
   const notice = item.role === "notice";
   const version = item.role === "version";
+  const kindText =
+    locale === "en-US" ? EN_KIND_LABELS[item.kind] : kindLabel[item.kind];
+  const sourceText =
+    item.source === "Crossref · 出版方"
+      ? t("reviewPublisherSource")
+      : item.source;
   return (
     <li>
       <strong>
-        {notice && "本篇是通知 · "}
-        {kindLabel[item.kind]}
-        {!notice && !version && item.source !== "OpenAlex" && "通知"}
+        {notice && t("reviewNoticePrefix")}
+        {kindText}
+        {!notice && !version && item.source !== "OpenAlex" && t("reviewNoticeSuffix")}
       </strong>
       <div>
-        {item.source}
+        {sourceText}
         {item.record && " #" + item.record}
         {item.date && " · " + item.date}
       </div>
       {item.target && (
         <div>
-          {notice && "指向原文 "}
+          {notice && t("reviewPointsToOriginal")}
           <a
             href={doiLink(item.target)}
             target="_blank"
@@ -96,20 +142,34 @@ function Assertion({ item }: { item: Evidence }) {
             target="_blank"
             rel="noopener noreferrer"
           >
-            OpenAlex 通知记录
+            {t("reviewOpenAlexNotice")}
           </a>
         </div>
       )}
       <small>
         {item.seen
-          ? "获取于 " + item.seen.slice(0, 10)
-          : "本地记录 · 获取时间未知"}
+          ? t("reviewSeenOn", { date: item.seen.slice(0, 10) })
+          : t("reviewLocalUnknownDate")}
       </small>
     </li>
   );
 }
 
-export function PaperReview({
+export function PaperReview(props: {
+  paper: Paper;
+  scope?: string;
+  readerScope?: string;
+  onChange: (value: Paper) => void;
+  close: () => void;
+}) {
+  return (
+    <LazyScope ns="library">
+      <PaperReviewBody {...props} />
+    </LazyScope>
+  );
+}
+
+function PaperReviewBody({
   paper,
   scope,
   readerScope,
@@ -122,11 +182,29 @@ export function PaperReview({
   onChange: (value: Paper) => void;
   close: () => void;
 }) {
+  const t = useT("library");
+  const { locale, nowMs } = useLocale();
   const [editing, setEditing] = useState<Field>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const review = getReview(paper);
-  const { evidence, text } = publicationStatus(paper);
+  const { evidence, text } = publicationStatus(paper, nowMs, locale);
+
+  function localizeOrigin(origin?: Origin): string {
+    if (!origin) return t("reviewSourceLibrary");
+    switch (origin) {
+      case "手动":
+        return t("reviewSourceManual");
+      case "导入":
+        return t("reviewSourceImport");
+      case "检索":
+        return t("reviewSourceSearch");
+      case "巡检":
+        return t("reviewSourcePatrol");
+      default:
+        return origin;
+    }
+  }
   // Retraction Watch can report a single DOI in both directions. Keep both
   // assertions in storage but display each self-referential event only once.
   const visible = evidence.filter(
@@ -160,11 +238,11 @@ export function PaperReview({
           headers: { [noteLibraryHeader]: readerScope },
         });
         if (!res.ok || res.headers.get(noteLibraryHeader) !== readerScope)
-          throw new Error("文库已切换，请刷新");
+          throw new Error(t("reviewLibrarySwitched"));
         const head = await probeLibrarySession();
         session = head.session ?? undefined;
       }
-      if (!session) throw new Error("请刷新后重试");
+      if (!session) throw new Error(t("reviewRefreshRetry"));
       const updated = await scopedRequest(
         session,
         path + "/review",
@@ -179,17 +257,17 @@ export function PaperReview({
       setEditing(undefined);
       onChange(updated);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "未能保存，请重试");
+      setError(e instanceof Error ? e.message : t("reviewSaveFailed"));
     } finally {
       setBusy(false);
     }
   }
   return (
-    <Dialog title="版本与修订" close={close}>
+    <Dialog title={t("reviewTitle")} close={close}>
       <div className={styles.panel}>
         <section>
           <strong className={text ? styles.status : undefined}>
-            {text || "出版状态未知"}
+            {text || t("reviewUnknownStatus")}
           </strong>
           {doi && (
             <div>
@@ -212,27 +290,27 @@ export function PaperReview({
               Crossref · {review.check.at.slice(0, 10)} ·{" "}
               {
                 {
-                  received: "已取得更新记录",
-                  empty: "未返回更新，保留已有证据",
-                  failed: "核查失败，保留已有证据",
+                  received: t("reviewCheckReceived"),
+                  empty: t("reviewCheckEmpty"),
+                  failed: t("reviewCheckFailed"),
                 }[review.check.result]
               }
             </p>
           )}
           {doi ? (
             <div className={styles.line}>
-              <small>仅向 Crossref 发送本篇 DOI</small>
+              <small>{t("reviewCrossrefHint")}</small>
               <button
                 className="secondary"
                 type="button"
                 disabled={busy || !!editing}
                 onClick={() => void submit({ action: "check", doi })}
               >
-                核查本篇
+                {t("reviewCheckThisPaper")}
               </button>
             </div>
           ) : (
-            <small>没有 DOI，仅显示本地记录</small>
+            <small>{t("reviewNoDoiHint")}</small>
           )}
         </section>
         {error && (
@@ -243,12 +321,12 @@ export function PaperReview({
         {reviewFields.map((field) => {
           const state = review.fields[field];
           const offer = state?.offer;
-          const label = fieldLabels[field];
+          const label = t(FIELD_KEYS[field]);
           return (
             <section key={field} aria-label={label}>
               <div className={styles.line}>
                 <strong>
-                  {label} <small>{state?.source ?? "文库"}</small>
+                  {label} <small>{localizeOrigin(state?.source)}</small>
                 </strong>
                 <div>
                   {state?.undo && (
@@ -257,7 +335,7 @@ export function PaperReview({
                       type="button"
                       onClick={() => void submit({ action: "undo", field })}
                     >
-                      撤销
+                      {t("reviewUndo")}
                     </button>
                   )}
                   {editing !== field && (
@@ -266,7 +344,7 @@ export function PaperReview({
                       type="button"
                       onClick={() => setEditing(field)}
                     >
-                      修订
+                      {t("reviewEdit")}
                     </button>
                   )}
                 </div>
@@ -298,7 +376,7 @@ export function PaperReview({
                     rows={field === "abstract" ? 6 : 2}
                     placeholder={
                       field === "authors"
-                        ? "每行一位作者"
+                        ? t("reviewAuthorsPerLinePlaceholder")
                         : field === "publishedAt"
                           ? "YYYY-MM-DD"
                           : label
@@ -310,33 +388,37 @@ export function PaperReview({
                     }
                   />
                   <button disabled={busy} type="submit">
-                    保存
+                    {t("save")}
                   </button>
                   <button
                     disabled={busy}
                     type="button"
                     onClick={() => setEditing(undefined)}
                   >
-                    取消
+                    {t("cancel")}
                   </button>
                 </form>
               ) : (
-                <p className={styles.value}>{show(paper[field])}</p>
+                <p className={styles.value}>
+                  {show(paper[field], t("reviewNoneValue"))}
+                </p>
               )}
               {offer && (
                 <div className={styles.offer}>
                   <small>
-                    {offer.source}
-                    {offer.kept && " · 已保留文库值"}
+                    {localizeOrigin(offer.source)}
+                    {offer.kept && t("reviewKeptLibraryValue")}
                   </small>
-                  <p className={styles.value}>{show(offer.value)}</p>
+                  <p className={styles.value}>
+                    {show(offer.value, t("reviewNoneValue"))}
+                  </p>
                   {!offer.kept && (
                     <button
                       disabled={busy || !!editing}
                       type="button"
                       onClick={() => void submit({ action: "keep", field })}
                     >
-                      保留
+                      {t("reviewKeep")}
                     </button>
                   )}
                   <button
@@ -344,7 +426,7 @@ export function PaperReview({
                     disabled={busy || !!editing}
                     onClick={() => void submit({ action: "accept", field })}
                   >
-                    采纳
+                    {t("reviewAccept")}
                   </button>
                 </div>
               )}

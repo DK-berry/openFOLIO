@@ -24,6 +24,7 @@ import {
   type ScholarEdge,
 } from "@/shared";
 import dynamic from "next/dynamic";
+import { useT } from "@/i18n/client/use-t";
 import { ToolbarPortal } from "../layout/toolbar-portal";
 import { libraryFetch } from "../api";
 import { Empty, Loading, useToast } from "../ui/feedback";
@@ -83,13 +84,12 @@ async function fetchScholarGraphSafe(): Promise<GraphBundle> {
       unavailable: false,
     };
   }
-  // Graceful fallback to GET /api/scholars if graph endpoint is not deployed yet
   const listRes = await libraryFetch("/api/scholars");
   if (listRes.status === 404) {
     return { nodes: [], edges: [], missingLinksCount: 0, unavailable: true };
   }
   if (!listRes.ok) {
-    throw new Error("无法加载学者图谱");
+    throw new Error("SCHOLARS_LOAD_FAILED");
   }
   const nodes = scholarListSchema.parse(await listRes.json());
   return {
@@ -123,6 +123,7 @@ function formatCompact(n: number | null | undefined): string {
 }
 
 export function ScholarsView() {
+  const t = useT("scholars");
   const toast = useToast();
   const {
     openScholar,
@@ -155,7 +156,12 @@ export function ScholarsView() {
       syncFollowedList(data.nodes);
       setMissingLinksCount(data.missingLinksCount);
     }
-  }, [data?.missingLinksCount, data?.nodes, setMissingLinksCount, syncFollowedList]);
+  }, [
+    data?.missingLinksCount,
+    data?.nodes,
+    setMissingLinksCount,
+    syncFollowedList,
+  ]);
 
   useEffect(() => {
     function handleUpdated() {
@@ -263,12 +269,15 @@ export function ScholarsView() {
     });
   }, [nodes, query, tab]);
 
-  const visibleList: Array<CompatibleScholar | CompatibleCandidate> = useMemo(() => {
-    if (viewMode === "list" && activeSearchTerm) {
-      return searchResults ?? filteredNodes;
-    }
-    return filteredNodes;
-  }, [activeSearchTerm, filteredNodes, searchResults, viewMode]);
+  const visibleList: Array<CompatibleScholar | CompatibleCandidate> = useMemo(
+    () => {
+      if (viewMode === "list" && activeSearchTerm) {
+        return searchResults ?? filteredNodes;
+      }
+      return filteredNodes;
+    },
+    [activeSearchTerm, filteredNodes, searchResults, viewMode],
+  );
 
   async function handleToggleFollow(
     s: CompatibleScholar | CompatibleCandidate,
@@ -334,9 +343,13 @@ export function ScholarsView() {
         { revalidate: false },
       );
       window.dispatchEvent(new Event("folio:scholars-updated"));
-      toast(updated.followedAt ? `已关注 ${updated.displayName}` : "已取消关注");
+      toast(
+        updated.followedAt
+          ? t("followedToast", { name: updated.displayName })
+          : t("unfollowedSimpleToast"),
+      );
     } catch {
-      toast("更新关注状态失败，请稍后重试", true);
+      toast(t("followUpdateFailedToast"), true);
     } finally {
       setBusyFollowIds((prev) => {
         const next = new Set(prev);
@@ -356,21 +369,24 @@ export function ScholarsView() {
         body: JSON.stringify({}),
       });
       if (res.status === 404) {
-        toast("外链与合著关系自动补全服务尚未就绪", true);
+        toast(t("enrichUnavailableToast"), true);
         return;
       }
       if (!res.ok) {
-        toast("自动补全外链与关系失败，请稍后重试", true);
+        toast(t("enrichFailedToast"), true);
         return;
       }
       const parsed = enrichAllRespSchema.parse(await res.json());
       await mutate();
       window.dispatchEvent(new Event("folio:scholars-updated"));
       toast(
-        `已完成外链与关系补全 · 更新 ${parsed.enriched} 位学者，构建 ${parsed.edgesBuilt} 条合著关系`,
+        t("enrichDoneToast", {
+          enriched: parsed.enriched,
+          edges: parsed.edgesBuilt,
+        }),
       );
     } catch {
-      toast("自动补全外链与关系失败，请稍后重试", true);
+      toast(t("enrichFailedToast"), true);
     } finally {
       setEnrichingAll(false);
     }
@@ -386,16 +402,19 @@ export function ScholarsView() {
         body: JSON.stringify({}),
       });
       if (!res.ok) {
-        toast("同步关注学者新作暂时不可用，请稍后重试", true);
+        toast(t("syncUnavailableToast"), true);
         return;
       }
       const parsed = syncRespSchema.parse(await res.json());
       await mutate();
       toast(
-        `已同步 ${parsed.syncedScholars} 位关注学者 · 发现 ${parsed.newWorks} 篇新作`,
+        t("syncDoneToast", {
+          scholars: parsed.syncedScholars,
+          works: parsed.newWorks,
+        }),
       );
     } catch {
-      toast("同步关注学者新作失败，请稍后重试", true);
+      toast(t("syncFailedToast"), true);
     } finally {
       setSyncing(false);
     }
@@ -412,7 +431,7 @@ export function ScholarsView() {
             onClick={() => void handleEnrichAll()}
           >
             <Sparkles className={enrichingAll ? "animate-spin" : ""} />
-            自动补全外链与关系
+            {t("enrichAllBtn")}
           </button>
           <button
             type="button"
@@ -421,7 +440,7 @@ export function ScholarsView() {
             onClick={() => void handleSyncScholars()}
           >
             <RefreshCw className={syncing ? "animate-spin" : ""} />
-            同步新作
+            {t("syncNewWorksBtn")}
           </button>
           <button
             type="button"
@@ -431,7 +450,7 @@ export function ScholarsView() {
             onClick={() => setAddModalOpen(true)}
           >
             <UserPlus />
-            新增学者
+            {t("addScholarTitle")}
           </button>
         </div>
       </ToolbarPortal>
@@ -441,22 +460,22 @@ export function ScholarsView() {
       ) : error ? (
         <Empty
           icon={<Users size={36} className="accent" />}
-          title="暂时无法加载学者图谱"
-          description="请检查本地服务状态后重试。"
+          title={t("emptyErrorTitle")}
+          description={t("emptyErrorDesc")}
         >
           <button
             type="button"
             className="secondary"
             onClick={() => void mutate()}
           >
-            重试
+            {t("retry")}
           </button>
         </Empty>
       ) : data?.unavailable ? (
         <Empty
           icon={<Users size={38} className="accent" />}
-          title="学者图谱正在准备中"
-          description="后端学者服务就绪后，这里会自动展示合著关系图谱与学者目录。"
+          title={t("unavailableTitle")}
+          description={t("unavailableDesc")}
         />
       ) : (
         <div className={styles.scroll}>
@@ -470,8 +489,8 @@ export function ScholarsView() {
                 )}
                 <input
                   type="search"
-                  aria-label="搜索学者"
-                  placeholder="搜索学者姓名、机构或方向..."
+                  aria-label={t("searchScholarsAria")}
+                  placeholder={t("searchScholarsPlaceholder")}
                   value={query}
                   onChange={(e) => {
                     const nextVal = e.target.value;
@@ -484,7 +503,7 @@ export function ScholarsView() {
               <div
                 className={styles.filterPills}
                 role="group"
-                aria-label="学者分类筛选"
+                aria-label={t("filterPillsAria")}
               >
                 <button
                   type="button"
@@ -492,7 +511,7 @@ export function ScholarsView() {
                   aria-pressed={tab === "all"}
                   onClick={() => setTab("all")}
                 >
-                  全部 ({nodes.length})
+                  {t("filterAllCount", { count: nodes.length })}
                 </button>
                 <button
                   type="button"
@@ -500,7 +519,7 @@ export function ScholarsView() {
                   aria-pressed={tab === "followed"}
                   onClick={() => setTab("followed")}
                 >
-                  已关注 ({followedCount})
+                  {t("filterFollowedCount", { count: followedCount })}
                 </button>
                 <button
                   type="button"
@@ -509,7 +528,7 @@ export function ScholarsView() {
                   onClick={() => setTab("missing_links")}
                 >
                   <AlertCircle size={13} />
-                  待补充外链 ({missingLinksCount})
+                  {t("filterMissingLinksCount", { count: missingLinksCount })}
                 </button>
                 <button
                   type="button"
@@ -517,7 +536,7 @@ export function ScholarsView() {
                   aria-pressed={tab === "primary"}
                   onClick={() => setTab("primary")}
                 >
-                  重点关注
+                  {t("catPrimary")}
                 </button>
                 <button
                   type="button"
@@ -525,7 +544,7 @@ export function ScholarsView() {
                   aria-pressed={tab === "general"}
                   onClick={() => setTab("general")}
                 >
-                  一般关注
+                  {t("catGeneral")}
                 </button>
                 {otherCount > 0 && (
                   <button
@@ -534,7 +553,7 @@ export function ScholarsView() {
                     aria-pressed={tab === "other"}
                     onClick={() => setTab("other")}
                   >
-                    跨学科/其他 ({otherCount})
+                    {t("filterOtherCount", { count: otherCount })}
                   </button>
                 )}
               </div>
@@ -542,21 +561,21 @@ export function ScholarsView() {
               <div
                 className={`tabs ${styles.viewModeTabs}`}
                 role="group"
-                aria-label="学者图谱视图模式"
+                aria-label={t("graphViewModeAria")}
               >
                 <button
                   type="button"
                   aria-pressed={viewMode === "graph"}
                   onClick={() => setViewMode("graph")}
                 >
-                  关系图谱
+                  {t("modeGraph")}
                 </button>
                 <button
                   type="button"
                   aria-pressed={viewMode === "list"}
                   onClick={() => setViewMode("list")}
                 >
-                  学者列表
+                  {t("modeList")}
                 </button>
               </div>
             </div>
@@ -566,8 +585,8 @@ export function ScholarsView() {
                 nodes.length === 0 ? (
                   <Empty
                     icon={<Users size={36} className="accent" />}
-                    title="还没有收录任何学者"
-                    description="点击「新增学者」搜索并关注领域学者；收藏论文时也会自动收录一作与通讯作者。"
+                    title={t("emptyNoScholarsTitle")}
+                    description={t("emptyNoScholarsDesc")}
                   >
                     <button
                       type="button"
@@ -575,14 +594,14 @@ export function ScholarsView() {
                       onClick={() => setAddModalOpen(true)}
                     >
                       <UserPlus size={14} aria-hidden="true" />
-                      新增学者
+                      {t("addScholarTitle")}
                     </button>
                   </Empty>
                 ) : (
                   <Empty
                     icon={<Users size={36} className="accent" />}
-                    title="当前筛选下暂无学者节点"
-                    description="试试切换到「全部」或清空搜索条件查看完整学者合著图谱。"
+                    title={t("emptyFilteredGraphTitle")}
+                    description={t("emptyFilteredGraphDesc")}
                   >
                     <button
                       type="button"
@@ -593,7 +612,7 @@ export function ScholarsView() {
                         setDebouncedQuery("");
                       }}
                     >
-                      显示全部学者
+                      {t("showAllScholarsBtn")}
                     </button>
                   </Empty>
                 )
@@ -618,8 +637,11 @@ export function ScholarsView() {
                   <div className={styles.searchStatus}>
                     <span>
                       {searching
-                        ? `正在检索「${activeSearchTerm}」…`
-                        : `共找到 ${visibleList.length} 位与「${activeSearchTerm}」匹配的学者`}
+                        ? t("searchingQuery", { query: activeSearchTerm })
+                        : t("foundMatchingScholars", {
+                            count: visibleList.length,
+                            query: activeSearchTerm,
+                          })}
                     </span>
                     <button
                       type="button"
@@ -629,7 +651,7 @@ export function ScholarsView() {
                         setDebouncedQuery("");
                       }}
                     >
-                      清空搜索
+                      {t("clearSearchBtn")}
                     </button>
                   </div>
                 )}
@@ -639,17 +661,17 @@ export function ScholarsView() {
                     icon={<Users size={36} className="accent" />}
                     title={
                       activeSearchTerm
-                        ? `没有找到与「${activeSearchTerm}」相关的学者`
+                        ? t("emptySearchTitle", { query: activeSearchTerm })
                         : tab === "followed"
-                          ? "还没有关注任何学者"
+                          ? t("emptyFollowedTitle")
                           : tab === "missing_links"
-                            ? "所有学者外链都已补齐"
-                            : "暂无学者记录"
+                            ? t("emptyAllLinksCompleteTitle")
+                            : t("emptyGenericTitle")
                     }
                     description={
                       activeSearchTerm
-                        ? "试试输入英文全名、机构名或研究方向关键词。"
-                        : "在上方搜索框或点击「新增学者」关注感兴趣的学者，收藏论文时也会自动收录一作与通讯作者。"
+                        ? t("emptySearchDesc")
+                        : t("emptyListDesc")
                     }
                   >
                     {!activeSearchTerm && nodes.length === 0 ? (
@@ -659,7 +681,7 @@ export function ScholarsView() {
                         onClick={() => setAddModalOpen(true)}
                       >
                         <UserPlus size={14} aria-hidden="true" />
-                        新增学者
+                        {t("addScholarTitle")}
                       </button>
                     ) : !activeSearchTerm && tab !== "all" ? (
                       <button
@@ -667,7 +689,7 @@ export function ScholarsView() {
                         className="secondary"
                         onClick={() => setTab("all")}
                       >
-                        浏览全部学者
+                        {t("browseAllScholarsBtn")}
                       </button>
                     ) : null}
                   </Empty>
@@ -714,13 +736,15 @@ export function ScholarsView() {
                                     <span className={styles.affiliation}>
                                       {s.affiliation}
                                     </span>
-                                    {s.manualFields?.includes("institution") && (
+                                    {s.manualFields?.includes(
+                                      "institution",
+                                    ) && (
                                       <span
                                         className={styles.verifiedBadge}
-                                        title="机构信息已手动校准，自动同步不会覆盖"
+                                        title={t("verifiedAffiliationTitle")}
                                       >
                                         <CheckCircle2 size={10} />
-                                        已校准
+                                        {t("verifiedBadge")}
                                       </span>
                                     )}
                                   </span>
@@ -732,11 +756,11 @@ export function ScholarsView() {
                               {s.homepageUrl ? (
                                 <span className={styles.linkBadgeReady}>
                                   <Globe size={11} />
-                                  主页
+                                  {t("badgeHomepage")}
                                 </span>
                               ) : (
                                 <span className={styles.linkBadgeMissing}>
-                                  待补充主页
+                                  {t("badgeMissingHomepage")}
                                 </span>
                               )}
                               {s.googleScholarUrl ? (
@@ -746,7 +770,7 @@ export function ScholarsView() {
                                 </span>
                               ) : (
                                 <span className={styles.linkBadgeMissing}>
-                                  待补充 Scholar
+                                  {t("badgeMissingScholar")}
                                 </span>
                               )}
                               {s.orcid && (
@@ -761,7 +785,7 @@ export function ScholarsView() {
                               )}
                               {missingLinks && !s.orcid && (
                                 <span className={styles.linkBadgeMissing}>
-                                  缺 ORCID
+                                  {t("badgeMissingOrcid")}
                                 </span>
                               )}
                             </div>
@@ -783,13 +807,17 @@ export function ScholarsView() {
                                 <span className={styles.statValue}>
                                   {formatCompact(s.worksCount)}
                                 </span>
-                                <span className={styles.statLabel}>论文</span>
+                                <span className={styles.statLabel}>
+                                  {t("statPapers")}
+                                </span>
                               </div>
                               <div className={styles.stat}>
                                 <span className={styles.statValue}>
                                   {formatCompact(s.citedByCount)}
                                 </span>
-                                <span className={styles.statLabel}>引用</span>
+                                <span className={styles.statLabel}>
+                                  {t("statCitations")}
+                                </span>
                               </div>
                               <div className={styles.stat}>
                                 <span className={styles.statValue}>
@@ -810,12 +838,12 @@ export function ScholarsView() {
                               {isFollowed ? (
                                 <>
                                   <Check size={14} />
-                                  已关注
+                                  {t("followed")}
                                 </>
                               ) : (
                                 <>
                                   <Plus size={14} />
-                                  关注
+                                  {t("follow")}
                                 </>
                               )}
                             </button>

@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import Link from "next/link";
 import { AlertTriangle, Home, RotateCcw } from "lucide-react";
@@ -10,6 +11,7 @@ type WorkspaceErrorProps = {
 };
 
 export default function WorkspaceError({ reset }: WorkspaceErrorProps) {
+  const t = useT("core");
   return (
     <section
       className={styles.workspaceStage}
@@ -21,11 +23,9 @@ export default function WorkspaceError({ reset }: WorkspaceErrorProps) {
         <div className={styles.iconBadge} data-tone="danger" aria-hidden="true">
           <AlertTriangle />
         </div>
-        <span className={styles.eyebrow}>openFOLIO · 工作区恢复</span>
-        <h2 className={styles.title}>当前页面遇到意外中断</h2>
-        <p className={styles.description}>
-          已保存的论文、笔记与配置均未受影响。你可以直接重试当前页，或返回待审阅继续浏览。
-        </p>
+        <span className={styles.eyebrow}>{t("workspaceRecovery")}</span>
+        <h2 className={styles.title}>{t("pageFailed")}</h2>
+        <p className={styles.description}>{t("pageRecovery")}</p>
 
         <div className={styles.actions}>
           <button
@@ -34,11 +34,11 @@ export default function WorkspaceError({ reset }: WorkspaceErrorProps) {
             onClick={() => reset()}
           >
             <RotateCcw aria-hidden="true" />
-            重试当前页
+            {t("retryPage")}
           </button>
           <Link href="/triage" className={`secondary ${styles.actionBtn}`}>
             <Home aria-hidden="true" />
-            返回待审阅
+            {t("backToReview")}
           </Link>
         </div>
       </div>

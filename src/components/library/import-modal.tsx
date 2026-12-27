@@ -12,6 +12,8 @@ import {
   Search,
 } from "lucide-react";
 import { z } from "zod";
+import { useFormat } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import {
   apiError,
   paper,
@@ -36,20 +38,21 @@ const importResult = z.strictObject({
   created: z.boolean(),
   parsedPagesCount: z.int().nonnegative(),
 });
-const tabs = [
-  ["search", "联网检索添加"],
-  ["pdf", "上传本地 PDF"],
-  ["manual", "手动填写"],
+const IMPORT_TABS = [
+  ["search", "importTabSearch"],
+  ["pdf", "importTabPdf"],
+  ["manual", "importTabManual"],
 ] as const;
 
 async function readResponse<T>(
   response: Response,
   schema: z.ZodType<T>,
+  fallbackError: string,
 ): Promise<T> {
   const data: unknown = await response.json();
   if (!response.ok) {
     throw new Error(
-      apiError.safeParse(data).data?.error.message ?? "操作失败，请稍后重试",
+      apiError.safeParse(data).data?.error.message ?? fallbackError,
     );
   }
   return schema.parse(data);
@@ -64,8 +67,13 @@ export function ImportModal({
   onImported: (imported: Paper, openReader?: boolean) => Promise<void>;
   collections: PaperCollection[];
 }) {
+  const t = useT("library");
+  const tCore = useT("core");
+  const fmt = useFormat();
+  const importanceLabel = (value: PaperImportance) =>
+    tCore((["reference", "important", "mustRead"] as const)[value - 1]);
   const toast = useToast();
-  const [mode, setMode] = useState<(typeof tabs)[number][0]>("search");
+  const [mode, setMode] = useState<(typeof IMPORT_TABS)[number][0]>("search");
   const [importance, setImportance] = useState<PaperImportance>(2);
   const [collectionId, setCollectionId] = useState("");
   const [searchResult, setSearchResult] =
@@ -120,7 +128,11 @@ export function ImportModal({
         cache: "no-store",
         signal: controller.signal,
       });
-      const parsed = await readResponse(response, paperSearchResponse);
+      const parsed = await readResponse(
+        response,
+        paperSearchResponse,
+        t("actionFailedRetry"),
+      );
       if (controller.signal.aborted || seq !== searchSeqRef.current) return;
       setSearchResult(parsed);
     } catch (error) {
@@ -132,7 +144,7 @@ export function ImportModal({
       }
       if (seq !== searchSeqRef.current) return;
       setSearchError(
-        error instanceof Error ? error.message : "检索失败，请稍后重试",
+        error instanceof Error ? error.message : t("errorSearchFailed"),
       );
     } finally {
       if (seq === searchSeqRef.current) {
@@ -150,6 +162,7 @@ export function ImportModal({
         body: JSON.stringify({ ...fields, ...choices }),
       }),
       paperSearchAddResponse,
+      t("actionFailedRetry"),
     );
   }
 
@@ -187,7 +200,7 @@ export function ImportModal({
       await onImported(result.paper);
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : "加入文库失败，请重试",
+        error instanceof Error ? error.message : t("errorAddLibraryFailed"),
         true,
       );
     } finally {
@@ -206,16 +219,17 @@ export function ImportModal({
     setSubmitting(true);
     try {
       if (mode === "pdf") {
-        if (!file) throw new Error("请先选择一个 PDF 文件");
+        if (!file) throw new Error(t("errorPickPdfFirst"));
         form.set("file", file);
         const result = await readResponse(
           await libraryFetch("/api/papers/import", { method: "POST", body: form }),
           importResult,
+          t("actionFailedRetry"),
         );
         toast(
           result.created
-            ? `已添加论文并整理 PDF（共 ${result.parsedPagesCount} 页）`
-            : "文献库中已有这篇论文，已保留原件",
+            ? t("toastImportedPdfPages", { count: result.parsedPagesCount })
+            : t("toastAlreadyExistsKept"),
         );
         await onImported(result.paper, openAfter);
       } else {
@@ -234,15 +248,15 @@ export function ImportModal({
         });
         toast(
           result.alreadyExists
-            ? "文献库中已有这篇论文"
-            : "已添加到「我的文献」",
+            ? t("toastAlreadyExists")
+            : t("toastAddedToLibrary"),
         );
         await onImported(result.paper, openAfter);
       }
       close();
     } catch (error) {
       setError(
-        error instanceof Error ? error.message : "添加失败，请检查输入后重试",
+        error instanceof Error ? error.message : t("errorImportFailed"),
       );
     } finally {
       setSubmitting(false);
@@ -252,7 +266,7 @@ export function ImportModal({
   const options = (
     <div className={modal.options}>
       <label>
-        {mode === "search" ? "默认星级" : "重要度"}
+        {mode === "search" ? t("defaultImportanceLabel") : t("importanceLabel")}
         <Select
           size="lg"
           fullWidth
@@ -261,23 +275,23 @@ export function ImportModal({
             setImportance(paperImportance.parse(Number(event.target.value)))
           }
         >
-          {PAPER_IMPORTANCE_OPTIONS.map(({ value, stars, label }) => (
+          {PAPER_IMPORTANCE_OPTIONS.map(({ value, stars }) => (
             <option key={value} value={value}>
-              {stars} {label}
+              {stars} {importanceLabel(value)}
             </option>
           ))}
         </Select>
       </label>
       {collections.length > 0 && (
         <label>
-          归入分组
+          {t("assignCollectionLabel")}
           <Select
             size="lg"
             fullWidth
             value={collectionId}
             onChange={(event) => setCollectionId(event.target.value)}
           >
-            <option value="">不分组</option>
+            <option value="">{t("noCollectionOption")}</option>
             {collections.map(({ id, name }) => (
               <option key={id} value={id}>
                 {name}
@@ -290,10 +304,10 @@ export function ImportModal({
   );
 
   return (
-    <Dialog title="添加论文" close={close}>
+    <Dialog title={t("importDialogTitle")} close={close}>
       <div className={modal.addPaperModal}>
-        <div className="tabs" role="group" aria-label="添加方式">
-          {tabs.map(([value, label]) => (
+        <div className="tabs" role="group" aria-label={t("importModeAria")}>
+          {IMPORT_TABS.map(([value, labelKey]) => (
             <button
               key={value}
               type="button"
@@ -304,7 +318,7 @@ export function ImportModal({
                 setError("");
               }}
             >
-              {label}
+              {t(labelKey)}
             </button>
           ))}
         </div>
@@ -317,8 +331,8 @@ export function ImportModal({
             <div className={modal.query}>
               <input
                 name="q"
-                aria-label="论文题目、DOI、PMID 或 arXiv ID"
-                placeholder="论文题目、DOI、PMID 或 arXiv ID"
+                aria-label={t("searchQueryPlaceholder")}
+                placeholder={t("searchQueryPlaceholder")}
                 maxLength={512}
                 required
               />
@@ -328,28 +342,28 @@ export function ImportModal({
                 ) : (
                   <Search />
                 )}
-                {searching ? "更新中" : "检索"}
+                {searching ? t("searchingShort") : t("searchBtn")}
               </button>
             </div>
             <div className={modal.filters}>
               <input
                 name="venue"
-                aria-label="期刊 / 会议（可选）"
-                placeholder="期刊 / 会议（可选）"
+                aria-label={t("filterVenuePlaceholder")}
+                placeholder={t("filterVenuePlaceholder")}
                 maxLength={256}
               />
               <input
                 name="year"
-                aria-label="年份（可选）"
-                placeholder="年份（可选）"
+                aria-label={t("filterYearPlaceholder")}
+                placeholder={t("filterYearPlaceholder")}
                 inputMode="numeric"
                 pattern="[1-9][0-9]{3}"
                 maxLength={4}
               />
               <input
                 name="author"
-                aria-label="作者（可选）"
-                placeholder="作者（可选）"
+                aria-label={t("filterAuthorPlaceholder")}
+                placeholder={t("filterAuthorPlaceholder")}
                 maxLength={256}
               />
             </div>
@@ -359,7 +373,7 @@ export function ImportModal({
             {searching && !searchResult && (
               <div
                 role="status"
-                aria-label="正在检索"
+                aria-label={t("searchingAria")}
                 className={modal.skeletons}
               >
                 {Array.from({ length: 3 }, (_, index) => (
@@ -378,7 +392,7 @@ export function ImportModal({
                 data-search-updating="true"
               >
                 <LoaderCircle size={13} className="animate-spin" />
-                <span>正在更新…</span>
+                <span>{t("updatingResults")}</span>
               </div>
             )}
             {searchError && (
@@ -390,12 +404,14 @@ export function ImportModal({
               <>
                 {searchResult.unavailableSources.length > 0 && (
                   <p className={modal.notice} role="status">
-                    {searchResult.unavailableSources.join("、")} 暂时不可用
+                    {t("sourcesUnavailable", {
+                      sources: fmt.list(searchResult.unavailableSources),
+                    })}
                   </p>
                 )}
                 {searchResult.results.length === 0 && (
                   <p className={modal.empty} role="status">
-                    没有找到匹配的论文
+                    {t("noSearchResults")}
                   </p>
                 )}
                 <ul className={modal.resultList}>
@@ -403,13 +419,13 @@ export function ImportModal({
                     const paperId =
                       added[result.uniqueKey] ?? result.existingPaperId;
                     const authorLine =
-                      result.authors.slice(0, 4).join("、") +
+                      fmt.list(result.authors.slice(0, 4)) +
                       (result.authors.length > 4 ? " et al." : "");
                     const publication = [
                       result.venueName,
                       result.year,
                       result.citationCount
-                        ? `引用 ${result.citationCount}`
+                        ? t("citationsCount", { count: result.citationCount })
                         : null,
                     ]
                       .filter(Boolean)
@@ -439,7 +455,7 @@ export function ImportModal({
                                   className={modal.radarBadge}
                                   data-in-radar-badge="true"
                                 >
-                                  已在雷达库
+                                  {t("inRadarBadge")}
                                 </span>
                               )}
                               {safeOaUrl && (
@@ -448,9 +464,9 @@ export function ImportModal({
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className={modal.oaLink}
-                                  title="在新标签页预览开放获取 PDF"
+                                  title={t("freeOaTitle")}
                                 >
-                                  免费 OA 全文
+                                  {t("freeOaLink")}
                                   <ArrowUpRight size={11} aria-hidden="true" />
                                 </a>
                               )}
@@ -458,7 +474,7 @@ export function ImportModal({
                           )}
                           {result.abstract && (
                             <details className={modal.abstract}>
-                              <summary aria-label="展开或收起摘要">
+                              <summary aria-label={t("toggleAbstractAria")}>
                                 <span>{result.abstract}</span>
                               </summary>
                             </details>
@@ -468,23 +484,25 @@ export function ImportModal({
                           {paperId ? (
                             added[result.uniqueKey] ? (
                               <span className={modal.saved}>
-                                已加入 ·{" "}
+                                {t("addedToLibrary")} ·{" "}
                                 <Link
                                   href={`/reader/${paperId}`}
                                   onClick={close}
                                 >
-                                  打开精读{" "}
+                                  {t("openDeepRead")}{" "}
                                   <ArrowUpRight aria-label="↗" size={12} />
                                 </Link>
                               </span>
                             ) : (
                               <>
-                                <span className={modal.saved}>已在文库</span>
+                                <span className={modal.saved}>
+                                  {t("alreadyInLibrary")}
+                                </span>
                                 <Link
                                   href={`/reader/${paperId}`}
                                   onClick={close}
                                 >
-                                  打开精读{" "}
+                                  {t("openDeepRead")}{" "}
                                   <ArrowUpRight aria-label="↗" size={12} />
                                 </Link>
                               </>
@@ -499,7 +517,7 @@ export function ImportModal({
                               {adding === result.uniqueKey && (
                                 <LoaderCircle className="animate-spin" />
                               )}
-                              加入文库
+                              {t("addToLibrary")}
                             </button>
                           )}
                         </div>
@@ -539,19 +557,17 @@ export function ImportModal({
                     <input
                       type="file"
                       accept="application/pdf,.pdf"
-                      aria-label="选择本地 PDF 文件"
+                      aria-label={t("chooseLocalPdfAria")}
                       onChange={(event) =>
                         pickFile(event.target.files?.[0] ?? null)
                       }
                     />
                     <FileUp size={24} className="accent" />
                     <span className={styles.dropzoneTitle}>
-                      {file
-                        ? "点击更换 PDF 文件"
-                        : "拖拽 PDF 到此处，或点击选择文件"}
+                      {file ? t("dropzoneReplace") : t("dropzonePrompt")}
                     </span>
                     <span className={styles.dropzoneHint}>
-                      支持 PDF，单个文件最大 50MB
+                      {t("dropzoneHint")}
                     </span>
                     {file && (
                       <span className={styles.filePill}>
@@ -563,11 +579,11 @@ export function ImportModal({
                   <details className="advanced-disclosure">
                     <summary>
                       <ChevronRight size={14} />
-                      补充信息（一般不用填）
+                      {t("optionalMetaSummary")}
                     </summary>
                     <div className="advanced-disclosure-body">
                       <label>
-                        论文标题
+                        {t("paperTitleLabel")}
                         <input
                           name="title"
                           value={pdfTitle}
@@ -576,14 +592,21 @@ export function ImportModal({
                       </label>
                       <label>
                         DOI
-                        <input name="doi" maxLength={512} placeholder="可选，用于核对已有版本" />
+                        <input
+                          name="doi"
+                          maxLength={512}
+                          placeholder={t("doiOptionalPlaceholder")}
+                        />
                       </label>
                       <label>
-                        论文作者
-                        <input name="authors" placeholder="用逗号分隔" />
+                        {t("authorsLabel")}
+                        <input
+                          name="authors"
+                          placeholder={t("authorsCommaPlaceholder")}
+                        />
                       </label>
                       <label>
-                        摘要
+                        {t("abstractLabel")}
                         <textarea name="abstract" rows={2} />
                       </label>
                     </div>
@@ -592,20 +615,23 @@ export function ImportModal({
               ) : (
                 <>
                   <label>
-                    论文标题
+                    {t("paperTitleLabel")}
                     <input name="title" maxLength={512} required />
                   </label>
                   <label>
-                    论文作者
-                    <input name="authors" placeholder="用逗号分隔" />
+                    {t("authorsLabel")}
+                    <input
+                      name="authors"
+                      placeholder={t("authorsCommaPlaceholder")}
+                    />
                   </label>
                   <div className={modal.manualPublication}>
                     <label>
-                      期刊 / 会议
+                      {t("venueFieldLabel")}
                       <input name="venueName" maxLength={512} />
                     </label>
                     <label>
-                      年份
+                      {t("yearLabel")}
                       <input
                         name="year"
                         inputMode="numeric"
@@ -615,11 +641,11 @@ export function ImportModal({
                     </label>
                   </div>
                   <label>
-                    论文链接
+                    {t("paperUrlLabel")}
                     <input name="url" type="url" maxLength={4096} />
                   </label>
                   <label>
-                    摘要
+                    {t("abstractLabel")}
                     <textarea name="abstract" rows={2} maxLength={80_000} />
                   </label>
                   {options}
@@ -633,10 +659,10 @@ export function ImportModal({
             </div>
             <footer>
               <button type="button" className="secondary" onClick={close}>
-                取消
+                {t("cancel")}
               </button>
               <button type="submit" className="secondary" disabled={submitting}>
-                先保存
+                {t("saveOnly")}
               </button>
               <button
                 type="submit"
@@ -645,7 +671,7 @@ export function ImportModal({
                 disabled={submitting}
               >
                 {submitting && <LoaderCircle className="animate-spin" />}{" "}
-                保存并打开
+                {t("saveAndOpen")}
               </button>
             </footer>
           </form>

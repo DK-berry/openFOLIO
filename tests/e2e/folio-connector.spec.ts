@@ -22,14 +22,16 @@ async function withExtension(
     await cp(resolve("extensions/folio-connector"), extension, {
       recursive: true,
     });
-    const port = new URL(baseURL).port;
+    const { hostname, port } = new URL(baseURL);
+    expect(hostname).toBe("127.0.0.1");
+    expect(["", "3210", "13210"]).not.toContain(port);
     await Promise.all(
       ["background.js", "popup.js"].map(async (name) => {
         const script = join(extension, name);
-        const content = (await readFile(script, "utf8"))
-          .replace("http://127.0.0.1:13210", baseURL)
-          .replace('??["13210"]', `??[${JSON.stringify(port)}]`);
-        await writeFile(script, content);
+        const content = await readFile(script, "utf8");
+        // Fail before launch if either default cannot be redirected to the fixture.
+        expect(content.match(/\b13210\b/g), name).toHaveLength(1);
+        await writeFile(script, content.replace(/\b13210\b/, port));
       }),
     );
     const browser = await chromium.launchPersistentContext(

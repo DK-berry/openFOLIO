@@ -53,6 +53,8 @@ const clipUpload = 5 * 1024 * 1024 + 128 * 1024;
 const position = { browser: 2048, native: 1024 };
 
 export const apiContractManifest = {
+  "GET /api/ui-locale": app("none", 0, "none", "failure"),
+  "PUT /api/ui-locale": app("required", 128, "none", "failure"),
   "GET /api/[...path]": fallback("none", 0, "none", "failure"),
   "POST /api/[...path]": fallback("none", 0, "none", "failure"),
   "PATCH /api/[...path]": fallback("none", 0, "none", "failure"),

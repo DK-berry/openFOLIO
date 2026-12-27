@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Minus, Plus, Sparkles, X } from "lucide-react";
 import type { Scholar, ScholarEdge } from "@/shared";
+import { useT } from "@/i18n/client/use-t";
 import { hasMissingScholarLinks, normalizeOpenAlexId } from "./scholar-context";
 import {
   computeFocusedScholarGraphLayout,
@@ -78,7 +79,9 @@ function badgeToLabelBoxGap(p: Point, box: NodeLabelObstacle): number {
   return Math.hypot(dx, dy);
 }
 
-const EDGE_BADGE_CANDIDATE_T = [0.5, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74] as const;
+const EDGE_BADGE_CANDIDATE_T = [
+  0.5, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74,
+] as const;
 const EDGE_BADGE_NORMAL_OFFSETS = [0, 14, -14, 22, -22, 30, -30] as const;
 const EDGE_BADGE_MIN_LABEL_CLEARANCE = 26;
 const EDGE_BADGE_LABEL_INTRUSION_DIST = 14;
@@ -217,6 +220,7 @@ export function ScholarGraph({
   onEnrichAll: () => void;
   enrichingAll: boolean;
 }) {
+  const t = useT("scholars");
   const svgRef = useRef<SVGSVGElement>(null);
 
   const [viewport, setViewport] = useState<{ zoom: number; pan: Point }>({
@@ -264,15 +268,15 @@ export function ScholarGraph({
 
     for (const edge of edges) {
       const s = resolveScholarKey(edge.sourceScholarId, idMap, oaMap);
-      const t = resolveScholarKey(edge.targetScholarId, idMap, oaMap);
-      if (!s || !t || s === t) continue;
-      mappedEdges.push({ edge, source: s, target: t });
+      const tgt = resolveScholarKey(edge.targetScholarId, idMap, oaMap);
+      if (!s || !tgt || s === tgt) continue;
+      mappedEdges.push({ edge, source: s, target: tgt });
       deg.set(s, (deg.get(s) ?? 0) + 1);
-      deg.set(t, (deg.get(t) ?? 0) + 1);
+      deg.set(tgt, (deg.get(tgt) ?? 0) + 1);
       if (!neigh.has(s)) neigh.set(s, new Set());
-      if (!neigh.has(t)) neigh.set(t, new Set());
-      neigh.get(s)!.add(t);
-      neigh.get(t)!.add(s);
+      if (!neigh.has(tgt)) neigh.set(tgt, new Set());
+      neigh.get(s)!.add(tgt);
+      neigh.get(tgt)!.add(s);
     }
 
     return {
@@ -333,7 +337,6 @@ export function ScholarGraph({
     [canvasH, canvasW, layout.focalCenter],
   );
 
-  // Smooth mouse-wheel zoom anchored directly at cursor position
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
@@ -360,7 +363,6 @@ export function ScholarGraph({
         x: layout.focalCenter.x * prev.zoom + prev.pan.x,
         y: layout.focalCenter.y * prev.zoom + prev.pan.y,
       };
-      // Keep zoom anchor comfortably within the visible SVG frame so nodes never clip out
       const clampedAnchor: Point = {
         x: Math.max(canvasW * 0.2, Math.min(canvasW * 0.8, screenAnchor.x)),
         y: Math.max(canvasH * 0.22, Math.min(canvasH * 0.78, screenAnchor.y)),
@@ -395,9 +397,7 @@ export function ScholarGraph({
   }
 
   function handleCanvasPointerDown(e: React.PointerEvent<SVGSVGElement>) {
-    if (
-      (e.target as Element).closest("[data-graph-node],[data-graph-edge]")
-    ) {
+    if ((e.target as Element).closest("[data-graph-node],[data-graph-edge]")) {
       return;
     }
     setSelectedEdgeId(null);
@@ -409,7 +409,7 @@ export function ScholarGraph({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore synthetic pointer events without an active pointerId
+      // Ignore synthetic pointer events
     }
   }
 
@@ -431,7 +431,7 @@ export function ScholarGraph({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore synthetic pointer events without an active pointerId
+      // Ignore synthetic pointer events
     }
   }
 
@@ -469,10 +469,7 @@ export function ScholarGraph({
     }
   }
 
-  function handlePointerUp(
-    e?: React.PointerEvent,
-    node?: Scholar,
-  ) {
+  function handlePointerUp(e?: React.PointerEvent, node?: Scholar) {
     if (node) e?.stopPropagation();
     const state = dragStateRef.current;
     dragStateRef.current = null;
@@ -490,10 +487,7 @@ export function ScholarGraph({
     dragStateRef.current = null;
   }
 
-  function handleNodeClick(
-    e: React.MouseEvent<SVGGElement>,
-    node: Scholar,
-  ) {
+  function handleNodeClick(e: React.MouseEvent<SVGGElement>, node: Scholar) {
     e.stopPropagation();
     if (handledPointerSelectRef.current === node.id) {
       handledPointerSelectRef.current = null;
@@ -570,12 +564,15 @@ export function ScholarGraph({
 
   return (
     <div className={styles.stage} data-scholar-graph="true">
-      {/* Floating Zoom Controls */}
-      <div className={styles.zoomControls} role="group" aria-label="图谱缩放控制">
+      <div
+        className={styles.zoomControls}
+        role="group"
+        aria-label={t("zoomControlsAria")}
+      >
         <button
           type="button"
           className={styles.zoomBtn}
-          aria-label="缩小图谱"
+          aria-label={t("zoomOutAria")}
           onClick={() => zoomByStep(-0.22)}
         >
           <Minus size={14} />
@@ -585,26 +582,25 @@ export function ScholarGraph({
           className={styles.zoomReset}
           onClick={resetView}
         >
-          重置
+          {t("zoomReset")}
         </button>
         <button
           type="button"
           className={styles.zoomBtn}
-          aria-label="放大图谱"
+          aria-label={t("zoomInAria")}
           onClick={() => zoomByStep(0.22)}
         >
           <Plus size={14} />
         </button>
       </div>
 
-      {/* Main Interactive SVG Canvas (Focused Connected Subgraph) */}
       <svg
         ref={svgRef}
         className={styles.svg}
         viewBox={`0 0 ${canvasW} ${canvasH}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="学者合著关系图谱"
+        aria-label={t("graphSvgAria")}
         data-scholar-graph-svg="true"
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handlePointerMove}
@@ -614,7 +610,6 @@ export function ScholarGraph({
         <g
           transform={`translate(${viewport.pan.x}, ${viewport.pan.y}) scale(${viewport.zoom})`}
         >
-          {/* Co-Authorship Edges (rendered strictly below the nodes layer) */}
           <g data-graph-edges-layer="true">
             {renderedEdges.map(({ edge, source, target, d, badgePos }) => {
               const isSelected = selectedEdgeId === edge.id;
@@ -701,7 +696,6 @@ export function ScholarGraph({
             })}
           </g>
 
-          {/* Scholar Nodes (rendered strictly above edges so avatar + label capsule always capture clicks) */}
           <g data-graph-nodes-layer="true">
             {canvasNodes.map((node) => {
               const p = getNodePos(node.id);
@@ -716,7 +710,10 @@ export function ScholarGraph({
               const pillW = estimateLabelWidth(displayLabel);
               const pillY = radius + 8;
               const cleanNodeId = normalizeOpenAlexId(node.openAlexId);
-              const bridgeHalfW = Math.max(16, Math.min(radius, pillW / 2) * 0.72);
+              const bridgeHalfW = Math.max(
+                16,
+                Math.min(radius, pillW / 2) * 0.72,
+              );
 
               return (
                 <g
@@ -739,13 +736,10 @@ export function ScholarGraph({
                   <title>
                     {node.displayName}
                     {node.affiliation ? ` · ${node.affiliation}` : ""}
-                    {missingLinks ? "（待补充外链）" : ""}
+                    {missingLinks ? t("missingLinksSuffix") : ""}
                   </title>
                   {isFollowed && (
-                    <circle
-                      r={radius + 4}
-                      className={styles.followedHalo}
-                    />
+                    <circle r={radius + 4} className={styles.followedHalo} />
                   )}
                   <circle
                     r={radius}
@@ -775,7 +769,6 @@ export function ScholarGraph({
                       data-missing-link-dot="true"
                     />
                   )}
-                  {/* Transparent bridge keeps circle-to-pill gap inside the node hit area */}
                   <rect
                     x={-bridgeHalfW}
                     y={radius - 2}
@@ -784,7 +777,6 @@ export function ScholarGraph({
                     fill="transparent"
                     className={styles.nodeHitBridge}
                   />
-                  {/* Soft translucent label backdrop prevents co-authorship lines from obscuring text */}
                   <g
                     transform={`translate(0, ${pillY})`}
                     data-graph-node-label={cleanNodeId}
@@ -815,19 +807,18 @@ export function ScholarGraph({
         </g>
       </svg>
 
-      {/* Compact Clickable Tray for Isolated Scholars (No Co-Authorship Edges Yet) */}
       {isolatedScholars.length > 0 && (
         <section
           className={styles.isolatedTray}
-          aria-label="暂无合著连线的学者"
+          aria-label={t("isolatedTrayAria")}
           data-isolated-scholars-tray="true"
         >
           <div className={styles.isolatedTrayHeader}>
             <span className={styles.isolatedTrayTitle}>
-              暂无合著连线的学者（{isolatedScholars.length}）
+              {t("isolatedTrayTitle", { count: isolatedScholars.length })}
             </span>
             <span className={styles.isolatedTrayHint}>
-              点击查看档案与近期代表作
+              {t("isolatedTrayHint")}
             </span>
           </div>
           <div className={styles.isolatedTrayList}>
@@ -866,7 +857,7 @@ export function ScholarGraph({
                   {missingLinks && (
                     <span
                       className={styles.isolatedMissingDot}
-                      title="待补充外链"
+                      title={t("missingLinksTitle")}
                       aria-hidden="true"
                     />
                   )}
@@ -877,12 +868,11 @@ export function ScholarGraph({
         </section>
       )}
 
-      {/* Selected Co-Authorship Edge Shared Works Popover Card */}
       {selectedEdgeEntry && (
         <div
           className={styles.edgeCard}
           role="region"
-          aria-label="共同发表论文列表"
+          aria-label={t("sharedWorksAria")}
           data-edge-card="true"
         >
           <div className={styles.edgeCardHeader}>
@@ -892,13 +882,15 @@ export function ScholarGraph({
                 {byId.get(selectedEdgeEntry.target)?.displayName}
               </strong>
               <span className={styles.edgeCardMeta}>
-                共同发表 {selectedEdgeEntry.edge.weight} 篇论文
+                {t("sharedPapersCount", {
+                  count: selectedEdgeEntry.edge.weight,
+                })}
               </span>
             </div>
             <button
               type="button"
               className="icon"
-              aria-label="关闭合著详情"
+              aria-label={t("closeEdgeCardAria")}
               onClick={() => setSelectedEdgeId(null)}
             >
               <X size={15} />
@@ -929,34 +921,29 @@ export function ScholarGraph({
               ))}
             </ul>
           ) : (
-            <p className="muted">暂未记录具体共同论文标题。</p>
+            <p className="muted">{t("noSharedWorkTitles")}</p>
           )}
         </div>
       )}
 
-      {/* Bottom Legend + Empty Edges Hint */}
       <div className={styles.footerBar}>
         <div className={styles.legend}>
           <span className={styles.legendItem}>
             <span className={styles.legendRing} />
-            已关注学者
+            {t("legendFollowed")}
           </span>
           <span className={styles.legendItem}>
             <span className={styles.legendAmber} />
-            待补充外链
+            {t("legendMissingLinks")}
           </span>
           {resolvedEdges.length > 0 && (
-            <span className={styles.legendItem}>
-              滚轮缩放 · 点击连线看合著 · 拖拽节点调整位置
-            </span>
+            <span className={styles.legendItem}>{t("graphControlsHint")}</span>
           )}
         </div>
 
         {resolvedEdges.length === 0 && (
           <div className={styles.emptyEdgesHint}>
-            <span>
-              点击「自动补全外链与关系」或收藏更多合著论文后，将自动连线学者合作关系
-            </span>
+            <span>{t("emptyEdgesHint")}</span>
             <button
               type="button"
               className={styles.hintBtn}
@@ -964,7 +951,7 @@ export function ScholarGraph({
               onClick={onEnrichAll}
             >
               <Sparkles size={12} />
-              立即补全
+              {t("enrichNowBtn")}
             </button>
           </div>
         )}

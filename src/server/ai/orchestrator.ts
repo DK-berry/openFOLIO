@@ -1,3 +1,5 @@
+import { outputContext } from "@/i18n/server/request";
+import { stewardText, withStewardOutput } from "./steward-output";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
@@ -119,9 +121,9 @@ function publish(repo: Repository, id: string, event: ChatEventV7, state?: strin
 }
 export function recoverRuns(repo: Repository) {
   const db = repo.client;
-  for (const { id } of db
-    .prepare("SELECT id FROM steward_runs WHERE state IN ('running','waiting')")
-    .all() as { id: string }[]) {
+  for (const { id, route_json } of db
+    .prepare("SELECT id,route_json FROM steward_runs WHERE state IN ('running','waiting')")
+    .all() as { id: string; route_json: string }[]) {
     if (active.has(id)) continue;
     db.transaction(() => {
       db.prepare(
@@ -136,7 +138,12 @@ export function recoverRuns(repo: Repository) {
       publish(
         repo,
         id,
-        { type: "error", reason: "执行已中断，请核对已完成的操作后重新发起。" },
+        {
+          type: "error",
+          reason: JSON.parse(route_json ?? "{}")?.output?.locale === "en-US"
+            ? "Run interrupted. Check completed actions before trying again."
+            : "执行已中断，请核对已完成的操作后重新发起。",
+        },
         "interrupted",
       );
     })();
@@ -197,9 +204,9 @@ async function authorize(
     expires = Date.now() + 60000;
   db.transaction(() => {
     const preview = review
-      ? `逐篇确认 ${review.plan.rows.length} 篇文献方向`
+      ? stewardText(`逐篇确认 ${review.plan.rows.length} 篇文献方向`, `Review research interests for ${review.plan.rows.length} papers`)
       : name === "recalibrate_relevance"
-        ? "重校雷达分数、清理低相关记录并同步词条。文献方向将另行确认。"
+        ? stewardText("重校雷达分数、清理低相关记录并同步词条。文献方向将另行确认。", "Recalculate radar scores, remove low-relevance entries and sync terms. Changes to paper interests require separate approval.")
         : confirmPreview(repo, name, args);
     db.prepare(
       "INSERT INTO action_grants(id,run_id,call_id,spec_hash,scope,preview_zh,expires_at) VALUES(?,?,?,?,?,?,?)",
@@ -207,8 +214,9 @@ async function authorize(
     const plan = JSON.parse(lookup(repo, id)?.plan_json ?? "[]") as PlanStep[];
     const step = plan.find((s) => s.id === callId);
     if (step) {
-      if (review) step.title = "审阅文献方向";
-      step.detail = "等待确认 · " + preview;
+      if (review) step.title = stewardText("审阅文献方向", "Review research interests");
+      step.awaitingApproval = true;
+      step.detail = stewardText("等待确认 · ", "Awaiting approval · ") + preview;
     }
     publish(repo, id, { type: "plan_update", steps: plan }, "waiting");
   })();
@@ -324,8 +332,8 @@ async function execute(
 ) {
   const db = repo.client;
   const steps: PlanStep[] = [
-    { id: "prepare", title: "理解研究问题", status: "done" },
-    { id: "answer", title: "整理回答", status: "pending" },
+    { id: "prepare", title: stewardText("理解研究问题", "Understand the question"), status: "done" },
+    { id: "answer", title: stewardText("整理回答", "Prepare the answer"), status: "pending" },
   ];
   const activities: ToolActivityItem[] = [],
     artifacts: string[] = [];
@@ -351,21 +359,21 @@ async function execute(
           spec: hash([id, callId, name, args]),
         });
         if (!plan)
-          return { ok: true, summary: "没有需要调整的文献方向", written: 0 };
+          return { ok: true, summary: stewardText("没有需要调整的文献方向", "No research interests need updating"), written: 0 };
         const review: Review = {
           plan,
           preview: presentDirections(repo, plan, "preview"),
         };
         try {
           if (!(await authorize(repo, id, callId, name, args, signal, review)))
-            return { ok: false, summary: "方向审阅已过期，未修改文献", written: 0 };
+            return { ok: false, summary: stewardText("方向审阅已过期，未修改文献", "Review expired. No papers changed."), written: 0 };
         } catch (error) {
           signal.throwIfAborted();
           if (error instanceof Error && error.message === "USER_DENIED")
-            return { ok: false, summary: "已拒绝修改文献方向", written: 0 };
+            return { ok: false, summary: stewardText("已拒绝修改文献方向", "Changes to research interests declined"), written: 0 };
           return {
             ok: false,
-            summary: "方向修改失败，未写入，请重新预览",
+            summary: stewardText("方向修改失败，未写入，请重新预览", "No changes saved. Preview again to retry."),
             written: 0,
           };
         }
@@ -374,7 +382,7 @@ async function execute(
         return {
           ok: true,
           written,
-          summary: `文献方向写入 ${written} 篇，跳过 ${selected - written} 篇，未选 ${plan.rows.length - selected} 篇`,
+          summary: stewardText(`文献方向写入 ${written} 篇，跳过 ${selected - written} 篇，未选 ${plan.rows.length - selected} 篇`, `Research interests updated for ${written} papers, skipped ${selected - written}, not selected ${plan.rows.length - selected}`),
         };
       },
       onResult(name, result) {
@@ -410,11 +418,11 @@ async function execute(
         const table =
           matrix && details.length
             ? [
-                "| 文献 | 证据摘要 |",
+                stewardText("| 文献 | 证据摘要 |", "| Paper | Evidence summary |"),
                 "|---|---|",
                 ...details.map(
                   (d) =>
-                    "| " + cell(d.title) + " | " + cell(d.subtitle ?? "见原文") + " |",
+                    "| " + cell(d.title) + " | " + cell(d.subtitle ?? stewardText("见原文", "See original")) + " |",
                 ),
               ].join("\n") + "\n\n"
             : "";
@@ -422,7 +430,7 @@ async function execute(
           repo,
           {
             kind: matrix ? "comparison_matrix" : "literature_brief",
-            title: matrix ? "文献对比" : "文献综述",
+            title: matrix ? stewardText("文献对比", "Paper comparison") : stewardText("文献综述", "Literature review"),
             summary: parsed.summary.slice(0, 400),
             markdown: (table + parsed.summary).slice(0, 120000),
             paperIds: references.map(ref => ref.paperId),
@@ -459,7 +467,7 @@ async function execute(
           const elapsedMs = Math.max(0, Date.now() - start),
             status = event.ok ? "done" : "failed";
           const summary = /^\s*[[{]/.test(event.summary)
-            ? event.labelZh + (event.ok ? "已完成" : "未完成")
+            ? event.labelZh + (event.ok ? stewardText("已完成", " completed") : stewardText("未完成", " incomplete"))
             : event.summary;
           const item = {
             callId,
@@ -472,8 +480,10 @@ async function execute(
           };
           activities.push(item);
           const step = steps.find((s) => s.id === callId);
-          if (step)
+          if (step) {
+            delete step.awaitingApproval;
             Object.assign(step, { status, elapsedMs, detail: summary.slice(0, 240) });
+          }
           db.prepare(
             "UPDATE steward_steps SET status=?,public_summary_json=?,elapsed_ms=? WHERE run_id=? AND call_id=?",
           ).run(status, JSON.stringify(item), elapsedMs, id, callId);
@@ -486,14 +496,15 @@ async function execute(
       controller.signal.aborted || turn.modelInfo?.executionMode === "error";
     steps[steps.length - 1].status = failed ? "failed" : "done";
     plan();
-    const preference = /^(?:请)?记住(?:我)?[，。：:\s]*(.{1,300})$/u.exec(message);
+    const preference = /^(?:请)?记住(?:我)?[，。：:\s]*(.{1,300})$/u.exec(message)
+      ?? /^(?:please )?remember(?: that)?[,:.\s]+(.{1,300})$/iu.exec(message);
     if (preference && !failed) {
       const suggestion = suggestMemory(
         repo,
         {
           category: "direction",
           content: preference[1],
-          reason: "来自本轮对话中明确提出的偏好",
+          reason: stewardText("来自本轮对话中明确提出的偏好", "Preference explicitly stated in this conversation"),
         },
         "steward_chat",
       );
@@ -516,7 +527,7 @@ async function execute(
           id,
           {
             type: "error",
-            reason: turn.modelInfo?.errorReason ?? "执行已停止",
+            reason: turn.modelInfo?.errorReason ?? stewardText("执行已停止", "Run stopped"),
             turn: safe,
           },
           controller.signal.aborted ? "cancelled" : "failed",
@@ -530,7 +541,7 @@ async function execute(
         id,
         {
           type: "error",
-          reason: controller.signal.aborted ? "已取消" : "执行中断，请核对操作记录",
+          reason: controller.signal.aborted ? stewardText("已取消", "Cancelled") : stewardText("执行中断，请核对操作记录", "Run interrupted. Check the activity log."),
         },
         controller.signal.aborted ? "cancelled" : "failed",
       );
@@ -615,6 +626,7 @@ export function startRun(
   conversationId = "local",
   opts: TurnOptions = {},
 ) {
+  const context = opts.output ?? outputContext(r);
   const turnId = opts.turnId ?? randomUUID();
   const digest = hash([
     message,
@@ -653,12 +665,14 @@ export function startRun(
       conversationId,
       turnId,
       digest,
-      JSON.stringify({ channel: opts.channel, model: opts.model, effort: opts.effort }),
+      JSON.stringify({ channel: opts.channel, model: opts.model, effort: opts.effort, output: context }),
       now(),
       now(),
     );
   active.set(id, controller);
-  void execute(repo, id, conversationId, message, { ...opts, turnId }, controller);
+  void withStewardOutput(context, () =>
+    execute(repo, id, conversationId, message, { ...opts, output: context, turnId }, controller),
+  );
   return eventStream(repo, id, r);
 }
 export const events = (r: Request, c: Context) =>

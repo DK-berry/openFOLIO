@@ -1,3 +1,4 @@
+import { useT } from "@/i18n/client/use-t";
 import { useRef } from "react";
 
 export function Resizer({
@@ -9,6 +10,7 @@ export function Resizer({
   width: number;
   setWidth: (width: number) => void;
 }) {
+  const t = useT("shell");
   const start = useRef(0);
   const min = side === "left" ? 184 : 320;
   const max = side === "left" ? 280 : 480;
@@ -19,7 +21,7 @@ export function Resizer({
   return (
     <div
       role="separator"
-      aria-label={side === "left" ? "导航栏宽度" : "助手面板宽度"}
+      aria-label={side === "left" ? t("navWidth") : t("assistantWidth")}
       aria-orientation="vertical"
       aria-valuenow={width}
       aria-valuemin={min}

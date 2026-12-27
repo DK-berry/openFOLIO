@@ -13,6 +13,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { z } from "zod";
+import { useT } from "@/i18n/client/use-t";
 import { libraryFetch } from "../api";
 import styles from "./editorial-abstract.module.css";
 
@@ -225,6 +226,7 @@ function EditorialAbstractContent({
   variant = "card",
   cacheKey,
 }: EditorialAbstractProps & { cacheKey: string }) {
+  const t = useT("triage");
   const trimmed = abstract?.trim() ?? "";
   const parsed = useMemo(
     () => (trimmed ? parseEditorialAbstract(trimmed) : null),
@@ -271,11 +273,11 @@ function EditorialAbstractContent({
         className={styles.editorialBox}
         data-editorial-abstract="true"
         data-variant={variant}
-        aria-label="论文摘要"
+        aria-label={t("abstractAria")}
       >
         {headerAction && (
           <div className={styles.headerRow}>
-            <span className={styles.eyebrowTitle}>摘要</span>
+            <span className={styles.eyebrowTitle}>{t("abstractTitle")}</span>
             <div className={styles.headerControls}>{headerAction}</div>
           </div>
         )}
@@ -330,18 +332,18 @@ function EditorialAbstractContent({
       );
       if (controller.signal.aborted) return;
       if (res.status === 404) {
-        setTranslateError("中英对照翻译接口暂未就绪，请稍后再试");
+        setTranslateError(t("translateNotReady"));
         return;
       }
       if (!res.ok) {
-        setTranslateError("生成中文对照翻译失败，请稍后重试");
+        setTranslateError(t("translateFailed"));
         return;
       }
       const data = translateResponseSchema.parse(await res.json());
       if (controller.signal.aborted) return;
       const cleanedZh = data.translationZh.trim();
       if (!cleanedZh) {
-        setTranslateError("暂未返回有效译文，请重试");
+        setTranslateError(t("translateEmpty"));
         return;
       }
       if (data.mode === "offline") {
@@ -357,7 +359,7 @@ function EditorialAbstractContent({
       ) {
         return;
       }
-      setTranslateError("生成中文对照翻译失败，请稍后重试");
+      setTranslateError(t("translateFailed"));
     } finally {
       if (translateAbortRef.current === controller) {
         translateAbortRef.current = null;
@@ -374,11 +376,13 @@ function EditorialAbstractContent({
       data-abstract-kind={parsed.kind}
       data-bilingual-active={bilingual ? "true" : "false"}
       data-variant={variant}
-      aria-label="论文摘要"
+      aria-label={t("abstractAria")}
     >
       <div className={styles.headerRow}>
         <span className={styles.eyebrowTitle}>
-          {parsed.kind === "structured" ? "结构化摘要" : "摘要"}
+          {parsed.kind === "structured"
+            ? t("structuredAbstractTitle")
+            : t("abstractTitle")}
         </span>
 
         <div className={styles.headerControls}>
@@ -386,7 +390,7 @@ function EditorialAbstractContent({
           <div
             className={styles.langSwitch}
             role="group"
-            aria-label="摘要语言切换"
+            aria-label={t("abstractLangAria")}
           >
             <button
               type="button"
@@ -394,7 +398,7 @@ function EditorialAbstractContent({
               aria-pressed={!bilingual}
               onClick={() => void handleToggleBilingual(false)}
             >
-              英文原文
+              {t("abstractOriginal")}
             </button>
             <button
               type="button"
@@ -409,7 +413,7 @@ function EditorialAbstractContent({
               ) : (
                 <Languages size={12} />
               )}
-              中英对照
+              {t("abstractBilingual")}
             </button>
           </div>
         </div>
@@ -485,11 +489,13 @@ function EditorialAbstractContent({
             className={styles.translationBox}
             data-abstract-translation="true"
           >
-            <span className={styles.translationLabel}>中文学术对照</span>
+            <span className={styles.translationLabel}>
+              {t("zhTranslationLabel")}
+            </span>
             {translating && !translationZh ? (
               <p className={styles.translationStatus}>
                 <LoaderCircle size={13} className="animate-spin" />
-                正在生成中文学术译文…
+                {t("translatingAbstract")}
               </p>
             ) : translateError ? (
               <div role="alert" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
@@ -502,7 +508,7 @@ function EditorialAbstractContent({
                   onClick={() => void handleToggleBilingual(true)}
                 >
                   <RotateCcw size={12} aria-hidden="true" />
-                  重试翻译
+                  {t("retryTranslate")}
                 </button>
               </div>
             ) : zhBlocks.length > 0 ? (
@@ -531,7 +537,7 @@ function EditorialAbstractContent({
             aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
           >
-            <span>{expanded ? "收起摘要" : "展开完整摘要"}</span>
+            <span>{expanded ? t("collapseAbstract") : t("expandAbstract")}</span>
             {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
         </div>

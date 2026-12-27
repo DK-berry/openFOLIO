@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocale } from "@/i18n/client/provider";
+import { useWorkT } from "./messages";
 import { useState } from "react";
 import useSWR from "swr";
 import { Bell, Eye, LoaderCircle, Plus, RefreshCw, X } from "lucide-react";
@@ -11,14 +13,12 @@ import { useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import {
   createWatchBinding,
-  DELTA_CHANGE_LABELS,
   fetchWatchDelta,
   fetchWorkItems,
   fetchWatches,
   patchWatchBinding,
   previewWatchScope,
-  WATCH_SCHEDULE_LABELS,
-  WATCH_SOURCE_LABELS,
+  workLabels,
 } from "./work-api";
 import styles from "./work.module.css";
 
@@ -31,6 +31,9 @@ const DELTA_TONE_CLASS = {
 } as const;
 
 export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const t = useWorkT();
+  const { locale } = useLocale();
+  const { DELTA_CHANGE_LABELS, WATCH_SCHEDULE_LABELS, WATCH_SOURCE_LABELS } = workLabels(t);
   const toast = useToast();
   const watchesRes = useSWR("/api/watches", () => fetchWatches(), {
     shouldRetryOnError: false,
@@ -84,7 +87,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
       setPreviewResult({
         valid: false,
         matchedCount: 0,
-        reason: "请先选择要跟进的对象。",
+        reason: t("chooseScope"),
       });
       return;
     }
@@ -100,7 +103,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
       setPreviewResult({
         valid: false,
         matchedCount: 0,
-        reason: "预览失败，请刷新文库后重试。",
+        reason: t("previewFailed"),
       });
     } finally {
       setPreviewing(false);
@@ -124,9 +127,9 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
       setName("");
       setPreviewResult(null);
       await watchesRes.mutate();
-      toast("变更订阅已创建");
+      toast(t("watchCreated"));
     } catch {
-      toast("创建订阅失败，请重试", true);
+      toast(t("watchCreateFailed"), true);
     } finally {
       setSavingWatch(false);
     }
@@ -137,7 +140,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
       await patchWatchBinding(watch.id, { enabled: !watch.enabled });
       await watchesRes.mutate();
     } catch {
-      toast("更新订阅状态失败", true);
+      toast(t("watchToggleFailed"), true);
     }
   }
 
@@ -148,9 +151,9 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
     try {
       await patchWatchBinding(watch.id, { schedule: nextSchedule });
       await watchesRes.mutate();
-      toast("检查频率已更新");
+      toast(t("frequencySaved"));
     } catch {
-      toast("更新频率失败", true);
+      toast(t("frequencyFailed"), true);
     }
   }
 
@@ -168,7 +171,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
     } catch {
       setDeltaByWatch((prev) => ({
         ...prev,
-        [watchId]: { loading: false, error: "暂无法读取差量，请稍后重试" },
+        [watchId]: { loading: false, error: t("deltaFailed") },
       }));
     }
   }
@@ -180,13 +183,13 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
       <div className={styles.topBar}>
         <div className={styles.topBarTitle}>
           <Bell size={14} aria-hidden="true" />
-          <span>增量订阅</span>
+          <span>{t("watches")}</span>
         </div>
         <div className={styles.topBarActions}>
           <button
             type="button"
             className={styles.compactBtn}
-            aria-label="刷新订阅"
+            aria-label={t("refreshWatches")}
             onClick={() => void watchesRes.mutate()}
           >
             <RefreshCw
@@ -201,7 +204,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
             onClick={() => setCreating((prev) => !prev)}
           >
             {creating ? <X aria-hidden="true" /> : <Plus aria-hidden="true" />}
-            <span>{creating ? "收起" : "新建订阅"}</span>
+            <span>{creating ? t("collapse") : t("newWatch")}</span>
           </button>
         </div>
       </div>
@@ -210,23 +213,23 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
         {creating && (
           <div className={styles.sectionBox} data-watch-create-form="true">
             <div className={styles.wizardField}>
-              <label htmlFor="watch-name-input">订阅名称</label>
+              <label htmlFor="watch-name-input">{t("watchName")}</label>
               <input
                 id="watch-name-input"
                 maxLength={120}
                 className={styles.textInput}
-                placeholder="例如：主攻方向新增与全文补齐"
+                placeholder={t("watchNameHint")}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
             </div>
 
             <div className={styles.wizardField}>
-              <span className={styles.wizardFieldTitle}>观察范围来源</span>
+              <span className={styles.wizardFieldTitle}>{t("scopeSource")}</span>
               <Select
                 size="sm"
                 fullWidth
-                aria-label="观察范围来源"
+                aria-label={t("scopeSource")}
                 disabled={previewing || savingWatch}
                 value={sourceType}
                 onChange={(event) => {
@@ -235,19 +238,19 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                   setPreviewResult(null);
                 }}
               >
-                <option value="direction">研究方向</option>
-                <option value="library_view">文献视图</option>
-                <option value="work_artifact">工单成果</option>
+                <option value="direction">{t("direction")}</option>
+                <option value="library_view">{t("libraryView")}</option>
+                <option value="work_artifact">{t("taskResult")}</option>
               </Select>
             </div>
 
             <div className={styles.wizardField}>
-              <span className={styles.wizardFieldTitle}>目标对象</span>
+              <span className={styles.wizardFieldTitle}>{t("target")}</span>
               {options?.length ? (
                 <Select
                   size="sm"
                   fullWidth
-                  aria-label={"选择" + WATCH_SOURCE_LABELS[sourceType]}
+                  aria-label={t("choose") + WATCH_SOURCE_LABELS[sourceType]}
                   disabled={previewing || savingWatch}
                   value={target?.id ?? ""}
                   onChange={(event) => {
@@ -255,7 +258,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                     setPreviewResult(null);
                   }}
                 >
-                  {!target && <option value="">请重新选择对象</option>}
+                  {!target && <option value="">{t("chooseAgain")}</option>}
                   {options.map((dir) => (
                     <option key={dir.id} value={dir.id}>
                       {dir.name}
@@ -265,30 +268,30 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
               ) : (
                 <span className="muted">
                   {directionsRes.error || viewsRes.error || itemsRes.error
-                    ? "读取失败，请刷新文库。"
+                    ? t("readFailed")
                     : options
-                      ? "暂无可选" +
+                      ? t("noOptions") +
                         WATCH_SOURCE_LABELS[sourceType] +
-                        "，请先创建或启用。"
-                      : "正在读取…"}
+                        t("createFirst")
+                      : t("reading")}
                 </span>
               )}
             </div>
 
             <div className={styles.wizardField}>
-              <span className={styles.wizardFieldTitle}>跟进频率</span>
+              <span className={styles.wizardFieldTitle}>{t("frequency")}</span>
               <Select
                 size="sm"
                 fullWidth
-                aria-label="跟进频率"
+                aria-label={t("frequency")}
                 value={schedule}
                 onChange={(event) =>
                   setSchedule(event.target.value as WatchBindingViewV1["schedule"])
                 }
               >
-                <option value="on_change">变更时触发</option>
-                <option value="daily">每日检查</option>
-                <option value="weekly">每周检查</option>
+                <option value="on_change">{t("onChange")}</option>
+                <option value="daily">{t("daily")}</option>
+                <option value="weekly">{t("weekly")}</option>
               </Select>
             </div>
 
@@ -296,12 +299,10 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
               <div className={styles.gateImpact} data-watch-preview-result="true">
                 {previewResult.valid ? (
                   <span>
-                    <strong>只读预览</strong>当前范围匹配{" "}
-                    <strong>{previewResult.matchedCount}</strong>{" "}
-                    篇文献，创建前不会触发任何后台作业。
+                    <strong>{t("readOnlyPreview")}</strong>{t("matchedPapers", { count: previewResult.matchedCount })}
                   </span>
                 ) : (
-                  <span>{previewResult.reason ?? "范围无效，请调整后重试。"}</span>
+                  <span>{locale === "en-US" ? t("invalidScope") : previewResult.reason ?? t("invalidScope")}</span>
                 )}
               </div>
             )}
@@ -315,7 +316,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                 onClick={() => void handlePreview()}
               >
                 <Eye aria-hidden="true" />
-                <span>{previewing ? "预览中…" : "预览范围"}</span>
+                <span>{previewing ? t("previewing") : t("previewScope")}</span>
               </button>
               <button
                 type="button"
@@ -326,7 +327,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                 data-watch-submit-btn="true"
                 onClick={() => void handleCreateWatch()}
               >
-                <span>{savingWatch ? "保存中…" : "创建订阅"}</span>
+                <span>{savingWatch ? t("saving") : t("createWatch")}</span>
               </button>
             </div>
           </div>
@@ -335,17 +336,17 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
         {!watchesRes.data && !watchesRes.error ? (
           <div className={styles.emptyState}>
             <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
-            <span>正在加载增量订阅…</span>
+            <span>{t("loadingWatches")}</span>
           </div>
         ) : watchesRes.error && !watchesRes.data ? (
           <p role="alert" className={styles.conflictBanner}>
-            订阅读取失败，请刷新文库后重试。
+            {t("watchLoadFailed")}
           </p>
         ) : watches.length === 0 ? (
           <div className={styles.emptyState} data-watches-empty="true">
-            <strong>暂无增量订阅</strong>
+            <strong>{t("noWatches")}</strong>
             <span>
-              绑定一个研究方向或已保存视图，只在出现新增论文、补齐原文或待核对变化时静默记录差量。
+              {t("watchesHint")}
             </span>
           </div>
         ) : (
@@ -375,7 +376,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                       <span>· {WATCH_SCHEDULE_LABELS[watch.schedule]}</span>
                       {watch.pendingDeltaCount > 0 && (
                         <span className={`${styles.statusPill} ${styles.toneProgress}`}>
-                          {watch.pendingDeltaCount} 条变更
+                          {t("changeTotal", { count: watch.pendingDeltaCount })}
                         </span>
                       )}
                     </div>
@@ -385,20 +386,20 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                     type="button"
                     role="switch"
                     aria-checked={watch.enabled}
-                    aria-label={`开关订阅：${watch.name}`}
+                    aria-label={t("toggleWatch", { value: watch.name })}
                     className="switch"
                     onClick={() => void handleToggleWatch(watch)}
                   />
                 </div>
 
                 {watch.pausedReason && (
-                  <small className="muted">已暂停：{watch.pausedReason}</small>
+                  <small className="muted">{t("pausedReason")}{locale === "en-US" ? t("watchHold") : watch.pausedReason}</small>
                 )}
 
                 <div className={styles.watchControls}>
                   <Select
                     size="sm"
-                    aria-label={`调整 ${watch.name} 的检查频率`}
+                    aria-label={t("changeFrequency", { value: watch.name })}
                     value={watch.schedule}
                     onChange={(event) =>
                       void handleChangeSchedule(
@@ -407,9 +408,9 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                       )
                     }
                   >
-                    <option value="on_change">变更时触发</option>
-                    <option value="daily">每日检查</option>
-                    <option value="weekly">每周检查</option>
+                    <option value="on_change">{t("onChange")}</option>
+                    <option value="daily">{t("daily")}</option>
+                    <option value="weekly">{t("weekly")}</option>
                   </Select>
 
                   <button
@@ -424,7 +425,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                     ) : (
                       <Eye aria-hidden="true" />
                     )}
-                    <span>查看最新差量</span>
+                    <span>{t("latestChanges")}</span>
                   </button>
                 </div>
 
@@ -438,26 +439,26 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                   <div className={styles.deltaCard} data-watch-delta-card={watch.id}>
                     {!hasChanges ? (
                       <div className={styles.emptyState} style={{ padding: "12px 8px" }}>
-                        <span>当前观察窗口内暂无新增或变更记录。</span>
+                        <span>{t("noChanges")}</span>
                       </div>
                     ) : (
                       <>
                         <div className={styles.deltaCounts}>
                           <div className={styles.deltaStat}>
                             <strong>{delta.addedCount}</strong>
-                            <small>新增</small>
+                            <small>{t("added")}</small>
                           </div>
                           <div className={styles.deltaStat}>
                             <strong>{delta.changedCount}</strong>
-                            <small>补齐/变更</small>
+                            <small>{t("changed")}</small>
                           </div>
                           <div className={styles.deltaStat}>
                             <strong>{delta.awaitingReviewCount}</strong>
-                            <small>待核对</small>
+                            <small>{t("needsReview")}</small>
                           </div>
                           <div className={styles.deltaStat}>
                             <strong>{delta.gaps.length}</strong>
-                            <small>缺口</small>
+                            <small>{t("gap")}</small>
                           </div>
                         </div>
 
@@ -469,7 +470,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
 
                         {delta.gaps.length > 0 && (
                           <div className={styles.gateImpact}>
-                            <strong>缺口提示</strong>
+                            <strong>{t("missingInfo")}</strong>
                             {delta.gaps.join("；")}
                           </div>
                         )}
@@ -493,7 +494,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                                   disabled={item.changeType === "removed"}
                                   onClick={() =>
                                     onNavigate(
-                                      item.reason.includes("尚未入库")
+                                      item.target === "triage"
                                         ? "/triage"
                                         : `/reader/${encodeURIComponent(item.paperId)}`,
                                     )

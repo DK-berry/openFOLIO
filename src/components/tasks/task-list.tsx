@@ -1,4 +1,7 @@
 "use client";
+import { useFormat } from "@/i18n/client/provider";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useT } from "@/i18n/client/use-t";
 
 import { useState } from "react";
 import {
@@ -16,21 +19,12 @@ import { request } from "../api";
 import { useToast } from "../ui/feedback";
 import styles from "./tasks-watch.module.css";
 
-export const deadlineReminderSchema = z.object({
-  id: z.string(),
-  editionId: z.string(),
-  nodeKind: z.string(),
-  title: z.string(),
-  dateIso: z.string(),
-  submitted: z.boolean(),
-});
-
-export const tasksPayloadSchema = z.object({
-  tasks: z.array(researchTask),
-  upcomingDeadlines: z.array(deadlineReminderSchema),
-});
-
-export type DeadlineReminder = z.infer<typeof deadlineReminderSchema>;
+import type { DeadlineReminder } from "./contracts";
+export {
+  deadlineReminderSchema,
+  tasksPayloadSchema,
+  type DeadlineReminder,
+} from "./contracts";
 
 const okSchema = z.object({ ok: z.boolean() });
 const deletedSchema = z.object({ deleted: z.number().int().nonnegative() });
@@ -42,7 +36,15 @@ function daysUntil(dateIso: string): number {
   return Math.max(0, Math.ceil((ts - Date.now()) / 86_400_000));
 }
 
-export function TaskList({
+export function TaskList(props: React.ComponentProps<typeof TaskListBody>) {
+  return (
+    <LazyScope ns="tasks">
+      <TaskListBody {...props} />
+    </LazyScope>
+  );
+}
+
+function TaskListBody({
   tasks,
   upcomingDeadlines,
   onMutate,
@@ -55,6 +57,14 @@ export function TaskList({
   onNavigate: (path: string) => void;
   onAskSteward: (prompt: string) => void;
 }) {
+  const t = useT("tasks");
+  const format = useFormat();
+  const date = (iso: string) =>
+    format.date(iso.slice(0, 10), {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
   const toast = useToast();
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -70,12 +80,16 @@ export function TaskList({
     if (busyId || completedCount === 0) return;
     setBusyId("clear-completed");
     try {
-      const res = await request("/api/tasks?completed=1", deletedSchema, "DELETE");
+      const res = await request(
+        "/api/tasks?completed=1",
+        deletedSchema,
+        "DELETE",
+      );
       await onMutate();
       window.dispatchEvent(new Event("folio:tasks-updated"));
-      toast(`已清理 ${res.deleted} 条已完成待办`);
+      toast(t("cleared", { total: res.deleted }));
     } catch {
-      toast("清理已完成待办失败，请重试", true);
+      toast(t("clearFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -94,9 +108,9 @@ export function TaskList({
       setTitle("");
       setDueDate("");
       await onMutate();
-      toast("已添加科研待办");
+      toast(t("added"));
     } catch {
-      toast("添加待办失败，请重试", true);
+      toast(t("addFailed"), true);
     } finally {
       setAdding(false);
     }
@@ -118,7 +132,7 @@ export function TaskList({
       );
       await onMutate();
     } catch {
-      toast("更新待办状态失败", true);
+      toast(t("stateFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -135,7 +149,7 @@ export function TaskList({
       );
       await onMutate();
     } catch {
-      toast("删除待办失败", true);
+      toast(t("deleteFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -157,13 +171,13 @@ export function TaskList({
       await onMutate();
       toast(
         action === "submitted"
-          ? "已标记为已提交"
+          ? t("submitted")
           : action === "dismiss"
-            ? "已隐藏该截稿提醒"
-            : "已恢复提醒",
+            ? t("hidden")
+            : t("restored"),
       );
     } catch {
-      toast("更新截稿提醒失败", true);
+      toast(t("deadlineFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -186,10 +200,10 @@ export function TaskList({
       >
         <div className={styles.addTopRow}>
           <input
-            aria-label="添加科研待办"
+            aria-label={t("addResearch")}
             className={styles.addInput}
             maxLength={300}
-            placeholder="添加待办，例如：精读引言并整理方法对比笔记…"
+            placeholder={t("placeholder")}
             value={title}
             onChange={(event) => setTitle(event.target.value)}
           />
@@ -200,15 +214,15 @@ export function TaskList({
             data-task-add-submit="true"
           >
             <Plus size={13} aria-hidden="true" />
-            添加
+            {t("add")}
           </button>
         </div>
-          <div className={styles.addBottomRow}>
+        <div className={styles.addBottomRow}>
           <label className="flex items-center gap-1.5 text-[11px] muted">
-            <span>截止日期（可选）</span>
+            <span>{t("optional")}</span>
             <input
               type="date"
-              aria-label="待办截止日期"
+              aria-label={t("dueDate")}
               className={styles.dateInput}
               value={dueDate}
               onChange={(event) => setDueDate(event.target.value)}
@@ -222,29 +236,25 @@ export function TaskList({
               data-tasks-clear-completed="true"
               onClick={() => void clearCompletedTasks()}
             >
-              清理已完成 ({completedCount})
+              {t("clear", { total: completedCount })}
             </button>
           )}
         </div>
       </form>
 
-      {isEmpty && (
-        <p className="muted py-5 text-center">
-          暂无待办事项。可在待审阅、我的文献或阅读器中一键将论文加入精读清单，或直接在此记录科研任务。
-        </p>
-      )}
+      {isEmpty && <p className="muted py-5 text-center">{t("empty")}</p>}
 
       {readingTasks.length > 0 && (
-        <section className={styles.group} aria-label="精读清单">
+        <section className={styles.group} aria-label={t("list")}>
           <div className={styles.groupHeader}>
-            <span>精读清单（{readingTasks.length}）</span>
+            <span>{t("reading", { total: readingTasks.length })}</span>
             <label className={styles.syncReadToggle}>
               <input
                 type="checkbox"
                 checked={syncReadStatus}
                 onChange={(event) => setSyncReadStatus(event.target.checked)}
               />
-              <span>完成时同步标为已读</span>
+              <span>{t("markRead")}</span>
             </label>
           </div>
           {readingTasks.map((item) => {
@@ -260,7 +270,7 @@ export function TaskList({
                   type="button"
                   role="checkbox"
                   aria-checked={done}
-                  aria-label={`标记完成：${item.title}`}
+                  aria-label={t("complete", { title: item.title })}
                   className={styles.checkBtn}
                   disabled={busyId === item.id}
                   onClick={() => void toggleTask(item)}
@@ -276,7 +286,8 @@ export function TaskList({
                     >
                       {item.title}
                     </button>
-                  ) : item.sourceUrl && safeHttpUrl.safeParse(item.sourceUrl).success ? (
+                  ) : item.sourceUrl &&
+                    safeHttpUrl.safeParse(item.sourceUrl).success ? (
                     <a
                       href={safeHttpUrl.parse(item.sourceUrl)}
                       target="_blank"
@@ -299,16 +310,20 @@ export function TaskList({
                   <div className={styles.taskMetaRow}>
                     <span className="inline-flex items-center gap-1">
                       <BookOpen size={11} aria-hidden="true" />
-                      精读
+                      {t("read")}
                     </span>
-                    {item.dueDate && <span>截止 {item.dueDate}</span>}
+                    {item.dueDate && (
+                      <span>
+                        {t("due")} {date(item.dueDate)}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className={styles.taskActions}>
                   <button
                     type="button"
                     className={styles.iconMini}
-                    aria-label={`移除 ${item.title}`}
+                    aria-label={t("remove", { title: item.title })}
                     disabled={busyId === item.id}
                     onClick={() => void deleteTask(item)}
                   >
@@ -322,9 +337,9 @@ export function TaskList({
       )}
 
       {upcomingDeadlines.length > 0 && (
-        <section className={styles.group} aria-label="14 天内截稿提醒">
+        <section className={styles.group} aria-label={t("upcoming")}>
           <div className={styles.groupHeader}>
-            <span>近期截稿提醒（{upcomingDeadlines.length}）</span>
+            <span>{t("reminders", { total: upcomingDeadlines.length })}</span>
           </div>
           {upcomingDeadlines.map((rem) => {
             const days = daysUntil(rem.dateIso);
@@ -339,7 +354,7 @@ export function TaskList({
                   type="button"
                   role="checkbox"
                   aria-checked={rem.submitted}
-                  aria-label={`标记已提交：${rem.title}`}
+                  aria-label={t("submit", { title: rem.title })}
                   className={styles.checkBtn}
                   disabled={busyId === rem.id}
                   onClick={() =>
@@ -361,7 +376,7 @@ export function TaskList({
                   </button>
                   <div className={styles.taskMetaRow}>
                     <CalendarClock size={11} aria-hidden="true" />
-                    <span>{rem.dateIso.slice(0, 10)}</span>
+                    <span>{date(rem.dateIso)}</span>
                     <span
                       className={
                         rem.submitted
@@ -370,10 +385,10 @@ export function TaskList({
                       }
                     >
                       {rem.submitted
-                        ? "已提交"
+                        ? t("submittedLabel")
                         : days === 0
-                          ? "今日截止"
-                          : `还有 ${days} 天`}
+                          ? t("today")
+                          : t("days", { days: days })}
                     </span>
                   </div>
                 </div>
@@ -381,8 +396,8 @@ export function TaskList({
                   <button
                     type="button"
                     className={styles.iconMini}
-                    aria-label={`忽略提醒：${rem.title}`}
-                    title="忽略提醒"
+                    aria-label={t("dismiss", { title: rem.title })}
+                    title={t("dismissLabel")}
                     disabled={busyId === rem.id}
                     onClick={() => void updateReminder(rem, "dismiss")}
                   >
@@ -396,9 +411,9 @@ export function TaskList({
       )}
 
       {customTasks.length > 0 && (
-        <section className={styles.group} aria-label="自定义科研待办">
+        <section className={styles.group} aria-label={t("custom")}>
           <div className={styles.groupHeader}>
-            <span>自定义待办（{customTasks.length}）</span>
+            <span>{t("customLabel", { total: customTasks.length })}</span>
           </div>
           {customTasks.map((item) => {
             const done = item.status === "done";
@@ -413,7 +428,7 @@ export function TaskList({
                   type="button"
                   role="checkbox"
                   aria-checked={done}
-                  aria-label={`标记完成：${item.title}`}
+                  aria-label={t("complete", { title: item.title })}
                   className={styles.checkBtn}
                   disabled={busyId === item.id}
                   onClick={() => void toggleTask(item)}
@@ -424,7 +439,9 @@ export function TaskList({
                   <span className={styles.taskTitle}>{item.title}</span>
                   {item.dueDate && (
                     <div className={styles.taskMetaRow}>
-                      <span>截止 {item.dueDate}</span>
+                      <span>
+                        {t("due")} {date(item.dueDate)}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -433,10 +450,12 @@ export function TaskList({
                     <button
                       type="button"
                       className={`${styles.iconMini} ${styles.iconMiniAccent}`}
-                      title="让助手处理这项待办"
-                      aria-label={`让助手处理：${item.title}`}
+                      title={t("delegate")}
+                      aria-label={t("ask", { title: item.title })}
                       data-task-ask-steward={item.id}
-                      onClick={() => onAskSteward(`帮我处理这项科研待办：${item.title}`)}
+                      onClick={() =>
+                        onAskSteward(t("prompt", { title: item.title }))
+                      }
                     >
                       <Sparkles aria-hidden="true" />
                     </button>
@@ -444,7 +463,7 @@ export function TaskList({
                   <button
                     type="button"
                     className={styles.iconMini}
-                    aria-label={`删除 ${item.title}`}
+                    aria-label={t("deleteTask", { title: item.title })}
                     disabled={busyId === item.id}
                     onClick={() => void deleteTask(item)}
                   >

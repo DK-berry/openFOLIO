@@ -1,3 +1,4 @@
+import { outputContext } from "@/i18n/server/request";
 import { z } from "zod";
 import { id } from "@/shared/domain";
 import { body, getId, type Context } from "@/server/v7-http";
@@ -35,9 +36,10 @@ export function update(request: Request, context: Context) {
 }
 
 export function delta(request: Request, context: Context) {
+  const output = outputContext(request);
   return localEndpoint(request, async repo => {
     const key = await getId(context);
-    const delta = repo.client.transaction(() => readDelta(repo, key)).deferred();
+    const delta = repo.client.transaction(() => readDelta(repo, key, output)).deferred();
     return delta && { delta };
   });
 }

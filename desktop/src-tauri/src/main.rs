@@ -2,6 +2,7 @@
 #[cfg(windows)]
 mod job;
 mod library;
+mod locale;
 mod proxy;
 mod update;
 use std::sync::Arc;
@@ -176,7 +177,15 @@ fn smoke_failure(phase: &str, start: Instant) {
     );
 }
 
-const LIBRARY_ERROR: &str = "document.body.textContent='无法安全打开文库。请完全退出所有版本，检查磁盘空间、文库和附件是否完整后重试。请勿删除原库或入口文件。'";
+fn error_url(locale: locale::UiLocale) -> tauri::Url {
+    let host = if cfg!(windows) {
+        "http://tauri.localhost"
+    } else {
+        "tauri://localhost"
+    };
+    let lang = if locale.english() { "en" } else { "zh" };
+    format!("{host}/error-{lang}.html").parse().unwrap()
+}
 
 fn start(
     app: &tauri::AppHandle,
@@ -184,16 +193,14 @@ fn start(
     token: String,
     started: Instant,
     window_ms: u128,
+    original: PathBuf,
+    mut locale: locale::UiLocale,
 ) -> Result<Engine> {
     let root = app.path().resource_dir()?.join("engine");
-    let data = env::var_os("OPENFOLIO_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or(app.path().config_dir()?.join("openFOLIO"));
-    if !data.is_absolute() {
+    if !original.is_absolute() {
         return Err("Absolute data path required".into());
     }
-    fs::create_dir_all(&data)?;
-    let original = data;
+    fs::create_dir_all(&original)?;
     let (library_root, data) = library::plan(&original)?;
     let test =
         env::var_os("OPENFOLIO_DATA_DIR").is_some() && env::var_os("OPENFOLIO_SMOKE").is_some();
@@ -299,7 +306,7 @@ fn start(
         if writeln!(
             &mut *input.lock().unwrap(),
             "{}",
-            json!({"OPENFOLIO_SESSION_TOKEN":token,"keys":keys,
+            json!({"OPENFOLIO_SESSION_TOKEN":token,"keys":keys,"uiLocale":locale.state(),
                 "timing":timing("native-spawn", spawn_ms-window_ms)})
         )
         .is_err()
@@ -406,6 +413,29 @@ fn start(
                         smoke_phase(phase, started);
                     }
                 }
+                Some(op @ ("get_ui_locale" | "set_ui_locale"))
+                    if activated && msg["v"] == 2 && msg["seq"].is_u64() =>
+                {
+                    // Serialize these small writes and acknowledgements in control order.
+                    let saved = op == "get_ui_locale"
+                        || locale
+                            .save(&original, msg["preference"].as_str().unwrap_or_default())
+                            .is_ok();
+                    let (kind, payload) = if saved {
+                        ("result", locale.state())
+                    } else {
+                        ("error", json!({"code":"LOCALE_SAVE_FAILED"}))
+                    };
+                    if writeln!(
+                        &mut *input.lock().unwrap(),
+                        "{}",
+                        json!({"v":2,"seq":msg["seq"],"kind":kind,"payload":payload})
+                    )
+                    .is_err()
+                    {
+                        break;
+                    }
+                }
                 Some(
                     "choose_library" | "check_update" | "download_update" | "verify_update"
                     | "cancel_update" | "install_update",
@@ -421,7 +451,7 @@ fn start(
                             );
                         };
                         let result = if msg["op"] == "choose_library" {
-                            library::choose().map(|p| json!({"path":p}))
+                            library::choose(locale.english()).map(|p| json!({"path":p}))
                         } else {
                             updates.execute(&handle, &data, &msg, |p| send("progress", p))
                         };
@@ -462,7 +492,7 @@ fn start(
             return;
         }
         if let Some(win) = handle.get_webview_window("main") {
-            let _ = win.eval(LIBRARY_ERROR);
+            let _ = win.navigate(error_url(locale));
         }
     });
     Ok(engine)
@@ -482,13 +512,18 @@ fn external(url: &tauri::Url) {
     let _ = cmd.arg(url.as_str()).spawn();
 }
 fn setup(app: &mut tauri::App, started: Instant) -> Result<()> {
+    let original = env::var_os("OPENFOLIO_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or(app.path().config_dir()?.join("openFOLIO"));
+    let locale = locale::UiLocale::load(&original);
+    let error = error_url(locale);
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
     assert_ne!(port, 3210);
     let origin = format!("http://127.0.0.1:{port}");
     let token = random();
     let init = format!(
-        r#"if(location.href==='{origin}/_launch')fetch('/_session',{{method:'POST',headers:{{Authorization:'Bearer {token}'}}}}).then(r=>{{if(r.ok)location.replace('/triage')}})"#
+        r#"if(location.href==='{origin}/_launch')fetch('/_session',{{method:'POST',headers:{{Authorization:'Bearer {token}'}}}}).then(r=>location.replace(r.ok?'/triage':'{error}')).catch(()=>location.replace('{error}'))"#
     );
     let smoke =
         env::var_os("OPENFOLIO_DATA_DIR").is_some() && env::var_os("OPENFOLIO_SMOKE").is_some();
@@ -496,7 +531,11 @@ fn setup(app: &mut tauri::App, started: Instant) -> Result<()> {
     if smoke {
         smoke_phase("window", started);
     }
-    WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+    let mut config = app.config().app.windows[0].clone();
+    if locale.english() {
+        config.url = tauri::WebviewUrl::App("index-en.html".into());
+    }
+    WebviewWindowBuilder::from_config(app, &config)?
         .incognito(smoke)
         .initialization_script(init)
         .initialization_script(if smoke { include_str!("smoke.js") } else { "" })
@@ -529,12 +568,20 @@ fn setup(app: &mut tauri::App, started: Instant) -> Result<()> {
     if smoke {
         smoke_phase("spawn", started);
     }
-    let engine = match start(app.handle(), port, token, started, window_ms) {
+    let engine = match start(
+        app.handle(),
+        port,
+        token,
+        started,
+        window_ms,
+        original,
+        locale,
+    ) {
         Ok(engine) => Some(engine),
         Err(e) if smoke => return Err(e),
         Err(_) => {
             if let Some(win) = app.get_webview_window("main") {
-                let _ = win.eval(LIBRARY_ERROR);
+                let _ = win.navigate(error_url(locale));
             }
             None
         }
@@ -619,7 +666,7 @@ fn upgrade_only_proposes_an_unpublished_directory_in_this_generation() {
     let root = std::env::temp_dir().join(random());
     let id = "0123456789abcdef0123456789abcdef";
     let restored = "restored-00000000-0000-4000-8000-000000000000";
-    for version in ["v0.10", "v0.11", "v0.12"] {
+    for version in ["v0.10", "v0.11", "v0.12", "v0.13"] {
         let previous = root.join(version);
         fs::create_dir_all(previous.join("entry")).unwrap();
         fs::write(previous.join("entry/current"), id).unwrap();
@@ -632,12 +679,12 @@ fn upgrade_only_proposes_an_unpublished_directory_in_this_generation() {
     // launch the new engine with a writable path into the old selection.
     let (base, data) = library::plan(&root).unwrap();
     assert_eq!(base, data);
-    assert_eq!(base.parent().unwrap(), root.join("v0.13"));
+    assert_eq!(base.parent().unwrap(), root.join("v0.14"));
     let name = base.file_name().unwrap().to_str().unwrap();
     assert_eq!(name.len(), 32);
     assert!(name.bytes().all(|c| c.is_ascii_hexdigit()));
-    assert!(!root.join("v0.13").exists());
-    for version in ["v0.10", "v0.11", "v0.12"] {
+    assert!(!root.join("v0.14").exists());
+    for version in ["v0.10", "v0.11", "v0.12", "v0.13"] {
         let previous = root.join(version);
         assert_eq!(
             fs::read_to_string(previous.join("entry/current")).unwrap(),
@@ -663,11 +710,11 @@ fn restored_library_is_selected_only_with_a_local_database() {
     fs::write(root.join("active-library"), "../invalid").unwrap();
     let (base, initial) = library::plan(&root).unwrap();
     assert_eq!(initial, base);
-    assert_eq!(base.parent().unwrap(), root.join("v0.13"));
+    assert_eq!(base.parent().unwrap(), root.join("v0.14"));
     fs::create_dir_all(&base).unwrap();
-    fs::create_dir(root.join("v0.13/entry")).unwrap();
+    fs::create_dir(root.join("v0.14/entry")).unwrap();
     assert!(library::plan(&root).is_err());
-    let current = root.join("v0.13/entry/current");
+    let current = root.join("v0.14/entry/current");
     fs::write(&current, "../invalid").unwrap();
     assert!(library::plan(&root).is_err());
     fs::write(&current, base.file_name().unwrap().to_str().unwrap()).unwrap();

@@ -1,9 +1,11 @@
+import {syncText} from "@/i18n/server/sync";
+import {requestLocale} from "@/i18n/server/request";
 import { randomUUID } from "node:crypto";
 import { InvalidInput } from "../http";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import {
-  isIncompletePatrol,
+  isIncompletePatrol, jobFailureReason,
   patrolStatus,
   patrolTime,
   type JobTicket,
@@ -118,44 +120,46 @@ export function computeNextPatrolAt(
 export function getPatrolStatus(
   repo: Repository,
   nowMs = Date.now(),
+  locale = requestLocale(),
 ): PatrolStatus {
   const config = getPatrolConfig(repo);
   const state = getPatrolState(repo);
   const active = activeJobs(repo).find((j) => j.stream === "latest") ?? null;
 
   const job = state.lastJobId ? getJob(repo, state.lastJobId) : undefined;
+  const t = syncText(locale);
   let lastSummary: string | null = null;
   if (state.deferredReason === "network_offline" && !active) {
-    lastSummary = "因休眠或断网暂缓巡检，联网后将自动补跑。";
+    lastSummary = t("offline");
   } else if (state.lastJobId) {
     if (job) {
       if (job.status === "succeeded") {
         lastSummary =
-          `上次巡检扫描 ${job.scanned} 篇 · 新增 ${job.inserted} 篇高相关` +
+          t("completed",{scanned:job.scanned,added:job.inserted}) +
           (job.partial
-            ? ` · 部分完成，待补 ${job.remainingVenues ?? job.failedVenues.length} 个来源、${job.remainingScores ?? 0} 篇评分`
+            ? " · "+t("remaining",{venues:job.remainingVenues??job.failedVenues.length,scores:job.remainingScores??0})
             : "");
-      } else if (job.lastError === "已取消") {
-        lastSummary = "上次巡检已取消";
+      } else if (jobFailureReason(job) === "cancelled") {
+        lastSummary = t("cancelled");
       } else if (job.status === "failed") {
         if (
           state.nextRetryAt &&
           (state.deferredReason === "aborted_network" ||
             state.deferredReason === "majority_failed")
         ) {
-          lastSummary = "上次巡检因休眠/断网或大面积失败中断，稍后将自动补跑。";
+          lastSummary = t("retry");
         } else {
           lastSummary =
-            job.lastError === "任务恢复失败，请重新启动。"
-              ? "上次后台巡检被中断，可补跑未完成项。"
-              : "上次后台巡检未完成，可补跑未完成项。";
+            jobFailureReason(job) === "recovery"
+              ? t("recovery")
+              : t("failed");
         }
       } else {
-        lastSummary = `巡检进行中（已完成 ${job.completedVenues}/${job.totalVenues} 源）`;
+        lastSummary = t("progress",{done:job.completedVenues,total:job.totalVenues});
       }
     }
   } else if (state.lastInserted !== null) {
-    lastSummary = `上次巡检新增 ${state.lastInserted} 篇高相关`;
+    lastSummary = t("inserted",{total:state.lastInserted});
   }
   const tickError = readPersistent(
     repo,
@@ -165,7 +169,7 @@ export function getPatrolStatus(
   );
   if (!active && tickError && tickError.at > (state.lastPatrolAt ?? "")) {
     lastSummary =
-      "上次定时巡检未能启动，系统会自动重试。也可点击「立即巡检一次」。";
+      t("tickError");
   }
 
   const regularNext = computeNextPatrolAt(config, nowMs);
@@ -196,6 +200,7 @@ export function updatePatrolConfig(
   repo: Repository,
   patch: PatrolUpdateInput,
   nowMs = Date.now(),
+  locale = requestLocale(),
 ): PatrolStatus {
   const current = getPatrolConfig(repo);
   const next: PatrolConfig = {
@@ -207,7 +212,7 @@ export function updatePatrolConfig(
     timezone: current.timezone || TIMEZONE,
   };
   writePersistent(repo, CONFIG_KEY, next);
-  return getPatrolStatus(repo, nowMs);
+  return getPatrolStatus(repo, nowMs,locale);
 }
 
 function canResume(job: NonNullable<ReturnType<typeof getJob>>) {

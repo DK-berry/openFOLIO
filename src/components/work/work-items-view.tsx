@@ -1,5 +1,10 @@
 "use client";
 
+import { stepLabel } from "@/i18n/messages/work/presentation";
+import { formatFor } from "@/i18n/core/format";
+import type { Locale } from "@/i18n/core/locale";
+import { useLocale } from "@/i18n/client/provider";
+import { useWorkT } from "./messages";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -26,15 +31,11 @@ import { WorkItemWizard } from "./work-item-wizard";
 import { useWorkItemsSummary } from "./use-work-items-summary";
 import {
   cancelWorkItem,
-  CHANNEL_CLASS_LABELS,
   fetchWorkArtifact,
   fetchWorkItemDetail,
   fetchWorkItemEvents,
   isActiveWorkState,
-  METERING_CONFIDENCE_LABELS,
-  WORK_STATE_META,
-  WORK_STEP_STATE_LABELS,
-  WORK_TEMPLATE_LABELS,
+  workLabels,
 } from "./work-api";
 import styles from "./work.module.css";
 
@@ -46,16 +47,19 @@ const TONE_CLASS = {
   danger: styles.toneDanger,
 } as const;
 
-function formatShortTime(iso: string): string {
+function formatShortTime(iso: string, locale: Locale): string {
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return "";
-  return new Date(ts).toLocaleTimeString("zh-CN", {
+  return formatFor(locale).date(ts, {
     hour: "2-digit",
     minute: "2-digit",
   });
 }
 
 export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { locale } = useLocale();
+  const t = useWorkT();
+  const { CHANNEL_CLASS_LABELS, METERING_CONFIDENCE_LABELS, WORK_STATE_META, WORK_STEP_STATE_LABELS, WORK_TEMPLATE_LABELS } = workLabels(t);
   const toast = useToast();
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -88,13 +92,13 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
         setDetail(res);
         return true;
       } catch {
-        if (!controller.signal.aborted) toast("加载工单详情失败，请重试", true);
+        if (!controller.signal.aborted) toast(t("taskFailed"), true);
         return false;
       } finally {
         if (!controller.signal.aborted) setDetailLoading(false);
       }
     },
-    [toast],
+    [toast, t],
   );
 
   const openWorkItem = useCallback(
@@ -168,9 +172,9 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
       setDetailLoading(false);
       setDetail((prev) => (prev?.item.id === itemId ? { ...prev, item: updated } : prev));
       await listRes.mutate();
-      toast("工单已取消");
+      toast(t("taskCancelled"));
     } catch {
-      toast("取消工单失败，请重试", true);
+      toast(t("cancelFailed"), true);
     } finally {
       setCancelling(false);
     }
@@ -182,7 +186,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
       const loaded = await fetchWorkArtifact(artifactId);
       setOpenArtifact(loaded);
     } catch {
-      toast("无法加载结构化成果，请重试", true);
+      toast(t("loadFailed"), true);
     } finally {
       setLoadingArtifact(false);
     }
@@ -200,7 +204,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
           setSelectedId(item.id);
           setDetail({ item });
           void listRes.mutate();
-          toast("科研工单已发起");
+          toast(t("started"));
         }}
       />
     );
@@ -208,8 +212,9 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
 
   if (selectedId && detail?.item.id === selectedId) {
     const item = detail.item;
+    const stepNames = new Map(item.steps.map(step => [step.stepKey, stepLabel(step, t)]));
     const stateMeta = item.holdReason
-      ? { label: "已暂停", tone: "neutral" as const }
+      ? { label: t("paused"), tone: "neutral" as const }
       : WORK_STATE_META[item.state];
     const digest = item.template === "delta_digest";
     const progressPct =
@@ -226,7 +231,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
             onClick={() => openWorkItem(null)}
           >
             <ArrowLeft aria-hidden="true" />
-            <span>全部工单</span>
+            <span>{t("allTasks")}</span>
           </button>
 
           <div className={styles.topBarActions}>
@@ -236,7 +241,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
             <button
               type="button"
               className={styles.compactBtn}
-              aria-label="刷新工单状态"
+              aria-label={t("refreshTask")}
               onClick={() => void loadDetail(item.id)}
             >
               <RefreshCw
@@ -252,7 +257,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
                 data-work-cancel-btn="true"
                 onClick={() => void handleCancelItem(item.id)}
               >
-                <span>{cancelling ? "取消中…" : "取消"}</span>
+                <span>{cancelling ? t("cancelling") : t("cancel")}</span>
               </button>
             )}
           </div>
@@ -263,8 +268,8 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
             <h3 className={styles.itemTitle}>{item.title}</h3>
             <div className={styles.itemMeta} style={{ marginTop: 4 }}>
               <span>{WORK_TEMPLATE_LABELS[item.template]}</span>
-              {!digest && <span>· {item.paperCount} 篇文献</span>}
-              <span>· 方案 v{item.planRev}</span>
+              {!digest && <span>· {t("paperTotal", { count: item.paperCount })}</span>}
+              <span>{t("plan")}{item.planRev}</span>
             </div>
             {item.intent && (
               <p className="muted" style={{ marginTop: 6, fontSize: 12.2 }}>
@@ -273,7 +278,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
             )}
           </div>
 
-          <div className={styles.progressTrack} aria-label="步骤进度">
+          <div className={styles.progressTrack} aria-label={t("progress")}>
             <div
               className={`${styles.progressFill} ${
                 item.state === "needs_you" || item.state === "partial"
@@ -286,7 +291,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
             />
           </div>
 
-          {item.holdReason && <p className={styles.gateImpact}>{item.holdReason}</p>}
+          {item.holdReason && <p className={styles.gateImpact}>{locale === "en-US" ? t("taskHold") : item.holdReason}</p>}
           {item.openGates.map((gate) => (
             <NeedsYouGateCard
               key={`${gate.gateId}:${gate.revision}:${gate.planRev}`}
@@ -302,14 +307,14 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
                 void listRes.mutate();
                 toast(
                   updatedItem.state === "cancelled"
-                    ? "工单已取消"
+                    ? t("taskCancelled")
                     : updatedItem.state === "delivered"
-                      ? "已按决定交付成果"
-                      : "已确认决策，工单继续执行",
+                      ? t("deliveredByDecision")
+                      : t("continuing"),
                 );
               }}
               onRefreshRequested={async () => {
-                toast("工单或来源已变化，请核对最新状态后再决定。", true);
+                toast(t("changedReview"), true);
                 await loadDetail(item.id);
                 await listRes.mutate();
               }}
@@ -321,14 +326,13 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
               <div className={styles.artifactLaunchText}>
                 <strong>
                   {digest
-                    ? "增量跟进摘要已就绪"
+                    ? t("digestReady")
                     : item.openGates.length
-                      ? "证据表草稿待确认"
-                      : "结构化证据表已就绪"}
+                      ? t("draftReady")
+                      : t("tableReady")}
                 </strong>
                 <small>
-                  {digest ? "查看本次订阅的变化与缺口" : "逐格查看证据来源"}，支持
-                  Markdown 与 CSV 导出
+                  {digest ? t("viewDigest") : t("viewEvidence")}{t("exportHint")}
                 </small>
               </div>
               <button
@@ -343,7 +347,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
                 ) : (
                   <FileSpreadsheet aria-hidden="true" />
                 )}
-                <span>查看成果</span>
+                <span>{t("viewResults")}</span>
               </button>
             </div>
           )}
@@ -357,7 +361,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
 
           <div className={styles.sectionBox}>
             <div className={styles.sectionLabel}>
-              <span>执行步骤</span>
+              <span>{t("steps")}</span>
               <span>
                 {item.completedSteps} / {item.totalSteps}
               </span>
@@ -399,7 +403,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
                   )}
                   <div className={styles.stepText}>
                     <div className={styles.stepTitleRow}>
-                      <strong>{step.label}</strong>
+                      <strong>{stepLabel(step, t)}</strong>
                       <small>{WORK_STEP_STATE_LABELS[step.state]}</small>
                     </div>
                     {step.summary && (
@@ -413,18 +417,18 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
 
           <div className={styles.sectionBox}>
             <div className={styles.sectionLabel}>
-              <span>预算与用量</span>
+              <span>{t("usage")}</span>
               <span>{METERING_CONFIDENCE_LABELS[item.usage.meteringConfidence]}</span>
             </div>
             <div className={styles.usageGrid}>
               <div className={styles.usageMetric}>
-                <small>模型调用</small>
+                <small>{t("calls")}</small>
                 <strong>
                   {item.usage.callsUsed} / {item.usage.maxCalls}
                 </strong>
               </div>
               <div className={styles.usageMetric}>
-                <small>执行通道</small>
+                <small>{t("channel")}</small>
                 <strong>{CHANNEL_CLASS_LABELS[item.usage.channelClass]}</strong>
               </div>
             </div>
@@ -433,15 +437,17 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
           {events.length > 0 && (
             <div className={styles.sectionBox}>
               <div className={styles.sectionLabel}>
-                <span>运行记录</span>
-                <span>断线可续</span>
+                <span>{t("history")}</span>
+                <span>{t("resumable")}</span>
               </div>
               <ul className={styles.eventList}>
                 {events.map((ev) => (
                   <li key={ev.seq} className={styles.eventItem}>
-                    <span>{ev.summary}</span>
+                    <span>{["started", "recovered"].includes(ev.kind)
+                      ? stepNames.get(ev.summary) ?? ev.summary
+                      : ev.summary}</span>
                     <span className={styles.eventTime}>
-                      {formatShortTime(ev.createdAt)}
+                      {formatShortTime(ev.createdAt, locale)}
                     </span>
                   </li>
                 ))}
@@ -472,10 +478,10 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
       <div className={styles.topBar}>
         <div className={styles.topBarTitle}>
           <ClipboardList size={14} aria-hidden="true" />
-          <span>科研工单</span>
+          <span>{t("tasks")}</span>
           {openGateCount > 0 && (
             <span className={`${styles.statusPill} ${styles.toneWarning}`}>
-              {openGateCount} 项待拍板
+              {t("decisions", { count: openGateCount })}
             </span>
           )}
         </div>
@@ -484,7 +490,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
           <button
             type="button"
             className={styles.compactBtn}
-            aria-label="刷新工单列表"
+            aria-label={t("refreshList")}
             onClick={() => void listRes.mutate()}
           >
             <RefreshCw
@@ -499,7 +505,7 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
             onClick={() => setCreating(true)}
           >
             <Plus aria-hidden="true" />
-            <span>新建工单</span>
+            <span>{t("newTask")}</span>
           </button>
         </div>
       </div>
@@ -508,17 +514,17 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
         {!listRes.data && !listRes.error ? (
           <div className={styles.emptyState}>
             <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
-            <span>正在同步工单状态…</span>
+            <span>{t("syncing")}</span>
           </div>
         ) : listRes.error && !listRes.data ? (
           <p role="alert" className={styles.conflictBanner}>
-            工单读取失败，请刷新文库后重试。
+            {t("refreshLibrary")}
           </p>
         ) : items.length === 0 ? (
           <div className={styles.emptyState} data-work-empty="true">
-            <strong>还没有正在进行的科研工单</strong>
+            <strong>{t("noTasks")}</strong>
             <span>
-              选择 1–12 篇文献生成可回原页核对的证据表，或汇总已订阅的最新变化。
+              {t("taskHint")}
             </span>
             <button
               type="button"
@@ -526,13 +532,13 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
               onClick={() => setCreating(true)}
             >
               <Plus aria-hidden="true" />
-              <span>发起第一个工单</span>
+              <span>{t("firstTask")}</span>
             </button>
           </div>
         ) : (
           items.map((item) => {
             const meta = item.holdReason
-              ? { label: "已暂停", tone: "neutral" as const }
+              ? { label: t("paused"), tone: "neutral" as const }
               : WORK_STATE_META[item.state];
             const pct =
               item.totalSteps > 0
@@ -557,10 +563,10 @@ export function WorkItemsView({ onNavigate }: { onNavigate: (path: string) => vo
                 <div className={styles.itemMeta}>
                   <span>{WORK_TEMPLATE_LABELS[item.template]}</span>
                   {item.template === "evidence_table" && (
-                    <span>· {item.paperCount} 篇</span>
+                    <span>· {t("paperTotal", { count: item.paperCount })}</span>
                   )}
                   <span>
-                    · {item.completedSteps}/{item.totalSteps} 步
+                    · {item.completedSteps}/{item.totalSteps} {t("stepUnit")}
                   </span>
                 </div>
                 <div className={styles.progressTrack}>

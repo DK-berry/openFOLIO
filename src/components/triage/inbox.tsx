@@ -25,6 +25,9 @@ import {
   X,
   SlidersHorizontal,
 } from "lucide-react";
+import { useFormat, useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
+import type { Locale } from "@/i18n/core/locale";
 import {
   apiError,
   directionList,
@@ -96,18 +99,18 @@ function setStoredViewMode(mode: ViewMode) {
   for (const listener of viewModeListeners) listener();
 }
 
-const tabs = [
-  ["new", "待看"],
-  ["saved", "已收藏"],
-  ["dismissed", "不看了"],
+const TAB_KEYS = [
+  ["new", "tabNew"],
+  ["saved", "tabSaved"],
+  ["dismissed", "tabDismissed"],
 ] as const;
 
 type LatestScope = "latest" | "all";
 
-const scoreModes: Array<[ScoreMode, string]> = [
-  ["curated", "默认精选（65 分以上）"],
-  ["top", "仅高相关必看（80 分以上）"],
-  ["all", "全部论文（含低相关）"],
+const SCORE_MODE_KEYS: Array<[ScoreMode, "scoreCurated" | "scoreTop" | "scoreAll"]> = [
+  ["curated", "scoreCurated"],
+  ["top", "scoreTop"],
+  ["all", "scoreAll"],
 ];
 
 const triageResultSchema = z.object({
@@ -144,16 +147,20 @@ type Undo = {
   undoPaperId?: string;
 };
 
-const storyCache = new WeakMap<
-  TaggedRadarFeedItem,
-  ReturnType<typeof parsePaperStory>
->();
+const storyCache: Record<
+  Locale,
+  WeakMap<TaggedRadarFeedItem, ReturnType<typeof parsePaperStory>>
+> = {
+  "zh-CN": new WeakMap(),
+  "en-US": new WeakMap(),
+};
 
-function getCachedPaperStory(item: TaggedRadarFeedItem) {
-  let cached = storyCache.get(item);
+function getCachedPaperStory(item: TaggedRadarFeedItem, locale: Locale) {
+  const bucket = storyCache[locale];
+  let cached = bucket.get(item);
   if (!cached) {
-    cached = parsePaperStory(item);
-    storyCache.set(item, cached);
+    cached = parsePaperStory(item, locale);
+    bucket.set(item, cached);
   }
   return cached;
 }
@@ -197,6 +204,12 @@ export function Inbox({
   completionTitle,
   refreshLabel,
 }: InboxProps = {}) {
+  const t = useT("triage");
+  const tCore = useT("core");
+  const { locale } = useLocale();
+  const fmt = useFormat();
+  const importanceLabel = (value: PaperImportance) =>
+    tCore((["reference", "important", "mustRead"] as const)[value - 1]);
   const router = useRouter();
   const { session } = useDesk();
   const [origin] = useState(() => {
@@ -641,11 +654,11 @@ export function Inbox({
         {},
       );
       patchRadar(item.id, enriched.item);
-      const story = parsePaperStory(enriched.item);
-      if (story.oneLineZh || story.transfer) toast("已生成 AI 速读");
-      else toast("暂未生成可用的 AI 速读");
+      const story = parsePaperStory(enriched.item, locale);
+      if (story.oneLineZh || story.transfer) toast(t("toastEnrichDone"));
+      else toast(t("toastEnrichEmpty"));
     } catch {
-      toast("生成 AI 解读失败，请稍后重试", true);
+      toast(t("toastEnrichFailed"), true);
     } finally {
       setEnrichingId(null);
     }
@@ -665,9 +678,9 @@ export function Inbox({
         );
         await Promise.all([venues.mutate(), directions.mutate()]);
         window.dispatchEvent(new Event("folio:scholars-updated"));
-        toast("已载入推荐会议与期刊，后台将按计划定时巡检");
+        toast(t("toastSeedDone"));
       } catch {
-        toast("暂时无法载入推荐来源，请手动添加", true);
+        toast(t("toastSeedFailed"), true);
       } finally {
         setSeeding(false);
       }
@@ -792,7 +805,7 @@ export function Inbox({
             dismissed: Math.max(0, s.dismissed - 1),
           }));
         }
-        toast("已撤销");
+        toast(t("toastUndone"));
       } else {
         if (
           source !== "low" &&
@@ -813,6 +826,9 @@ export function Inbox({
           const rating = updated.paper
             ? PAPER_IMPORTANCE[updated.paper.importance]
             : undefined;
+          const ratingText = updated.paper
+            ? importanceLabel(updated.paper.importance)
+            : "";
           toast("");
           setUndo({
             item,
@@ -823,16 +839,19 @@ export function Inbox({
               action === "save"
                 ? [
                     rating
-                      ? `已收藏 · ${rating.stars} ${rating.label}`
-                      : "已收藏",
-                    previous === "new" ? "已移出待看" : "",
+                      ? t("toastSavedWithRating", {
+                          stars: rating.stars,
+                          label: ratingText,
+                        })
+                      : t("toastSaved"),
+                    previous === "new" ? t("toastRemovedFromInbox") : "",
                   ]
                     .filter(Boolean)
-                    .join("，")
-                : "已移到「不看了」",
+                    .join(locale === "en-US" ? " · " : "，")
+                : t("toastDismissed"),
           });
         } else {
-          toast("已恢复到「待看」");
+          toast(t("toastRestored"));
         }
       }
     } catch {
@@ -849,9 +868,7 @@ export function Inbox({
       }
       if (revert) setUndo(revert);
       toast(
-        revert
-          ? "无法撤销，请检查文库中的论文状态"
-          : "未能更新论文状态，请重试",
+        revert ? t("toastUndoFailed") : t("toastUpdateStatusFailed"),
         true,
       );
     } finally {
@@ -872,16 +889,21 @@ export function Inbox({
     setPending(true);
     try {
       const paperId = await resolveLibraryPaperId(item, item.savedPaper?.id);
-      if (!paperId) throw new Error("未找到收藏记录");
+      if (!paperId) throw new Error(t("missingSavedRecord"));
       const updated = await request(`/api/papers/${paperId}`, paper, "PATCH", {
         importance,
       });
       patchRadar(item.id, { savedPaper: updated });
       await revalidatePapers();
       const rating = PAPER_IMPORTANCE[updated.importance];
-      toast(`已更新 · ${rating.stars} ${rating.label}`);
+      toast(
+        t("toastUpdatedImportance", {
+          stars: rating.stars,
+          label: importanceLabel(updated.importance),
+        }),
+      );
     } catch {
-      toast("未能更新重要度，请重试", true);
+      toast(t("toastUpdateImportanceFailed"), true);
     } finally {
       setPending(false);
     }
@@ -924,7 +946,7 @@ export function Inbox({
 
       const paperId = await resolveLibraryPaperId(item, saved.paper?.id);
       if (!paperId) {
-        toast("论文已收藏，请在「我的文献」中打开阅读");
+        toast(t("toastSavedOpenInLibrary"));
         await revalidatePapers();
         return;
       }
@@ -937,18 +959,15 @@ export function Inbox({
           {},
         );
         await revalidatePapers();
-        toast(`PDF 已就绪（共 ${dl.pageCount} 页），正在打开阅读器`);
+        toast(t("toastPdfReady", { count: dl.pageCount }));
       } catch {
         await revalidatePapers();
-        toast(
-          "已收藏论文，自动下载 PDF 未成功，可在阅读器中上传本地 PDF",
-          true,
-        );
+        toast(t("toastPdfAutoFailed"), true);
       }
 
       readItem(item, paperId);
     } catch {
-      toast("收藏或获取 PDF 失败，请重试", true);
+      toast(t("toastSaveOrPdfFailed"), true);
     } finally {
       setBusyPdf(false);
     }
@@ -976,7 +995,7 @@ export function Inbox({
 
       const paperId = await resolveLibraryPaperId(item, saved.paper?.id);
       if (!paperId) {
-        toast("论文已收藏，但未能定位记录，请前往「我的文献」上传 PDF", true);
+        toast(t("toastSavedMissingRecord"), true);
         await revalidatePapers();
         return;
       }
@@ -991,18 +1010,18 @@ export function Inbox({
       if (!response.ok) {
         const parsedErr = apiError.safeParse(json);
         throw new Error(
-          parsedErr.success ? parsedErr.data.error.message : "上传 PDF 失败",
+          parsedErr.success
+            ? parsedErr.data.error.message
+            : t("toastUploadPdfFailed"),
         );
       }
       const parsed = downloadResultSchema.parse(json);
       await revalidatePapers();
-      toast(`PDF 已就绪（共 ${parsed.pageCount} 页），正在打开阅读器`);
+      toast(t("toastPdfReady", { count: parsed.pageCount }));
       readItem(item, paperId);
     } catch (error) {
       toast(
-        error instanceof Error
-          ? error.message
-          : "上传 PDF 失败，请确认文件是有效的 PDF",
+        error instanceof Error ? error.message : t("toastUploadPdfInvalid"),
         true,
       );
     } finally {
@@ -1018,7 +1037,7 @@ export function Inbox({
       if (paperId) {
         readItem(item, paperId);
       } else {
-        toast("请前往「我的文献」打开这篇论文");
+        toast(t("toastOpenInLibrary"));
         router.push("/library");
       }
     } finally {
@@ -1036,7 +1055,7 @@ export function Inbox({
       const rowIdx = visibleRowIndexMap.get(item.id) ?? -1;
       const ordinal =
         streamMode === "backfill" ? pageOffset + rowIdx + 1 : undefined;
-      const story = getCachedPaperStory(item);
+      const story = getCachedPaperStory(item, locale);
       return (
         <li key={item.id}>
           <button
@@ -1155,8 +1174,13 @@ export function Inbox({
           data-backfill-toolbar={streamMode === "backfill" ? "true" : undefined}
         >
           <div className={styles.toolbarLeft}>
-            <div className="tabs" role="group" aria-label="论文状态">
-              {tabs.map(([key, label]) => {
+            <div
+              className="tabs"
+              role="group"
+              aria-label={t("statusGroupAria")}
+            >
+              {TAB_KEYS.map(([key, labelKey]) => {
+                const label = t(labelKey);
                 const rawCount = statusCounts.data?.statuses?.[key];
                 const displayCount =
                   key === "new" &&
@@ -1183,7 +1207,7 @@ export function Inbox({
                     {statusCounts.data?.statuses && (
                       <span
                         className={styles.statusCount}
-                        title={`${label}论文数量`}
+                        title={t("statusCountTitle", { label })}
                       >
                         {displayCount ?? 0}
                       </span>
@@ -1194,13 +1218,17 @@ export function Inbox({
             </div>
 
             {!hideViewModeToggle && (
-              <div className="tabs" role="group" aria-label="浏览模式">
+              <div
+                className="tabs"
+                role="group"
+                aria-label={t("viewModeGroupAria")}
+              >
                 <button
                   type="button"
                   aria-pressed={viewMode === "swipe"}
                   onClick={() => setStoredViewMode("swipe")}
                 >
-                  刷流
+                  {t("modeSwipe")}
                 </button>
                 <button
                   type="button"
@@ -1211,7 +1239,7 @@ export function Inbox({
                     setStoredViewMode("list");
                   }}
                 >
-                  列表
+                  {t("modeList")}
                 </button>
               </div>
             )}
@@ -1230,7 +1258,7 @@ export function Inbox({
                 onClick={() => setFilterOpen((v) => !v)}
               >
                 <SlidersHorizontal />
-                筛选
+                {t("filterButton")}
                 {hasActiveFilter && <span className="popover-dot" />}
               </button>
 
@@ -1238,11 +1266,13 @@ export function Inbox({
                 <div
                   className="popover-panel"
                   role="region"
-                  aria-label="筛选条件"
+                  aria-label={t("filterPanelAria")}
                 >
                   {streamMode === "latest" && (
                     <div className="popover-section">
-                      <span className="popover-section-title">推送范围</span>
+                      <span className="popover-section-title">
+                        {t("scopeSectionTitle")}
+                      </span>
                       <div className="popover-options">
                         <button
                           type="button"
@@ -1253,7 +1283,7 @@ export function Inbox({
                             setSelectedId(null);
                           }}
                         >
-                          <span>近 30 天已推</span>
+                          <span>{t("scopeLatest30")}</span>
                           {latestScope === "latest" && <Check />}
                         </button>
                         <button
@@ -1265,7 +1295,7 @@ export function Inbox({
                             setSelectedId(null);
                           }}
                         >
-                          <span>全部已推论文</span>
+                          <span>{t("scopeAll")}</span>
                           {latestScope === "all" && <Check />}
                         </button>
                       </div>
@@ -1274,7 +1304,9 @@ export function Inbox({
 
                   {externalDirection === undefined && (
                     <div className="popover-section">
-                      <span className="popover-section-title">研究兴趣</span>
+                      <span className="popover-section-title">
+                        {t("directionSectionTitle")}
+                      </span>
                       <div className="popover-options">
                         <button
                           type="button"
@@ -1285,7 +1317,7 @@ export function Inbox({
                             setSelectedId(null);
                           }}
                         >
-                          <span>全部兴趣</span>
+                          <span>{t("allDirections")}</span>
                           {direction === "" && <Check />}
                         </button>
                         {directions.data?.map((d) => (
@@ -1308,9 +1340,11 @@ export function Inbox({
                   )}
 
                   <div className="popover-section">
-                    <span className="popover-section-title">相关度范围</span>
+                    <span className="popover-section-title">
+                      {t("relevanceSectionTitle")}
+                    </span>
                     <div className="popover-options">
-                      {scoreModes.map(([mode, label]) => (
+                      {SCORE_MODE_KEYS.map(([mode, labelKey]) => (
                         <button
                           key={mode}
                           type="button"
@@ -1323,7 +1357,7 @@ export function Inbox({
                             setLowSelection(undefined);
                           }}
                         >
-                          <span>{label}</span>
+                          <span>{t(labelKey)}</span>
                           {scoreMode === mode && <Check />}
                         </button>
                       ))}
@@ -1343,7 +1377,7 @@ export function Inbox({
                           setFilterOpen(false);
                         }}
                       >
-                        重置筛选
+                        {t("resetFilters")}
                       </button>
                     </div>
                   )}
@@ -1355,8 +1389,8 @@ export function Inbox({
               <Search />
               <input
                 type="search"
-                placeholder="搜索论文"
-                aria-label="搜索论文"
+                placeholder={t("searchPlaceholder")}
+                aria-label={t("searchPlaceholder")}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -1374,7 +1408,7 @@ export function Inbox({
                   onClick={() => void sync(true)}
                 >
                   <Download />
-                  载入推荐来源
+                  {t("loadRecommendedSources")}
                 </button>
               ) : null)}
           </div>
@@ -1392,7 +1426,7 @@ export function Inbox({
           <nav
             ref={directionBarRef}
             className={styles.directionBar}
-            aria-label="快速切换研究方向"
+            aria-label={t("directionBarAria")}
             onScroll={updateDirectionFade}
           >
             {direction && (
@@ -1400,7 +1434,9 @@ export function Inbox({
                 type="button"
                 className={styles.directionActive}
                 onClick={() => setDirection("")}
-                aria-label={`清除方向筛选 ${directionMap.get(direction) ?? direction}`}
+                aria-label={t("clearDirectionAria", {
+                  name: directionMap.get(direction) ?? direction,
+                })}
               >
                 {directionMap.get(direction) ?? direction}{" "}
                 <X size={13} aria-hidden="true" />
@@ -1459,14 +1495,14 @@ export function Inbox({
                 title={
                   emptyTitle ??
                   (isZeroPaperColdStart
-                    ? "欢迎来到 openFOLIO，开启你的第一轮论文雷达"
-                    : "待审阅队列已清空")
+                    ? t("coldStartTitle")
+                    : t("emptyQueueTitle"))
                 }
                 description={
                   emptyDescription ??
                   (isZeroPaperColdStart
-                    ? "先定制研究方向与追踪刊会，或立即拉取首批论文目录。openFOLIO 仅追踪公开发表的论文标题与摘要，绝不自动付费下载 PDF。"
-                    : "当前追踪刊会的新论文会在下次后台巡检到达后自动呈现在这里。")
+                    ? t("coldStartDescription")
+                    : t("emptyQueueDescription"))
                 }
               >
                 {emptyAction ??
@@ -1484,7 +1520,7 @@ export function Inbox({
                           }
                         >
                           <Compass />
-                          开启 3 步科研引导
+                          {t("startOnboarding")}
                         </button>
                       )}
                       <button
@@ -1497,21 +1533,21 @@ export function Inbox({
                         <RefreshCw
                           className={syncing ? "animate-spin" : undefined}
                         />
-                        {syncing ? "正在拉取最新论文…" : "立即拉取最新论文"}
+                        {syncing ? t("syncingLatest") : t("syncLatestNow")}
                       </button>
                       <Link className="secondary" href="/venues">
                         <Plus />
-                        管理追踪刊会
+                        {t("manageVenues")}
                       </Link>
                     </div>
                   ) : (
                     <div className={styles.patrolHintRow}>
                       <span className={styles.patrolBadge}>
                         <Clock size={13} />
-                        后台定时巡检 · 每日 08:00 / 20:00
+                        {t("patrolBadge")}
                       </span>
                       <Link className="secondary" href="/venues">
-                        管理追踪刊会与巡检
+                        {t("manageVenuesAndPatrol")}
                       </Link>
                     </div>
                   ))}
@@ -1521,8 +1557,8 @@ export function Inbox({
         ) : (
           <Empty
             icon={<Search size={32} />}
-            title="没有符合条件的论文"
-            description="试试清空筛选条件，或切换上方标签查看其他论文。"
+            title={t("noMatchingTitle")}
+            description={t("noMatchingDescription")}
           >
             {(hasActiveFilter || query) && (
               <button
@@ -1536,7 +1572,7 @@ export function Inbox({
                   setSelectedId(null);
                 }}
               >
-                清空筛选
+                {t("clearFilters")}
               </button>
             )}
           </Empty>
@@ -1569,9 +1605,9 @@ export function Inbox({
           busyPdf={busyPdf}
           enrichingId={enrichingId}
           focusItemId={focusItemId}
-          completionTitle={completionTitle ?? "待审阅队列已全部看完"}
+          completionTitle={completionTitle ?? t("completionTitleDefault")}
           showCompletionSync={streamMode === "backfill"}
-          refreshLabel={refreshLabel ?? "继续补档"}
+          refreshLabel={refreshLabel ?? t("refreshLabelDefault")}
           onFocusHandled={handleFocusHandled}
           onChooseImportance={(item, importance) =>
             void chooseImportance(item, importance)
@@ -1599,28 +1635,31 @@ export function Inbox({
               {useCuratedGrouping ? (
                 <>
                   {mustReadRows.length > 0 && (
-                    <section aria-label="高相关必看">
+                    <section aria-label={t("groupMustRead")}>
                       <div className={styles.sectionHeader}>
-                        <span>高相关必看</span>
+                        <span>{t("groupMustRead")}</span>
                         <span>{mustReadRows.length}</span>
                       </div>
-                      <ol aria-label="论文队列" className={styles.queueList}>
+                      <ol
+                        aria-label={t("queueAria")}
+                        className={styles.queueList}
+                      >
                         {renderQueueItems(mustReadRows)}
                       </ol>
                     </section>
                   )}
 
                   {worthWatchingRows.length > 0 && (
-                    <section aria-label="值得关注">
+                    <section aria-label={t("groupWorthWatching")}>
                       <div className={styles.sectionHeader}>
-                        <span>值得关注</span>
+                        <span>{t("groupWorthWatching")}</span>
                         <span>{worthWatchingRows.length}</span>
                       </div>
                       <ol
                         aria-label={
                           mustReadRows.length === 0
-                            ? "论文队列"
-                            : "值得关注队列"
+                            ? t("queueAria")
+                            : t("worthWatchingQueueAria")
                         }
                         className={styles.queueList}
                       >
@@ -1630,27 +1669,29 @@ export function Inbox({
                   )}
 
                   {visibleUnscoredRows.length > 0 && (
-                    <section aria-label="待评估论文">
+                    <section aria-label={t("groupUnscored")}>
                       <div className={styles.sectionHeader}>
-                        <span>待评估论文</span>
+                        <span>{t("groupUnscored")}</span>
                         <span>{visibleUnscoredRows.length}</span>
                       </div>
-                      <ol aria-label="论文队列" className={styles.queueList}>
+                      <ol
+                        aria-label={t("queueAria")}
+                        className={styles.queueList}
+                      >
                         {renderQueueItems(visibleUnscoredRows)}
                       </ol>
                     </section>
                   )}
-
                 </>
               ) : (
-                <ol aria-label="论文队列" className={styles.queueList}>
+                <ol aria-label={t("queueAria")} className={styles.queueList}>
                   {renderQueueItems(visibleRows)}
                 </ol>
               )}
               {(pages.length > 1 || hasMore) && (
                 <nav
                   className={styles.pageControls}
-                  aria-label="论文列表分页"
+                  aria-label={t("paginationAria")}
                   aria-busy={pageLoading}
                 >
                   <button
@@ -1659,18 +1700,30 @@ export function Inbox({
                     disabled={pageIndex === 0 || pageLoading}
                     onClick={() => void showListPage(pageIndex - 1)}
                   >
-                    上一页
+                    {t("prevPage")}
                   </button>
                   <span
                     title={
                       streamMode === "backfill" && visibleRows.length
-                        ? `当前 #${pageOffset + 1}–#${pageOffset + visibleRows.length} · 共 ${(pages[0]?.meta.total ?? 0).toLocaleString("zh-CN")} 篇`
+                        ? t("pageRangeTitle", {
+                            from: pageOffset + 1,
+                            to: pageOffset + visibleRows.length,
+                            total: fmt.number(pages[0]?.meta.total ?? 0),
+                          })
                         : undefined
                     }
                   >
                     {streamMode === "backfill"
-                      ? `第 ${pageIndex + 1} / ${Math.max(pageIndex + 1, Math.ceil((pages[0]?.meta.total ?? 0) / RADAR_PAGE_SIZE))} 页`
-                      : `第 ${pageIndex + 1} 页`}
+                      ? t("pageOfTotal", {
+                          page: pageIndex + 1,
+                          total: Math.max(
+                            pageIndex + 1,
+                            Math.ceil(
+                              (pages[0]?.meta.total ?? 0) / RADAR_PAGE_SIZE,
+                            ),
+                          ),
+                        })
+                      : t("pageNumber", { page: pageIndex + 1 })}
                   </span>
                   <button
                     type="button"
@@ -1681,10 +1734,10 @@ export function Inbox({
                     onClick={() => void showListPage(pageIndex + 1)}
                   >
                     {pageLoading
-                      ? "加载中"
+                      ? t("loadingShort")
                       : radar.error
-                        ? "重试下一页"
-                        : "下一页"}
+                        ? t("retryNextPage")
+                        : t("nextPage")}
                   </button>
                 </nav>
               )}
@@ -1728,7 +1781,7 @@ export function Inbox({
             />
           ) : (
             <div className="center">
-              <p className="muted">选择左侧论文查看详情，或展开低相关论文。</p>
+              <p className="muted">{t("selectLeftPrompt")}</p>
             </div>
           )}
         </div>
@@ -1745,7 +1798,7 @@ export function Inbox({
               disabled={pending || busyPdf}
               onClick={() => void act(reverse[undo.item.triageStatus], undo)}
             >
-              撤销
+              {t("undo")}
             </button>
           </div>
         </div>

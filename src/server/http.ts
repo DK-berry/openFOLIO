@@ -6,11 +6,24 @@ import { recordDiagnostic } from "./diagnostics";
 import { BodyTooLarge, readBounded } from "./outbound";
 
 export type Context = { params: Promise<{ id: string }> };
+export type FailureReason =
+  | ApiError["error"]["code"]
+  | "UPDATE_UNAVAILABLE"
+  | "LIBRARY_CHANGED"
+  | "SOURCE_CHANGED"
+  | "BODY_TOO_LARGE"
+  | "INVALID_JSON"
+  | "FORBIDDEN_LOCAL"
+  | "LOCALE_SAVE_FAILED";
+export function reasonHeaders(reason: FailureReason) {
+  return { "X-OpenFOLIO-Reason": reason, "Cache-Control": "no-store" };
+}
 export class InvalidInput extends Error {
   constructor(
     message: string,
     readonly issues?: string[],
     readonly status = 400,
+    readonly reason?: FailureReason,
   ) {
     super(message);
   }
@@ -24,7 +37,12 @@ export function localDecision(r: Request) {
     (origin && origin !== `${url.protocol}//${host}`) ||
     r.headers.get("sec-fetch-site") === "cross-site"
   )
-    throw new InvalidInput("请在本机应用内操作", undefined, 403);
+    throw new InvalidInput(
+      "请在本机应用内操作",
+      undefined,
+      403,
+      "FORBIDDEN_LOCAL",
+    );
 }
 
 export function parse<T>(schema: z.ZodType<T>, data: unknown): T {
@@ -43,7 +61,7 @@ export async function requestBytes(request: Request, limit: number) {
     return await readBounded(request.body, limit, request.signal);
   } catch (error) {
     if (error instanceof BodyTooLarge)
-      throw new InvalidInput("请求体过大", undefined, 413);
+      throw new InvalidInput("请求体过大", undefined, 413, "BODY_TOO_LARGE");
     throw new InvalidInput("无法读取请求体");
   }
 }
@@ -65,7 +83,7 @@ async function readJson(request: Request, limit: number, allowEmpty = false) {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    throw new InvalidInput("无法解析 JSON");
+    throw new InvalidInput("无法解析 JSON", undefined, 400, "INVALID_JSON");
   }
 }
 
@@ -83,8 +101,16 @@ export async function body<T>(
   schema: z.ZodType<T>,
   limit = 2_000_000,
 ) {
-  if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
-    throw new InvalidInput("请使用 JSON 请求体", undefined, 415);
+  if (
+    request.headers.get("content-type")?.split(";")[0].trim() !==
+    "application/json"
+  )
+    throw new InvalidInput(
+      "请使用 JSON 请求体",
+      undefined,
+      415,
+      "UNSUPPORTED_MEDIA_TYPE",
+    );
   return parse(schema, await readJson(request, limit));
 }
 export async function getId(context: Context) {
@@ -95,15 +121,20 @@ export function failure(
   code: ApiError["error"]["code"],
   message: string,
   issues?: string[],
+  reason: FailureReason = code,
 ) {
   return Response.json(apiError.parse({ error: { code, message, issues } }), {
     status,
+    headers: reasonHeaders(reason),
   });
 }
 
 export function isBusy(error: unknown): boolean {
   for (let n = 0; n < 5 && error instanceof Error; n++) {
-    if ("code" in error && /^SQLITE_(BUSY|LOCKED)(_|$)/.test(String(error.code)))
+    if (
+      "code" in error &&
+      /^SQLITE_(BUSY|LOCKED)(_|$)/.test(String(error.code))
+    )
       return true;
     error = error.cause;
   }
@@ -129,6 +160,7 @@ export async function respond<T>(
         error.status === 415 ? "UNSUPPORTED_MEDIA_TYPE" : "INVALID_INPUT",
         error.message,
         error.issues,
+        error.reason,
       );
     const cause = error instanceof Error && error.cause ? error.cause : error;
     if (isBusy(error)) {

@@ -4,19 +4,33 @@ import { LibraryClipImage } from "../clip-image";
 
 import { useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import type { Highlight } from "@/shared";
 import { ConfirmDialog } from "../ui/feedback";
-import { clipImageUrl, highlightCategory } from "./annotation-format";
+import {
+  clipImageUrl,
+  highlightCategory,
+  highlightCategoryId,
+  type HighlightCategoryId,
+} from "./annotation-format";
 import styles from "./reader.module.css";
 
-const FILTERS = [
-  ["全部", "全部"],
-  ["核心结论", "核心结论"],
-  ["方法设计", "方法设计"],
-  ["实验数据", "实验数据"],
-  ["局限与疑问", "局限疑问"],
-  ["图表与公式剪藏", "图表剪藏"],
-] as const;
+type AnnotationFilter = "all" | HighlightCategoryId;
+
+const FILTER_OPTIONS: ReadonlyArray<
+  readonly [
+    AnnotationFilter,
+    "catAll" | "catFinding" | "catMethod" | "catData" | "catQuestionShort" | "catClipShort",
+  ]
+> = [
+  ["all", "catAll"],
+  ["finding", "catFinding"],
+  ["method", "catMethod"],
+  ["data", "catData"],
+  ["question", "catQuestionShort"],
+  ["clip", "catClipShort"],
+];
 
 export type AnnotationActions = {
   onJump: (h: Highlight) => void;
@@ -25,11 +39,12 @@ export type AnnotationActions = {
 };
 
 export function ClipImage({ highlight }: { highlight: Highlight }) {
+  const t = useT("reader");
   return (
     <LibraryClipImage
       loading="lazy"
       src={clipImageUrl(highlight)}
-      alt={highlight.text || `第 ${highlight.page} 页图表剪藏`}
+      alt={highlight.text || t("clipAltPage", { page: highlight.page })}
       width={320}
       height={180}
       className={styles.clipImage}
@@ -43,34 +58,40 @@ export function AnnotationIndex({
   onUpdate,
   onDelete,
 }: AnnotationActions & { highlights: Highlight[] }) {
-  const [filter, setFilter] = useState<string>("全部");
+  const t = useT("reader");
+  const { locale } = useLocale();
+  const [filter, setFilter] = useState<AnnotationFilter>("all");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(
     null,
   );
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<Highlight | null>(null);
   const members = highlights.filter(
-    (h) => filter === "全部" || highlightCategory(h) === filter,
+    (h) => filter === "all" || highlightCategoryId(h) === filter,
   );
   return (
     <>
-      <div className={styles.filters} role="group" aria-label="筛选标注">
-        {FILTERS.map(([category, label]) => (
+      <div
+        className={styles.filters}
+        role="group"
+        aria-label={t("filterAnnotationsAria")}
+      >
+        {FILTER_OPTIONS.map(([categoryId, labelKey]) => (
           <button
             type="button"
-            key={category}
-            aria-pressed={category === filter}
-            onClick={() => setFilter(category)}
+            key={categoryId}
+            aria-pressed={categoryId === filter}
+            onClick={() => setFilter(categoryId)}
           >
-            {label}
+            {t(labelKey)}
           </button>
         ))}
       </div>
       {members.length === 0 ? (
         <p className={styles.drawerEmpty}>
           {highlights.length
-            ? "这个分类还没有标注"
-            : "划选文字或框选图表后，标注会出现在这里"}
+            ? t("emptyCategoryAnnotations")
+            : t("emptyAllAnnotations")}
         </p>
       ) : (
         <ul className={styles.highlightsList}>
@@ -89,11 +110,13 @@ export function AnnotationIndex({
                 >
                   [p.{h.page} ↗]
                 </button>
-                <span className={styles.category}>{highlightCategory(h)}</span>
+                <span className={styles.category}>
+                  {highlightCategory(h, locale)}
+                </span>
                 <button
                   type="button"
                   className="icon"
-                  aria-label="编辑批注"
+                  aria-label={t("editAnnotationAria")}
                   onClick={() =>
                     setEditing({ id: h.id, text: h.annotation ?? "" })
                   }
@@ -103,7 +126,7 @@ export function AnnotationIndex({
                 <button
                   type="button"
                   className="icon"
-                  aria-label="删除标注"
+                  aria-label={t("deleteAnnotationAria")}
                   onClick={() => setConfirm(h)}
                 >
                   <Trash2 />
@@ -137,7 +160,7 @@ export function AnnotationIndex({
                   }}
                 >
                   <textarea
-                    aria-label="标注批注"
+                    aria-label={t("annotationTextareaAria")}
                     value={editing.text}
                     onChange={(event) =>
                       setEditing({ id: h.id, text: event.target.value })
@@ -149,14 +172,14 @@ export function AnnotationIndex({
                       type="submit"
                       disabled={saving}
                     >
-                      保存批注
+                      {t("saveAnnotation")}
                     </button>
                     <button
                       className={styles.popBtn}
                       type="button"
                       onClick={() => setEditing(null)}
                     >
-                      取消
+                      {t("cancel")}
                     </button>
                   </div>
                 </form>
@@ -171,7 +194,7 @@ export function AnnotationIndex({
       )}
       {confirm && (
         <ConfirmDialog
-          name={confirm.text || `第 ${confirm.page} 页剪藏`}
+          name={confirm.text || t("clipConfirmName", { page: confirm.page })}
           close={() => setConfirm(null)}
           confirm={() => onDelete(confirm.id)}
         />

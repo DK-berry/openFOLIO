@@ -1,0 +1,60 @@
+name: Bug report / 报告故障
+description: Report one reproducible problem in openFOLIO. / 请描述一个可复现的问题。
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or 简体中文 · [FAQ](https://github.com/DK-berry/openFOLIO/blob/main/docs/TROUBLESHOOTING.md) · [Releases](https://github.com/DK-berry/openFOLIO/releases) · [Search all issues / 搜索全部议题](https://github.com/DK-berry/openFOLIO/issues?q=is%3Aissue)
+
+        **This issue is public.** Never paste API keys, tokens, pairing codes, personal paths, emails, papers, databases or raw logs. Check screenshots too. For suspected vulnerabilities, follow the [security policy](https://github.com/DK-berry/openFOLIO/security/policy).
+
+        **议题公开可见。** 请勿粘贴 API 密钥、令牌、配对码、个人路径、邮箱、论文、数据库或原始日志，截图也需脱敏。疑似漏洞请走[安全报告渠道](https://github.com/DK-berry/openFOLIO/security/policy)。
+  - type: input
+    id: os
+    attributes:
+      label: OS version and architecture / 系统版本与架构
+      placeholder: macOS 15.4 arm64 / Windows 11 24H2 x64
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: openFOLIO version / 应用版本
+      description: Give the release number or source commit. / 请填写发布版本号或源码提交号。
+      placeholder: "0.13.0"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Use sample data. Mention how often it happens. / 请使用示例数据，说明出现频率。
+      placeholder: |
+        1. Open… / 打开…
+        2. Select… / 选择…
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior / 预期表现
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior / 实际表现
+      description: Include only a short, redacted error if useful. / 如有必要，只摘录简短且已脱敏的报错。
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting / 提交前确认
+      options:
+        - label: I checked the FAQ, releases and existing issues for duplicates. / 我已查看 FAQ、发布说明并搜索已有议题。
+          required: true
+        - label: I removed private data and secrets from the title, text and attachments. / 标题、正文和附件均已去除个人信息和密钥。
+          required: true

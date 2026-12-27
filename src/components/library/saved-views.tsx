@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Bookmark, BookmarkPlus, Check, ChevronDown, Pencil, Trash2 } from "lucide-react";
 import useSWR from "swr";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import {
   PAPER_IMPORTANCE_OPTIONS,
   type PaperCollection,
@@ -20,10 +22,20 @@ import {
 } from "@/shared/library-views";
 import { Dialog } from "../ui/feedback";
 import { Select } from "../ui/select";
-import { readStatuses } from "./library-management";
-import { SORT_FIELD_OPTIONS } from "./library-query";
+import { READ_STATUS_KEYS } from "./library-management";
 import { scopedRequest } from "./library-session";
 import styles from "./library.module.css";
+
+const SORT_FIELD_KEYS: Record<
+  LibraryCriteria["sortField"],
+  "sortSaved" | "sortImportance" | "sortYear" | "sortDirection" | "sortTitle"
+> = {
+  saved: "sortSaved",
+  importance: "sortImportance",
+  year: "sortYear",
+  direction: "sortDirection",
+  title: "sortTitle",
+};
 
 export function ImportanceFilterSelect({
   narrow,
@@ -36,11 +48,15 @@ export function ImportanceFilterSelect({
   value: ImportanceFilter;
   onChange: (value: ImportanceFilter) => void;
 }) {
+  const t = useT("library");
+  const tCore = useT("core");
+  const importanceLabel = (rating: PaperImportance) =>
+    tCore((["reference", "important", "mustRead"] as const)[rating - 1]);
   return (
     <Select
       fullWidth={narrow}
       active={value !== "all"}
-      aria-label="按星级筛选"
+      aria-label={t("importanceFilterAria")}
       wrapperClassName={narrow ? undefined : styles.filterSelectWrap}
       selectClassName={narrow ? undefined : styles.filterSelectImportance}
       value={value}
@@ -49,11 +65,17 @@ export function ImportanceFilterSelect({
         onChange(next === "all" || next === "2+" ? next : (Number(next) as PaperImportance));
       }}
     >
-      <option value="all">全部星级</option>
-      <option value="2+">两星以上（{counts[2] + counts[3]}）</option>
-      {PAPER_IMPORTANCE_OPTIONS.map(({ value, stars, label }) => (
+      <option value="all">{t("allImportances")}</option>
+      <option value="2+">
+        {t("twoStarsPlus", { count: counts[2] + counts[3] })}
+      </option>
+      {PAPER_IMPORTANCE_OPTIONS.map(({ value, stars }) => (
         <option key={value} value={value}>
-          {stars} {label}（{counts[value]}）
+          {t("starsOption", {
+            stars,
+            label: importanceLabel(value),
+            count: counts[value],
+          })}
         </option>
       ))}
     </Select>
@@ -62,13 +84,6 @@ export function ImportanceFilterSelect({
 
 type Edit =
   { action: "create" } | { action: "rename" | "update" | "delete"; view: SavedView };
-
-const titles = {
-  create: "保存为常用视图",
-  rename: "重命名视图",
-  update: "更新视图条件",
-  delete: "删除视图",
-};
 
 export function SavedViews({
   scope,
@@ -89,6 +104,8 @@ export function SavedViews({
   directions: Direction[];
   count: number;
 }) {
+  const t = useT("library");
+  const { locale } = useLocale();
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<Edit>();
   const [name, setName] = useState("");
@@ -101,25 +118,40 @@ export function SavedViews({
   );
   const modified = active && !sameCriteria(active.criteria, current);
   const canSave = !sameCriteria(defaultCriteria, current);
-  const summary = (c: LibraryCriteria) =>
-    [
-      c.query && "「" + c.query + "」",
+  const titles = {
+    create: t("viewCreateTitle"),
+    rename: t("viewRenameTitle"),
+    update: t("viewUpdateTitle"),
+    delete: t("viewDeleteTitle"),
+  };
+  const summary = (c: LibraryCriteria) => {
+    const statusMatch = READ_STATUS_KEYS.find(
+      ([value]) => c.statusFilter === value,
+    );
+    const sortDirLabel =
+      c.sortDir === "asc" ? t("sortAscLabel") : t("sortDescLabel");
+    return [
+      c.query && (locale === "en-US" ? `“${c.query}”` : `「${c.query}」`),
       c.collectionFilter &&
-        (collections.find((g) => g.id === c.collectionFilter)?.name ?? "分组不可用"),
+        (collections.find((g) => g.id === c.collectionFilter)?.name ??
+          t("summaryGroupUnavailable")),
       c.directionFilter &&
-        (directions.find((d) => d.id === c.directionFilter)?.name ?? "类别不可用"),
-      c.yearFilter !== "all" && c.yearFilter + " 年",
+        (directions.find((d) => d.id === c.directionFilter)?.name ??
+          t("summaryDirectionUnavailable")),
+      c.yearFilter !== "all" && t("summaryYear", { year: c.yearFilter }),
       c.importanceFilter === "2+"
-        ? "两星以上"
-        : c.importanceFilter !== "all" && c.importanceFilter + " 星",
-      readStatuses.find(([value]) => c.statusFilter === value)?.[1],
-      c.pdfFilter !== "all" && (c.pdfFilter === "ready" ? "已有 PDF" : "未下载"),
+        ? t("twoStarsPlusLabel")
+        : c.importanceFilter !== "all" &&
+          t("summaryStars", { stars: c.importanceFilter }),
+      statusMatch && t(statusMatch[1]),
+      c.pdfFilter !== "all" &&
+        (c.pdfFilter === "ready" ? t("pdfReady") : t("pdfNone")),
       (c.sortField !== "saved" || c.sortDir !== "desc") &&
-        SORT_FIELD_OPTIONS.find(([field]) => field === c.sortField)?.[1] +
-          (c.sortDir === "asc" ? "升序" : "降序"),
+        `${t(SORT_FIELD_KEYS[c.sortField])}${locale === "en-US" ? " " : ""}${sortDirLabel}`,
     ]
       .filter(Boolean)
       .join(" · ");
+  };
 
   function begin(next: Edit) {
     setOpen(false);
@@ -164,7 +196,7 @@ export function SavedViews({
       }
       setEdit(undefined);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "无法保存，请重试");
+      setError(cause instanceof Error ? cause.message : t("saveFailedRetry"));
     } finally {
       setBusy(false);
     }
@@ -175,24 +207,26 @@ export function SavedViews({
       <button
         className={styles.filterTrigger}
         type="button"
-        aria-label="常用视图"
+        aria-label={t("savedViewsAria")}
         aria-haspopup="dialog"
         data-active={Boolean(active)}
         title={active?.name}
         onClick={() => setOpen(true)}
       >
         <Bookmark size={14} />
-        <span className={styles.triggerLabel}>{active?.name ?? "常用视图"}</span>
+        <span className={styles.triggerLabel}>
+          {active?.name ?? t("savedViewsTitle")}
+        </span>
         <ChevronDown size={12} />
       </button>
-      {modified && <span className="muted">条件已修改</span>}
+      {modified && <span className="muted">{t("criteriaModified")}</span>}
       {modified && canSave && (
         <button
           className={styles.clearAllBtn}
           disabled={disabled}
           onClick={() => begin({ action: "update", view: active })}
         >
-          更新视图条件
+          {t("updateViewCriteria")}
         </button>
       )}
       {canSave && (
@@ -203,23 +237,23 @@ export function SavedViews({
           onClick={() => begin({ action: "create" })}
         >
           <BookmarkPlus size={14} />
-          {active ? "另存为新视图" : "保存为视图"}
+          {active ? t("saveAsNewView") : t("saveAsView")}
         </button>
       )}
       {open && (
-        <Dialog title="常用视图" close={() => setOpen(false)}>
+        <Dialog title={t("savedViewsTitle")} close={() => setOpen(false)}>
           <div className={styles.viewList}>
             <button className={styles.menuItem} onClick={() => apply(null)}>
-              全部文献
+              {t("allPapers")}
             </button>
             {views.error ? (
               <button className="secondary" onClick={() => void views.mutate()}>
-                未能读取视图，重试
+                {t("retryLoadViews")}
               </button>
             ) : !views.data ? (
-              <p className="muted">正在读取…</p>
+              <p className="muted">{t("loadingViews")}</p>
             ) : !views.data.length ? (
-              <p className="muted">选择筛选条件后，点「保存为视图」即可在这里复用。</p>
+              <p className="muted">{t("savedViewsEmptyHint")}</p>
             ) : (
               views.data.map((view) => (
                 <div
@@ -230,7 +264,7 @@ export function SavedViews({
                   <button
                     className={styles.viewChoice}
                     title={view.name + " · " + summary(view.criteria)}
-                    aria-label={"打开视图「" + view.name + "」"}
+                    aria-label={t("openViewAria", { name: view.name })}
                     onClick={() => apply(view.id)}
                   >
                     <span>
@@ -238,20 +272,22 @@ export function SavedViews({
                       <small>{summary(view.criteria)}</small>
                     </span>
                     {view.id === active?.id && <Check size={14} />}
-                    <span className={styles.menuItemCount}>{view.matchCount} 篇</span>
+                    <span className={styles.menuItemCount}>
+                      {t("matchCountPapers", { count: view.matchCount })}
+                    </span>
                   </button>
                   <button
                     className={styles.menuIconBtn}
-                    title="重命名视图"
-                    aria-label={"重命名视图「" + view.name + "」"}
+                    title={t("viewRenameTitle")}
+                    aria-label={t("renameViewAria", { name: view.name })}
                     onClick={() => begin({ action: "rename", view })}
                   >
                     <Pencil size={14} />
                   </button>
                   <button
                     className={styles.menuIconBtn}
-                    title="删除视图"
-                    aria-label={"删除视图「" + view.name + "」"}
+                    title={t("viewDeleteTitle")}
+                    aria-label={t("deleteViewAria", { name: view.name })}
                     onClick={() => begin({ action: "delete", view })}
                   >
                     <Trash2 size={14} />
@@ -277,12 +313,12 @@ export function SavedViews({
             }}
           >
             {edit.action === "delete" ? (
-              <p>确认删除「{edit.view.name}」？只移除视图，论文和附件都会保留。</p>
+              <p>{t("deleteViewConfirm", { name: edit.view.name })}</p>
             ) : edit.action === "update" ? (
-              <p>用当前条件替换「{edit.view.name}」的筛选和排序？</p>
+              <p>{t("updateViewConfirm", { name: edit.view.name })}</p>
             ) : (
               <label>
-                视图名称
+                {t("viewNameLabel")}
                 <input
                   required
                   autoFocus
@@ -296,7 +332,7 @@ export function SavedViews({
               <div>
                 <p>{summary(current)}</p>
                 <p className="muted">
-                  当前匹配 {count} 篇。只保存条件，新收藏、改星或阅读后自动更新。
+                  {t("viewSaveSummaryHint", { count })}
                 </p>
               </div>
             )}
@@ -308,14 +344,14 @@ export function SavedViews({
                 disabled={busy}
                 onClick={() => setEdit(undefined)}
               >
-                取消
+                {t("cancel")}
               </button>
               <button
                 type="submit"
                 className={edit.action === "delete" ? "danger" : "primary"}
                 disabled={busy || !name.trim()}
               >
-                {edit.action === "delete" ? "删除视图" : "保存"}
+                {edit.action === "delete" ? t("viewDeleteTitle") : t("save")}
               </button>
             </footer>
           </form>

@@ -1,3 +1,4 @@
+import type { Locale } from "@/i18n/core/locale";
 import type { Paper } from "@/shared";
 
 export const READER_READ_STATUS_OPTIONS: Array<[Paper["readStatus"], string]> =
@@ -8,6 +9,18 @@ export const READER_READ_STATUS_OPTIONS: Array<[Paper["readStatus"], string]> =
     ["archived", "归档"],
   ];
 
+export const READER_READ_STATUS_KEYS: ReadonlyArray<
+  readonly [
+    Paper["readStatus"],
+    "statusUnread" | "statusReading" | "statusRead" | "statusArchived",
+  ]
+> = [
+  ["unread", "statusUnread"],
+  ["reading", "statusReading"],
+  ["read", "statusRead"],
+  ["archived", "statusArchived"],
+];
+
 export type ReaderBackTarget = {
   href: string;
   label: string;
@@ -16,23 +29,40 @@ export type ReaderBackTarget = {
 
 const ALLOWED_RETURN_ROUTES: Array<{
   prefix: string;
-  label: string;
-  title: string;
+  label: Record<Locale, string>;
+  title: Record<Locale, string>;
 }> = [
-  { prefix: "/triage", label: "待审阅", title: "返回待审阅" },
-  { prefix: "/backfill", label: "历史补档", title: "返回历史补档" },
-  { prefix: "/library", label: "我的文献", title: "返回我的文献" },
-  { prefix: "/pulse", label: "学术热点", title: "返回学术热点" },
-  { prefix: "/scholars", label: "学术洞察", title: "返回学术洞察" },
+  {
+    prefix: "/triage",
+    label: { "zh-CN": "待审阅", "en-US": "Inbox" },
+    title: { "zh-CN": "返回待审阅", "en-US": "Back to Inbox" },
+  },
+  {
+    prefix: "/backfill",
+    label: { "zh-CN": "历史补档", "en-US": "Backfill" },
+    title: { "zh-CN": "返回历史补档", "en-US": "Back to Backfill" },
+  },
+  {
+    prefix: "/library",
+    label: { "zh-CN": "我的文献", "en-US": "My Library" },
+    title: { "zh-CN": "返回我的文献", "en-US": "Back to My Library" },
+  },
+  {
+    prefix: "/pulse",
+    label: { "zh-CN": "学术热点", "en-US": "Pulse" },
+    title: { "zh-CN": "返回学术热点", "en-US": "Back to Pulse" },
+  },
+  {
+    prefix: "/scholars",
+    label: { "zh-CN": "学术洞察", "en-US": "Insights" },
+    title: { "zh-CN": "返回学术洞察", "en-US": "Back to Insights" },
+  },
 ];
 
-const DEFAULT_BACK_TARGET: ReaderBackTarget = {
-  href: "/library",
-  label: "我的文献",
-  title: "返回我的文献",
-};
-
-function validateInternalReturnPath(raw: string | null | undefined): ReaderBackTarget | null {
+function validateInternalReturnPath(
+  raw: string | null | undefined,
+  locale: Locale,
+): ReaderBackTarget | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null;
@@ -52,8 +82,8 @@ function validateInternalReturnPath(raw: string | null | undefined): ReaderBackT
   if (!route) return null;
   return {
     href: `${parsed.pathname}${parsed.search}`,
-    label: route.label,
-    title: route.title,
+    label: route.label[locale],
+    title: route.title[locale],
   };
 }
 
@@ -61,8 +91,9 @@ export function resolveReaderBackTarget(
   fromParam?: string | null,
   referrer?: string | null,
   currentOrigin?: string | null,
+  locale: Locale = "zh-CN",
 ): ReaderBackTarget {
-  const fromValidated = validateInternalReturnPath(fromParam);
+  const fromValidated = validateInternalReturnPath(fromParam, locale);
   if (fromValidated) return fromValidated;
 
   if (referrer && currentOrigin) {
@@ -71,6 +102,7 @@ export function resolveReaderBackTarget(
       if (refUrl.origin === currentOrigin) {
         const refValidated = validateInternalReturnPath(
           `${refUrl.pathname}${refUrl.search}`,
+          locale,
         );
         if (refValidated) return refValidated;
       }
@@ -79,5 +111,9 @@ export function resolveReaderBackTarget(
     }
   }
 
-  return DEFAULT_BACK_TARGET;
+  return {
+    href: "/library",
+    label: locale === "en-US" ? "My Library" : "我的文献",
+    title: locale === "en-US" ? "Back to My Library" : "返回我的文献",
+  };
 }

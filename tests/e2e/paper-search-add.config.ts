@@ -19,7 +19,7 @@ export default defineConfig({
   workers: 1,
   outputDir: join(dataDir, "playwright-results"),
   timeout: 90_000,
-  use: { baseURL, trace: "retain-on-failure", screenshot: "only-on-failure" },
+  use: { locale: "zh-CN", baseURL, trace: "retain-on-failure", screenshot: "only-on-failure" },
   webServer: {
     command: `next ${command} -H 127.0.0.1 -p ${port}`,
     cwd: process.cwd(),

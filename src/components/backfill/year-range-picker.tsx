@@ -1,7 +1,12 @@
 "use client";
 
 import { CalendarRange, ChevronDown, ChevronUp } from "lucide-react";
-import { listYears, maxYear as getCurrentMaxYear, minYear as DEFAULT_MIN_YEAR } from "@/shared/backfill-range";
+import {
+  listYears,
+  maxYear as getCurrentMaxYear,
+  minYear as DEFAULT_MIN_YEAR,
+} from "@/shared/backfill-range";
+import { useT } from "@/i18n/client/use-t";
 import { Select } from "../ui/select";
 import styles from "./backfill.module.css";
 
@@ -56,7 +61,9 @@ export function computeApiYear(filter: YearFilter): string | undefined {
   return filter === "classic" || /^\d{4}$/.test(filter) ? filter : undefined;
 }
 
-export function computeYearRange(filter: YearFilter): [number, number] | undefined {
+export function computeYearRange(
+  filter: YearFilter,
+): [number, number] | undefined {
   if (!/^\d{4}-\d{4}$/.test(filter)) return undefined;
   const [a, b] = filter.split("-").map(Number);
   return a && b && a <= b ? [a, b] : undefined;
@@ -81,18 +88,29 @@ export function YearRangePicker({
   coveredYearsCount: number;
   totalYearsCount: number;
 }) {
+  const t = useT("backfill");
   const yearsDesc = listYears(minYear, maxYear).reverse();
-  const [selectedFrom, selectedTo] = resolveRangeBounds(value, minYear, maxYear);
+  const [selectedFrom, selectedTo] = resolveRangeBounds(
+    value,
+    minYear,
+    maxYear,
+  );
   const recentFiveStart = Math.max(minYear, maxYear - 4);
   const recentFiveFilter = `${recentFiveStart}-${maxYear}`;
 
   const quickChips: ReadonlyArray<{ key: string; label: string }> = [
-    { key: "all", label: "全部" },
+    { key: "all", label: t("quickAll") },
     { key: String(maxYear), label: String(maxYear) },
-    { key: String(Math.max(minYear, maxYear - 1)), label: String(Math.max(minYear, maxYear - 1)) },
-    { key: String(Math.max(minYear, maxYear - 2)), label: String(Math.max(minYear, maxYear - 2)) },
-    { key: recentFiveFilter, label: "近5年" },
-    { key: "classic", label: "高引经典" },
+    {
+      key: String(Math.max(minYear, maxYear - 1)),
+      label: String(Math.max(minYear, maxYear - 1)),
+    },
+    {
+      key: String(Math.max(minYear, maxYear - 2)),
+      label: String(Math.max(minYear, maxYear - 2)),
+    },
+    { key: recentFiveFilter, label: t("quickRecent5") },
+    { key: "classic", label: t("quickClassic") },
   ];
 
   const isCustomRangeActive =
@@ -111,7 +129,8 @@ export function YearRangePicker({
   function handleToChange(raw: string) {
     const nextTo = Number(raw);
     if (!Number.isInteger(nextTo)) return;
-    const baseFrom = value === "all" || value === "classic" ? minYear : selectedFrom;
+    const baseFrom =
+      value === "all" || value === "classic" ? minYear : selectedFrom;
     const nextFrom = Math.min(baseFrom, nextTo);
     onChange(formatRangeFilter(nextFrom, nextTo, minYear, maxYear));
   }
@@ -121,7 +140,7 @@ export function YearRangePicker({
       <div
         className={styles.yearTabs}
         role="group"
-        aria-label="快捷年份筛选"
+        aria-label={t("quickChipsAria")}
         data-year-quick-chips="true"
       >
         {quickChips.map((chip) => (
@@ -140,14 +159,20 @@ export function YearRangePicker({
 
       <div
         className={styles.rangePill}
-        data-active={isCustomRangeActive || /^\d{4}-\d{4}$/.test(value) ? "true" : "false"}
+        data-active={
+          isCustomRangeActive || /^\d{4}-\d{4}$/.test(value) ? "true" : "false"
+        }
         data-year-range-picker="true"
       >
-        <CalendarRange size={13} className={styles.rangeIcon} aria-hidden="true" />
+        <CalendarRange
+          size={13}
+          className={styles.rangeIcon}
+          aria-hidden="true"
+        />
         <Select
           size="sm"
           variant="inline"
-          aria-label="起始年份"
+          aria-label={t("startYearAria")}
           data-year-from-select="true"
           selectClassName={styles.rangeSelect}
           value={String(selectedFrom)}
@@ -165,7 +190,7 @@ export function YearRangePicker({
         <Select
           size="sm"
           variant="inline"
-          aria-label="结束年份"
+          aria-label={t("endYearAria")}
           data-year-to-select="true"
           selectClassName={styles.rangeSelect}
           value={String(selectedTo)}
@@ -186,7 +211,7 @@ export function YearRangePicker({
         data-coverage-toggle="true"
         onClick={onToggleCoverage}
       >
-        <span>覆盖总览</span>
+        <span>{t("coverageOverviewBtn")}</span>
         <span className={styles.coverageRatio}>
           {coveredYearsCount}/{totalYearsCount}
         </span>

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useT } from "@/i18n/client/use-t";
 import styles from "./reader.module.css";
 
 const INLINE_TOKEN =
@@ -39,6 +40,8 @@ function renderInline(
   text: string,
   link: (page: number) => (() => void) | undefined,
   keyPrefix: string,
+  jumpTitle: (page: number) => string,
+  noSourceTitle: string,
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
@@ -62,7 +65,7 @@ function renderInline(
           className={styles.citePill}
           disabled={!open}
           onClick={open}
-          title={open ? `跳转到第 ${pageNum} 页` : "没有可核对的原文位置"}
+          title={open ? jumpTitle(pageNum) : noSourceTitle}
         >
           {open ? `[p.${pageNum} ↗]` : `[p.${match[2]}]`}
         </button>,
@@ -103,8 +106,17 @@ export function MarkdownView({
   allowedPages?: number[];
   streaming?: boolean;
 }) {
+  const t = useT("reader");
   const onJumpToPage = (page: number) =>
     allowedPages && !allowedPages.includes(page) ? undefined : () => jump(page);
+  const inline = (text: string, prefix: string) =>
+    renderInline(
+      text,
+      onJumpToPage,
+      prefix,
+      (page) => t("jumpToPageTitle", { page }),
+      t("noVerifiableSourceTitle"),
+    );
   const normalized = streaming
     ? markdown.replace(/\[(?:p\.?|P)\d*$/, "")
     : markdown;
@@ -141,7 +153,7 @@ export function MarkdownView({
     if (trimmed.startsWith("### ")) {
       blocks.push(
         <h4 key={`h4-${i}`} className={styles.mdH4}>
-          {renderInline(trimmed.slice(4), onJumpToPage, `h4-${i}`)}
+          {inline(trimmed.slice(4), `h4-${i}`)}
         </h4>,
       );
       i++;
@@ -151,7 +163,7 @@ export function MarkdownView({
     if (trimmed.startsWith("## ")) {
       blocks.push(
         <h3 key={`h3-${i}`} className={styles.mdH3}>
-          {renderInline(trimmed.slice(3), onJumpToPage, `h3-${i}`)}
+          {inline(trimmed.slice(3), `h3-${i}`)}
         </h3>,
       );
       i++;
@@ -161,7 +173,7 @@ export function MarkdownView({
     if (trimmed.startsWith("# ")) {
       blocks.push(
         <h2 key={`h2-${i}`} className={styles.mdH2}>
-          {renderInline(trimmed.slice(2), onJumpToPage, `h2-${i}`)}
+          {inline(trimmed.slice(2), `h2-${i}`)}
         </h2>,
       );
       i++;
@@ -177,7 +189,7 @@ export function MarkdownView({
       }
       blocks.push(
         <blockquote key={`bq-${start}`} className={styles.mdQuote}>
-          {renderInline(quoteLines.join(" "), onJumpToPage, `bq-${start}`)}
+          {inline(quoteLines.join(" "), `bq-${start}`)}
         </blockquote>,
       );
       continue;
@@ -194,7 +206,7 @@ export function MarkdownView({
         <ul key={`ul-${start}`} className={styles.mdList}>
           {items.map((item, idx) => (
             <li key={`li-${start}-${idx}`}>
-              {renderInline(item, onJumpToPage, `li-${start}-${idx}`)}
+              {inline(item, `li-${start}-${idx}`)}
             </li>
           ))}
         </ul>,
@@ -213,7 +225,7 @@ export function MarkdownView({
         <ol key={`ol-${start}`} className={styles.mdOrdered}>
           {items.map((item, idx) => (
             <li key={`oli-${start}-${idx}`}>
-              {renderInline(item, onJumpToPage, `oli-${start}-${idx}`)}
+              {inline(item, `oli-${start}-${idx}`)}
             </li>
           ))}
         </ol>,
@@ -253,7 +265,7 @@ export function MarkdownView({
               <tr>
                 {headers.map((header, hIdx) => (
                   <th key={`th-${start}-${hIdx}`}>
-                    {renderInline(header, onJumpToPage, `th-${start}-${hIdx}`)}
+                    {inline(header, `th-${start}-${hIdx}`)}
                   </th>
                 ))}
               </tr>
@@ -263,11 +275,7 @@ export function MarkdownView({
                 <tr key={`tr-${start}-${rIdx}`}>
                   {headers.map((_, cIdx) => (
                     <td key={`td-${start}-${rIdx}-${cIdx}`}>
-                      {renderInline(
-                        row[cIdx] ?? "",
-                        onJumpToPage,
-                        `td-${start}-${rIdx}-${cIdx}`,
-                      )}
+                      {inline(row[cIdx] ?? "", `td-${start}-${rIdx}-${cIdx}`)}
                     </td>
                   ))}
                 </tr>
@@ -298,7 +306,7 @@ export function MarkdownView({
     }
     blocks.push(
       <p key={`p-${start}`} className={styles.mdP}>
-        {renderInline(paraLines.join(" "), onJumpToPage, `p-${start}`)}
+        {inline(paraLines.join(" "), `p-${start}`)}
       </p>,
     );
   }

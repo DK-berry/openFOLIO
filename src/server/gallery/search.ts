@@ -4,7 +4,7 @@ import { projectionRevision } from "@/server/db/read-model";
 import type { FigureClipTypeV1, FigureGalleryCountsV1 } from "@/shared/figure-gallery-v1";
 
 type Document = { rowid: number; text: string };
-type CountRow = { rowid: number; clipType: FigureClipTypeV1; captionZh: string };
+type CountRow = { rowid: number; clipType: FigureClipTypeV1; captionZh: string; captionStatus?: string; captionEn?: string };
 type Selection = {
   counts: FigureGalleryCountsV1;
   rows: Record<"all" | FigureClipTypeV1, number[]>;
@@ -53,9 +53,9 @@ function matchedRows(index: Index, query: string, scan: () => Iterable<Document>
 // limit can reuse them, but every page is hydrated from the current snapshot.
 export function gallerySelection(
   repo: Repository, nested: boolean, query: string, paperId: string | undefined,
-  scan: () => Iterable<Document>, list: (matches?: string) => Iterable<CountRow>,
+  scan: () => Iterable<Document>, list: (matches?: string) => Iterable<CountRow>, en = false,
 ) {
-  const revision = projectionRevision(repo.client, "gallery_version", nested);
+  const revision = (en ? "en:" : "zh:") + projectionRevision(repo.client, "gallery_version", nested);
   let index = indexes.get(repo.client);
   if (index?.revision !== revision) {
     index = { db: index?.db, revision, ready: false, selections: new Map() };
@@ -74,7 +74,8 @@ export function gallerySelection(
     result.rows[row.clipType].push(row.rowid);
     result.counts.all++;
     result.counts[row.clipType]++;
-    if (!row.captionZh.trim()) result.counts.uncaptioned++;
+    const caption = en ? row.captionEn ?? (row.captionStatus === "manual" ? row.captionZh : undefined) : row.captionZh;
+    if (!caption?.trim()) result.counts.uncaptioned++;
   }
   if (result.counts.all <= 50_000) {
     if (index.selections.size >= 8) index.selections.delete(index.selections.keys().next().value!);

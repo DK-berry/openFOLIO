@@ -18,6 +18,7 @@ export default defineConfig({
   outputDir: join(dataDir, "playwright-results"),
   timeout: 60_000,
   use: {
+    locale: "zh-CN",
     baseURL,
     actionTimeout: 8000,
     trace: "retain-on-failure",

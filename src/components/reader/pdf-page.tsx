@@ -3,6 +3,8 @@
 import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { Lightbulb, NotebookPen, Sparkles } from "lucide-react";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask, TextLayer } from "pdfjs-dist";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import { PutAside } from "../desk/controls";
 import { pdfDigest } from "@/shared/desk";
 import type { Highlight, Paper } from "@/shared";
@@ -170,6 +172,8 @@ export const PdfPage = memo(function PdfPage({
   ) => Promise<void> | void;
   onGlanceCitation?: (hint: { citationText: string; doi?: string }) => void;
 }) {
+  const t = useT("reader");
+  const { locale } = useLocale();
   const card = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -280,9 +284,7 @@ export const PdfPage = memo(function PdfPage({
   // 4-way clean dismissal: outside pointerdown, Escape, collapsed selection, or scroll > 24px
   useEffect(() => {
     if (!popup) return;
-    const pane = card.current?.closest<HTMLElement>(
-      '[aria-label="PDF 阅读区"]',
-    );
+    const pane = card.current?.closest<HTMLElement>("[data-pdf-pane]");
     const startScrollTop = pane?.scrollTop ?? 0;
     const startScrollLeft = pane?.scrollLeft ?? 0;
 
@@ -351,7 +353,7 @@ export const PdfPage = memo(function PdfPage({
       width,
       height,
     };
-    const paneEl = cardEl?.closest<HTMLElement>('[aria-label="PDF 阅读区"]');
+    const paneEl = cardEl?.closest<HTMLElement>("[data-pdf-pane]");
     const paneRect = paneEl?.getBoundingClientRect();
     return computeSelectionPopoverPlacement({
       rects,
@@ -491,7 +493,7 @@ export const PdfPage = memo(function PdfPage({
         placement: computePlacement([rect]),
       });
     } catch {
-      toast("截图失败，请重新框选", true);
+      toast(t("cropFailedToast"), true);
     }
   }
 
@@ -575,8 +577,8 @@ export const PdfPage = memo(function PdfPage({
                 }
                 aria-label={
                   h.kind === "area"
-                    ? `查看第 ${page} 页剪藏`
-                    : `查看高亮：${h.text.slice(0, 30)}`
+                    ? t("viewClipAria", { page })
+                    : t("viewHighlightAria", { text: h.text.slice(0, 30) })
                 }
                 style={{
                   ...rectStyle(rect),
@@ -622,7 +624,7 @@ export const PdfPage = memo(function PdfPage({
             />
           ))}
         {failedScale === scale && (
-          <p className={styles.pageRenderError}>这一页暂时无法显示</p>
+          <p className={styles.pageRenderError}>{t("pageRenderFailed")}</p>
         )}
       </div>
 
@@ -656,7 +658,9 @@ export const PdfPage = memo(function PdfPage({
           data-popover-above={visiblePopup.placement.above ? "true" : "false"}
           role="toolbar"
           aria-label={
-            visiblePopup.mode === "text" ? "划词快捷操作" : "区域截图操作"
+            visiblePopup.mode === "text"
+              ? t("selectionToolbarAria")
+              : t("cropToolbarAria")
           }
           className={`${styles.selectionPopover} ${
             visiblePopup.placement.above ? styles.popoverAbove : ""
@@ -686,30 +690,36 @@ export const PdfPage = memo(function PdfPage({
               <div
                 className={styles.colorBeads}
                 role="group"
-                aria-label="一键荧光高亮"
+                aria-label={t("colorBeadsAria")}
               >
-                {HIGHLIGHT_COLORS.map((choice) => (
-                  <button
-                    key={choice.hex}
-                    type="button"
-                    className={styles.colorBeadBtn}
-                    data-highlight-bead={choice.hex}
-                    data-active={
-                      activeColor === choice.hex ? "true" : undefined
-                    }
-                    aria-label={`高亮 · ${choice.label}`}
-                    title={`一键高亮 · ${choice.label}`}
-                    disabled={busy}
-                    onClick={() =>
-                      void saveText(visiblePopup.selection, false, choice.hex)
-                    }
-                  >
-                    <span
-                      className={styles.colorBead}
-                      style={{ backgroundColor: choice.hex }}
-                    />
-                  </button>
-                ))}
+                {HIGHLIGHT_COLORS.map((choice) => {
+                  const choiceLabel =
+                    locale === "en-US" ? choice.labelEn : choice.label;
+                  return (
+                    <button
+                      key={choice.hex}
+                      type="button"
+                      className={styles.colorBeadBtn}
+                      data-highlight-bead={choice.hex}
+                      data-active={
+                        activeColor === choice.hex ? "true" : undefined
+                      }
+                      aria-label={t("highlightColorAria", {
+                        label: choiceLabel,
+                      })}
+                      title={t("highlightColorTitle", { label: choiceLabel })}
+                      disabled={busy}
+                      onClick={() =>
+                        void saveText(visiblePopup.selection, false, choice.hex)
+                      }
+                    >
+                      <span
+                        className={styles.colorBead}
+                        style={{ backgroundColor: choice.hex }}
+                      />
+                    </button>
+                  );
+                })}
               </div>
 
               <span className={styles.popoverDivider} aria-hidden="true" />
@@ -728,7 +738,7 @@ export const PdfPage = memo(function PdfPage({
                 }}
               >
                 <Lightbulb size={13} aria-hidden="true" />
-                <span>速解</span>
+                <span>{t("quickExplainShort")}</span>
               </button>
 
               <span className={styles.popoverDivider} aria-hidden="true" />
@@ -745,7 +755,7 @@ export const PdfPage = memo(function PdfPage({
                 }}
               >
                 <Sparkles size={13} aria-hidden="true" />
-                <span>问 AI 这段话</span>
+                <span>{t("askAiPassage")}</span>
               </button>
 
               <span className={styles.popoverDivider} aria-hidden="true" />
@@ -760,7 +770,7 @@ export const PdfPage = memo(function PdfPage({
                 }
               >
                 <NotebookPen size={13} aria-hidden="true" />
-                <span>摘录到笔记</span>
+                <span>{t("quoteToNote")}</span>
               </button>
               {version && (
                 <PutAside
@@ -790,7 +800,7 @@ export const PdfPage = memo(function PdfPage({
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "note")}
               >
-                插入笔记
+                {t("clipInsertNote")}
               </button>
               <span className={styles.popoverDivider} aria-hidden="true" />
               <button
@@ -800,7 +810,7 @@ export const PdfPage = memo(function PdfPage({
                 onClick={() => void saveClip(visiblePopup, "ai")}
               >
                 <Sparkles size={13} aria-hidden="true" />
-                AI 拆解图表/公式
+                {t("clipAiAnalyze")}
               </button>
               <span className={styles.popoverDivider} aria-hidden="true" />
               <button
@@ -809,7 +819,7 @@ export const PdfPage = memo(function PdfPage({
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "save")}
               >
-                仅保存剪藏
+                {t("clipSaveOnly")}
               </button>
               <span className={styles.popoverDivider} aria-hidden="true" />
               <button
@@ -818,7 +828,7 @@ export const PdfPage = memo(function PdfPage({
                 disabled={busy}
                 onClick={() => setPopup(null)}
               >
-                取消
+                {t("cancel")}
               </button>
             </div>
           )}

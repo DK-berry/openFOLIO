@@ -1,3 +1,4 @@
+import { outputContext } from "@/i18n/server/request";
 import { z } from "zod";
 import { pulseResponse } from "@/shared/v3";
 import { parse, respond } from "@/server/http";
@@ -9,12 +10,13 @@ const query = z.object({
   cachedOnly: z.enum(["0", "1"]).optional(),
 });
 export function GET(request: Request) {
+  const output = outputContext(request);
   return respond(pulseResponse, (repo) => {
     const { day, cachedOnly } = parse(
       query,
       Object.fromEntries(new URL(request.url).searchParams),
     );
     registerV3SocialAndPulseHooks(repo);
-    return getPulse(repo, day, cachedOnly === "1");
+    return getPulse(repo, day, cachedOnly === "1", output);
   });
 }

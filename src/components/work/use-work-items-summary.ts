@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import useSWR from "swr";
-import { fetchWorkItems } from "./work-api";
+import { fetchWorkItems } from "./work-list";
 
 export const WORK_ITEMS_SWR_KEY = "/api/work-items";
 const DEFAULT_REFRESH_MS = 20_000;

@@ -11,9 +11,11 @@ export type Claim = {
   epoch: number;
   uncertain: boolean;
 };
-function fail(repo: Repository, id: string, key: string) {
+function fail(repo: Repository, id: string, key: string, spec: Spec) {
   const db = repo.client;
-  const reason = "此步骤未能安全完成。已保留进度，请检查来源后重新提交。";
+  const reason = spec.output?.locale === "en-US"
+    ? "This step stopped. Your progress is saved. Check the sources and submit again."
+    : "此步骤未能安全完成。已保留进度，请检查来源后重新提交。";
   db.prepare(
     "UPDATE work_steps SET state='failed',lease_until=NULL,summary=?,updated_at=? WHERE item_id=? AND step_key=?",
   ).run(reason, now(), id, key);
@@ -46,6 +48,7 @@ export function claim(repo: Repository): Claim | undefined {
       for (const item of rows) {
         if (hold(repo, item)) continue;
         const step = item.step_key;
+        const spec = JSON.parse(item.spec_json) as Spec;
         db.prepare(
           "UPDATE work_usage SET state='unknown' WHERE item_id=? AND step_key=? AND state='reserved'",
         ).run(item.id, step);
@@ -59,7 +62,7 @@ export function claim(repo: Repository): Claim | undefined {
             )
             .get(item.id, step, item.lease_epoch - item.attempt);
         if (item.attempt >= 3) {
-          fail(repo, item.id, step);
+          fail(repo, item.id, step, spec);
           continue;
         }
         const epoch = item.lease_epoch + 1;
@@ -74,11 +77,15 @@ export function claim(repo: Repository): Claim | undefined {
           repo,
           item.id,
           item.attempt ? "recovered" : "started",
-          uncertain ? "上次调用结果未知，只核对本地材料" : step,
+          uncertain
+            ? (spec.output?.locale === "en-US"
+                ? "Previous result unknown. Checking local sources only."
+                : "上次调用结果未知，只核对本地材料")
+            : step,
         );
         return {
           item,
-          spec: JSON.parse(item.spec_json) as Spec,
+          spec,
           step,
           kind: item.kind,
           epoch,
@@ -147,6 +154,6 @@ export function settle(repo: Repository, c: Claim, tokens?: number) {
 export function failClaim(repo: Repository, c: Claim) {
   guarded(repo, c, () => {
     settle(repo, c);
-    fail(repo, c.item.id, c.step);
+    fail(repo, c.item.id, c.step, c.spec);
   });
 }

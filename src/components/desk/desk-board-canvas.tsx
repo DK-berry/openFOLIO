@@ -1,16 +1,10 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import { LibraryClipImage } from "../clip-image";
 
 import Link from "next/link";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Check,
@@ -51,7 +45,8 @@ import {
   sanitizeEdgeLabel,
   saveDeskBoard,
 } from "./board-api";
-import { resolveDeskClipAttachment } from "./desk-clip-meta";
+import { useLocale } from "@/i18n/client/provider";
+import { deskCaption, resolveDeskClipAttachment } from "./desk-clip-meta";
 import styles from "./desk-board.module.css";
 
 export interface DeskBoardCanvasProps {
@@ -186,6 +181,8 @@ function SessionBoard({
   onCloseDesk,
   initialBoard,
 }: DeskBoardCanvasProps) {
+  const t = useT("desk");
+  const { locale } = useLocale();
   const viewportRef = useRef<HTMLDivElement>(null);
   const [board, renderBoard] = useState<DeskBoardStateV1 | null>(
     initialBoard ?? null,
@@ -214,7 +211,9 @@ function SessionBoard({
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [panning, setPanning] = useState(false);
 
-  const dragRef = useRef<(DragInteraction & { pointerId: number }) | null>(null);
+  const dragRef = useRef<(DragInteraction & { pointerId: number }) | null>(
+    null,
+  );
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirtyRef = useRef(false);
@@ -247,24 +246,27 @@ function SessionBoard({
     noticeTimerRef.current = setTimeout(() => setNotice(""), 3200);
   }, []);
 
-  const synchronize = useCallback((latest: DeskBoardStateV1) => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = null;
-    retry.current = null;
-    dragRef.current = null;
-    dirtyRef.current = false;
-    setSelectedIds(new Set());
-    setConnectingFromId(null);
-    setActiveEdgeId(null);
-    setEditingGroupId(null);
-    setEditingSynId(null);
-    moved.current = false;
-    setDraggingNodeId(null);
-    setPanning(false);
-    replaceBoard(latest);
-    setSaveState("conflict");
-    showNotice("桌面已变更，已同步最新版本，请核对后重试");
-  }, [replaceBoard, showNotice]);
+  const synchronize = useCallback(
+    (latest: DeskBoardStateV1) => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      retry.current = null;
+      dragRef.current = null;
+      dirtyRef.current = false;
+      setSelectedIds(new Set());
+      setConnectingFromId(null);
+      setActiveEdgeId(null);
+      setEditingGroupId(null);
+      setEditingSynId(null);
+      moved.current = false;
+      setDraggingNodeId(null);
+      setPanning(false);
+      replaceBoard(latest);
+      setSaveState("conflict");
+      showNotice(t("changed"));
+    },
+    [replaceBoard, showNotice, t],
+  );
 
   // One writer per canvas. Edits made during a PUT stay visible and are
   // submitted against the acknowledged revision, never the previous one.
@@ -279,12 +281,20 @@ function SessionBoard({
         const sent = boardRef.current;
         dirtyRef.current = false;
         try {
-          const { board: saved } = await saveDeskBoard({
-            expectedRevision: sent.revision, mode: "board", viewport: sent.viewport,
-            nodes: sent.nodes, groups: sent.groups, edges: sent.edges,
-          }, session);
+          const { board: saved } = await saveDeskBoard(
+            {
+              expectedRevision: sent.revision,
+              mode: "board",
+              viewport: sent.viewport,
+              nodes: sent.nodes,
+              groups: sent.groups,
+              edges: sent.edges,
+            },
+            session,
+          );
           const latest = boardRef.current;
-          const nextBoard = sent === latest ? saved : { ...latest, revision: saved.revision };
+          const nextBoard =
+            sent === latest ? saved : { ...latest, revision: saved.revision };
           boardRef.current = nextBoard;
           if (mounted.current) renderBoard(nextBoard);
         } catch (error) {
@@ -294,7 +304,7 @@ function SessionBoard({
             dirtyRef.current = true;
             if (mounted.current) {
               setSaveState("failed");
-              showNotice("桌面未保存，请重试");
+              showNotice(t("unsaved"));
             }
           }
           return false;
@@ -303,19 +313,24 @@ function SessionBoard({
       if (mounted.current) setSaveState("saved");
       return true;
     }
-    writing.current = drain().finally(() => { writing.current = null; });
+    writing.current = drain().finally(() => {
+      writing.current = null;
+    });
     return writing.current;
-  }, [session, showNotice, synchronize]);
+  }, [session, showNotice, synchronize, t]);
 
-  const scheduleSave = useCallback((delay = 0) => {
-    retry.current = null;
-    dirtyRef.current = true;
-    setSaveState("saving");
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = null;
-    if (delay) saveTimerRef.current = setTimeout(() => void flush(), delay);
-    else void flush();
-  }, [flush]);
+  const scheduleSave = useCallback(
+    (delay = 0) => {
+      retry.current = null;
+      dirtyRef.current = true;
+      setSaveState("saving");
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      if (delay) saveTimerRef.current = setTimeout(() => void flush(), delay);
+      else void flush();
+    },
+    [flush],
+  );
 
   const mutateBoard = useCallback(
     (update: (prev: DeskBoardStateV1) => DeskBoardStateV1, delay = 0) => {
@@ -325,7 +340,8 @@ function SessionBoard({
       if (next === prev) return;
       replaceBoard(next);
       scheduleSave(delay);
-    }, [replaceBoard, scheduleSave],
+    },
+    [replaceBoard, scheduleSave],
   );
 
   useEffect(() => {
@@ -349,39 +365,64 @@ function SessionBoard({
     const controller = new AbortController();
     async function load() {
       const before = boardRef.current;
-      if (dirtyRef.current || writing.current || organizing.current || dragRef.current) return;
+      if (
+        dirtyRef.current ||
+        writing.current ||
+        organizing.current ||
+        dragRef.current
+      )
+        return;
       try {
-        const { board: loaded } = await fetchDeskBoard(controller.signal, session);
-        if (controller.signal.aborted || before !== boardRef.current ||
-            dirtyRef.current || organizing.current || dragRef.current) return;
+        const { board: loaded } = await fetchDeskBoard(
+          controller.signal,
+          session,
+        );
+        if (
+          controller.signal.aborted ||
+          before !== boardRef.current ||
+          dirtyRef.current ||
+          organizing.current ||
+          dragRef.current
+        )
+          return;
         if (before && loaded.revision <= before.revision) return;
         replaceBoard(loaded);
         const valid = new Set(loaded.nodes.map((node) => node.id));
-        setSelectedIds((old) => new Set([...old].filter((id) => valid.has(id))));
-        setConnectingFromId((old) => old && valid.has(old) ? old : null);
+        setSelectedIds(
+          (old) => new Set([...old].filter((id) => valid.has(id))),
+        );
+        setConnectingFromId((old) => (old && valid.has(old) ? old : null));
         setSaveState("idle");
       } catch {
-        if (!controller.signal.aborted) showNotice("暂时无法加载桌面，请重试");
+        if (!controller.signal.aborted) showNotice(t("loadFailed"));
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
     void load();
     const refresh = () => {
-      if (!(document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement)) void load();
+      if (!(
+        document.activeElement instanceof HTMLInputElement ||
+        document.activeElement instanceof HTMLTextAreaElement
+      ))
+        void load();
     };
     window.addEventListener("focus", refresh);
     return () => {
       controller.abort();
       window.removeEventListener("focus", refresh);
     };
-  }, [initialBoard, membership, reload, replaceBoard, session, showNotice]);
+  }, [initialBoard, membership, reload, replaceBoard, session, showNotice, t]);
 
   // Pointer drag lifecycle (canvas pan / node drag / group move / group resize)
   // Batched through requestAnimationFrame to hold 60fps on 120Hz trackpads.
   useEffect(() => {
     let dragFrame = 0;
-    let pendingPoint: { pointerId: number; clientX: number; clientY: number } | null = null;
+    let pendingPoint: {
+      pointerId: number;
+      clientX: number;
+      clientY: number;
+    } | null = null;
 
     function applyDragFrame() {
       dragFrame = 0;
@@ -389,7 +430,8 @@ function SessionBoard({
       pendingPoint = null;
       const drag = dragRef.current;
       const current = boardRef.current;
-      if (!point || !drag || !current || drag.pointerId !== point.pointerId) return;
+      if (!point || !drag || !current || drag.pointerId !== point.pointerId)
+        return;
       const zoom = current.viewport.zoom || 1;
       const dxScreen = point.clientX - drag.startClientX;
       const dyScreen = point.clientY - drag.startClientY;
@@ -413,14 +455,20 @@ function SessionBoard({
         const y = Math.round(drag.originY + dyWorld);
         const centerX = x + target.width / 2;
         const centerY = y + BOARD_CARD_HEIGHT / 2;
-        const group = current.groups.find((g) =>
-          centerX >= g.x && centerX <= g.x + g.width &&
-          centerY >= g.y && centerY <= g.y + g.height,
+        const group = current.groups.find(
+          (g) =>
+            centerX >= g.x &&
+            centerX <= g.x + g.width &&
+            centerY >= g.y &&
+            centerY <= g.y + g.height,
         );
         replaceBoard({
           ...current,
-          nodes: current.nodes.map((node) => node.id === drag.nodeId
-            ? { ...node, x, y, groupId: group?.id ?? null } : node),
+          nodes: current.nodes.map((node) =>
+            node.id === drag.nodeId
+              ? { ...node, x, y, groupId: group?.id ?? null }
+              : node,
+          ),
         });
       } else if (drag.kind === "group") {
         const x = Math.round(drag.originX + dxWorld);
@@ -428,11 +476,17 @@ function SessionBoard({
         const origins = new Map(drag.memberOrigins.map((m) => [m.id, m]));
         replaceBoard({
           ...current,
-          groups: current.groups.map((g) => g.id === drag.groupId ? { ...g, x, y } : g),
+          groups: current.groups.map((g) =>
+            g.id === drag.groupId ? { ...g, x, y } : g,
+          ),
           nodes: current.nodes.map((n) => {
             const origin = origins.get(n.id);
             return origin
-              ? { ...n, x: Math.round(origin.x + dxWorld), y: Math.round(origin.y + dyWorld) }
+              ? {
+                  ...n,
+                  x: Math.round(origin.x + dxWorld),
+                  y: Math.round(origin.y + dyWorld),
+                }
               : n;
           }),
         });
@@ -441,7 +495,9 @@ function SessionBoard({
         const height = Math.max(180, Math.round(drag.originH + dyWorld));
         replaceBoard({
           ...current,
-          groups: current.groups.map((g) => g.id === drag.groupId ? { ...g, width, height } : g),
+          groups: current.groups.map((g) =>
+            g.id === drag.groupId ? { ...g, width, height } : g,
+          ),
         });
       }
     }
@@ -472,7 +528,8 @@ function SessionBoard({
       if (moved.current && boardRef.current) {
         const current = boardRef.current;
         if (drag.kind === "group") {
-          const groups = [...current.groups].sort((a, b) => a.y - b.y || a.x - b.x)
+          const groups = [...current.groups]
+            .sort((a, b) => a.y - b.y || a.x - b.x)
             .map((g, order) => ({ ...g, order }));
           replaceBoard({ ...current, groups });
         }
@@ -496,7 +553,9 @@ function SessionBoard({
     const viewport = viewportRef.current;
     function handleCanvasWheel(event: WheelEvent) {
       if (organizing.current || dragRef.current) return;
-      const scroll = (event.target as Element).closest("textarea,[data-scroll-card]");
+      const scroll = (event.target as Element).closest(
+        "textarea,[data-scroll-card]",
+      );
       if (scroll && scroll.scrollHeight > scroll.clientHeight) return;
       event.preventDefault();
       const host = viewportRef.current;
@@ -513,10 +572,13 @@ function SessionBoard({
       const worldY = (pointerY - current.viewport.panY) / oldZoom;
       const nextPanX = Math.round(pointerX - worldX * newZoom);
       const nextPanY = Math.round(pointerY - worldY * newZoom);
-      mutateBoard((prev) => ({
-        ...prev,
-        viewport: { panX: nextPanX, panY: nextPanY, zoom: newZoom },
-      }), 220);
+      mutateBoard(
+        (prev) => ({
+          ...prev,
+          viewport: { panX: nextPanX, panY: nextPanY, zoom: newZoom },
+        }),
+        220,
+      );
     }
     viewport?.addEventListener("wheel", handleCanvasWheel, { passive: false });
     return () => viewport?.removeEventListener("wheel", handleCanvasWheel);
@@ -570,30 +632,59 @@ function SessionBoard({
     const { zoom, panX, panY } = current.viewport;
     const left = Math.round((40 - panX) / zoom);
     const top = Math.round((40 - panY) / zoom);
-    const x = selected.length ? Math.min(...selected.map((n) => n.x)) - 40 : left;
+    const x = selected.length
+      ? Math.min(...selected.map((n) => n.x)) - 40
+      : left;
     let y = selected.length ? Math.min(...selected.map((n) => n.y)) - 72 : top;
-    const width = selected.length ? Math.max(...selected.map((n) => n.x + n.width)) - x + 40 : 360;
-    const height = selected.length ? Math.max(...selected.map((n) => n.y + BOARD_CARD_HEIGHT)) - y + 40 : 432;
+    const width = selected.length
+      ? Math.max(...selected.map((n) => n.x + n.width)) - x + 40
+      : 360;
+    const height = selected.length
+      ? Math.max(...selected.map((n) => n.y + BOARD_CARD_HEIGHT)) - y + 40
+      : 432;
     // Keep the frame header reachable even when the first row is already full.
     if (!selected.length) {
-      const obstacles = [...current.nodes.map((n) => ({ ...n, height: BOARD_CARD_HEIGHT })), ...current.groups];
+      const obstacles = [
+        ...current.nodes.map((n) => ({ ...n, height: BOARD_CARD_HEIGHT })),
+        ...current.groups,
+      ];
       for (const box of obstacles.sort((a, b) => a.y - b.y)) {
-        if (x < box.x + box.width && x + width > box.x && y + height > box.y && y < box.y + box.height)
+        if (
+          x < box.x + box.width &&
+          x + width > box.x &&
+          y + height > box.y &&
+          y < box.y + box.height
+        )
           y = box.y + box.height + 40;
       }
     }
     const group: DeskBoardGroupV1 = {
-      id: createClientId("grp"), title: `研究主题 ${current.groups.length + 1}`,
-      x, y, width, height,
-      tone: BOARD_GROUP_TONES[current.groups.length % BOARD_GROUP_TONES.length].value,
+      id: createClientId("grp"),
+      title: t("topic", { number: current.groups.length + 1 }),
+      x,
+      y,
+      width,
+      height,
+      tone: BOARD_GROUP_TONES[current.groups.length % BOARD_GROUP_TONES.length]
+        .value,
       order: current.groups.length,
     };
-    const groups = [...current.groups, group].sort((a, b) => a.y - b.y || a.x - b.x)
+    const groups = [...current.groups, group]
+      .sort((a, b) => a.y - b.y || a.x - b.x)
       .map((g, order) => ({ ...g, order }));
-    const nodes = current.nodes.map((n) => selectedIds.has(n.id) ? { ...n, groupId: group.id } : n);
-    const viewport = computeFitViewport(nodes, groups, viewportRef.current?.clientWidth ?? 1080,
-      viewportRef.current?.clientHeight ?? 680);
-    if (y * viewport.zoom + viewport.panY > (viewportRef.current?.clientHeight ?? 680) - 140)
+    const nodes = current.nodes.map((n) =>
+      selectedIds.has(n.id) ? { ...n, groupId: group.id } : n,
+    );
+    const viewport = computeFitViewport(
+      nodes,
+      groups,
+      viewportRef.current?.clientWidth ?? 1080,
+      viewportRef.current?.clientHeight ?? 680,
+    );
+    if (
+      y * viewport.zoom + viewport.panY >
+      (viewportRef.current?.clientHeight ?? 680) - 140
+    )
       viewport.panY = Math.round(48 - y * viewport.zoom);
     mutateBoard((prev) => ({ ...prev, groups, nodes, viewport }));
     setSelectedIds(new Set());
@@ -618,7 +709,7 @@ function SessionBoard({
   }
 
   function commitGroupTitle(groupId: string) {
-    const nextTitle = groupTitleDraft.trim() || "未命名分区";
+    const nextTitle = groupTitleDraft.trim() || t("untitled");
     setEditingGroupId(null);
     mutateBoard((prev) => ({
       ...prev,
@@ -683,7 +774,7 @@ function SessionBoard({
   }
 
   function commitSynthesisEdit(nodeId: string) {
-    const nextTitle = synTitleDraft.trim() || "本节提纲";
+    const nextTitle = synTitleDraft.trim() || t("outline");
     const nextMarkdown = synMarkdownDraft.trim();
     setEditingSynId(null);
     mutateBoard((prev) => ({
@@ -715,12 +806,12 @@ function SessionBoard({
   }
 
   async function copySynthesisMarkdown(node: DeskBoardNodeV1) {
-    const md = formatSynthesisCardMarkdown(node);
+    const md = formatSynthesisCardMarkdown(node, t);
     try {
       await navigator.clipboard.writeText(md);
-      showNotice("已复制提纲 Markdown");
+      showNotice(t("copied"));
     } catch {
-      showNotice("当前环境无法写入剪贴板");
+      showNotice(t("noClipboard"));
     }
   }
 
@@ -731,12 +822,20 @@ function SessionBoard({
     try {
       if (!(await flush()) || !mounted.current) return;
       const current = boardRef.current;
-      const selectedNodeIds = selectedIds.size ? [...selectedIds].sort() : undefined;
+      const selectedNodeIds = selectedIds.size
+        ? [...selectedIds].sort()
+        : undefined;
       const last = retry.current;
-      const request = last?.action === action &&
+      const request =
+        last?.action === action &&
         JSON.stringify(last.selectedNodeIds) === JSON.stringify(selectedNodeIds)
-        ? last
-        : { action, selectedNodeIds, expectedRevision: current.revision, requestId: createClientId("org") };
+          ? last
+          : {
+              action,
+              selectedNodeIds,
+              expectedRevision: current.revision,
+              requestId: createClientId("org"),
+            };
       retry.current = request;
       const res = await organizeDeskBoard(request, session);
       if (!mounted.current) return;
@@ -751,22 +850,38 @@ function SessionBoard({
       }
       const next = res.board;
       const host = viewportRef.current;
-      const viewport = host ? computeFitViewport(next.nodes, next.groups, host.clientWidth, host.clientHeight) : next.viewport;
+      const viewport = host
+        ? computeFitViewport(
+            next.nodes,
+            next.groups,
+            host.clientWidth,
+            host.clientHeight,
+          )
+        : next.viewport;
       const draft = res.createdSynthesisNode;
-      if (host && draft && ((draft.x + draft.width) * viewport.zoom + viewport.panX > host.clientWidth ||
+      if (
+        host &&
+        draft &&
+        ((draft.x + draft.width) * viewport.zoom + viewport.panX >
+          host.clientWidth ||
           draft.y * viewport.zoom + viewport.panY < 0 ||
-          (draft.y + BOARD_CARD_HEIGHT) * viewport.zoom + viewport.panY > host.clientHeight - 72)) {
-        viewport.panX = Math.round(host.clientWidth - (draft.x + draft.width) * viewport.zoom - 40);
+          (draft.y + BOARD_CARD_HEIGHT) * viewport.zoom + viewport.panY >
+            host.clientHeight - 72)
+      ) {
+        viewport.panX = Math.round(
+          host.clientWidth - (draft.x + draft.width) * viewport.zoom - 40,
+        );
         viewport.panY = Math.round(40 - draft.y * viewport.zoom);
       }
       replaceBoard({ ...next, viewport });
       setSaveState("saved");
-      showNotice(res.summary + (res.offlineFallback ? "（本地整理）" : ""));
-      if (JSON.stringify(viewport) !== JSON.stringify(next.viewport)) scheduleSave();
+      showNotice(res.summary + (res.offlineFallback ? t("local") : ""));
+      if (JSON.stringify(viewport) !== JSON.stringify(next.viewport))
+        scheduleSave();
     } catch (error) {
       if (!mounted.current) return;
       if (error instanceof BoardConflictError) synchronize(error.board);
-      else showNotice("未能确认整理结果，请重试");
+      else showNotice(t("arrangeFailed"));
     } finally {
       organizing.current = false;
       setOrganizingAction(null);
@@ -781,21 +896,34 @@ function SessionBoard({
       if (!(await flush()) || !mounted.current) return;
       const { board: latest } = await fetchDeskBoard(undefined, session);
       if (!mounted.current) return;
-      if (latest.revision !== boardRef.current?.revision) return synchronize(latest);
+      if (latest.revision !== boardRef.current?.revision)
+        return synchronize(latest);
       const ordered = computePresentationOrder(latest, availableIds);
-      if (!ordered.length) return showNotice("当前桌面暂无可演示的材料");
+      if (!ordered.length) return showNotice(t("noSlides"));
       onStartPresentation(ordered);
     } catch {
-      showNotice("无法确认最新演示顺序，请重试");
+      showNotice(t("orderFailed"));
     } finally {
       organizing.current = false;
       setLaunching(false);
     }
   }
 
-  const nodeBoxes = useMemo(() => new Map(board?.nodes.map((node) =>
-    [node.id, { x: node.x, y: node.y, width: node.width, height: BOARD_CARD_HEIGHT }],
-  )), [board]);
+  const nodeBoxes = useMemo(
+    () =>
+      new Map(
+        board?.nodes.map((node) => [
+          node.id,
+          {
+            x: node.x,
+            y: node.y,
+            width: node.width,
+            height: BOARD_CARD_HEIGHT,
+          },
+        ]),
+      ),
+    [board],
+  );
 
   const edgeGeometries = useMemo(() => {
     if (!board) return [];
@@ -813,18 +941,22 @@ function SessionBoard({
   }, [board, nodeBoxes]);
 
   const activeEdgeEntry = activeEdgeId
-    ? edgeGeometries.find((item) => item.edge.id === activeEdgeId) ?? null
+    ? (edgeGeometries.find((item) => item.edge.id === activeEdgeId) ?? null)
     : null;
 
   const zoomPercent = Math.round((board?.viewport.zoom ?? 1) * 100);
   const busy = Boolean(organizingAction) || launching;
-  const canPresent = !busy && !editingSynId && board && computePresentationOrder(board, availableIds).length > 0;
+  const canPresent =
+    !busy &&
+    !editingSynId &&
+    board &&
+    computePresentationOrder(board, availableIds).length > 0;
 
   return (
     <div
       className={styles.boardRoot}
       data-desk-board="true"
-      aria-label="手边二维研究桌面"
+      aria-label={t("boardPanel")}
     >
       <div className={styles.boardTopBar}>
         <div className={styles.boardTopLeft}>
@@ -836,49 +968,69 @@ function SessionBoard({
             onClick={handleAddGroup}
           >
             <FolderPlus size={14} aria-hidden="true" />
-            <span>新建分区</span>
+            <span>{t("group")}</span>
           </button>
 
           {selectedIds.size > 0 && (
             <div className={styles.selectionPill} data-board-selection="true">
-              <span>已选 {selectedIds.size} 张卡片</span>
+              <span>{t("selected", { total: selectedIds.size })}</span>
               <button
                 type="button"
                 className={styles.selectionClearBtn}
                 onClick={() => setSelectedIds(new Set())}
               >
-                取消
+                {t("cancel")}
               </button>
             </div>
           )}
 
           {connectingFromId && (
             <div className={styles.connectHint} role="status">
-              <span>点击另一张卡片边缘圆点即可连线</span>
+              <span>{t("connect")}</span>
               <button
                 type="button"
                 className={styles.selectionClearBtn}
                 onClick={() => setConnectingFromId(null)}
               >
-                取消
+                {t("cancel")}
               </button>
             </div>
           )}
         </div>
 
         <div className={styles.boardTopRight}>
-          <span className={styles.statusBadge} data-board-save-state={saveState}>
-            {loading ? "正在加载桌面…" : !board ? "桌面不可用" :
-              saveState === "saving" ? "保存中…" :
-              saveState === "failed" ? "未保存" :
-              saveState === "conflict" ? "已同步最新版本" :
-              saveState === "saved" ? "已自动保存" : "已加载"}
+          <span
+            className={styles.statusBadge}
+            data-board-save-state={saveState}
+          >
+            {loading
+              ? t("loading")
+              : !board
+                ? t("unavailable")
+                : saveState === "saving"
+                  ? t("saving")
+                  : saveState === "failed"
+                    ? t("dirty")
+                    : saveState === "conflict"
+                      ? t("synced")
+                      : saveState === "saved"
+                        ? t("autoSaved")
+                        : t("loaded")}
           </span>
           {!loading && (!board || saveState === "failed") && (
-            <button type="button" className={styles.topActionBtn} onClick={() => {
-              if (board) void flush();
-              else { setLoading(true); setReload((v) => v + 1); }
-            }}>重试</button>
+            <button
+              type="button"
+              className={styles.topActionBtn}
+              onClick={() => {
+                if (board) void flush();
+                else {
+                  setLoading(true);
+                  setReload((v) => v + 1);
+                }
+              }}
+            >
+              {t("retry")}
+            </button>
           )}
         </div>
       </div>
@@ -895,7 +1047,12 @@ function SessionBoard({
         data-panning={panning}
         inert={busy}
         onPointerDown={(event) => {
-          if (event.button !== 0 || dragRef.current || event.target !== event.currentTarget) return;
+          if (
+            event.button !== 0 ||
+            dragRef.current ||
+            event.target !== event.currentTarget
+          )
+            return;
           setActiveEdgeId(null);
           setConnectingFromId(null);
           if (!board) return;
@@ -914,14 +1071,12 @@ function SessionBoard({
         {loading && !board ? (
           <div className={styles.boardEmpty} role="status">
             <LoaderCircle size={22} className="animate-spin" />
-            <span>正在铺开研究桌面…</span>
+            <span>{t("preparing")}</span>
           </div>
         ) : board && board.nodes.length === 0 && board.groups.length === 0 ? (
           <div className={styles.boardEmpty} data-board-empty="true">
-            <h3>二维研究桌面已就绪</h3>
-            <p>
-              在论文、PDF 摘录或视觉图鉴里点「放到手边」，卡片就会自动排布在这里，支持自由拖拽、分区连线与一键演示。
-            </p>
+            <h3>{t("ready")}</h3>
+            <p>{t("intro")}</p>
           </div>
         ) : null}
 
@@ -950,10 +1105,10 @@ function SessionBoard({
                 <div
                   className={styles.groupHeader}
                   onPointerDown={(event) => {
-                    if (event.button !== 0 || dragRef.current ||
-                      (event.target as HTMLElement).closest(
-                        "button,input",
-                      )
+                    if (
+                      event.button !== 0 ||
+                      dragRef.current ||
+                      (event.target as HTMLElement).closest("button,input")
                     ) {
                       return;
                     }
@@ -975,15 +1130,18 @@ function SessionBoard({
                   }}
                 >
                   {editingGroupId === group.id ? (
-                    <form className={styles.groupTitleForm} onSubmit={(e) => {
-                      e.preventDefault();
-                      e.currentTarget.querySelector("input")?.blur();
-                    }}>
+                    <form
+                      className={styles.groupTitleForm}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.querySelector("input")?.blur();
+                      }}
+                    >
                       <input
                         type="text"
                         maxLength={80}
                         className={styles.groupTitleInput}
-                        aria-label="分区名称"
+                        aria-label={t("groupName")}
                         value={groupTitleDraft}
                         onChange={(e) => setGroupTitleDraft(e.target.value)}
                         onBlur={() => commitGroupTitle(group.id)}
@@ -994,7 +1152,7 @@ function SessionBoard({
                     <button
                       type="button"
                       className={styles.groupTitleBtn}
-                      title="点击重命名分区"
+                      title={t("rename")}
                       onClick={() => {
                         setEditingGroupId(group.id);
                         setGroupTitleDraft(group.title);
@@ -1011,8 +1169,8 @@ function SessionBoard({
                         type="button"
                         className={styles.toneDot}
                         data-tone={tone.value}
-                        aria-label={`分区色调：${tone.label}`}
-                        title={tone.label}
+                        aria-label={t("tone", { tone: t(tone.label) })}
+                        title={t(tone.label)}
                         aria-pressed={group.tone === tone.value}
                         onClick={() =>
                           handleChangeGroupTone(group.id, tone.value)
@@ -1022,8 +1180,8 @@ function SessionBoard({
                     <button
                       type="button"
                       className={styles.groupDeleteBtn}
-                      aria-label="删除分区框"
-                      title="仅删除分区框（保留卡片）"
+                      aria-label={t("deleteGroup")}
+                      title={t("keepCards")}
                       onClick={() => handleDeleteGroup(group.id)}
                     >
                       <X size={13} />
@@ -1033,7 +1191,7 @@ function SessionBoard({
 
                 <div
                   className={styles.groupResizeHandle}
-                  title="拖拽调整分区尺寸"
+                  title={t("resize")}
                   onPointerDown={(event) => {
                     if (event.button !== 0 || dragRef.current) return;
                     event.stopPropagation();
@@ -1049,7 +1207,12 @@ function SessionBoard({
                     };
                   }}
                 >
-                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 10 10"
+                    aria-hidden="true"
+                  >
                     <path
                       d="M9 1L1 9M9 5L5 9"
                       stroke="currentColor"
@@ -1086,23 +1249,20 @@ function SessionBoard({
                 <input
                   type="text"
                   className={styles.edgePopoverInput}
-                  aria-label="连线关系标签"
-                  placeholder="关系标签（如 佐证、对比）"
+                  aria-label={t("relation")}
+                  placeholder={t("relationHint")}
                   maxLength={24}
                   value={edgeDraftLabel}
                   onChange={(e) => setEdgeDraftLabel(e.target.value)}
                 />
-                <button
-                  type="submit"
-                  className={styles.edgePopoverBtn}
-                >
-                  确定
+                <button type="submit" className={styles.edgePopoverBtn}>
+                  {t("ok")}
                 </button>
                 <button
                   type="button"
                   className={styles.edgePopoverDelete}
-                  aria-label="删除连线"
-                  title="删除连线"
+                  aria-label={t("deleteEdge")}
+                  title={t("deleteEdge")}
                   onClick={() => handleDeleteEdge(activeEdgeEntry.edge.id)}
                 >
                   <Trash2 size={13} />
@@ -1117,14 +1277,17 @@ function SessionBoard({
                 !isSynthesis && node.deskItemId
                   ? itemsById.get(node.deskItemId)
                   : undefined;
-              const clip = entry && !entry.changed ? resolveDeskClipAttachment(entry) : null;
+              const clip =
+                entry && !entry.changed
+                  ? resolveDeskClipAttachment(entry)
+                  : null;
               const isSelected = selectedIds.has(node.id);
               const isConnectSource = connectingFromId === node.id;
               const isConnectTarget =
                 Boolean(connectingFromId) && connectingFromId !== node.id;
               const readerHref = entry?.paperId
                 ? `/reader/${encodeURIComponent(entry.paperId)}${
-                    clip?.page ?? entry.anchor?.page
+                    (clip?.page ?? entry.anchor?.page)
                       ? `?page=${clip?.page ?? entry.anchor?.page}`
                       : ""
                   }`
@@ -1146,7 +1309,9 @@ function SessionBoard({
                     height: BOARD_CARD_HEIGHT,
                   }}
                   onPointerDown={(event) => {
-                    if (event.button !== 0 || dragRef.current ||
+                    if (
+                      event.button !== 0 ||
+                      dragRef.current ||
                       (event.target as HTMLElement).closest(
                         "button,a,input,textarea",
                       )
@@ -1174,12 +1339,8 @@ function SessionBoard({
                     className={`${styles.anchorDot} ${styles.anchorDotLeft}`}
                     data-anchor-node={node.id}
                     data-active={isConnectSource}
-                    aria-label="左侧连线锚点"
-                    title={
-                      isConnectTarget
-                        ? "点击完成连线"
-                        : "点击开始连向另一张卡片"
-                    }
+                    aria-label={t("leftAnchor")}
+                    title={isConnectTarget ? t("finish") : t("begin")}
                     onClick={(event) => {
                       event.stopPropagation();
                       handleAnchorClick(node.id);
@@ -1190,12 +1351,8 @@ function SessionBoard({
                     className={`${styles.anchorDot} ${styles.anchorDotRight}`}
                     data-anchor-node={node.id}
                     data-active={isConnectSource}
-                    aria-label="右侧连线锚点"
-                    title={
-                      isConnectTarget
-                        ? "点击完成连线"
-                        : "点击开始连向另一张卡片"
-                    }
+                    aria-label={t("rightAnchor")}
+                    title={isConnectTarget ? t("finish") : t("begin")}
                     onClick={(event) => {
                       event.stopPropagation();
                       handleAnchorClick(node.id);
@@ -1207,7 +1364,7 @@ function SessionBoard({
                       <button
                         type="button"
                         className={styles.cardSelectBtn}
-                        aria-label={isSelected ? "取消选择卡片" : "选择卡片"}
+                        aria-label={isSelected ? t("deselect") : t("select")}
                         aria-pressed={isSelected}
                         onClick={() => toggleSelectNode(node.id)}
                       >
@@ -1215,12 +1372,14 @@ function SessionBoard({
                       </button>
                       <span className={styles.cardKindBadge}>
                         {isSynthesis
-                          ? "提纲卡"
+                          ? t("outlineCard")
                           : clip
-                            ? `图表剪藏 · 第 ${clip.page} 页`
+                            ? t("clip", { page: clip.page })
                             : entry?.anchor
-                              ? `摘录 · 第 ${entry.anchor.page} 页`
-                              : entry?.citation || "论文卡"}
+                              ? t("excerpt", { page: entry.anchor.page })
+                              : (locale === "en-US"
+                                  ? (entry?.citationEn ?? entry?.citation)
+                                  : entry?.citation) || t("paper")}
                       </span>
                     </div>
 
@@ -1229,8 +1388,8 @@ function SessionBoard({
                         <button
                           type="button"
                           className={styles.cardMiniBtn}
-                          aria-label="复制 Markdown"
-                          title="复制 Markdown"
+                          aria-label={t("copy")}
+                          title={t("copy")}
                           onClick={() => void copySynthesisMarkdown(node)}
                         >
                           <Copy size={13} />
@@ -1238,8 +1397,8 @@ function SessionBoard({
                         <button
                           type="button"
                           className={styles.cardMiniBtn}
-                          aria-label="删除提纲卡"
-                          title="删除提纲卡"
+                          aria-label={t("deleteOutline")}
+                          title={t("deleteOutline")}
                           onClick={() => deleteSynthesisNode(node.id)}
                         >
                           <Trash2 size={13} />
@@ -1250,19 +1409,25 @@ function SessionBoard({
 
                   {/* Figure Clip Thumbnail */}
                   {!isSynthesis && clip && (
-                    <div className={styles.clipThumbWrap} data-board-clip-card="true">
+                    <div
+                      className={styles.clipThumbWrap}
+                      data-board-clip-card="true"
+                    >
                       <LibraryClipImage
                         src={clip.imageUrl}
                         draggable={false}
                         loading="lazy"
                         alt={
-                          clip.captionZh ||
-                          `${entry?.title} 第 ${clip.page} 页`
+                          deskCaption(clip, locale) ||
+                          t("pageTitle", {
+                            title: clip.paperShortTitle,
+                            page: clip.page,
+                          })
                         }
                         className={styles.clipThumbImg}
                       />
                       <span className={styles.clipPagePill}>
-                        第 {clip.page} 页
+                        {t("page", { page: clip.page })}
                       </span>
                     </div>
                   )}
@@ -1274,14 +1439,14 @@ function SessionBoard({
                           <input
                             type="text"
                             className={styles.synTitleInput}
-                            aria-label="提纲标题"
+                            aria-label={t("outlineTitle")}
                             maxLength={120}
                             value={synTitleDraft}
                             onChange={(e) => setSynTitleDraft(e.target.value)}
                           />
                           <textarea
                             className={styles.synTextarea}
-                            aria-label="提纲内容"
+                            aria-label={t("outlineText")}
                             maxLength={64000}
                             value={synMarkdownDraft}
                             onChange={(e) =>
@@ -1294,14 +1459,14 @@ function SessionBoard({
                               className={styles.synCancelBtn}
                               onClick={() => setEditingSynId(null)}
                             >
-                              取消
+                              {t("cancel")}
                             </button>
                             <button
                               type="button"
                               className={styles.synSaveBtn}
                               onClick={() => commitSynthesisEdit(node.id)}
                             >
-                              保存
+                              {t("save")}
                             </button>
                           </div>
                         </>
@@ -1311,18 +1476,18 @@ function SessionBoard({
                             type="button"
                             className={styles.synEditTrigger}
                             data-scroll-card
-                            title="点击原地编辑提纲"
+                            title={t("edit")}
                             onClick={() => {
                               setEditingSynId(node.id);
-                              setSynTitleDraft(node.title ?? "本节提纲");
+                              setSynTitleDraft(node.title ?? t("outline"));
                               setSynMarkdownDraft(node.markdown ?? "");
                             }}
                           >
                             <h4 className={styles.cardTitle}>
-                              {node.title || "本节提纲"}
+                              {node.title || t("outline")}
                             </h4>
                             <p className={styles.synMarkdown}>
-                              {node.markdown || "点击编辑本节汇报要点…"}
+                              {node.markdown || t("editHint")}
                             </p>
                           </button>
                           {node.citations && node.citations.length > 0 && (
@@ -1347,11 +1512,13 @@ function SessionBoard({
                       )
                     ) : (
                       <>
-                        {clip?.captionZh && (
-                          <p className={styles.cardCaption}>{clip.captionZh}</p>
+                        {deskCaption(clip, locale) && (
+                          <p className={styles.cardCaption}>
+                            {deskCaption(clip, locale)}
+                          </p>
                         )}
                         <h4 className={styles.cardTitle}>
-                          {entry?.title || "手边材料"}
+                          {entry?.title || t("material")}
                         </h4>
                         {entry?.anchor?.selection?.text && (
                           <blockquote className={styles.cardQuote}>
@@ -1368,8 +1535,11 @@ function SessionBoard({
                             >
                               <span>
                                 {clip?.page || entry?.anchor?.page
-                                  ? `跳回第 ${clip?.page ?? entry?.anchor?.page} 页`
-                                  : "打开精读"}
+                                  ? t("jump", {
+                                      page:
+                                        clip?.page ?? entry?.anchor?.page ?? "",
+                                    })
+                                  : t("open")}
                               </span>
                               <ArrowUpRight size={13} />
                             </Link>
@@ -1390,7 +1560,7 @@ function SessionBoard({
         className={styles.organizeCapsule}
         data-board-organize-capsule="true"
         role="toolbar"
-        aria-label="智能整理与演示"
+        aria-label={t("arrange")}
       >
         <button
           type="button"
@@ -1404,7 +1574,7 @@ function SessionBoard({
           ) : (
             <Sparkles size={14} />
           )}
-          <span>按主题自动摆群</span>
+          <span>{t("groupByTopic")}</span>
         </button>
 
         <button
@@ -1419,7 +1589,7 @@ function SessionBoard({
           ) : (
             <FileText size={14} />
           )}
-          <span>生成本节提纲</span>
+          <span>{t("generate")}</span>
         </button>
 
         <span className={styles.capsuleDivider} aria-hidden="true" />
@@ -1432,7 +1602,7 @@ function SessionBoard({
           onClick={handleLaunchPresentation}
         >
           <Play size={14} />
-          <span>开始演示</span>
+          <span>{t("start")}</span>
         </button>
       </div>
 
@@ -1441,13 +1611,13 @@ function SessionBoard({
         className={styles.zoomControls}
         data-board-zoom-controls="true"
         role="group"
-        aria-label="画布缩放控制"
+        aria-label={t("zoom")}
       >
         <button
           type="button"
           className={styles.zoomBtn}
-          aria-label="缩小画布"
-          title="缩小"
+          aria-label={t("zoomOut")}
+          title={t("out")}
           disabled={!board || busy}
           onClick={() => adjustZoom(-0.15)}
         >
@@ -1456,8 +1626,8 @@ function SessionBoard({
         <button
           type="button"
           className={styles.zoomBtn}
-          aria-label="重置为 100%"
-          title="重置缩放"
+          aria-label={t("reset")}
+          title={t("resetZoom")}
           disabled={!board || busy}
           onClick={resetZoomTo100}
         >
@@ -1466,8 +1636,8 @@ function SessionBoard({
         <button
           type="button"
           className={styles.zoomBtn}
-          aria-label="放大画布"
-          title="放大"
+          aria-label={t("zoomIn")}
+          title={t("in")}
           disabled={!board || busy}
           onClick={() => adjustZoom(0.15)}
         >
@@ -1476,13 +1646,13 @@ function SessionBoard({
         <button
           type="button"
           className={styles.zoomBtn}
-          aria-label="适配全览"
-          title="适配全览"
+          aria-label={t("fit")}
+          title={t("fit")}
           disabled={!board || busy}
           onClick={fitAllInView}
         >
           <Maximize2 size={13} />
-          <span>适配全览</span>
+          <span>{t("fit")}</span>
         </button>
       </div>
     </div>

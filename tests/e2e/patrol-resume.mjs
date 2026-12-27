@@ -156,7 +156,7 @@ async function exercise() {
       });
     }
     browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1280, height: 800 } });
     page.setDefaultTimeout(9000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -173,10 +173,12 @@ async function exercise() {
     assert.equal(sources().length, 10);
     assert.equal((await api("sync/health")).modules[0].lastSuccessAt, null);
     await expect(banner.getByText("重连进度")).toBeVisible();
-    await start("ok");
     await page.unroute(jobPoll);
     await banner.getByText("重连进度").click();
     await expect(banner).toContainText("部分完成");
+    // Reconnect polling in the original session above. Restarting rotates
+    // the library session, so reload before retrying with the new engine.
+    await start("ok");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
     await expect(card.getByText("重新巡检全部")).toBeVisible();
@@ -232,7 +234,7 @@ async function exercise() {
       [3, 3, 3, 1],
     );
     await start("model-ok");
-    const next = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const next = await browser.newPage({ locale: "zh-CN", viewport: { width: 390, height: 844 } });
     await next.goto(base + "/venues");
     const repair = next.waitForResponse(base + "/api/jobs/" + scored.jobId + "/retry");
     await next.locator("[data-patrol-card]").getByText("补跑未完成项").click();
@@ -253,6 +255,7 @@ async function exercise() {
     await card.getByText("立即巡检一次").click();
     await expect(card.getByText("重新巡检全部")).toBeVisible();
     await start("ok");
+    await page.reload();
     const fresh = page.waitForResponse(base + "/api/patrol/trigger?fresh=1");
     await card.getByText("重新巡检全部").click();
     const renewed = await settled((await (await fresh).json()).jobId);

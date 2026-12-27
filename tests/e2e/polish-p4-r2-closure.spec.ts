@@ -338,14 +338,20 @@ test("verifies all 4 P4-R2 closure fixes in production build with 0 errors and 0
   await page.locator('[data-open-related="p4-lib-paper"]').click();
   const relatedDrawer = page.getByRole("dialog", { name: "引文脉络" });
   await expect(relatedDrawer).toBeVisible();
-  const relatedBackdropFilter = await page.evaluate(() => {
-    const backdrop = [...document.querySelectorAll("div")].find((el) => {
-      const s = getComputedStyle(el);
-      return s.position === "fixed" && s.zIndex === "43";
-    });
-    return backdrop ? getComputedStyle(backdrop).backdropFilter : null;
+  const backdrop = await relatedDrawer.evaluate((drawer) => {
+    const scrim = getComputedStyle(drawer.previousElementSibling!);
+    const panel = getComputedStyle(drawer);
+    const layer = Number(panel.getPropertyValue("--z-drawer"));
+    return {
+      position: scrim.position,
+      scrimOffset: Number(scrim.zIndex) - layer,
+      panelOffset: Number(panel.zIndex) - layer,
+      blur: scrim.backdropFilter,
+    };
   });
-  expect(relatedBackdropFilter).toBe("blur(4px)");
+  expect(backdrop).toEqual({
+    position: "fixed", scrimOffset: 2, panelOffset: 3, blur: "blur(4px)",
+  });
   await page.keyboard.press("Escape");
   expect(await page.locator("kbd").count()).toBe(0);
 

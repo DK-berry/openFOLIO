@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowUpRight, Check, Plus, X } from "lucide-react";
 import { z } from "zod";
 import { scholarKey } from "@/shared/v6";
+import { useT } from "@/i18n/client/use-t";
 import { request } from "../api";
 import {
   backfillHref,
@@ -22,6 +23,7 @@ function DetailDrawer({
   close: () => void;
   children: ReactNode;
 }) {
+  const t = useT("scholars");
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
@@ -44,7 +46,7 @@ function DetailDrawer({
           <button
             type="button"
             className="icon"
-            aria-label="关闭详情"
+            aria-label={t("closeDetailAria")}
             onClick={close}
           >
             <X size={18} />
@@ -63,10 +65,11 @@ function YearDistribution({
   years: number[];
   counts: Record<string, number>;
 }) {
+  const t = useT("scholars");
   const maximum = Math.max(1, ...Object.values(counts));
   return (
     <section className={styles.detailSection}>
-      <h3>逐年发文</h3>
+      <h3>{t("yearlyOutputTitle")}</h3>
       <div className={styles.yearChart}>
         {years.map((year) => {
           const count = counts[year] ?? 0;
@@ -74,7 +77,7 @@ function YearDistribution({
             <div
               className={styles.yearBar}
               key={year}
-              aria-label={`${year} 年 ${count} 篇`}
+              aria-label={t("yearPaperCount", { year: String(year), count })}
             >
               <span>{formatCount(count)}</span>
               <span
@@ -101,15 +104,18 @@ export function VenueDetail({
   years: number[];
   close: () => void;
 }) {
+  const t = useT("scholars");
   return (
     <DetailDrawer title={venue.abbr} close={close}>
       <div>
         <p className={styles.detailSubtitle}>{venue.fullName}</p>
         <p className={styles.muted}>
           {[
-            venue.type === "conference" ? "会议" : "期刊",
+            venue.type === "conference"
+              ? t("venueTypeConference")
+              : t("venueTypeJournal"),
             venue.tier,
-            `${formatCount(venue.totalCount)} 篇`,
+            t("papersCount", { count: venue.totalCount }),
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -118,7 +124,7 @@ export function VenueDetail({
       <YearDistribution years={years} counts={venue.byYear} />
       {!!venue.byDirection.length && (
         <section className={styles.detailSection}>
-          <h3>主要研究方向</h3>
+          <h3>{t("topDirectionsTitle")}</h3>
           <ul className={styles.detailList}>
             {venue.byDirection.map((row) => (
               <li key={row.directionId}>
@@ -131,19 +137,19 @@ export function VenueDetail({
       )}
       {!!venue.topScholars.length && (
         <section className={styles.detailSection}>
-          <h3>高产学者</h3>
+          <h3>{t("colTopScholars")}</h3>
           <ul className={styles.detailList}>
             {venue.topScholars.map((scholar) => (
               <li key={scholar.scholarId}>
                 <span>{scholar.name}</span>
-                <span>{formatCount(scholar.count)} 篇</span>
+                <span>{t("papersCount", { count: scholar.count })}</span>
               </li>
             ))}
           </ul>
         </section>
       )}
       <section className={styles.detailSection}>
-        <h3>最新论文</h3>
+        <h3>{t("latestPapersTitle")}</h3>
         <ul className={styles.paperList}>
           {venue.papers.map((paper) => (
             <li key={paper.id}>
@@ -168,7 +174,7 @@ export function VenueDetail({
         href={backfillHref(venue.venueId)}
         onClick={close}
       >
-        在历史补档中查看该刊会 <ArrowUpRight size={15} aria-hidden="true" />
+        {t("viewInBackfillLink")} <ArrowUpRight size={15} aria-hidden="true" />
       </Link>
     </DetailDrawer>
   );
@@ -189,6 +195,7 @@ export function ScholarDetail({
   close: () => void;
   onFollow: (id: string) => Promise<void>;
 }) {
+  const t = useT("scholars");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const activeSpan =
@@ -231,7 +238,7 @@ export function ScholarDetail({
         )}
         {scholar.isFollowed ? (
           <span className={styles.followState}>
-            <Check size={15} /> 已关注
+            <Check size={15} /> {t("followedState")}
           </span>
         ) : (
           <button
@@ -240,29 +247,30 @@ export function ScholarDetail({
             onClick={() => void follow()}
             disabled={pending}
           >
-            <Plus size={15} /> {pending ? "正在关注…" : "加入关注学者"}
+            <Plus size={15} />{" "}
+            {pending ? t("followingBtn") : t("addFollowBtn")}
           </button>
         )}
-        {error && <p role="alert">关注失败，请重试</p>}
+        {error && <p role="alert">{t("followFailedAlert")}</p>}
       </div>
       <dl className={styles.detailMetrics}>
         <div>
-          <dt>总发文</dt>
+          <dt>{t("colTotal")}</dt>
           <dd>{formatCount(scholar.totalCount)}</dd>
         </div>
         <div>
-          <dt>一作 / 末作</dt>
+          <dt>{t("firstLastAuthorLabel")}</dt>
           <dd>
             {scholar.firstAuthorCount} / {scholar.lastAuthorCount}
           </dd>
         </div>
         <div>
-          <dt>活跃年份</dt>
+          <dt>{t("activeYearsLabel")}</dt>
           <dd>{activeSpan ?? "—"}</dd>
         </div>
       </dl>
       <section className={styles.detailSection}>
-        <h3>刊会发文分布</h3>
+        <h3>{t("venueDistributionTitle")}</h3>
         {scholar.byVenue.length ? (
           <ul className={styles.detailList}>
             {scholar.byVenue.map((venue) => (
@@ -276,7 +284,7 @@ export function ScholarDetail({
             ))}
           </ul>
         ) : (
-          <p className={styles.muted}>当前筛选下暂无刊会发文</p>
+          <p className={styles.muted}>{t("emptyVenuePapers")}</p>
         )}
       </section>
       <YearDistribution years={years} counts={scholar.byYear} />

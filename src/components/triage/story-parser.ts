@@ -1,3 +1,4 @@
+import type { Locale } from "@/i18n/core/locale";
 import type { AuthorProfile, RadarItem } from "@/shared";
 import { isDegenerateRadarCopy } from "@/shared/radar-copy";
 import { cleanAcademicAbstract } from "./editorial-abstract";
@@ -34,25 +35,49 @@ export type PaperStory = {
 };
 
 const HEADLINE_PREFIX =
-  /^(?:[-•*]\s*)?(?:\d+[.)、]\s*)?(?:标题|钩子|一句话|核心结论|核心贡献|TLDR)\s*[：:]\s*/i;
+  /^(?:[-•*]\s*)?(?:\d+[.)、]\s*)?(?:标题|钩子|一句话|核心结论|核心贡献|TL;?\s*DR|Headline|Hook|Takeaway|Summary)\s*[：:]\s*/i;
 const METHOD_PREFIX =
-  /^(?:[-•*]\s*)?(?:\d+[.)、]\s*)?(?:核心)?(?:做法|方法|思路|设计)\s*[：:]\s*/;
+  /^(?:[-•*]\s*)?(?:\d+[.)、]\s*)?(?:(?:核心)?(?:做法|方法|思路|设计)|Method|Approach|Design)\s*[：:]\s*/i;
 const FINDING_PREFIX =
-  /^(?:[-•*]\s*)?(?:\d+[.)、]\s*)?(?:关键)?(?:发现|结论|结果|亮点)\s*[：:]\s*/;
+  /^(?:[-•*]\s*)?(?:\d+[.)、]\s*)?(?:(?:关键)?(?:发现|结论|结果|亮点)|Key\s+finding|Finding|Result|Conclusion)\s*[：:]\s*/i;
 
 function cleanLine(raw: string): string {
   return raw.replace(/\s+/g, " ").trim();
 }
 
-export function formatAuthorsSummary(authors: string[]): string {
+export function formatAuthorsSummary(
+  authors: string[],
+  locale: Locale = "zh-CN",
+): string {
   const cleaned = authors.map((a) => a.trim()).filter(Boolean);
   if (cleaned.length === 0) return "";
   if (cleaned.length === 1) return cleaned[0]!;
+  if (locale === "en-US") {
+    if (cleaned.length === 2) return `${cleaned[0]} & ${cleaned[1]}`;
+    return `${cleaned[0]} et al. (${cleaned.length})`;
+  }
   if (cleaned.length === 2) return `${cleaned[0]}、${cleaned[1]}`;
   return `${cleaned[0]} 等 ${cleaned.length} 人`;
 }
 
-export function formatAuthorRoleLabel(role: StructuredAuthor["role"]): string {
+export function formatAuthorRoleLabel(
+  role: StructuredAuthor["role"],
+  locale: Locale = "zh-CN",
+): string {
+  if (locale === "en-US") {
+    switch (role) {
+      case "first":
+        return "First";
+      case "corresponding":
+        return "Corr.";
+      case "first_corresponding":
+        return "First · Corr.";
+      case "last":
+        return "Last";
+      default:
+        return "";
+    }
+  }
   switch (role) {
     case "first":
       return "一作";
@@ -186,7 +211,10 @@ function summarizeAbstract(abstract: string | null): string | null {
   return result || null;
 }
 
-export function parsePaperStory(item: RadarItem): PaperStory {
+export function parsePaperStory(
+  item: RadarItem,
+  locale: Locale = "zh-CN",
+): PaperStory {
   const rawTldr = item.aiTldr?.trim() ?? "";
   const rawTransfer = item.aiTransferNote?.trim() ?? "";
 
@@ -270,6 +298,6 @@ export function parsePaperStory(item: RadarItem): PaperStory {
     finding,
     transfer,
     summary,
-    authorsSummary: formatAuthorsSummary(item.authors),
+    authorsSummary: formatAuthorsSummary(item.authors, locale),
   };
 }

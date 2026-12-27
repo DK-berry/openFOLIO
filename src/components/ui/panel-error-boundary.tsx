@@ -1,11 +1,14 @@
 "use client";
 
+import { useT } from "@/i18n/client/use-t";
 import { Component, type ReactNode } from "react";
 import { AlertTriangle, RotateCcw, X } from "lucide-react";
 
 export interface PanelErrorBoundaryProps {
   /** Human-readable panel name shown in the calm recovery card. */
   panelName: string;
+  /** Stable identifier for diagnostics and tests across locale changes. */
+  panelId?: string;
   /** Optional key; changing this key automatically resets a captured error. */
   resetKey?: string | number | null;
   /** Optional compact styling for narrow drawers or sidebars. */
@@ -59,7 +62,7 @@ export class PanelErrorBoundary extends Component<
         <div
           key={retryCount}
           style={{ display: "contents" }}
-          data-panel-boundary={this.props.panelName}
+          data-panel-boundary={this.props.panelId ?? this.props.panelName}
         >
           {this.props.children}
         </div>
@@ -70,51 +73,78 @@ export class PanelErrorBoundary extends Component<
 
     const { panelName, compact, onClose } = this.props;
     return (
-      <section
-        role="alert"
-        aria-live="polite"
-        data-panel-error-boundary={panelName}
-        className={compact ? "panel-boundary panel-boundary-compact" : "panel-boundary"}
-      >
-        <div className="panel-boundary-card">
-          <div className="panel-boundary-icon" aria-hidden="true">
-            <AlertTriangle size={18} />
-          </div>
-          <div className="panel-boundary-body">
-            <strong className="panel-boundary-title">
-              「{panelName}」暂时遇到渲染异常
-            </strong>
-            <p className="panel-boundary-desc">
-              其余工作区与已保存数据不受影响，可点击重试局部恢复该面板。
-            </p>
-            <div className="panel-boundary-actions">
-              <button
-                type="button"
-                className="primary"
-                data-panel-boundary-retry="true"
-                onClick={this.handleRetry}
-              >
-                <RotateCcw size={13} aria-hidden="true" />
-                <span>重试加载</span>
-              </button>
-              {onClose && (
-                <button
-                  type="button"
-                  className="secondary"
-                  data-panel-boundary-close="true"
-                  onClick={() => {
-                    this.setState({ failed: false });
-                    onClose();
-                  }}
-                >
-                  <X size={13} aria-hidden="true" />
-                  <span>关闭面板</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
+      <PanelRecovery
+        panelName={panelName}
+        panelId={this.props.panelId}
+        compact={compact}
+        retry={this.handleRetry}
+        onClose={
+          onClose &&
+          (() => {
+            this.setState({ failed: false });
+            onClose();
+          })
+        }
+      />
     );
   }
+}
+
+function PanelRecovery({
+  panelName,
+  panelId,
+  compact,
+  onClose,
+  retry,
+}: Pick<
+  PanelErrorBoundaryProps,
+  "panelId" | "panelName" | "compact" | "onClose"
+> & {
+  retry: () => void;
+}) {
+  const tPanel = useT("core");
+  return (
+    <section
+      role="alert"
+      aria-live="polite"
+      data-panel-error-boundary={panelId ?? panelName}
+      className={
+        compact ? "panel-boundary panel-boundary-compact" : "panel-boundary"
+      }
+    >
+      <div className="panel-boundary-card">
+        <div className="panel-boundary-icon" aria-hidden="true">
+          <AlertTriangle size={18} />
+        </div>
+        <div className="panel-boundary-body">
+          <strong className="panel-boundary-title">
+            {tPanel("panelFailed", { name: panelName })}
+          </strong>
+          <p className="panel-boundary-desc">{tPanel("panelHelp")}</p>
+          <div className="panel-boundary-actions">
+            <button
+              type="button"
+              className="primary"
+              data-panel-boundary-retry="true"
+              onClick={retry}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              <span>{tPanel("retryPanel")}</span>
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                className="secondary"
+                data-panel-boundary-close="true"
+                onClick={onClose}
+              >
+                <X size={13} aria-hidden="true" />
+                <span>{tPanel("closePanel")}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
 }

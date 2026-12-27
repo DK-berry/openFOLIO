@@ -17,6 +17,8 @@ import {
   type ModelEndpointRef,
   type ModelRoutingConfig,
 } from "@/shared/model-routing";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import { libraryFetch, request, useResource } from "../api";
 import {
   modelDisplayName,
@@ -27,8 +29,8 @@ import { Select } from "../ui/select";
 import { useDesktop } from "./desktop";
 import {
   CHANNEL_META,
-  EFFORT_LABELS,
   ORDERED_CHANNELS,
+  channelLabel,
   defaultModelForChannel,
   describeEndpointReadiness,
   modelsForChannel,
@@ -69,6 +71,8 @@ function RoleSlotCard({
   onChange: (next: ModelEndpointRef) => void;
   onConfigureCredentials?: () => void;
 }) {
+  const t = useT("settings");
+  const { locale } = useLocale();
   const isDesktop = Boolean(desktop?.desktop);
   const meta = CHANNEL_META[value.channel];
   const availableModels = modelsForChannel(
@@ -83,6 +87,7 @@ function RoleSlotCard({
     desktop,
     models,
     ollamaStatus,
+    locale,
   );
   const isOllama = value.channel === "ollama";
   const showCustomModelInput =
@@ -98,6 +103,12 @@ function RoleSlotCard({
   const apiChannels = ORDERED_CHANNELS.filter(
     (id) => CHANNEL_META[id].group === "api",
   );
+
+  const effortLabels: Record<EffortLevel, string> = {
+    low: t("effortLow"),
+    medium: t("effortMedium"),
+    high: t("effortHigh"),
+  };
 
   return (
     <article
@@ -123,11 +134,11 @@ function RoleSlotCard({
       <p className={styles.roleDesc}>{description}</p>
 
       <label className={styles.field}>
-        <span>选择通道</span>
+        <span>{t("chooseChannelLabel")}</span>
         <Select
           size="lg"
           fullWidth
-          aria-label={`${title}通道`}
+          aria-label={t("roleChannelAria", { role: title })}
           data-role-channel={tier}
           disabled={disabled}
           value={value.channel}
@@ -148,7 +159,7 @@ function RoleSlotCard({
           }}
         >
           {isDesktop && (
-            <optgroup label="官方账号登录（免密钥）">
+            <optgroup label={t("channelGroupAccount")}>
               {accountChannels.map((ch) => {
                 const info = desktop?.desktop
                   ? desktop.accounts.find(
@@ -157,8 +168,8 @@ function RoleSlotCard({
                   : undefined;
                 return (
                   <option key={ch} value={ch}>
-                    {CHANNEL_META[ch].label}
-                    {info?.installed ? "" : "（未安装）"}
+                    {channelLabel(ch, locale)}
+                    {info?.installed ? "" : t("channelSuffixNotInstalled")}
                   </option>
                 );
               })}
@@ -166,9 +177,7 @@ function RoleSlotCard({
           )}
           <optgroup
             label={
-              isDesktop
-                ? "API 密钥（系统钥匙串托管）"
-                : "API 密钥（环境变量 / 确认后本机保存）"
+              isDesktop ? t("channelGroupApiDesktop") : t("channelGroupApiWeb")
             }
           >
             {apiChannels.map((ch) => {
@@ -177,25 +186,27 @@ function RoleSlotCard({
               );
               return (
                 <option key={ch} value={ch}>
-                  {CHANNEL_META[ch].label}
-                  {p?.configured ? "（已就绪）" : "（待填密钥）"}
+                  {channelLabel(ch, locale)}
+                  {p?.configured
+                    ? t("channelSuffixReady")
+                    : t("channelSuffixNeedsKey")}
                 </option>
               );
             })}
           </optgroup>
-          <optgroup label="本机离线模型">
-            <option value="ollama">{CHANNEL_META.ollama.label}</option>
+          <optgroup label={t("channelGroupLocal")}>
+            <option value="ollama">{channelLabel("ollama", locale)}</option>
           </optgroup>
         </Select>
       </label>
 
       {!isOllama && availableModels.length > 0 ? (
         <label className={styles.field}>
-          <span>选择模型</span>
+          <span>{t("chooseModelLabel")}</span>
           <Select
             size="lg"
             fullWidth
-            aria-label={`${title}模型`}
+            aria-label={t("roleModelAria", { role: title })}
             data-role-model={tier}
             disabled={disabled}
             value={value.model}
@@ -204,10 +215,12 @@ function RoleSlotCard({
             }
           >
             {meta.group === "account" && (
-              <option value="">跟随官方默认推荐</option>
+              <option value="">{t("followOfficialDefault")}</option>
             )}
             {value.model && !availableModels.includes(value.model) && (
-              <option value={value.model}>{modelDisplayName(value.model)}</option>
+              <option value={value.model}>
+                {modelDisplayName(value.model)}
+              </option>
             )}
             {availableModels.map((modelName) => (
               <option key={modelName} value={modelName}>
@@ -218,17 +231,21 @@ function RoleSlotCard({
         </label>
       ) : showCustomModelInput ? (
         <label className={styles.field}>
-          <span>{isOllama ? "Ollama 模型名称（可自由输入）" : "模型名称（可选）"}</span>
+          <span>
+            {isOllama
+              ? t("ollamaModelCustomLabel")
+              : t("optionalModelNameLabel")}
+          </span>
           <input
             className={styles.input}
-            aria-label={`${title}模型名称`}
+            aria-label={t("roleModelNameAria", { role: title })}
             data-role-model={tier}
             list={isOllama ? ollamaDatalistId : undefined}
             disabled={disabled}
             placeholder={
               isOllama
-                ? "例如：llama3.2 / qwen2.5:14b / deepseek-r1"
-                : "留空使用官方默认模型"
+                ? t("ollamaModelPlaceholder")
+                : t("leaveEmptyDefaultModel")
             }
             value={value.model}
             onChange={(event) =>
@@ -247,11 +264,11 @@ function RoleSlotCard({
 
       {meta.supportsEffort && (
         <div className={styles.field}>
-          <span>推理深度</span>
+          <span>{t("reasoningDepthLabel")}</span>
           <div
             className={styles.effortGroup}
             role="group"
-            aria-label={`${title}推理深度`}
+            aria-label={t("roleEffortAria", { role: title })}
             data-role-effort={tier}
           >
             {(["low", "medium", "high"] as readonly EffortLevel[]).map(
@@ -264,7 +281,7 @@ function RoleSlotCard({
                   disabled={disabled}
                   onClick={() => onChange({ ...value, effort: level })}
                 >
-                  {EFFORT_LABELS[level]}
+                  {effortLabels[level]}
                 </button>
               ),
             )}
@@ -287,7 +304,7 @@ function RoleSlotCard({
             className={styles.readinessAction}
             onClick={onConfigureCredentials}
           >
-            去下方配置 →
+            {t("configureBelowBtn")}
           </button>
         )}
       </div>
@@ -296,6 +313,7 @@ function RoleSlotCard({
 }
 
 export function ModelRoutingCard() {
+  const t = useT("settings");
   const toast = useToast();
   const desktopRes = useDesktop();
   const modelsRes = useResource("/api/models", stewardModelsResponse);
@@ -377,13 +395,15 @@ export function ModelRoutingCard() {
       setDraft(null);
       setSavedNotice(saved.ready);
       toast(
-        saved.ready ? "模型智能分工已保存并生效" : (saved.reason ?? "部分通道尚未就绪"),
+        saved.ready
+          ? t("routingSavedToast")
+          : (saved.reason ?? t("routingPartialToast")),
         !saved.ready,
       );
       window.setTimeout(() => setSavedNotice(false), 3000);
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : "保存模型分工失败，请重试",
+        error instanceof Error ? error.message : t("routingSaveFailedToast"),
         true,
       );
     } finally {
@@ -401,21 +421,19 @@ export function ModelRoutingCard() {
         <div className={styles.routingTitleGroup}>
           <strong className={styles.routingTitle}>
             <SlidersHorizontal aria-hidden="true" />
-            模型智能分工（快速 / 深度自由混搭）
+            {t("routingTitle")}
           </strong>
-          <span className={styles.routingSub}>
-            按科研任务轻重自动分配模型，支持将官方账号与 API 密钥、本地 Ollama 自由混搭。
-          </span>
+          <span className={styles.routingSub}>{t("routingSub")}</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <label className={styles.unifiedToggle}>
-            <span>统一使用同一模型</span>
+            <span>{t("unifiedSwitchLabel")}</span>
             <button
               type="button"
               role="switch"
               className="switch"
-              aria-label="统一使用同一模型处理全部任务"
+              aria-label={t("unifiedSwitchAria")}
               aria-checked={activeConfig.unified}
               disabled={saving}
               data-routing-unified-switch="true"
@@ -443,9 +461,9 @@ export function ModelRoutingCard() {
         {!activeConfig.unified && (
           <RoleSlotCard
             tier="fast"
-            title="快速模型"
-            tag="响应快 · 省额度"
-            description="用于待审阅中文看点、刊会并发核验、每日热点提炼与摘要速译。"
+            title={t("fastRoleTitle")}
+            tag={t("fastRoleTag")}
+            description={t("fastRoleDesc")}
             value={activeConfig.fast}
             desktop={desktopRes.data}
             models={modelsRes.data}
@@ -459,12 +477,12 @@ export function ModelRoutingCard() {
 
         <RoleSlotCard
           tier="deep"
-          title={activeConfig.unified ? "主力模型（全部任务）" : "深度推理模型"}
-          tag="推理深 · 质量优先"
+          title={
+            activeConfig.unified ? t("unifiedRoleTitle") : t("deepRoleTitle")
+          }
+          tag={t("deepRoleTag")}
           description={
-            activeConfig.unified
-              ? "统一负责待审阅看点、PDF 全文精读、多篇综述与 openFOLIO 助手自主规划。"
-              : "用于 PDF 全文精读、多篇对比矩阵、选题空白报告与 openFOLIO 助手自主工具规划。"
+            activeConfig.unified ? t("unifiedRoleDesc") : t("deepRoleDesc")
           }
           value={activeConfig.deep}
           desktop={desktopRes.data}
@@ -488,7 +506,7 @@ export function ModelRoutingCard() {
           {savedNotice && (
             <span className={styles.savingHint} role="status">
               <CheckCircle2 aria-hidden="true" />
-              已应用到全部科研工作流
+              {t("routingAppliedNotice")}
             </span>
           )}
         </div>
@@ -500,7 +518,7 @@ export function ModelRoutingCard() {
               disabled={saving}
               onClick={() => setDraft(null)}
             >
-              还原
+              {t("revert")}
             </button>
           )}
           <button
@@ -511,7 +529,7 @@ export function ModelRoutingCard() {
             onClick={() => void saveConfig()}
           >
             {saving && <LoaderCircle size={14} className="animate-spin" />}
-            {saving ? "保存中…" : "保存智能分工"}
+            {saving ? t("saving") : t("saveRoutingBtn")}
           </button>
         </div>
       </div>

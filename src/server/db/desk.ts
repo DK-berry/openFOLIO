@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { clipImageUrl } from "../clips/access";
 import { clipFile, isClipPaperId } from "../clips/storage";
 import { clipSource } from "../gallery";
+import { englishCaptionJoin } from "../gallery/caption-projection";
 import { publicText } from "../research/work/public-text";
 import {
   anchor,
@@ -40,7 +41,7 @@ function citation(row: Source) {
     return "arXiv " + row.arxiv;
   if (row.doi && /^10\.\d{4,9}\/[-.()/:\w]+$/i.test(row.doi))
     return "DOI " + row.doi.slice(0, 160);
-  return row.year && /^\d{4}$/.test(row.year) ? row.year : "论文";
+  return row.year && /^\d{4}$/.test(row.year) ? row.year : undefined;
 }
 
 function list(repo: Repository, removed = 0) {
@@ -49,6 +50,7 @@ function list(repo: Repository, removed = 0) {
       `
     SELECT d.id, d.anchor_json AS location, d.changed, d.clip_id AS clipId,
       h.page AS clipPage, h.image_path AS clipPath, m.caption_zh AS captionZh,
+      json_extract(en.value_json,'$.captionEn') AS captionEn,
       coalesce(p.title,r.title) AS title, p.id AS paperId, coalesce(d.radar_id,p.radar_item_id) AS radarId,
       p.unique_key AS uniqueKey,
       CASE WHEN length(p.metadata_json)<=262144 THEN p.metadata_json END AS metadata,
@@ -61,6 +63,7 @@ function list(repo: Repository, removed = 0) {
     LEFT JOIN highlights h ON h.id=d.clip_id AND h.paper_id=d.paper_id
       AND h.kind='area' AND h.image_path IS NOT NULL
     LEFT JOIN figure_clip_meta m ON m.highlight_id=h.id
+    ${englishCaptionJoin(true)}
     WHERE d.removed=? AND (p.id IS NOT NULL OR r.id IS NOT NULL)
     ORDER BY d.rank, d.id LIMIT 80
   `,
@@ -73,17 +76,21 @@ function list(repo: Repository, removed = 0) {
     clipPage: number | null;
     clipPath: string | null;
     captionZh: string | null;
+    captionEn: string | null;
   })[];
   return rows.map((row): DeskEntry => {
-    let status = "";
+    let status = "", statusEn = "";
     if (row.metadata) {
       try {
-        status = publicationStatus({
+        const source = {
           uniqueKey: row.uniqueKey,
           arxivId: row.arxiv,
           doi: row.doi,
           metadata: JSON.parse(row.metadata),
-        }).text;
+        };
+        const now = Date.now();
+        status = publicationStatus(source, now).text;
+        if (status) statusEn = publicationStatus(source, now, "en-US").text;
       } catch {
         /* Unreadable metadata cannot establish a publication status. */
       }
@@ -111,16 +118,20 @@ function list(repo: Repository, removed = 0) {
           imageUrl: clipImageUrl(row.paperId, row.clipId),
           page: row.clipPage,
           captionZh: publicText(row.captionZh ?? ""),
+          ...(row.captionEn != null && { captionEn: publicText(row.captionEn) }),
         }
       : undefined;
+    const reference = citation(row);
     return {
       ...clip,
       id: row.id,
       title: row.title,
       paperId: row.paperId,
       radarId: row.radarId,
-      citation: citation(row),
+      citation: reference ?? "论文",
+      ...(!reference && { citationEn: "Paper" }),
       status,
+      ...(statusEn && { statusEn }),
       anchor: target,
       changed: Boolean(row.changed || (row.location && !target) || (row.clipId && !clip)),
     };

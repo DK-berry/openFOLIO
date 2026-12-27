@@ -2,9 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Columns2, Eye, Library, NotebookPen, X } from "lucide-react";
+import { useT } from "@/i18n/client/use-t";
 import type { ReaderEchoItemV1, ReaderEchoResponseV1 } from "@/shared/reader-companion-v1";
-import { ECHO_KIND_LABELS, fetchLibraryEcho } from "./companion-api";
+import { fetchLibraryEcho } from "./companion-api";
 import styles from "./companion.module.css";
+
+const ECHO_KIND_KEYS: Record<
+  ReaderEchoItemV1["kind"],
+  "echoKindHighlight" | "echoKindNote" | "echoKindSnippet"
+> = {
+  highlight: "echoKindHighlight",
+  note: "echoKindNote",
+  paper_snippet: "echoKindSnippet",
+};
 
 export type EchoPopoverProps = {
   paperId: string;
@@ -23,6 +33,7 @@ export function EchoPopover({
   onParallelPaper,
   onQuoteEcho,
 }: EchoPopoverProps) {
+  const t = useT("reader");
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [fetched, setFetched] = useState<ReaderEchoResponseV1>();
@@ -85,11 +96,15 @@ export function EchoPopover({
         data-has-items={count > 0 ? "true" : "false"}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={count > 0 ? `库内回响，共 ${count} 条相关记录` : "库内回响"}
+        aria-label={
+          count > 0
+            ? t("echoBtnWithCountAria", { count })
+            : t("echoBtnLabel")
+        }
         onClick={() => setOpen((prev) => !prev)}
       >
         <Library aria-hidden="true" />
-        <span>库内回响</span>
+        <span>{t("echoBtnLabel")}</span>
         {count > 0 && (
           <span className={styles.echoCountPill} data-echo-count={count}>
             {count}
@@ -101,36 +116,44 @@ export function EchoPopover({
         <div
           className={styles.echoPopover}
           role="dialog"
-          aria-label="库内随行回响"
+          aria-label={t("echoPopoverTitle")}
           data-reader-echo-popover="true"
         >
           <div className={styles.popoverHeader}>
             <div>
-              <strong>库内随行回响</strong>
-              <small>基于当前第 {currentPage} 页，仅检索你的本地文献与笔记</small>
+              <strong>{t("echoPopoverTitle")}</strong>
+              <small>{t("echoPopoverSub", { page: currentPage })}</small>
             </div>
             <button
               type="button"
               className={styles.iconCloseBtn}
-              aria-label="收起库内回响"
+              aria-label={t("closeEchoAria")}
               onClick={() => setOpen(false)}
             >
               <X aria-hidden="true" />
             </button>
           </div>
 
-          {loading && <div className={styles.echoEmpty} role="status">正在检索本页…</div>}
+          {loading && (
+            <div className={styles.echoEmpty} role="status">
+              {t("echoSearching")}
+            </div>
+          )}
           {warming && (
             <div className={styles.echoEmpty} data-echo-warming="true" role="status">
-              本地索引正在更新，结果可能不完整。
-              <button type="button" className="secondary" onClick={() => setRefresh((n) => n + 1)}>
-                重新检索
+              {t("echoWarming")}
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setRefresh((n) => n + 1)}
+              >
+                {t("echoRetrySearch")}
               </button>
             </div>
           )}
           {!loading && !warming && count === 0 && (
             <div className={styles.echoEmpty} data-echo-empty="true">
-              本页暂未匹配到库内其他文献的相似高亮或笔记。继续翻页阅读时，系统会在后台静默留意关联线索。
+              {t("echoEmpty")}
             </div>
           )}
           {count > 0 && (
@@ -143,7 +166,7 @@ export function EchoPopover({
                 >
                   <div className={styles.echoCardTop}>
                     <span className={styles.echoKindPill}>
-                      {ECHO_KIND_LABELS[item.kind]}
+                      {t(ECHO_KIND_KEYS[item.kind])}
                     </span>
                     <button
                       type="button"
@@ -156,7 +179,9 @@ export function EchoPopover({
                     >
                       {item.paperTitle}
                     </button>
-                    {item.page != null && <span>第 {item.page} 页</span>}
+                    {item.page != null && (
+                      <span>{t("pageLabel", { page: item.page })}</span>
+                    )}
                   </div>
 
                   <p className={styles.echoExcerpt}>{item.excerpt}</p>
@@ -174,7 +199,9 @@ export function EchoPopover({
                       <button
                         type="button"
                         className={styles.paneMiniBtn}
-                        aria-label={`轻瞥《${item.paperTitle}》`}
+                        aria-label={t("glancePaperAria", {
+                          title: item.paperTitle,
+                        })}
                         onClick={() => {
                           setOpen(false);
                           onGlancePaper(item);
@@ -185,7 +212,9 @@ export function EchoPopover({
                       <button
                         type="button"
                         className={styles.paneMiniBtn}
-                        aria-label={`并排对照《${item.paperTitle}》`}
+                        aria-label={t("parallelPaperAria", {
+                          title: item.paperTitle,
+                        })}
                         onClick={() => {
                           setOpen(false);
                           onParallelPaper(item.paperId);
@@ -196,7 +225,7 @@ export function EchoPopover({
                       <button
                         type="button"
                         className={styles.paneMiniBtn}
-                        aria-label="摘入当前笔记"
+                        aria-label={t("quoteIntoNoteAria")}
                         onClick={() => {
                           onQuoteEcho(item);
                           setOpen(false);

@@ -85,11 +85,19 @@ export const jobProgress = z.strictObject({
   reusedScores: count.optional(),
   continuedBy: id.optional(),
   updatedAt: timestamp,
+  failureReason: z.enum(["cancelled","recovery","other"]).optional(),
   lastError: z.string().nullable(),
   result: fields.nullable(),
 });
+// Read legacy progress snapshots without rewriting historical job payloads.
+export function jobFailureReason(job: Pick<JobProgress,"failureReason"|"lastError">) {
+  if(job.failureReason) return job.failureReason;
+  if(job.lastError==="已取消") return "cancelled";
+  if(job.lastError==="任务恢复失败，请重新启动。") return "recovery";
+  return "other";
+}
 export function isIncompletePatrol(job: JobProgress) {
-  return job.stream === "latest" && job.lastError !== "已取消" &&
+  return job.stream === "latest" && jobFailureReason(job) !== "cancelled" &&
     (job.status === "failed" || (job.status === "succeeded" && job.partial));
 }
 

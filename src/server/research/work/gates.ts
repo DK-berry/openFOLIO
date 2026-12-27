@@ -1,3 +1,8 @@
+import { createT } from "@/i18n/core/translate";
+import type { Spec as WorkMessages } from "@/i18n/messages/work/spec";
+import { gapDecision } from "@/i18n/messages/work/presentation";
+import zh from "@/i18n/messages/work/zh-CN";
+import en from "@/i18n/messages/work/en-US";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import type { GateViewV1 } from "@/shared/work-items-v1";
@@ -22,6 +27,8 @@ export function requestDecision(
   misses: number,
   fingerprint: string,
 ) {
+  const locale = (JSON.parse(item.spec_json) as Spec).output?.locale ?? "zh-CN";
+  const t = createT<WorkMessages>(locale, locale === "en-US" ? en : zh);
   const gate: GateViewV1 = {
     gateId: randomUUID(),
     itemId: item.id,
@@ -29,23 +36,8 @@ export function requestDecision(
     revision: 1,
     planRev: item.plan_rev,
     state: "open",
-    title: "证据表还有缺口",
-    question: "是否接收保留缺口的版本？",
-    impactSummary: misses + " 篇文献未满足验收要求。缺口会保留，不会生成推测内容。",
-    options: [
-      {
-        id: "deliver_with_gaps",
-        label: "保留缺口并交付",
-        description: "使用现有材料，不再调用模型。",
-      },
-      {
-        id: "retry",
-        label: "重新核对",
-        description: "在原预算内核对更新的文献或补充的 PDF。",
-        recommended: true,
-      },
-      { id: "cancel", label: "取消工单", destructive: true },
-    ],
+    missingPaperCount: misses,
+    ...gapDecision(t, misses),
   };
   repo.client
     .prepare(
@@ -72,7 +64,9 @@ function saveGate(
     .run(state, JSON.stringify(resolved), gate.gateId);
   return resolved;
 }
-function stop(repo: Repository, id: string) {
+function stop(repo: Repository, item: Item) {
+  const { id } = item;
+  const spec = JSON.parse(item.spec_json) as Spec;
   const db = repo.client;
   for (const data of db
     .prepare("SELECT view_json FROM work_gates WHERE item_id=? AND state='open'")
@@ -87,14 +81,14 @@ function stop(repo: Repository, id: string) {
   );
   db.prepare("UPDATE work_items SET state='cancelled',updated_at=? WHERE id=?").run(now(), id);
   db.prepare("UPDATE work_steps SET output_json=NULL WHERE item_id=?").run(id);
-  record(repo, id, "cancelled", "已取消工单");
+  record(repo, id, "cancelled", spec.output?.locale === "en-US" ? "Task cancelled" : "已取消工单");
 }
 export function cancelItem(repo: Repository, id: string) {
   return repo.client
     .transaction(() => {
       const item = itemById(repo, id);
       if (!item) return;
-      if (["queued", "running", "needs_you"].includes(item.state)) stop(repo, id);
+      if (["queued", "running", "needs_you"].includes(item.state)) stop(repo, item);
       return { item: snapshot(repo, itemById(repo, id)!) };
     })
     .immediate();
@@ -132,7 +126,7 @@ function retry(repo: Repository, item: Item, spec: Spec) {
   db.prepare(
     "UPDATE work_items SET state='queued',plan_rev=plan_rev+1,updated_at=? WHERE id=?",
   ).run(now(), item.id);
-  record(repo, item.id, "queued", "按原预算重新核对");
+  record(repo, item.id, "queued", spec.output?.locale === "en-US" ? "Rechecking within the original budget" : "按原预算重新核对");
 }
 export function decideItem(
   repo: Repository,
@@ -156,7 +150,7 @@ export function decideItem(
             currentRevision: gate.revision,
             currentPlanRev: item.plan_rev,
           },
-          { status: 409, headers: { "Cache-Control": "no-store" } },
+          { status: 409, headers: { "Cache-Control": "no-store", "X-OpenFOLIO-Reason": "CONFLICT" } },
         );
       if (hold(repo, item)) return conflict();
       const digest = hash([id, decision]);
@@ -190,18 +184,18 @@ export function decideItem(
       )
         return conflict();
       const resolved = saveGate(repo, gate, "resolved", choice);
-      if (choice === "cancel") stop(repo, id);
+      if (choice === "cancel") stop(repo, item);
       else if (choice === "retry") retry(repo, item, spec);
       else {
         spec.doneCriteria.allowDeliveryWithGaps = true;
         db.prepare(
-          "UPDATE work_steps SET state='succeeded',summary='已按决定保留缺口',updated_at=? WHERE item_id=? AND step_key=?",
-        ).run(now(), id, gate.stepKey);
+          "UPDATE work_steps SET state='succeeded',summary=?,updated_at=? WHERE item_id=? AND step_key=?",
+        ).run(spec.output?.locale === "en-US" ? "Gaps retained as requested" : "已按决定保留缺口", now(), id, gate.stepKey);
         db.prepare(
           "UPDATE work_items SET state='delivered',spec_json=?,plan_rev=plan_rev+1,updated_at=? WHERE id=?",
         ).run(JSON.stringify(spec), now(), id);
         db.prepare("UPDATE work_steps SET output_json=NULL WHERE item_id=?").run(id);
-        record(repo, id, "delivered", "已按决定保留缺口并交付");
+        record(repo, id, "delivered", spec.output?.locale === "en-US" ? "Delivered with gaps as requested" : "已按决定保留缺口并交付");
       }
       const result = { item: snapshot(repo, itemById(repo, id)!), gate: resolved };
       db.prepare(

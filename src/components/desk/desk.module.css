@@ -1,6 +1,9 @@
 .leaves {
   flex: none;
 }
+.put[data-put-aside="icon"] [data-put-aside-label] {
+  display: none;
+}
 .sheet header .leaves {
   width: 24px;
   height: 24px;

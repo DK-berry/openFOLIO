@@ -15,6 +15,9 @@ import {
 import { useSWRConfig } from "swr";
 import { z } from "zod";
 import { type AiModelConfigItem, type AiModelProviderId } from "@/shared";
+import { useT } from "@/i18n/client/use-t";
+import type { Translator } from "@/i18n/core/types";
+import type { Spec as SettingsSpec } from "@/i18n/messages/settings/spec";
 import { request, useResource } from "../api";
 import { LoadError, Loading, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
@@ -51,20 +54,24 @@ type TestStatus = {
   message: string;
 };
 
-function statusLabel(provider: AiModelConfigItem): {
+function statusLabel(
+  provider: AiModelConfigItem,
+  t: Translator<SettingsSpec>,
+): {
   text: string;
   state: "ready" | "saved" | "none";
 } {
   if (provider.source === "env") {
-    return { text: "已就绪 · 系统配置", state: "ready" };
+    return { text: t("statusEnvReady"), state: "ready" };
   }
   if (provider.source === "saved") {
-    return { text: "已配置 · 本地保存", state: "saved" };
+    return { text: t("statusLocalSaved"), state: "saved" };
   }
-  return { text: "未配置", state: "none" };
+  return { text: t("statusNotConfigured"), state: "none" };
 }
 
 export function AiModelsCard() {
+  const t = useT("settings");
   const toast = useToast();
   const { mutate: mutateGlobal } = useSWRConfig();
   const desktopRes = useDesktop();
@@ -123,7 +130,7 @@ export function AiModelsCard() {
     const draft = getDraft(provider);
     const hasNewKey = Boolean(draft.apiKey.trim());
     if (!isDesktop && hasNewKey && !draft.allowPlaintextDev) {
-      toast("请先勾选确认自托管 Web 开发模式的本地密钥保存说明", true);
+      toast(t("plaintextConsentRequiredToast"), true);
       return;
     }
     setSavingId(provider.id);
@@ -145,10 +152,12 @@ export function AiModelsCard() {
       await mutate(updated, false);
       void mutateGlobal("/api/models/routing");
       updateDraft(provider, { apiKey: "", allowPlaintextDev: false });
-      toast(`${provider.label} 凭据已保存`);
+      toast(t("providerSavedToast", { provider: provider.label }));
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : `保存 ${provider.label} 配置失败`,
+        err instanceof Error
+          ? err.message
+          : t("providerSaveFailedToast", { provider: provider.label }),
         true,
       );
     } finally {
@@ -169,9 +178,9 @@ export function AiModelsCard() {
       await mutate(updated, false);
       void mutateGlobal("/api/models/routing");
       updateDraft(provider, { apiKey: "" });
-      toast(`已清除 ${provider.label} 本地保存的 Key`);
+      toast(t("providerKeyClearedToast", { provider: provider.label }));
     } catch {
-      toast("清除 Key 失败，请重试", true);
+      toast(t("clearKeyFailedToast"), true);
     } finally {
       setSavingId(null);
     }
@@ -194,9 +203,9 @@ export function AiModelsCard() {
       );
       await mutate(result.models, false);
       toast(result.message, !result.ok);
-    } catch (error) {
+    } catch (err) {
       toast(
-        error instanceof Error ? error.message : "拉取模型失败，请重试",
+        err instanceof Error ? err.message : t("discoverFailedToast"),
         true,
       );
     } finally {
@@ -231,12 +240,18 @@ export function AiModelsCard() {
       }));
       toast(
         res.ok
-          ? `${provider.label} 连通性正常（${res.latencyMs} ms）`
-          : `${provider.label} 测试失败：${res.message}`,
+          ? t("providerTestOkToast", {
+              provider: provider.label,
+              latencyMs: res.latencyMs,
+            })
+          : t("providerTestFailToast", {
+              provider: provider.label,
+              message: res.message,
+            }),
         !res.ok,
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "连通性测试失败";
+      const msg = err instanceof Error ? err.message : t("providerTestErrorToast");
       setTestResults((prev) => ({
         ...prev,
         [provider.id]: { ok: false, latencyMs: 0, message: msg },
@@ -254,14 +269,14 @@ export function AiModelsCard() {
     <section
       id="models"
       className={styles.hubSection}
-      aria-label="AI 多模型配置中心"
+      aria-label={t("modelsSectionAria")}
       data-settings-models="true"
     >
       <div className={styles.sectionLead}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2>
             <Cpu aria-hidden="true" />
-            AI 模型与智能分工
+            {t("modelsSectionTitle")}
           </h2>
           {isDesktop && (
             <button
@@ -271,19 +286,15 @@ export function AiModelsCard() {
               onClick={openOnboarding}
             >
               <Compass size={14} aria-hidden="true" />
-              3 步快速引导
+              {t("quickOnboardingBtn")}
             </button>
           )}
         </div>
-        <p className="muted">
-          按科研任务轻重分配「快速模型」与「深度推理模型」，桌面端支持官方账号、系统钥匙串 API 密钥与本地 Ollama 自由混搭。
-        </p>
+        <p className="muted">{t("modelsSectionDesc")}</p>
       </div>
 
-      {/* Tier 1: Dual-Role Fast / Deep Intelligent Model Routing */}
       <ModelRoutingCard />
 
-      {/* Tier 2: Connected Channels & Credentials (no duplicate API cards in desktop mode!) */}
       {isDesktop ? (
         <DesktopSettings />
       ) : error ? (
@@ -294,17 +305,17 @@ export function AiModelsCard() {
         <div id="channel-credentials" className={routingStyles.routingCard}>
           <div className={routingStyles.routingTitleGroup}>
             <strong className={routingStyles.routingTitle}>
-              通道授权与凭据管理
+              {t("credentialsTitle")}
             </strong>
             <span className={routingStyles.routingSub}>
-              点击任一渠道展开配置 API Key、自定义接口地址与模型列表。
+              {t("webCredentialsSub")}
             </span>
           </div>
 
           <div className={routingStyles.channelAccordion}>
             {data.providers.map((provider) => {
               const draft = getDraft(provider);
-              const badge = statusLabel(provider);
+              const badge = statusLabel(provider, t);
               const isOpen = expandedId === provider.id;
               const isSaving = savingId === provider.id;
               const isTesting = testingId === provider.id;
@@ -366,19 +377,27 @@ export function AiModelsCard() {
                               aria-label={`${provider.label} API Key`}
                               placeholder={
                                 provider.hasKey
-                                  ? `已配置（${provider.maskedKey ?? "****"}），留空则保持不变`
-                                  : `输入 ${provider.label} API Key…`
+                                  ? t("providerKeyConfiguredPlaceholder", {
+                                      masked: provider.maskedKey ?? "****",
+                                    })
+                                  : t("enterKeyPlaceholder", {
+                                      provider: provider.label,
+                                    })
                               }
                               value={draft.apiKey}
                               onChange={(e) =>
-                                updateDraft(provider, { apiKey: e.target.value })
+                                updateDraft(provider, {
+                                  apiKey: e.target.value,
+                                })
                               }
                             />
                             <button
                               type="button"
                               className="icon"
                               aria-label={
-                                draft.showKey ? "隐藏 Key" : "显示 Key"
+                                draft.showKey
+                                  ? t("hideKeyAria")
+                                  : t("showKeyAria")
                               }
                               onClick={() =>
                                 updateDraft(provider, {
@@ -392,11 +411,13 @@ export function AiModelsCard() {
                         </label>
 
                         <label className={styles.field}>
-                          <span>默认模型</span>
+                          <span>{t("defaultModelLabel")}</span>
                           <Select
                             size="lg"
                             fullWidth
-                            aria-label={`${provider.label} 默认模型`}
+                            aria-label={t("providerDefaultModelAria", {
+                              provider: provider.label,
+                            })}
                             value={
                               draft.customModel === undefined ? draft.model : ""
                             }
@@ -407,7 +428,7 @@ export function AiModelsCard() {
                               })
                             }
                           >
-                            <option value="">自定义模型</option>
+                            <option value="">{t("customModelOption")}</option>
                             {provider.availableModels.map((m) => (
                               <option key={m} value={m}>
                                 {modelDisplayName(m)}
@@ -417,11 +438,13 @@ export function AiModelsCard() {
                         </label>
 
                         <label className={styles.field}>
-                          <span>自定义模型 ID</span>
+                          <span>{t("customModelIdLabel")}</span>
                           <input
                             className={styles.input}
-                            aria-label={`${provider.label} 自定义模型 ID`}
-                            placeholder="输入模型 ID"
+                            aria-label={t("providerCustomModelAria", {
+                              provider: provider.label,
+                            })}
+                            placeholder={t("customModelIdPlaceholder")}
                             maxLength={modelIdMaxLength}
                             value={draft.customModel ?? ""}
                             onChange={(event) =>
@@ -434,7 +457,7 @@ export function AiModelsCard() {
                         </label>
 
                         <label className={`${styles.field} ${styles.fieldFull}`}>
-                          <span>Base URL（可选，支持中转或兼容接口）</span>
+                          <span>{t("baseUrlOptionalLabel")}</span>
                           <input
                             type="url"
                             className={styles.input}
@@ -461,9 +484,7 @@ export function AiModelsCard() {
                               })
                             }
                           />
-                          <span>
-                            我已知晓：自托管 Web 开发模式会将密钥以 0600 权限保存在本机数据目录（推荐使用环境变量或桌面端系统钥匙串）
-                          </span>
+                          <span>{t("plaintextConsentText")}</span>
                         </label>
                       )}
 
@@ -475,8 +496,9 @@ export function AiModelsCard() {
                         >
                           <LoaderCircle size={13} className="animate-spin" />
                           <span>
-                            正在校验密钥并探测连通性 (
-                            {(testElapsedMs / 1000).toFixed(1)}s)…
+                            {t("testingConnectivityLive", {
+                              sec: (testElapsedMs / 1000).toFixed(1),
+                            })}
                           </span>
                         </div>
                       )}
@@ -504,7 +526,7 @@ export function AiModelsCard() {
                               onClick={() => void clearSavedKey(provider)}
                             >
                               <Trash2 size={13} />
-                              清除本地 Key
+                              {t("clearLocalKeyBtn")}
                             </button>
                           )}
                         </div>
@@ -517,8 +539,8 @@ export function AiModelsCard() {
                             onClick={() => void discoverModels(provider)}
                           >
                             {discoveringId === provider.id
-                              ? "正在拉取…"
-                              : "拉取 API 最新模型"}
+                              ? t("fetchingLatestModels")
+                              : t("fetchLatestModelsBtn")}
                           </button>
                           <button
                             type="button"
@@ -532,7 +554,7 @@ export function AiModelsCard() {
                             ) : (
                               <PlugZap size={14} />
                             )}
-                            测试连通性
+                            {t("testConnectivityBtn")}
                           </button>
                           <button
                             type="button"
@@ -546,7 +568,7 @@ export function AiModelsCard() {
                             ) : (
                               <Save size={14} />
                             )}
-                            保存凭据
+                            {t("saveCredentialsBtn")}
                           </button>
                         </div>
                       </div>

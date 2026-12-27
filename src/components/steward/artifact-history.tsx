@@ -1,12 +1,13 @@
 "use client";
 
+import { useStewardT } from "./messages";
 import { useMemo, useState } from "react";
 import { ArrowLeft, Pin, Search, Trash2 } from "lucide-react";
 import { z } from "zod";
 import { researchArtifactSchema, type ResearchArtifact } from "@/shared/steward-v7";
 import type { StewardClient } from "./session";
 import { useToast } from "../ui/feedback";
-import { ARTIFACT_KIND_META } from "./artifact-card";
+import { artifactKindMeta } from "./artifact-card";
 import styles from "./steward-v7.module.css";
 
 const okSchema = z.object({ ok: z.boolean() });
@@ -26,6 +27,7 @@ export function ArtifactHistory({
   onOpen: (artifact: ResearchArtifact) => void;
   onRefresh: () => Promise<unknown>;
 }) {
+  const t = useStewardT();
   const toast = useToast();
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export function ArtifactHistory({
       );
       await onRefresh();
     } catch {
-      if (!client.signal.aborted) toast("更新置顶失败", true);
+      if (!client.signal.aborted) toast(t("pinFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -68,9 +70,9 @@ export function ArtifactHistory({
         "DELETE",
       );
       await onRefresh();
-      toast("已删除研究产物");
+      toast(t("deleted"));
     } catch {
-      if (!client.signal.aborted) toast("删除产物失败，请重试", true);
+      if (!client.signal.aborted) toast(t("deleteFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -82,13 +84,13 @@ export function ArtifactHistory({
         <button
           type="button"
           className="icon"
-          aria-label="返回助手对话"
+          aria-label={t("back")}
           onClick={onBack}
         >
           <ArrowLeft aria-hidden="true" />
         </button>
         <span className={styles.subviewTitle}>
-          研究产物历史（{artifacts.length}）
+          {t("historyTitle", { value: artifacts.length })}
         </span>
       </div>
 
@@ -97,8 +99,8 @@ export function ArtifactHistory({
           <Search aria-hidden="true" />
           <input
             type="search"
-            aria-label="搜索研究产物"
-            placeholder="搜索历史对比矩阵、综述或周报…"
+            aria-label={t("search")}
+            placeholder={t("searchHint")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -107,16 +109,16 @@ export function ArtifactHistory({
 
       <div className={styles.subviewScroll}>
         {loading && artifacts.length === 0 ? (
-          <p className="muted text-center py-6">正在加载研究产物…</p>
+          <p className="muted text-center py-6">{t("loadingResults")}</p>
         ) : filtered.length === 0 ? (
           <p className="muted text-center py-6">
             {query.trim()
-              ? "没有匹配的研究产物。"
-              : "还没有生成研究产物。让助手对比多篇论文或生成研究综述后，产物会自动保存在这里。"}
+              ? t("noMatch")
+              : t("noArtifacts")}
           </p>
         ) : (
           filtered.map((item) => {
-            const meta = ARTIFACT_KIND_META[item.kind];
+            const meta = artifactKindMeta(t)[item.kind];
             const Icon = meta.icon;
             return (
               <article
@@ -145,13 +147,13 @@ export function ArtifactHistory({
                     className={`secondary ${styles.artifactOpenBtn}`}
                     onClick={() => onOpen(item)}
                   >
-                    打开画布
+                    {t("open")}
                   </button>
                   <div className={styles.historyActionBtns}>
                     <button
                       type="button"
                       className="icon"
-                      aria-label={item.pinned ? "取消置顶" : "置顶"}
+                      aria-label={item.pinned ? t("unpin") : t("pin")}
                       disabled={busyId === item.id}
                       onClick={() => void togglePin(item)}
                     >
@@ -163,7 +165,7 @@ export function ArtifactHistory({
                     <button
                       type="button"
                       className="icon"
-                      aria-label={`删除 ${item.title}`}
+                      aria-label={t("delete", { value: item.title })}
                       disabled={busyId === item.id}
                       onClick={() => void remove(item)}
                     >

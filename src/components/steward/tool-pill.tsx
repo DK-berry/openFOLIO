@@ -1,5 +1,6 @@
 "use client";
 
+import { getStewardT, useStewardT } from "./messages";
 import { useState } from "react";
 import {
   ArrowUpRight,
@@ -26,6 +27,7 @@ export function sanitizeHumanSummary(
   labelZh: string,
   summary?: string,
   ok = true,
+  t = getStewardT(),
 ): string {
   const cleaned = summary?.replace(/\s+/g, " ").trim() ?? "";
   if (
@@ -34,7 +36,7 @@ export function sanitizeHumanSummary(
     /"[\w_]+"\s*:/.test(cleaned) ||
     /\b[a-z]{2,}_[a-z]{2,}(?:_[a-z]+)?\b/.test(cleaned)
   ) {
-    return ok ? `${labelZh} · 已完成` : `${labelZh} · 未完成`;
+    return ok ? t("toolDone", { value: labelZh }) : t("toolIncomplete", { value: labelZh });
   }
   const firstLine = cleaned.split(/\r?\n/)[0]?.trim() ?? cleaned;
   const trimmed =
@@ -56,6 +58,7 @@ export function ToolActivityPill({
   activity: LiveToolActivity;
   onNavigate?: (path: string) => void;
 }) {
+  const t = useStewardT();
   const [expanded, setExpanded] = useState(false);
   const [showAll, setShowAll] = useState(false);
 
@@ -67,11 +70,12 @@ export function ToolActivityPill({
 
   const headline =
     activity.state === "running"
-      ? `正在${activity.labelZh}…`
+      ? t("working", { value: activity.labelZh })
       : sanitizeHumanSummary(
           activity.labelZh,
           activity.summary,
           activity.state === "done",
+          t,
         );
 
   return (
@@ -97,12 +101,12 @@ export function ToolActivityPill({
         ) : activity.state === "done" ? (
           <Check
             className={`${styles.toolPillIcon} ${styles.toolPillIconOk}`}
-            aria-label="已完成"
+            aria-label={t("done")}
           />
         ) : (
           <CircleAlert
             className={`${styles.toolPillIcon} ${styles.toolPillIconFail}`}
-            aria-label="未完成"
+            aria-label={t("incomplete")}
           />
         )}
         <span className={styles.toolPillText} title={headline}>
@@ -143,7 +147,7 @@ export function ToolActivityPill({
                       onClick={() => onNavigate(`/reader/${item.paperId}`)}
                     >
                       <BookOpen aria-hidden="true" />
-                      精读
+                      {t("read")}
                     </button>
                   ) : item.href ? (
                     <a
@@ -152,7 +156,7 @@ export function ToolActivityPill({
                       rel="noreferrer"
                       className={styles.toolItemLink}
                     >
-                      原文
+                      {t("original")}
                       <ArrowUpRight aria-hidden="true" />
                     </a>
                   ) : null}
@@ -166,7 +170,7 @@ export function ToolActivityPill({
               className={styles.toolMoreBtn}
               onClick={() => setShowAll((prev) => !prev)}
             >
-              {showAll ? "收起多余条目" : `展开其余 ${items.length - 6} 条`}
+              {showAll ? t("collapse") : t("expandMore", { value: items.length - 6 })}
             </button>
           )}
         </div>
@@ -182,6 +186,7 @@ export function ToolActivityGroup({
   activities: readonly LiveToolActivity[];
   onNavigate?: (path: string) => void;
 }) {
+  const t = useStewardT();
   if (activities.length === 0) return null;
   return (
     <div
@@ -191,7 +196,7 @@ export function ToolActivityGroup({
           : `${styles.toolGroup} ${styles.toolGroupSingle}`
       }
       role="group"
-      aria-label="工具执行记录"
+      aria-label={t("toolHistory")}
       data-tool-activity-group="true"
     >
       {activities.map((activity) => (

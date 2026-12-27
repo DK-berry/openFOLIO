@@ -853,6 +853,7 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
       }
 
       // Verify "加入精读清单" lightweight button works from Reader
+      await page.locator("[data-reader-more-btn]").click();
       const readerAddTaskBtn = page.getByRole("button", { name: "加入精读清单" });
       await expect(readerAddTaskBtn).toBeVisible();
       await readerAddTaskBtn.click();

@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: FAQ and troubleshooting / 常见问题与快速排障
+    url: https://github.com/DK-berry/openFOLIO/blob/main/docs/TROUBLESHOOTING.md
+    about: Start here for installation, AI, backups, language or PDFs. / 先查安装、模型、备份、语言或 PDF 导入指南。
+  - name: Releases and checksums / 版本与校验值
+    url: https://github.com/DK-berry/openFOLIO/releases
+    about: Check for a fix and download official builds. / 查看修复记录并下载官方安装包。
+  - name: Search existing issues / 搜索已有议题
+    url: https://github.com/DK-berry/openFOLIO/issues?q=is%3Aissue
+    about: Check open and closed issues before posting. / 提交前请搜索开放及已关闭的议题。
+  - name: Security reports / 安全报告
+    url: https://github.com/DK-berry/openFOLIO/security/policy
+    about: Keep vulnerability details private. / 请按安全政策私下报告漏洞。

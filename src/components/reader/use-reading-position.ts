@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useT } from "@/i18n/client/use-t";
 import { readerRestore, type ReaderSettings } from "@/shared/desk";
 import { libraryFetch } from "../api";
 import { useToast } from "../ui/feedback";
@@ -24,6 +25,7 @@ export function useReadingPosition(
 ) {
   const { session, refresh } = useDesk();
   const toast = useToast();
+  const t = useT("reader");
   const key = paperId + ":" + version;
   const url = "/api/papers/" + encodeURIComponent(paperId) + "/position";
   const [restored, setRestored] = useState<Restore>();
@@ -39,10 +41,12 @@ export function useReadingPosition(
   } | null>(null);
   const currentSettings = useRef(settings);
   const refreshRef = useRef(refresh);
+  const tRef = useRef(t);
   useEffect(() => {
     currentSettings.current = settings;
     refreshRef.current = refresh;
-  }, [settings, refresh]);
+    tRef.current = t;
+  }, [settings, refresh, t]);
 
   const flush = useCallback(
     (preferencesOnly = false) => {
@@ -81,11 +85,11 @@ export function useReadingPosition(
         })
         .catch(() => {
           if (active === state.current && sequence === active.sequence) {
-            toast("阅读位置未保存，请检查文库或刷新后重试", true);
+            toast(t("positionSaveFailed"), true);
           }
         });
     },
-    [key, session, toast, url, version],
+    [key, session, t, toast, url, version],
   );
 
   useEffect(() => {
@@ -129,12 +133,12 @@ export function useReadingPosition(
           sequence: 0,
           pending: false,
         };
-        if (saved.changed) toast("原 PDF 已更换，从新版首页开始阅读");
+        if (saved.changed) toast(tRef.current("positionPdfReplaced"));
         setRestored({ key, point });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        toast("无法恢复阅读位置，请检查文库或刷新后重试", true);
+        toast(tRef.current("positionRestoreFailed"), true);
         setRestored({ key, point: start });
       });
     return () => {

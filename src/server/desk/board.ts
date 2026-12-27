@@ -1,3 +1,4 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { id } from "@/shared/domain";
@@ -159,7 +160,7 @@ type Result = OrganizeResponse | Response;
 type Active = { digest: string; result: Promise<Result> };
 const pending = new WeakMap<Repository, Map<string, Active>>();
 
-async function apply(repo: Repository, input: OrganizeRequest, digest: string, signal: AbortSignal): Promise<Result> {
+async function apply(repo: Repository, input: OrganizeRequest, digest: string, signal: AbortSignal, output?: OutputContext): Promise<Result> {
   function inspect() {
     const { board, items } = current(repo);
     const json = repo.client.prepare("SELECT result_json FROM desk_board_ops WHERE request_id=?")
@@ -172,13 +173,13 @@ async function apply(repo: Repository, input: OrganizeRequest, digest: string, s
       return { result };
     }
     if (board.revision !== input.expectedRevision) return { result: conflict(board) };
-    return { board, cards: materials(repo, board, items, input) };
+    return { board, cards: materials(repo, board, items, input, output) };
   }
   const start = repo.client.transaction(inspect).immediate();
   if (start.result) return start.result;
   // Model calls never hold SQLite locks. A concurrent clip edit or source
   // replacement can invalidate evidence even if membership has not changed.
-  const plan = await organize(start.board, start.cards, input, signal);
+  const plan = await organize(start.board, start.cards, input, signal, output);
   return repo.client.transaction(() => {
     const latest = inspect();
     if (latest.result) return latest.result;
@@ -194,7 +195,7 @@ async function apply(repo: Repository, input: OrganizeRequest, digest: string, s
   }).immediate();
 }
 
-export function organizeBoard(repo: Repository, input: OrganizeRequest, signal: AbortSignal) {
+export function organizeBoard(repo: Repository, input: OrganizeRequest, signal: AbortSignal, output?: OutputContext) {
   const digest = createHash("sha256").update(JSON.stringify(input)).digest("hex");
   const requests = pending.get(repo) ?? new Map<string, Active>();
   const active = requests.get(input.requestId);
@@ -203,7 +204,7 @@ export function organizeBoard(repo: Repository, input: OrganizeRequest, signal: 
     return active.result.then((result) => result instanceof Response ? result.clone() : result);
   }
   pending.set(repo, requests);
-  const result = apply(repo, input, digest, signal).finally(() => requests.delete(input.requestId));
+  const result = apply(repo, input, digest, signal, output).finally(() => requests.delete(input.requestId));
   requests.set(input.requestId, { digest, result });
   return result;
 }

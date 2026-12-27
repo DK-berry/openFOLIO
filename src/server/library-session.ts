@@ -24,6 +24,8 @@ export function checkLibraryRequest(request: Request) {
       403,
       "INVALID_INPUT",
       "请在当前本机文库内操作，或刷新后重试",
+      undefined,
+      "LIBRARY_CHANGED",
     );
   }
 }

@@ -100,6 +100,7 @@ export interface GateViewV1 {
   title: string;
   question: string;
   impactSummary: string;
+  missingPaperCount?: number;
   options: GateOptionV1[];
   allowMultiSelect?: boolean;
   selectablePaperIds?: string[];
@@ -149,6 +150,7 @@ export interface EvidenceRowV1 {
 }
 
 export interface EvidenceTableArtifactV1 {
+  defaultEvidenceColumn?: boolean;
   artifactId: string;
   seriesId: string;
   edition: number;
@@ -216,6 +218,7 @@ export interface DigestDeltaV1 {
   summaryLines: string[];
   items: Array<{
     paperId: string;
+    target?: "triage" | "reader";
     title: string;
     changeType: "added" | "pdf_ready" | "field_accepted" | "removed" | "gap";
     reason: string;

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { z } from "zod";
+import { useT } from "@/i18n/client/use-t";
 import {
   ArrowUpRight,
   BookMarked,
@@ -71,13 +72,10 @@ function externalHrefOf(work: RelatedWork): string | null {
   return null;
 }
 
-function formatAuthors(authors: string[]): string {
-  if (authors.length === 0) return "";
-  if (authors.length <= 3) return authors.join(", ");
-  return `${authors.slice(0, 3).join(", ")} 等 ${authors.length} 人`;
-}
-
-async function fetchRelatedSafe(url: string): Promise<{
+async function fetchRelatedSafe(
+  url: string,
+  loadFailedMessage: string,
+): Promise<{
   data: RelatedResponse | null;
   unavailable: boolean;
 }> {
@@ -86,7 +84,7 @@ async function fetchRelatedSafe(url: string): Promise<{
     return { data: null, unavailable: true };
   }
   if (!res.ok) {
-    throw new Error("无法加载引文脉络");
+    throw new Error(loadFailedMessage);
   }
   return {
     data: relatedResponseSchema.parse(await res.json()),
@@ -105,6 +103,7 @@ export function RelatedDrawer({
   onClose: () => void;
   onPaperImported: () => Promise<void>;
 }) {
+  const t = useT("library");
   const toast = useToast();
   const [importingKey, setImportingKey] = useState<string | null>(null);
   const [importedIds, setImportedIds] = useState<Record<string, string>>({});
@@ -120,9 +119,18 @@ export function RelatedDrawer({
     [venues],
   );
 
+  function formatAuthors(authors: string[]): string {
+    if (authors.length === 0) return "";
+    if (authors.length <= 3) return authors.join(", ");
+    return t("authorsEtAl", {
+      authors: authors.slice(0, 3).join(", "),
+      count: authors.length,
+    });
+  }
+
   const { data, error, isLoading, mutate } = useSWR(
     `/api/papers/${encodeURIComponent(paper.id)}/related`,
-    fetchRelatedSafe,
+    (url: string) => fetchRelatedSafe(url, t("relatedLoadFailed")),
     { shouldRetryOnError: false },
   );
 
@@ -170,7 +178,9 @@ export function RelatedDrawer({
       const json = await res.json();
       if (!res.ok) {
         const err = apiError.safeParse(json);
-        throw new Error(err.success ? err.data.error.message : "导入文献失败");
+        throw new Error(
+          err.success ? err.data.error.message : t("relatedImportError"),
+        );
       }
 
       const parsed = importResultSchema.parse(json);
@@ -178,11 +188,11 @@ export function RelatedDrawer({
       await onPaperImported();
       toast(
         parsed.created
-          ? `已导入「${work.title.slice(0, 28)}」到我的文献`
-          : "文献库中已有这篇论文",
+          ? t("relatedImportedToast", { title: work.title.slice(0, 28) })
+          : t("toastAlreadyExists"),
       );
     } catch {
-      toast("导入文献库失败，请稍后重试", true);
+      toast(t("relatedImportFailed"), true);
     } finally {
       setImportingKey(null);
     }
@@ -252,7 +262,7 @@ export function RelatedDrawer({
           )}
           {work.citationCount !== null && work.citationCount !== undefined && (
             <span className={styles.citeBadge}>
-              引用 {work.citationCount}
+              {t("citationsCount", { count: work.citationCount })}
             </span>
           )}
         </div>
@@ -267,12 +277,12 @@ export function RelatedDrawer({
               {section === "similar" ? (
                 <>
                   <BookOpen size={13} />
-                  打开精读
+                  {t("openDeepRead")}
                 </>
               ) : (
                 <>
                   <CheckCircle2 size={13} />
-                  已在库内 · 去精读
+                  {t("relatedInLibraryRead")}
                 </>
               )}
             </Link>
@@ -288,7 +298,7 @@ export function RelatedDrawer({
               ) : (
                 <Plus size={13} />
               )}
-              导入文献库
+              {t("relatedImportBtn")}
             </button>
           )}
 
@@ -299,7 +309,7 @@ export function RelatedDrawer({
               rel="noreferrer"
               className={styles.actionLink}
             >
-              看原文
+              {t("viewSource")}
               <ArrowUpRight size={13} />
             </a>
           )}
@@ -319,7 +329,7 @@ export function RelatedDrawer({
         className={styles.drawer}
         role="dialog"
         aria-modal="true"
-        aria-label="引文脉络"
+        aria-label={t("relatedDrawerAria")}
         data-related-drawer="true"
       >
         <div className={styles.header}>
@@ -327,12 +337,12 @@ export function RelatedDrawer({
             <span className={styles.headerIcon} aria-hidden="true">
               <GitBranch size={15} />
             </span>
-            <h2 className={styles.headerTitle}>引文脉络</h2>
+            <h2 className={styles.headerTitle}>{t("citationNetwork")}</h2>
           </div>
           <button
             type="button"
             className="icon"
-            aria-label="关闭引文脉络"
+            aria-label={t("relatedCloseAria")}
             onClick={onClose}
           >
             <X size={16} />
@@ -342,7 +352,7 @@ export function RelatedDrawer({
         <div className={styles.body}>
           {/* Current Seed Paper */}
           <div className={styles.seedCard}>
-            <span className={styles.seedEyebrow}>当前锚点论文</span>
+            <span className={styles.seedEyebrow}>{t("relatedSeedEyebrow")}</span>
             <div className={styles.seedTitle}>{paper.title}</div>
             <div className={styles.seedMeta}>
               {seedVenueBadge.label && (
@@ -360,7 +370,7 @@ export function RelatedDrawer({
                 <span>{formatAuthors(paper.authors)}</span>
               )}
               {paper.citationCount !== null && (
-                <span>引用 {paper.citationCount}</span>
+                <span>{t("citationsCount", { count: paper.citationCount })}</span>
               )}
             </div>
           </div>
@@ -368,40 +378,38 @@ export function RelatedDrawer({
           {isLoading ? (
             <div className={styles.centerState}>
               <LoaderCircle size={24} className="accent animate-spin" />
-              <p>正在检索参考文献、后续被引与库内关联文献…</p>
+              <p>{t("relatedLoading")}</p>
             </div>
           ) : error ? (
             <div className={styles.centerState}>
-              <h3>暂时无法加载引文脉络</h3>
-              <p>请检查网络连接或稍后重试。</p>
+              <h3>{t("relatedErrorTitle")}</h3>
+              <p>{t("relatedErrorDesc")}</p>
               <button
                 type="button"
                 className="secondary"
                 onClick={() => void mutate()}
               >
-                重试
+                {t("retry")}
               </button>
             </div>
           ) : data?.unavailable ? (
             <div className={styles.centerState}>
               <GitBranch size={28} className="accent" />
-              <h3>引文脉络服务正在准备中</h3>
-              <p>
-                后端 `/api/papers/[id]/related` 接口就绪后，将自动展示库内关联文献、奠基参考文献与后续前沿工作。
-              </p>
+              <h3>{t("relatedUnavailableTitle")}</h3>
+              <p>{t("relatedUnavailableDesc")}</p>
             </div>
           ) : related ? (
             <>
               {/* 1. Similar In Folio */}
               <section
                 className={styles.section}
-                aria-label="库内关联文献"
+                aria-label={t("relatedSimilarTitle")}
                 data-related-section="similar"
               >
                 <div className={styles.sectionHeader}>
                   <h3 className={styles.sectionTitle}>
                     <BookMarked size={14} className="accent" />
-                    库内关联文献
+                    {t("relatedSimilarTitle")}
                   </h3>
                   <span className={styles.sectionCount}>
                     {related.similarInFolio.length}
@@ -409,7 +417,7 @@ export function RelatedDrawer({
                 </div>
                 {related.similarInFolio.length === 0 ? (
                   <p className={styles.sectionEmpty}>
-                    当前文献库中暂无高相似关联文献。
+                    {t("relatedSimilarEmpty")}
                   </p>
                 ) : (
                   <div className={styles.worksList}>
@@ -423,13 +431,13 @@ export function RelatedDrawer({
               {/* 2. Earlier Works (References) */}
               <section
                 className={styles.section}
-                aria-label="奠基前作（参考文献）"
+                aria-label={t("relatedEarlierTitle")}
                 data-related-section="earlier"
               >
                 <div className={styles.sectionHeader}>
                   <h3 className={styles.sectionTitle}>
                     <History size={14} className="accent" />
-                    奠基前作（参考文献）
+                    {t("relatedEarlierTitle")}
                   </h3>
                   <span className={styles.sectionCount}>
                     {related.earlierWorks.length}
@@ -437,7 +445,7 @@ export function RelatedDrawer({
                 </div>
                 {related.earlierWorks.length === 0 ? (
                   <p className={styles.sectionEmpty}>
-                    暂未解析到该论文的奠基参考文献记录。
+                    {t("relatedEarlierEmpty")}
                   </p>
                 ) : (
                   <div className={styles.worksList}>
@@ -451,13 +459,13 @@ export function RelatedDrawer({
               {/* 3. Later & Frontier Works */}
               <section
                 className={styles.section}
-                aria-label="后续与相关前沿"
+                aria-label={t("relatedLaterTitle")}
                 data-related-section="later"
               >
                 <div className={styles.sectionHeader}>
                   <h3 className={styles.sectionTitle}>
                     <Sparkles size={14} className="accent" />
-                    后续与相关前沿
+                    {t("relatedLaterTitle")}
                   </h3>
                   <span className={styles.sectionCount}>
                     {related.laterWorks.length}
@@ -465,7 +473,7 @@ export function RelatedDrawer({
                 </div>
                 {related.laterWorks.length === 0 ? (
                   <p className={styles.sectionEmpty}>
-                    暂未发现后续被引或相关前沿工作。
+                    {t("relatedLaterEmpty")}
                   </p>
                 ) : (
                   <div className={styles.worksList}>

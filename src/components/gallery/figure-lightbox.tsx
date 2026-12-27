@@ -13,6 +13,9 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import type {
   FigureClipItemV1,
   FigureClipTypeV1,
@@ -24,6 +27,7 @@ import {
   copyFigureImageToClipboard,
   EDITABLE_CLIP_TYPES,
   regenerateFigureCaption,
+  resolveFigureCaption,
   updateFigureClip,
 } from "./gallery-api";
 import styles from "./gallery.module.css";
@@ -46,13 +50,36 @@ function useOptionalDesk() {
   }
 }
 
-export function FigureLightbox({
+const EDITABLE_TYPE_KEYS: Record<
+  FigureClipTypeV1,
+  "typeArchitecture" | "typeChart" | "typeTable" | "typeFormula" | "typeOther"
+> = {
+  architecture: "typeArchitecture",
+  chart: "typeChart",
+  table: "typeTable",
+  formula: "typeFormula",
+  other: "typeOther",
+};
+
+export function FigureLightbox(props: FigureLightboxProps) {
+  return (
+    <LazyScope ns="gallery">
+      <FigureLightboxBody {...props} />
+    </LazyScope>
+  );
+}
+
+function FigureLightboxBody({
   clip,
   onClose,
   onClipUpdated,
   portal = true,
   onPutToDesk,
 }: FigureLightboxProps) {
+  const t = useT("gallery");
+  const { locale } = useLocale();
+  const isEn = locale === "en-US";
+  const tagSeparator = isEn ? ", " : "，";
   const desk = useOptionalDesk();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -61,9 +88,12 @@ export function FigureLightbox({
     return () => element.close();
   }, []);
 
+  const displayedCaption = resolveFigureCaption(clip, locale);
+  const editableCaption = isEn ? (clip.captionEn ?? "") : clip.captionZh;
+
   const [editingCaption, setEditingCaption] = useState(false);
-  const [draftCaption, setDraftCaption] = useState(clip.captionZh);
-  const [draftTags, setDraftTags] = useState(clip.tags.join("，"));
+  const [draftCaption, setDraftCaption] = useState(editableCaption);
+  const [draftTags, setDraftTags] = useState(clip.tags.join(tagSeparator));
   const [savingCaption, setSavingCaption] = useState(false);
   const [savingType, setSavingType] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
@@ -83,24 +113,28 @@ export function FigureLightbox({
     const trimmed = draftCaption.trim();
     const tags = [...new Set(draftTags.split(/[,，、]/).map((tag) => tag.trim()).filter(Boolean))];
     if (tags.length > 5 || tags.some((tag) => tag.length > 48)) {
-      setStatusNote("最多添加 5 个关键词，每个不超过 48 字");
+      setStatusNote(t("tagsValidationError"));
       return;
     }
-    if (trimmed === clip.captionZh && tags.join("，") === clip.tags.join("，") && locked) {
+    const existingCaption = isEn ? (clip.captionEn ?? "") : clip.captionZh;
+    if (trimmed === existingCaption && tags.join(",") === clip.tags.join(",") && locked) {
       setEditingCaption(false);
       return;
     }
     setSavingCaption(true);
     setStatusNote("");
     try {
-      const result = await updateFigureClip(clip.id, { captionZh: trimmed, tags });
+      const payload = isEn
+        ? { captionEn: trimmed, tags }
+        : { captionZh: trimmed, tags };
+      const result = await updateFigureClip(clip.id, payload);
       onClipUpdated(result.clip);
-      setDraftCaption(result.clip.captionZh);
+      setDraftCaption(isEn ? (result.clip.captionEn ?? "") : result.clip.captionZh);
       setEditingCaption(false);
-      setStatusNote("已保存图注并锁定人工修改");
+      setStatusNote(t("captionSaved"));
     } catch (error) {
       setStatusNote(
-        error instanceof Error ? error.message : "图注保存失败，请稍后重试",
+        error instanceof Error ? error.message : t("captionSaveFailed"),
       );
     } finally {
       setSavingCaption(false);
@@ -116,7 +150,7 @@ export function FigureLightbox({
       onClipUpdated(result.clip);
     } catch (error) {
       setStatusNote(
-        error instanceof Error ? error.message : "分类更新失败，请稍后重试",
+        error instanceof Error ? error.message : t("typeUpdateFailed"),
       );
     } finally {
       setSavingType(false);
@@ -130,16 +164,20 @@ export function FigureLightbox({
     try {
       const result = await regenerateFigureCaption(clip);
       onClipUpdated(result.clip);
-      setDraftCaption(result.clip.captionZh);
+      setDraftCaption(isEn ? (result.clip.captionEn ?? "") : result.clip.captionZh);
       setEditingCaption(false);
+      const unchanged = isEn
+        ? (result.clip.captionEn ?? "") === (clip.captionEn ?? "") &&
+          result.clip.captionZh === clip.captionZh
+        : result.clip.captionZh === clip.captionZh;
       setStatusNote(
-        result.skippedManual ? "图注已手动锁定，保留原文" :
+        result.skippedManual ? t("regenSkippedManual") :
         result.offlineFallback
-          ? result.clip.captionZh === clip.captionZh ? "模型暂不可用，已保留原图注" : "已根据本地资料生成图注"
-          : result.clip.captionStatus === "ready" ? "已更新图注" : "剪藏已变更，请重试",
+          ? unchanged ? t("regenOfflineKept") : t("regenOfflineGenerated")
+          : result.clip.captionStatus === "ready" ? t("regenUpdated") : t("regenChangedRetry"),
       );
     } catch (error) {
-      setStatusNote(error instanceof Error ? error.message : "图注生成失败，请稍后重试");
+      setStatusNote(error instanceof Error ? error.message : t("regenFailed"));
     } finally {
       setRegenerating(false);
     }
@@ -152,11 +190,11 @@ export function FigureLightbox({
     try {
       if (onPutToDesk) {
         await onPutToDesk(clip);
-        setStatusNote("已放到手边，可在桌面整理");
+        setStatusNote(t("putDeskSuccess"));
         return;
       }
       if (!desk) {
-        setStatusNote("手边暂未就绪，请稍后重试");
+        setStatusNote(t("deskNotReady"));
         return;
       }
       if (!desk.data) {
@@ -169,11 +207,11 @@ export function FigureLightbox({
       const matchedItem = next.items.find(
         (entry) => entry.paperId === clip.paperId && entry.clipId === clip.id && !entry.changed,
       );
-      if (!matchedItem) throw new Error("未能确认手边剪藏，请刷新后重试");
-      setStatusNote("已放到手边，可在桌面整理");
+      if (!matchedItem) throw new Error(t("deskConfirmFailed"));
+      setStatusNote(t("putDeskSuccess"));
     } catch (error) {
       setStatusNote(
-        error instanceof Error ? error.message : "未能放到手边，请稍后重试",
+        error instanceof Error ? error.message : t("putDeskFailed"),
       );
     } finally {
       setPuttingDesk(false);
@@ -186,13 +224,11 @@ export function FigureLightbox({
     try {
       const outcome = await copyFigureImageToClipboard(clip);
       setStatusNote(
-        outcome === "copied"
-          ? "已复制高清图至剪贴板"
-          : "当前环境不支持直接复制图片，已改为下载保存",
+        outcome === "copied" ? t("copiedImage") : t("downloadedImage"),
       );
     } catch (error) {
       setStatusNote(
-        error instanceof Error ? error.message : "复制图片失败，请稍后重试",
+        error instanceof Error ? error.message : t("copyImageFailed"),
       );
     } finally {
       setCopying(false);
@@ -205,7 +241,7 @@ export function FigureLightbox({
       className={styles.lightboxBackdrop}
       role="dialog"
       aria-modal="true"
-      aria-label="图表剪藏灯箱"
+      aria-label={t("lightboxAria")}
       data-figure-lightbox="true"
       onCancel={(event) => {
         event.preventDefault();
@@ -224,13 +260,13 @@ export function FigureLightbox({
             </strong>
             <div className={styles.lightboxSubMeta}>
               {venueYear && <span>{venueYear}</span>}
-              <span>第 {clip.page} 页</span>
+              <span>{t("pageLabel", { page: clip.page })}</span>
             </div>
           </div>
           <button
             type="button"
             className={styles.lightboxCloseBtn}
-            aria-label="关闭灯箱"
+            aria-label={t("closeLightboxAria")}
             onClick={onClose}
           >
             <X size={18} />
@@ -240,7 +276,13 @@ export function FigureLightbox({
         <div className={styles.lightboxStage}>
           <LibraryClipImage
             src={clip.imageUrl}
-            alt={clip.captionZh || `${clip.paperShortTitle} 第 ${clip.page} 页`}
+            alt={
+              displayedCaption ||
+              t("metaPaperPage", {
+                title: clip.paperShortTitle,
+                page: clip.page,
+              })
+            }
             className={styles.lightboxImg}
           />
         </div>
@@ -256,8 +298,8 @@ export function FigureLightbox({
                 <input
                   type="text"
                   className={styles.captionInput}
-                  aria-label="编辑一句话图注"
-                  placeholder="输入一句话精炼图注，保存后将永久锁定"
+                  aria-label={t("editCaptionAria")}
+                  placeholder={t("editCaptionPlaceholder")}
                   value={draftCaption}
                   maxLength={512}
                   onChange={(event) => setDraftCaption(event.target.value)}
@@ -267,8 +309,8 @@ export function FigureLightbox({
                 <input
                   type="text"
                   className={styles.captionInput}
-                  aria-label="编辑图鉴关键词"
-                  placeholder="用逗号分隔关键词，最多 5 个"
+                  aria-label={t("editTagsAria")}
+                  placeholder={t("editTagsPlaceholder")}
                   value={draftTags}
                   onChange={(event) => setDraftTags(event.target.value)}
                   disabled={savingCaption}
@@ -280,18 +322,18 @@ export function FigureLightbox({
                   data-lightbox-save-caption="true"
                   disabled={savingCaption}
                 >
-                  {savingCaption ? "保存中…" : "保存"}
+                  {savingCaption ? t("saving") : t("save")}
                 </button>
                 <button
                   type="button"
                   className={styles.captionCancelBtn}
                   disabled={savingCaption}
                   onClick={() => {
-                    setDraftCaption(clip.captionZh);
+                    setDraftCaption(editableCaption);
                     setEditingCaption(false);
                   }}
                 >
-                  取消
+                  {t("cancel")}
                 </button>
               </form>
             ) : (
@@ -301,8 +343,8 @@ export function FigureLightbox({
                 data-lightbox-edit-caption="true"
                 disabled={writing}
                 onClick={() => {
-                  setDraftCaption(clip.captionZh);
-                  setDraftTags(clip.tags.join("，"));
+                  setDraftCaption(editableCaption);
+                  setDraftTags(clip.tags.join(tagSeparator));
                   setStatusNote("");
                   setEditingCaption(true);
                 }}
@@ -310,13 +352,15 @@ export function FigureLightbox({
                 <Pencil size={14} aria-hidden="true" style={{ marginTop: 3 }} />
                 <span
                   className={
-                    clip.captionZh ? undefined : styles.captionPlaceholder
+                    displayedCaption ? undefined : styles.captionPlaceholder
                   }
                 >
-                  {clip.captionZh || "点击添加一句话图注…"}
+                  {displayedCaption || t("addCaptionPrompt")}
                 </span>
                 {clip.captionStatus === "manual" && (
-                  <span className={styles.manualLockTag}>已手动锁定</span>
+                  <span className={styles.manualLockTag}>
+                    {t("manualLocked")}
+                  </span>
                 )}
               </button>
             )}
@@ -325,8 +369,8 @@ export function FigureLightbox({
               type="button"
               className={styles.regenBtn}
               data-lightbox-regen-caption="true"
-              aria-label="AI 重新生成图注"
-              title={locked ? "已手动锁定" : "AI 重新生成图注"}
+              aria-label={t("regenCaptionAria")}
+              title={locked ? t("manualLocked") : t("regenCaptionAria")}
               disabled={locked || writing || editingCaption}
               onClick={() => void handleRegenerateCaption()}
             >
@@ -339,7 +383,7 @@ export function FigureLightbox({
           </div>
 
           {!editingCaption && clip.tags.length > 0 && (
-            <div className={styles.keywords} aria-label="图鉴关键词">
+            <div className={styles.keywords} aria-label={t("keywordsAria")}>
               {clip.tags.map((tag) => <span key={tag}>{tag}</span>)}
             </div>
           )}
@@ -347,7 +391,7 @@ export function FigureLightbox({
           <div
             className={styles.typeRow}
             role="group"
-            aria-label="图表分类"
+            aria-label={t("figureTypeAria")}
           >
             {EDITABLE_CLIP_TYPES.map((option) => (
               <button
@@ -359,7 +403,7 @@ export function FigureLightbox({
                 disabled={writing || editingCaption}
                 onClick={() => void handleChangeType(option.value)}
               >
-                {option.label}
+                {t(EDITABLE_TYPE_KEYS[option.value])}
               </button>
             ))}
             {statusNote && (
@@ -381,7 +425,7 @@ export function FigureLightbox({
               onClose();
             }}
           >
-            <span>跳回 PDF 原页</span>
+            <span>{t("jumpToPdf")}</span>
             <ArrowUpRight size={15} />
           </Link>
 
@@ -397,7 +441,7 @@ export function FigureLightbox({
             ) : (
               <Copy size={15} />
             )}
-            <span>{copying ? "处理中…" : "复制高清图"}</span>
+            <span>{copying ? t("processing") : t("copyHiResImage")}</span>
           </button>
 
           <button
@@ -412,7 +456,7 @@ export function FigureLightbox({
             ) : (
               <Leaves size={16} />
             )}
-            <span>{onDesk ? "已放到手边" : "放到手边"}</span>
+            <span>{onDesk ? t("onDesk") : t("putOnDesk")}</span>
           </button>
         </div>
       </div>

@@ -1,4 +1,6 @@
 "use client";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -10,10 +12,20 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { CalendarDays, ChevronDown, ChevronRight, PanelLeft, Sparkles } from "lucide-react";
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  PanelLeft,
+  Sparkles,
+} from "lucide-react";
 import { z } from "zod";
 import { PAPER_COUNT_URL, paperCount, profile } from "@/shared";
-import { RADAR_BACKFILL_COUNT, RADAR_LATEST_COUNT, radarCounts } from "@/shared/radar-feed-contract";
+import {
+  RADAR_BACKFILL_COUNT,
+  RADAR_LATEST_COUNT,
+  radarCounts,
+} from "@/shared/radar-feed-contract";
 import { useWorkItemsSummary } from "../work/use-work-items-summary";
 import workStyles from "../work/work.module.css";
 import { useResource } from "../api";
@@ -73,18 +85,18 @@ function breakpoint() {
   return window.innerWidth < 760 ? "phone" : "desktop";
 }
 
-function extractResearcherName(markdown?: string): string {
-  if (!markdown) return "研究者";
+function extractResearcherName(fallback: string, markdown?: string): string {
+  if (!markdown) return fallback;
   const heading = markdown
     .split(/\r?\n/)
     .map((line) => line.trim())
     .find((line) => line.startsWith("# "));
-  if (!heading) return "研究者";
+  if (!heading) return fallback;
   const cleaned = heading
     .replace(/^#+\s*/, "")
     .split(/[·\-—|｜(（]/)[0]
     ?.trim();
-  if (!cleaned || cleaned.length > 24) return "研究者";
+  if (!cleaned || cleaned.length > 24) return fallback;
   return cleaned;
 }
 
@@ -158,7 +170,45 @@ function normalizeAskPaperDetail(detail: unknown): PaperContext | null {
 
 const SETTINGS_PATHS = new Set(settingsPages.map((p) => p.path));
 
+function LanguageSwitcher() {
+  const { preference, saving, savePreference } = useLocale();
+  const [failed, setFailed] = useState(false);
+  const t = useT("shell");
+  return (
+    <div className="language-picker">
+      <div role="group" aria-label={t("language")} aria-busy={saving}>
+        {(["system", "zh-CN", "en-US"] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            lang={value === "system" ? undefined : value}
+            aria-pressed={preference === value}
+            data-locale-option={value}
+            disabled={saving}
+            title={
+              value === "system"
+                ? t("followSystem")
+                : value === "zh-CN"
+                  ? "简体中文"
+                  : "English"
+            }
+            onClick={() => {
+              if (preference === value) return;
+              setFailed(false);
+              void savePreference(value).catch(() => setFailed(true));
+            }}
+          >
+            {value === "system" ? t("auto") : value === "zh-CN" ? "中文" : "EN"}
+          </button>
+        ))}
+      </div>
+      {failed && <small role="alert">{t("languageFailed")}</small>}
+    </div>
+  );
+}
+
 function WorkspaceShell({ children }: { children: ReactNode }) {
+  const t = useT("shell");
   const path = usePathname();
   const router = useRouter();
   const screen = useSyncExternalStore(subscribe, breakpoint, () => "desktop");
@@ -197,7 +247,10 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   const workGateRes = useWorkItemsSummary(20_000);
   const openWorkGateCount = workGateRes.data?.openGateCount ?? 0;
 
-  const researcherName = extractResearcherName(profileRes.data?.markdown);
+  const researcherName = extractResearcherName(
+    t("researcher"),
+    profileRes.data?.markdown,
+  );
   const avatarInitial = researcherName.slice(0, 1);
 
   const unreadLatestCount = latestRadarRes.data?.total ?? 0;
@@ -213,7 +266,8 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
       void refreshBackfillCount();
     }
     window.addEventListener("folio:sync-completed", refreshRadarCounts);
-    return () => window.removeEventListener("folio:sync-completed", refreshRadarCounts);
+    return () =>
+      window.removeEventListener("folio:sync-completed", refreshRadarCounts);
   }, [refreshLatestCount, refreshBackfillCount]);
 
   const isOnSettingsRoute = SETTINGS_PATHS.has(path);
@@ -290,7 +344,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             className="scrim"
-            aria-label="收起面板"
+            aria-label={t("collapse")}
             onClick={dismiss}
           />
         )}
@@ -301,88 +355,105 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 className="icon ml-auto"
-                aria-label="收起导航栏"
+                aria-label={t("collapseNav")}
                 onClick={() => setNav(false)}
               >
                 <PanelLeft />
               </button>
             </header>
 
-            <nav aria-label="工作台">
+            <nav aria-label={t("workspace")}>
               <div className="nav-primary">
-                {primaryPages.map(({ name, path: url, icon: Icon, subtitle }) => (
-                  <Link
-                    key={url}
-                    href={url}
-                    prefetch={false}
-                    onClick={() => {
-                      if (screen === "phone") setNav(false);
-                    }}
-                    aria-current={path === url ? "page" : undefined}
-                    aria-description={
-                      url === "/library" && savedRes.data ? `${savedCount} 篇已收藏` : undefined
-                    }
-                    className={
-                      subtitle ? "nav-link nav-link-stacked" : "nav-link"
-                    }
-                  >
-                    <Icon />
-                    {subtitle ? (
-                      <span className="nav-label-stack">
-                        <span>{name}</span>
-                        <span className="nav-subtitle">{subtitle}</span>
-                      </span>
-                    ) : (
-                      <span>{url === "/scholars" ? "学术洞察" : name}</span>
-                    )}
-                    {url === "/triage" && unreadLatestCount > 0 && (
-                      <span
-                        className="nav-badge"
-                        aria-label={`${unreadLatestCount} 篇待审阅`}
-                      >
-                        {unreadLatestCount > 99 ? "99+" : unreadLatestCount}
-                      </span>
-                    )}
-                    {url === "/library" && savedCount > 0 && (
-                      <span className="nav-badge" aria-hidden="true">
-                        {savedCount > 99 ? "99+" : savedCount}
-                      </span>
-                    )}
-                    {url === "/scholars" && missingLinksCount > 0 && (
-                      <span
-                        className="nav-badge nav-badge-amber"
-                        title={`${missingLinksCount} 位学者待补充主页或 Scholar 链接`}
-                        aria-label={`${missingLinksCount} 位待补充外链`}
-                      >
-                        {missingLinksCount > 99 ? "99+" : missingLinksCount}
-                      </span>
-                    )}
-                    {url === "/backfill" &&
-                      backfillLoaded &&
-                      (pendingBackfillCount > 0 ? (
+                {primaryPages.map(
+                  ({ name, path: url, icon: Icon, subtitle }) => (
+                    <Link
+                      key={url}
+                      href={url}
+                      prefetch={false}
+                      onClick={() => {
+                        if (screen === "phone") setNav(false);
+                      }}
+                      aria-current={path === url ? "page" : undefined}
+                      aria-description={
+                        url === "/library" && savedRes.data
+                          ? t("saved", { total: savedCount })
+                          : undefined
+                      }
+                      className={
+                        subtitle ? "nav-link nav-link-stacked" : "nav-link"
+                      }
+                    >
+                      <Icon />
+                      {subtitle ? (
+                        <span className="nav-label-stack">
+                          <span>{t(name)}</span>
+                          <span className="nav-subtitle">{subtitle}</span>
+                        </span>
+                      ) : (
+                        <span>{t(name)}</span>
+                      )}
+                      {url === "/triage" && unreadLatestCount > 0 && (
                         <span
                           className="nav-badge"
-                          aria-label={`${pendingBackfillCount} 篇待补档`}
+                          aria-label={t("pending", {
+                            total: unreadLatestCount,
+                          })}
                         >
-                          {pendingBackfillCount > 99
-                            ? "99+"
-                            : pendingBackfillCount}
+                          {unreadLatestCount > 99 ? "99+" : unreadLatestCount}
                         </span>
-                      ) : backfillTotalAll > 0 ? (
+                      )}
+                      {url === "/library" && savedCount > 0 && (
+                        <span className="nav-badge" aria-hidden="true">
+                          {savedCount > 99 ? "99+" : savedCount}
+                        </span>
+                      )}
+                      {url === "/scholars" && missingLinksCount > 0 && (
                         <span
-                          className="nav-badge nav-badge-done"
-                          aria-label="补档已清零"
+                          className="nav-badge nav-badge-amber"
+                          title={t("needsLinks", { total: missingLinksCount })}
+                          aria-label={t("missingLinks", {
+                            total: missingLinksCount,
+                          })}
                         >
-                          已清零 ✓
+                          {missingLinksCount > 99 ? "99+" : missingLinksCount}
                         </span>
-                      ) : null)}
-                  </Link>
-                ))}
+                      )}
+                      {url === "/backfill" &&
+                        backfillLoaded &&
+                        (pendingBackfillCount > 0 ? (
+                          <span
+                            className="nav-badge"
+                            aria-label={t("needsBackfill", {
+                              total: pendingBackfillCount,
+                            })}
+                          >
+                            {pendingBackfillCount > 99
+                              ? "99+"
+                              : pendingBackfillCount}
+                          </span>
+                        ) : backfillTotalAll > 0 ? (
+                          <span
+                            className="nav-badge nav-badge-done"
+                            aria-label={t("backfillDone")}
+                          >
+                            {t("cleared")}
+                          </span>
+                        ) : null)}
+                    </Link>
+                  ),
+                )}
               </div>
 
-              <Link className="nav-link deadline-link" prefetch={false}
-                onClick={() => {if (screen==="phone") setNav(false);}} href="/venues?tab=deadlines">
-                <CalendarDays/>截稿与放榜
+              <Link
+                className="nav-link deadline-link"
+                prefetch={false}
+                onClick={() => {
+                  if (screen === "phone") setNav(false);
+                }}
+                href="/venues?tab=deadlines"
+              >
+                <CalendarDays />
+                {t("deadlines")}
               </Link>
               <ReadingRail />
               <div className="nav-settings-group">
@@ -393,7 +464,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                   aria-expanded={settingsExpanded}
                   onClick={() => setSettingsToggled(!settingsExpanded)}
                 >
-                  <span>管理设置</span>
+                  <span>{t("manage")}</span>
                   <ChevronDown
                     className="nav-group-chevron"
                     aria-hidden="true"
@@ -412,7 +483,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                         className="nav-link nav-link-sub"
                       >
                         <Icon />
-                        <span>{name}</span>
+                        <span>{t(name)}</span>
                       </Link>
                     ))}
                   </div>
@@ -422,6 +493,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
 
             <UpdateBadge />
             <ThemeSwitcher variant="compact" />
+            <LanguageSwitcher />
 
             <Link
               className="profile"
@@ -435,7 +507,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
               </span>
               <div>
                 <strong>{researcherName}</strong>
-                <small>科研画像</small>
+                <small>{t("profile")}</small>
               </div>
               <ChevronRight className="ml-auto muted" />
             </Link>
@@ -450,7 +522,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   className="icon"
-                  aria-label="展开导航栏"
+                  aria-label={t("expandNav")}
                   onClick={() => setNav(true)}
                 >
                   <PanelLeft />
@@ -458,7 +530,11 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                 <OpenFolioMark size={22} className="toolbar-brand-mark" />
               </>
             )}
-            <h1>{path === "/scholars" || path === "/insights" ? "学术洞察" : currentPage?.name}</h1>
+            <h1>
+              {path === "/scholars" || path === "/insights"
+                ? t("scholars")
+                : currentPage && t(currentPage.name)}
+            </h1>
             <div ref={setToolbarSlot} className="toolbar-slot" />
             <div className="toolbar-global-actions">
               {!sidebar && <DeskButton />}
@@ -487,8 +563,8 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                 aria-expanded={assistantOpen}
                 aria-label={
                   openWorkGateCount > 0
-                    ? `助手，有 ${openWorkGateCount} 项待你拍板`
-                    : "助手"
+                    ? t("decisions", { total: openWorkGateCount })
+                    : t("assistant")
                 }
                 onClick={() => {
                   if (!assistantOpen) closeScholar();
@@ -497,7 +573,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                 className={"agent-toggle " + (assistantOpen ? "active" : "")}
               >
                 <Sparkles />
-                助手
+                {t("assistant")}
                 {openWorkGateCount > 0 && (
                   <span
                     className={workStyles.gateDotBadge}
@@ -514,7 +590,12 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
         </main>
 
         {scholarDrawerOpen && (
-          <PanelErrorBoundary panelName="学者档案抽屉" onClose={closeScholar} compact>
+          <PanelErrorBoundary
+            panelId="scholar-drawer"
+            panelName={t("scholarDrawer")}
+            onClose={closeScholar}
+            compact
+          >
             <ScholarProfileDrawer />
           </PanelErrorBoundary>
         )}
@@ -545,7 +626,8 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
           <aside className="inspector" style={{ width: right }}>
             <Resizer side="right" width={right} setWidth={setRight} />
             <PanelErrorBoundary
-              panelName="openFOLIO 助手"
+              panelId="steward"
+              panelName={t("assistantPanel")}
               onClose={() => setAssistantOpen(false)}
               compact
             >

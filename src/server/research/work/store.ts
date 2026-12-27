@@ -1,3 +1,4 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { id } from "@/shared/domain";
@@ -67,6 +68,7 @@ export const createRequest = z
     return {
       ...v,
       requestDigest: hash(v),
+      defaultEvidenceColumn: v.columns === undefined,
       columns,
       doneCriteria: {
         requirePdfQuotePerPaper: v.doneCriteria?.requirePdfQuotePerPaper ?? false,
@@ -88,7 +90,7 @@ export const decisionRequest = z.strictObject({
   selectedIds: z.array(id).max(0).optional(),
   requestId: id,
 });
-export type Spec = z.output<typeof createRequest>;
+export type Spec = z.output<typeof createRequest> & { output?: OutputContext };
 export type Item = {
   id: string;
   library_scope: string;
@@ -239,23 +241,24 @@ export function enqueue(repo: Repository, spec: Spec) {
         date,
         date,
       );
+      const en = spec.output?.locale === "en-US";
       const steps: [WorkStepViewV1["kind"], string][] = [
-        ["plan", "核对验收要求"],
-        ["retrieve", "定位本地来源"],
+        ["plan", en ? "Check acceptance criteria" : "核对验收要求"],
+        ["retrieve", en ? "Find local sources" : "定位本地来源"],
       ];
-      if (spec.template === "delta_digest") steps.push(["digest", "整理未读变化"]);
+      if (spec.template === "delta_digest") steps.push(["digest", en ? "Summarize unread changes" : "整理未读变化"]);
       else
         spec.paperIds.forEach((_, i) =>
-          steps.push(["extract", "提取文献 " + (i + 1) + " 的证据"]),
+          steps.push(["extract", en ? `Extract evidence from paper ${i + 1}` : "提取文献 " + (i + 1) + " 的证据"]),
         );
-      steps.push(["verify", "逐项核实来源"], ["assemble", "生成交付物"]);
+      steps.push(["verify", en ? "Verify sources" : "逐项核实来源"], ["assemble", en ? "Create deliverable" : "生成交付物"]);
       const insert = db.prepare(
         "INSERT INTO work_steps(item_id,step_key,position,kind,label,state,updated_at) VALUES(?,?,?,?,?,'pending',?)",
       );
       steps.forEach(([kind, label], i) =>
         insert.run(id, kind === "extract" ? "extract:" + (i - 2) : kind, i, kind, label, date),
       );
-      record(repo, id, "queued", "已登记工单");
+      record(repo, id, "queued", en ? "Task queued" : "已登记工单");
       const item = snapshot(repo, itemById(repo, id)!);
       db.prepare("UPDATE work_items SET receipt_json=? WHERE id=?").run(
         JSON.stringify(item),

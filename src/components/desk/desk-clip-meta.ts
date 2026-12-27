@@ -1,3 +1,4 @@
+import type { Locale } from "@/i18n/core/locale";
 import type { DeskEntry } from "@/shared/desk";
 
 // A paper may have many clips and a separate paper card. Only this entry's
@@ -10,7 +11,17 @@ export function resolveDeskClipAttachment(item: DeskEntry) {
     clipId,
     imageUrl,
     page,
+    captionEn: item.captionEn,
     captionZh: captionZh ?? "",
     paperShortTitle: item.title,
   };
+}
+
+export function deskCaption(
+  clip: ReturnType<typeof resolveDeskClipAttachment>,
+  locale: Locale,
+) {
+  return locale === "en-US"
+    ? (clip?.captionEn ?? clip?.captionZh)
+    : clip?.captionZh;
 }

@@ -1,10 +1,27 @@
 /* global chrome */
-async function folioFetch(path,options){
-  const {folioPair}=await chrome.storage.session.get("folioPair");
-  const [port,code]=folioPair?.split(".")??["13210"];
-  const headers=new Headers(options.headers);
-  if(code)headers.set("X-Folio-Connector",code);
-  return fetch("http://127.0.0.1:"+port+path,{...options,headers,redirect:"error"});
+function msg(key, fallback, substitutions) {
+  const value =
+    typeof chrome !== "undefined" &&
+    chrome.i18n &&
+    typeof chrome.i18n.getMessage === "function"
+      ? chrome.i18n.getMessage(key, substitutions)
+      : "";
+  if (value) return value;
+  if (!substitutions) return fallback;
+  const list = Array.isArray(substitutions) ? substitutions : [substitutions];
+  return fallback.replace(/\$(\d+)/g, (_, idx) => String(list[Number(idx) - 1] ?? ""));
+}
+
+async function folioFetch(path, options) {
+  const { folioPair } = await chrome.storage.session.get("folioPair");
+  const [port, code] = folioPair?.split(".") ?? ["13210"];
+  const headers = new Headers(options.headers);
+  if (code) headers.set("X-Folio-Connector", code);
+  return fetch("http://127.0.0.1:" + port + path, {
+    ...options,
+    headers,
+    redirect: "error",
+  });
 }
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 const MAX_HTML_BYTES = 512 * 1024;
@@ -85,7 +102,10 @@ function interstitialTarget(html, current, initial) {
 
 function accessBlocked(detail) {
   return new CaptureError(
-    "当前页尚未登录或被出版商拦截。请先在原页面确认能打开 PDF，再点发送。",
+    msg(
+      "errAccessBlocked",
+      "当前页尚未登录或被出版商拦截。请先在原页面确认能打开 PDF，再点发送。",
+    ),
     detail,
     true,
   );
@@ -112,8 +132,8 @@ async function readPublisherResponse(response) {
       if (pdf === false && bytes >= MAX_HTML_BYTES) break;
       if (bytes > MAX_PDF_BYTES && pdf) {
         throw new CaptureError(
-          "PDF 文件大小不能超过 50 MiB。",
-          "PDF 超出 50 MiB",
+          msg("errPdfTooLarge", "PDF 文件大小不能超过 50 MiB。"),
+          msg("errPdfTooLargeDetail", "PDF 超出 50 MiB"),
         );
       }
     }
@@ -137,7 +157,10 @@ async function readPublisherResponse(response) {
 async function fetchPdf(value, signal = AbortSignal.timeout(25000)) {
   const initial = publisherUrl(value);
   if (!initial)
-    throw new CaptureError("请从出版商页面直接下载 PDF。", "PDF 地址无效");
+    throw new CaptureError(
+      msg("errInvalidPdfUrl", "请从出版商页面直接下载 PDF。"),
+      msg("errInvalidPdfUrlDetail", "PDF 地址无效"),
+    );
   const visited = new Set();
   let next = initial;
   for (let hop = 0; hop <= 3; hop++) {
@@ -153,13 +176,21 @@ async function fetchPdf(value, signal = AbortSignal.timeout(25000)) {
       response.headers.get("cf-mitigated") === "challenge"
     ) {
       await response.body?.cancel();
-      throw accessBlocked("出版商 HTTP " + response.status + " 或要求验证");
+      throw accessBlocked(
+        msg(
+          "errPublisherAuthDetail",
+          "出版商 HTTP $1 或要求验证",
+          [String(response.status)],
+        ),
+      );
     }
     if (!response.ok) {
       await response.body?.cancel();
       throw new CaptureError(
-        "出版商未返回 PDF，请尝试页面上的下载按钮。",
-        "出版商 HTTP " + response.status,
+        msg("errPublisherNoPdf", "出版商未返回 PDF，请尝试页面上的下载按钮。"),
+        msg("errPublisherHttpDetail", "出版商 HTTP $1", [
+          String(response.status),
+        ]),
       );
     }
     const current = publisherUrl(response.url || next.href);
@@ -171,8 +202,10 @@ async function fetchPdf(value, signal = AbortSignal.timeout(25000)) {
     if (pdf) return pdf;
     if (!html) {
       throw new CaptureError(
-        "出版商返回的内容不是 PDF，请在原页面下载。",
-        "HTTP " + response.status + "，没有 PDF 文件头",
+        msg("errNotPdf", "出版商返回的内容不是 PDF，请在原页面下载。"),
+        msg("errNotPdfDetail", "HTTP $1，没有 PDF 文件头", [
+          String(response.status),
+        ]),
       );
     }
     if (
@@ -181,26 +214,30 @@ async function fetchPdf(value, signal = AbortSignal.timeout(25000)) {
       ) ||
       /\/(?:login|sign-in|signin)(?:\/|$)/i.test(current.pathname)
     ) {
-      throw accessBlocked("出版商返回登录或人机验证页面");
+      throw accessBlocked(
+        msg("errChallengeDetail", "出版商返回登录或人机验证页面"),
+      );
     }
     next = interstitialTarget(html, current, initial);
     if (!next) {
       throw new CaptureError(
-        "出版商返回网页，请在原页面使用 PDF 下载按钮。",
-        "HTTP " + response.status + "，网页中没有可用的 PDF 跳转",
+        msg("errHtmlNoRedirect", "出版商返回网页，请在原页面使用 PDF 下载按钮。"),
+        msg("errHtmlNoRedirectDetail", "HTTP $1，网页中没有可用的 PDF 跳转", [
+          String(response.status),
+        ]),
       );
     }
   }
   throw new CaptureError(
-    "PDF 下载跳转未完成，请在原页面下载。",
-    "中转重复或超过 3 跳",
+    msg("errRedirectLoop", "PDF 下载跳转未完成，请在原页面下载。"),
+    msg("errRedirectLoopDetail", "中转重复或超过 3 跳"),
   );
 }
 
 async function capturePdf(urls) {
   let lastError = new CaptureError(
-    "未发现可用的 PDF 链接。",
-    "页面没有 PDF 地址",
+    msg("errNoPdfLink", "未发现可用的 PDF 链接。"),
+    msg("errNoPdfLinkDetail", "页面没有 PDF 地址"),
   );
   const signal = AbortSignal.timeout(25000);
   for (const url of urls.slice(0, 12)) {
@@ -210,15 +247,18 @@ async function capturePdf(urls) {
       if (error.blocked) throw error;
       if (signal.aborted)
         throw new CaptureError(
-          "下载 PDF 超时，请在原页面下载。",
-          "请求超过 25 秒",
+          msg("errTimeout", "下载 PDF 超时，请在原页面下载。"),
+          msg("errTimeoutDetail", "请求超过 25 秒"),
         );
       lastError =
         error instanceof CaptureError
           ? error
           : new CaptureError(
-              "未能连接出版商，请在原页面确认 PDF 可以打开。",
-              "浏览器网络请求失败",
+              msg(
+                "errNetwork",
+                "未能连接出版商，请在原页面确认 PDF 可以打开。",
+              ),
+              msg("errNetworkDetail", "浏览器网络请求失败"),
             );
     }
   }
@@ -243,14 +283,19 @@ async function callDownloads(payload) {
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok) throw new Error("openFOLIO 暂时无法接收下载，请重试。");
+  if (!response.ok)
+    throw new Error(
+      msg("errDownloadsUnavailable", "openFOLIO 暂时无法接收下载，请重试。"),
+    );
   return response.json();
 }
 
 async function clearExpiredDownloads(now) {
   const active = await chrome.storage.local.get(null);
-  const expired = Object.keys(active).filter(key =>
-    key.startsWith(downloadStatePrefix) && active[key]?.expiresAt <= now);
+  const expired = Object.keys(active).filter(
+    (key) =>
+      key.startsWith(downloadStatePrefix) && active[key]?.expiresAt <= now,
+  );
   if (expired.length) await chrome.storage.local.remove(expired);
 }
 chrome.runtime.onStartup?.addListener(() => {
@@ -323,7 +368,10 @@ async function importPaper(paper) {
   });
   const result = await response.json();
   if (!response.ok || !result.ok)
-    throw new Error(result.message || "openFOLIO 暂时无法入库，请重试。");
+    throw new Error(
+      result.message ||
+        msg("errImportUnavailable", "openFOLIO 暂时无法入库，请重试。"),
+    );
   return result;
 }
 
@@ -386,10 +434,18 @@ async function importCompletedDownload(downloadId) {
       [key]: {
         ...current,
         ...(result
-          ? { result, sourceUrl: "", pdfUrls: [], downloadDir: "", expiresAt: Date.now() + 24 * 60 * 60 * 1000 }
+          ? {
+              result,
+              sourceUrl: "",
+              pdfUrls: [],
+              downloadDir: "",
+              expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+            }
           : {
-              message:
+              message: msg(
+                "errDownloadUnmatched",
                 "文件已下载，openFOLIO 未能核对论文。可在设置页查看或手动入库。",
+              ),
             }),
       },
     });
@@ -399,8 +455,10 @@ async function importCompletedDownload(downloadId) {
       await chrome.storage.local.set({
         [key]: {
           ...current,
-          message:
+          message: msg(
+            "errDownloadScanFailed",
             "文件已下载，本机 openFOLIO 暂时无法完成入库。可以在设置页立即扫描。",
+          ),
         },
       });
     }
@@ -428,7 +486,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({
       ok: false,
       message:
-        error instanceof TypeError ? "未能连接本机 openFOLIO。" : error.message,
+        error instanceof TypeError
+          ? msg("errLocalConnectFailed", "未能连接本机 openFOLIO。")
+          : error.message,
     }),
   );
   return true;

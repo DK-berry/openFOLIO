@@ -69,13 +69,27 @@ const send = (msg) => {
 };
 const pending = new Map();
 const requests = new Map();
+const uiLocale = (state) => {
+	if (
+		!state ||
+		!["zh-CN", "en-US"].includes(state.locale) ||
+		(state.preference !== "system" && state.preference !== state.locale)
+	)
+		return;
+	return Object.freeze({ preference: state.preference, locale: state.locale });
+};
+let currentLocale;
 function native(op, args = {}, onProgress = (_data) => {}) {
+	const isLocale = op === "set_ui_locale" || op === "get_ui_locale";
 	return new Promise((resolve, reject) => {
 		const id = ++seq;
-		const timer = setTimeout(() => {
-			requests.delete(id);
-			reject(Error("native request timeout"));
-		}, 610000);
+		const timer = setTimeout(
+			() => {
+				requests.delete(id);
+				reject(Error("native request timeout"));
+			},
+			isLocale ? 10000 : 610000,
+		);
 		requests.set(id, ({ kind, payload }) => {
 			if (kind === "progress") {
 				onProgress(payload);
@@ -83,7 +97,12 @@ function native(op, args = {}, onProgress = (_data) => {}) {
 			}
 			clearTimeout(timer);
 			requests.delete(id);
-			if (kind === "result") resolve(payload);
+			if (kind === "result" && isLocale) {
+				const state = uiLocale(payload);
+				if (!state) return reject(Error("invalid locale state"));
+				currentLocale = state;
+				resolve(state);
+			} else if (kind === "result") resolve(payload);
 			else
 				reject(
 					Error(
@@ -208,7 +227,19 @@ control.once("frame", (frame) => {
 	const origin = `http://${host}`;
 	const session = `of_${process.env.PORT}=${crypto.randomBytes(32).toString("hex")}`;
 	const connector = crypto.randomBytes(32).toString("hex");
-	globalThis.openfolio = { keys, persist, connector, native, ready };
+	currentLocale =
+		uiLocale(frame.uiLocale) ??
+		Object.freeze({ preference: "system", locale: "zh-CN" });
+	globalThis.openfolio = {
+		keys,
+		persist,
+		connector,
+		native,
+		ready,
+		get uiLocale() {
+			return currentLocale;
+		},
+	};
 	const emit = http.Server.prototype.emit;
 	let launched = false;
 	http.Server.prototype.emit = function (event, req, res, ...rest) {
@@ -315,7 +346,9 @@ control.once("frame", (frame) => {
 					"Content-Security-Policy":
 						"default-src 'self'; frame-ancestors 'none'",
 				});
-				res.end("<!doctype html><title>openFOLIO</title>");
+				res.end(
+					`<!doctype html><html lang="${currentLocale.locale === "en-US" ? "en" : "zh-CN"}"><title>openFOLIO</title></html>`,
+				);
 				return true;
 			}
 			if (

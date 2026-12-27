@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import { useT } from "@/i18n/client/use-t";
 import type { Highlight } from "@/shared";
 import { AnnotationIndex, type AnnotationActions } from "./annotation-index";
 import {
@@ -24,10 +25,10 @@ import type { PageRect } from "./types";
 import styles from "./reader.module.css";
 
 const TABS = [
-  { id: "outline", label: "目录", icon: ListTree },
-  { id: "thumbnails", label: "缩略图", icon: Images },
-  { id: "search", label: "全文搜索", icon: Search },
-  { id: "annotations", label: "标注索引", icon: Highlighter },
+  { id: "outline", labelKey: "tabOutline", icon: ListTree },
+  { id: "thumbnails", labelKey: "tabThumbnails", icon: Images },
+  { id: "search", labelKey: "tabSearch", icon: Search },
+  { id: "annotations", labelKey: "tabAnnotations", icon: Highlighter },
 ] as const;
 
 export type DrawerTab = (typeof TABS)[number]["id"];
@@ -75,6 +76,7 @@ function OutlineBranch({
   jump: (page: number) => void;
   depth: number;
 }) {
+  const t = useT("reader");
   const [expand, setExpand] = useState(true);
   const hasChildren = item.children.length > 0;
   return (
@@ -84,7 +86,9 @@ function OutlineBranch({
           <button
             type="button"
             className={styles.outlineToggle}
-            aria-label={expand ? "收起子目录" : "展开子目录"}
+            aria-label={
+              expand ? t("collapseSuboutline") : t("expandSuboutline")
+            }
             aria-expanded={expand}
             onClick={() => setExpand((open) => !open)}
           >
@@ -152,6 +156,7 @@ function Thumbnail({
   count: number;
   jump: (page: number) => void;
 }) {
+  const t = useT("reader");
   const button = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(false);
@@ -206,7 +211,11 @@ function Thumbnail({
       type="button"
       className={styles.thumbnail}
       aria-current={active ? "page" : undefined}
-      aria-label={`第 ${page} 页${count ? `，${count} 条标注` : ""}`}
+      aria-label={
+        count
+          ? t("thumbnailWithCountAria", { page, count })
+          : t("thumbnailAria", { page })
+      }
       onClick={() => jump(page)}
     >
       <span
@@ -216,7 +225,7 @@ function Thumbnail({
         {visible && <canvas ref={canvas} aria-hidden="true" />}
       </span>
       <span>
-        第 {page} 页
+        {t("pageLabel", { page })}
         {count > 0 && <small className={styles.annotationCount}>{count}</small>}
       </span>
     </button>
@@ -243,6 +252,7 @@ export function ReaderDrawer({
   onJumpPage: (page: number, rects?: PageRect[]) => void;
   onSearchRects: (rects: Map<number, PageRect[]>) => void;
 }) {
+  const t = useT("reader");
   const [outline, setOutline] = useState<{
     doc: PDFDocumentProxy;
     result: OutlineResult | null;
@@ -376,10 +386,14 @@ export function ReaderDrawer({
     <aside
       className={styles.drawerPane}
       hidden={!open}
-      aria-label="PDF 导航与标注"
+      aria-label={t("drawerAria")}
     >
-      <div className={styles.drawerTabs} role="tablist" aria-label="PDF 导航">
-        {TABS.map(({ id, label, icon: Icon }) => (
+      <div
+        className={styles.drawerTabs}
+        role="tablist"
+        aria-label={t("drawerTabsAria")}
+      >
+        {TABS.map(({ id, labelKey, icon: Icon }) => (
           <button
             key={id}
             id={`reader-tab-${id}`}
@@ -390,7 +404,7 @@ export function ReaderDrawer({
             onClick={() => onTab(id)}
           >
             <Icon aria-hidden="true" />
-            {label}
+            {t(labelKey)}
           </button>
         ))}
       </div>
@@ -403,11 +417,11 @@ export function ReaderDrawer({
         {tab === "annotations" ? (
           <AnnotationIndex highlights={highlights} {...annotationActions} />
         ) : !doc ? (
-          <p className={styles.drawerEmpty}>PDF 就绪后即可浏览</p>
+          <p className={styles.drawerEmpty}>{t("pdfReadyToBrowse")}</p>
         ) : tab === "outline" ? (
           matchedOutline?.error ? (
             <div className={styles.drawerEmpty}>
-              <p>读取目录失败，请重试或改用全文搜索。</p>
+              <p>{t("outlineLoadFailed")}</p>
               <button
                 type="button"
                 className={styles.popBtn}
@@ -417,14 +431,16 @@ export function ReaderDrawer({
                   setOutlineRetry((n) => n + 1);
                 }}
               >
-                重新读取目录
+                {t("retryOutline")}
               </button>
             </div>
           ) : outlineItems?.length ? (
             <>
               {outlineSource === "extracted" && (
                 <div className={styles.outlineSourceBar}>
-                  <span className={styles.outlineSourceTag}>从正文提取</span>
+                  <span className={styles.outlineSourceTag}>
+                    {t("outlineExtractedTag")}
+                  </span>
                 </div>
               )}
               <OutlineTree
@@ -436,9 +452,7 @@ export function ReaderDrawer({
             </>
           ) : (
             <p className={styles.drawerEmpty}>
-              {outlineItems
-                ? "本文 PDF 未内嵌书签目录，也未识别到结构化章节，可使用「全文搜索」或「缩略图」快速定位"
-                : "正在读取目录…"}
+              {outlineItems ? t("outlineUnavailable") : t("outlineLoading")}
             </p>
           )
         ) : tab === "thumbnails" ? (
@@ -469,8 +483,8 @@ export function ReaderDrawer({
               <Search aria-hidden="true" />
               <input
                 type="search"
-                aria-label="搜索 PDF 全文"
-                placeholder="搜索 PDF 全文"
+                aria-label={t("searchPdfPlaceholder")}
+                placeholder={t("searchPdfPlaceholder")}
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
@@ -488,18 +502,20 @@ export function ReaderDrawer({
                       visit((activeIndex - 1 + matches.length) % matches.length)
                     }
                   >
-                    上一处
+                    {t("prevMatch")}
                   </button>
                   <span role="status">
-                    第 {matches.length ? activeIndex + 1 : 0} / {matches.length}{" "}
-                    处
+                    {t("matchProgress", {
+                      current: matches.length ? activeIndex + 1 : 0,
+                      total: matches.length,
+                    })}
                   </span>
                   <button
                     type="button"
                     disabled={!matches.length}
                     onClick={() => visit((activeIndex + 1) % matches.length)}
                   >
-                    下一处
+                    {t("nextMatch")}
                   </button>
                 </div>
                 <ul className={styles.searchResults}>
@@ -512,17 +528,17 @@ export function ReaderDrawer({
                         }
                         onClick={() => visit(index)}
                       >
-                        <b>第 {match.page} 页</b>
+                        <b>{t("pageLabel", { page: match.page })}</b>
                         <span>{match.snippet}</span>
                       </button>
                     </li>
                   ))}
                 </ul>
                 {!index?.done || index.doc !== doc ? (
-                  <p className={styles.drawerEmpty}>正在搜索…</p>
+                  <p className={styles.drawerEmpty}>{t("searchingPdf")}</p>
                 ) : (
                   !matches.length && (
-                    <p className={styles.drawerEmpty}>没有找到匹配的文字</p>
+                    <p className={styles.drawerEmpty}>{t("noSearchMatches")}</p>
                   )
                 )}
               </>

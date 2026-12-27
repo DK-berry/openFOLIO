@@ -400,7 +400,7 @@ describe("PR-P3 Venues copy & badge deduplication", () => {
         kind: "conference",
         rankValue: "CLIM 领域顶会",
       }),
-    ).toEqual({ kindLabel: "领域顶会", isTop: true, rankLabel: null });
+    ).toEqual({ kindId: "top_conference", kindLabel: "领域顶会", isTop: true, rankLabel: null });
 
     expect(
       resolveVenueBadges({
@@ -408,7 +408,7 @@ describe("PR-P3 Venues copy & badge deduplication", () => {
         kind: "conference",
         rankValue: "LANGX 领域顶会",
       }),
-    ).toEqual({ kindLabel: "领域顶会", isTop: true, rankLabel: null });
+    ).toEqual({ kindId: "top_conference", kindLabel: "领域顶会", isTop: true, rankLabel: null });
 
     expect(
       resolveVenueBadges({
@@ -416,7 +416,7 @@ describe("PR-P3 Venues copy & badge deduplication", () => {
         kind: "conference",
         rankValue: "CCF-A",
       }),
-    ).toEqual({ kindLabel: "顶会", isTop: true, rankLabel: "CCF-A" });
+    ).toEqual({ kindId: "top_conference", kindLabel: "顶会", isTop: true, rankLabel: "CCF-A" });
 
     expect(
       resolveVenueBadges({
@@ -424,7 +424,7 @@ describe("PR-P3 Venues copy & badge deduplication", () => {
         kind: "journal",
         rankValue: "JCR Q1",
       }),
-    ).toEqual({ kindLabel: "顶刊", isTop: true, rankLabel: "JCR Q1" });
+    ).toEqual({ kindId: "top_journal", kindLabel: "顶刊", isTop: true, rankLabel: "JCR Q1" });
   });
 
   it("labels coverage summary and badges with 2026 scan scope and truncates long errors cleanly", () => {

@@ -1,0 +1,173 @@
+{
+  "openFOLIO_description": {
+    "message": "Send open academic paper PDFs to your local openFOLIO library."
+  },
+  "connecting": {
+    "message": "Connecting to local openFOLIO…"
+  },
+  "pairSummary": {
+    "message": "Pair with openFOLIO Desktop"
+  },
+  "pairPlaceholder": {
+    "message": "Paste the pairing code from Desktop Settings"
+  },
+  "connectButton": {
+    "message": "Connect"
+  },
+  "detectingPage": {
+    "message": "Inspecting current page…"
+  },
+  "sendButton": {
+    "message": "Send to openFOLIO"
+  },
+  "diagnosticSummary": {
+    "message": "Download details"
+  },
+  "fallbackHint": {
+    "message": "Click the download button on the page and save the PDF to the Downloads folder watched by openFOLIO."
+  },
+  "prepareDownload": {
+    "message": "Watch page download"
+  },
+  "pendingDownload": {
+    "message": "openFOLIO is ready. Download the PDF on the page and save it to openFOLIO’s watched folder within 10 minutes."
+  },
+  "pdfFallbackName": {
+    "message": "PDF Paper"
+  },
+  "savedPaired": {
+    "message": "Saved. Open it in openFOLIO Desktop to read."
+  },
+  "savedAutoReader": {
+    "message": "Saved automatically ($PAGES$ pages) · Open in openFOLIO ↗",
+    "placeholders": {
+      "pages": { "content": "$1" }
+    }
+  },
+  "savedReader": {
+    "message": "Saved ($PAGES$ pages) · Open in openFOLIO ↗",
+    "placeholders": {
+      "pages": { "content": "$1" }
+    }
+  },
+  "invalidPairCode": {
+    "message": "Invalid pairing code"
+  },
+  "connected": {
+    "message": "Connected to local openFOLIO"
+  },
+  "disconnected": {
+    "message": "Not connected. Paste your desktop pairing code or check openFOLIO."
+  },
+  "unrecognizedPaper": {
+    "message": "No paper detected"
+  },
+  "pdfFound": {
+    "message": "PDF detected"
+  },
+  "pdfNotFound": {
+    "message": "No PDF link detected"
+  },
+  "sendingPdf": {
+    "message": "Fetching and sending PDF…"
+  },
+  "permissionDenied": {
+    "message": "Permission to access the PDF host was denied."
+  },
+  "sendFailed": {
+    "message": "Send failed. Try again."
+  },
+  "prepareFailed": {
+    "message": "Couldn’t register download watch. Try again."
+  },
+  "errAccessBlocked": {
+    "message": "Sign-in required or blocked by the publisher. Make sure the PDF opens on the page, then try again."
+  },
+  "errPdfTooLarge": {
+    "message": "PDF size cannot exceed 50 MiB."
+  },
+  "errPdfTooLargeDetail": {
+    "message": "PDF exceeds 50 MiB"
+  },
+  "errInvalidPdfUrl": {
+    "message": "Download the PDF directly from the publisher page."
+  },
+  "errInvalidPdfUrlDetail": {
+    "message": "Invalid PDF URL"
+  },
+  "errPublisherAuthDetail": {
+    "message": "Publisher HTTP $STATUS$ or verification required",
+    "placeholders": {
+      "status": { "content": "$1" }
+    }
+  },
+  "errPublisherNoPdf": {
+    "message": "The publisher didn’t return a PDF. Try the download button on the page."
+  },
+  "errPublisherHttpDetail": {
+    "message": "Publisher HTTP $STATUS$",
+    "placeholders": {
+      "status": { "content": "$1" }
+    }
+  },
+  "errNotPdf": {
+    "message": "The publisher response isn’t a PDF. Download it from the page instead."
+  },
+  "errNotPdfDetail": {
+    "message": "HTTP $STATUS$, missing PDF header",
+    "placeholders": {
+      "status": { "content": "$1" }
+    }
+  },
+  "errChallengeDetail": {
+    "message": "Publisher returned a sign-in or verification page"
+  },
+  "errHtmlNoRedirect": {
+    "message": "The publisher returned a web page. Use the PDF download button on the page."
+  },
+  "errHtmlNoRedirectDetail": {
+    "message": "HTTP $STATUS$, no PDF redirect found",
+    "placeholders": {
+      "status": { "content": "$1" }
+    }
+  },
+  "errRedirectLoop": {
+    "message": "PDF redirect didn’t complete. Download it from the page instead."
+  },
+  "errRedirectLoopDetail": {
+    "message": "Redirect loop or exceeded 3 hops"
+  },
+  "errNoPdfLink": {
+    "message": "No usable PDF link found."
+  },
+  "errNoPdfLinkDetail": {
+    "message": "No PDF URL on page"
+  },
+  "errTimeout": {
+    "message": "PDF download timed out. Download it from the page instead."
+  },
+  "errTimeoutDetail": {
+    "message": "Request exceeded 25 seconds"
+  },
+  "errNetwork": {
+    "message": "Couldn’t reach the publisher. Confirm the PDF opens on the page."
+  },
+  "errNetworkDetail": {
+    "message": "Browser network request failed"
+  },
+  "errDownloadsUnavailable": {
+    "message": "openFOLIO couldn’t accept the download right now. Try again."
+  },
+  "errImportUnavailable": {
+    "message": "openFOLIO couldn’t import the PDF right now. Try again."
+  },
+  "errDownloadUnmatched": {
+    "message": "File downloaded, but openFOLIO couldn’t match the paper. Check Settings or import manually."
+  },
+  "errDownloadScanFailed": {
+    "message": "File downloaded, but local openFOLIO couldn’t finish importing. Run Scan Now in Settings."
+  },
+  "errLocalConnectFailed": {
+    "message": "Couldn’t connect to local openFOLIO."
+  }
+}

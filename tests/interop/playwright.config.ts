@@ -7,6 +7,7 @@ export default defineConfig({
   timeout: 90_000,
   expect: { timeout: 10_000 },
   use: {
+    locale: "zh-CN",
     serviceWorkers: "block",
     viewport: { width: 1440, height: 900 },
     trace: "off",

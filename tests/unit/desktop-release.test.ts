@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { desktopModel, selection } from "@/server/desktop/runtime";
 import { POST } from "@/app/api/desktop/route";
 
 it("offers a newer release but never offers the installed or previous minor version", async () => {
@@ -50,4 +51,40 @@ it("ships the approved channel and no machine-specific fixtures", () => {
     expect(source).not.toMatch(/api\.github\.com\/repos\/[\w.-]+\/openFOLIO/);
   }
   expect(readFileSync("src/app/icon.svg")).toEqual(readFileSync("desktop/icon.svg"));
+});
+
+it("uses the native language for legacy desktop replies and stable reasons on failures", async () => {
+  const network = vi.fn();
+  vi.stubGlobal("fetch", network);
+  vi.stubEnv("OPENFOLIO_UPDATE_REPO", "sample/project");
+  const check = (action = "check_update") => POST(new Request("http://localhost/api/desktop", {
+    method: "POST",
+    headers: { "Accept-Language": "zh-CN" },
+    body: JSON.stringify({ action }),
+  }));
+  try {
+    const model = selection.parse({ mode: "ollama" });
+    for (const locale of ["en-US", "zh-CN"]) {
+      vi.stubGlobal("openfolio", { keys: {}, uiLocale: { preference: "system", locale } });
+      const english = locale === "en-US";
+      expect(desktopModel(model)?.providerLabel).toBe(english ? "Local Ollama" : "本地 Ollama");
+      network.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      const failure = await check();
+      expect(failure.headers.get("X-OpenFOLIO-Reason")).toBe("UPDATE_UNAVAILABLE");
+      const { message } = await failure.json();
+      expect(message).toContain("503");
+      expect(/\p{Script=Han}/u.test(message)).toBe(!english);
+      network.mockResolvedValueOnce(Response.json({ tag_name: "v999.0.0" }));
+      const update = await check();
+      expect(update.headers.has("X-OpenFOLIO-Reason")).toBe(false);
+      const result = await update.json();
+      expect(result.message).toContain("999.0.0");
+      expect(/\p{Script=Han}/u.test(result.message)).toBe(!english);
+      const invalid = await check("invalid");
+      expect(invalid.headers.get("X-OpenFOLIO-Reason")).toBe("INVALID_INPUT");
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });

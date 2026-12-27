@@ -12,6 +12,8 @@ import {
   X,
 } from "lucide-react";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import { paper as paperSchema, paperList, type Paper } from "@/shared";
 import type { ParallelCompareResponseV1 } from "@/shared/reader-companion-v1";
 import { useResource } from "../api";
@@ -39,6 +41,7 @@ function SecondaryPdfPageCanvas({
   width: number;
   height: number;
 }) {
+  const t = useT("reader");
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -89,7 +92,7 @@ function SecondaryPdfPageCanvas({
     <canvas
       ref={canvasRef}
       style={{ width, height, display: "block" }}
-      aria-label={`右侧对照第 ${page} 页`}
+      aria-label={t("rightPageCanvasAria", { page })}
     />
   );
 }
@@ -107,6 +110,7 @@ export function ParallelPickerPopover({
   onSelectPaper: (paperId: string) => void;
   onExitParallel: () => void;
 }) {
+  const t = useT("reader");
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -146,9 +150,9 @@ export function ParallelPickerPopover({
       .map((paper) => ({
         paper,
         relation: paper.directionIds.some((id) => directions.has(id))
-          ? "同一方向"
+          ? t("relationSameDirection")
           : paper.authors.some((author) => authors.has(author.trim().toLowerCase()))
-            ? "共同作者"
+            ? t("relationSharedAuthor")
             : null,
       }))
       .sort(
@@ -156,7 +160,7 @@ export function ParallelPickerPopover({
           Number(!!b.relation) - Number(!!a.relation) ||
           Number(b.paper.pdfStatus === "ready") - Number(a.paper.pdfStatus === "ready"),
       );
-  }, [currentPaperId, papersRes.data, query]);
+  }, [currentPaperId, papersRes.data, query, t]);
 
   return (
     <div ref={wrapRef} className={styles.echoWrap}>
@@ -176,25 +180,25 @@ export function ParallelPickerPopover({
         }}
       >
         <Columns2 aria-hidden="true" />
-        <span>{activePaperId ? "退出并排" : "并排"}</span>
+        <span>{activePaperId ? t("exitParallelBtn") : t("parallelBtn")}</span>
       </button>
 
       {open && !activePaperId && (
         <div
           className={styles.pickerPopover}
           role="dialog"
-          aria-label="选择并排对照论文"
+          aria-label={t("parallelPickerAria")}
           data-parallel-picker="true"
         >
           <div className={styles.popoverHeader}>
             <div>
-              <strong>选择一篇论文并排精读</strong>
-              <small>自动收起侧栏，左右独立翻页与缩放</small>
+              <strong>{t("parallelPickerTitle")}</strong>
+              <small>{t("parallelPickerSub")}</small>
             </div>
             <button
               type="button"
               className={styles.iconCloseBtn}
-              aria-label="关闭选择列表"
+              aria-label={t("closePickerAria")}
               onClick={() => setOpen(false)}
             >
               <X aria-hidden="true" />
@@ -204,18 +208,18 @@ export function ParallelPickerPopover({
             <input
               type="search"
               className={styles.pickerSearchInput}
-              placeholder="搜索库内标题或作者…"
-              aria-label="搜索并排对照论文"
+              placeholder={t("searchParallelPlaceholder")}
+              aria-label={t("searchParallelPlaceholder")}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
           <div className={styles.pickerList}>
             {!papersRes.data ? (
-              <div className={styles.echoEmpty}>正在读取我的文献…</div>
+              <div className={styles.echoEmpty}>{t("loadingLibrary")}</div>
             ) : candidates.length === 0 ? (
               <div className={styles.echoEmpty}>
-                暂未找到可对照的其他论文，可先收藏更多文献入库。
+                {t("noParallelCandidates")}
               </div>
             ) : (
               candidates.slice(0, 40).map(({ paper: item, relation }) => (
@@ -224,7 +228,7 @@ export function ParallelPickerPopover({
                     type="button"
                     className={styles.pickerItem}
                     data-glance-candidate={item.id}
-                    aria-label={`轻瞥《${item.title}》`}
+                    aria-label={t("glancePaperAria", { title: item.title })}
                     onClick={() => {
                       setOpen(false);
                       setQuery("");
@@ -237,14 +241,18 @@ export function ParallelPickerPopover({
                       {item.pdfStatus === "ready" && (
                         <span className={styles.pdfReadyDot} aria-hidden="true" />
                       )}
-                      <span>{item.pdfStatus === "ready" ? "本地 PDF 就绪" : "摘要对照"}</span>
+                      <span>
+                        {item.pdfStatus === "ready"
+                          ? t("localPdfReady")
+                          : t("abstractCompare")}
+                      </span>
                       {item.publishedAt && <span>· {item.publishedAt.slice(0, 4)}</span>}
                     </span>
                   </button>
                   <button
                     type="button"
                     className={styles.paneMiniBtn}
-                    aria-label={`并排对照《${item.title}》`}
+                    aria-label={t("parallelPaperAria", { title: item.title })}
                     data-parallel-candidate={item.id}
                     onClick={() => {
                       setOpen(false);
@@ -253,7 +261,7 @@ export function ParallelPickerPopover({
                     }}
                   >
                     <Columns2 aria-hidden="true" />
-                    <span>并排</span>
+                    <span>{t("parallelBtn")}</span>
                   </button>
                 </div>
               ))
@@ -278,6 +286,8 @@ export function ParallelCompareCapsule({
   rightTitle: string;
   initialCompare?: ParallelCompareResponseV1 | null;
 }) {
+  const t = useT("reader");
+  const { locale } = useLocale();
   const [open, setOpen] = useState(Boolean(initialCompare));
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<ParallelCompareResponseV1 | null>(initialCompare ?? null);
@@ -318,6 +328,7 @@ export function ParallelCompareCapsule({
         { leftPaperId, rightPaperId },
         { leftTitle, rightTitle },
         controller.signal,
+        locale,
       );
       if (controller.signal.aborted || seq !== compareSeqRef.current) return;
       loadedPairRef.current = requestedPairKey;
@@ -346,26 +357,28 @@ export function ParallelCompareCapsule({
         onClick={() => void toggleCompare()}
       >
         <GitCompareArrows aria-hidden="true" />
-        <span>对照差异</span>
+        <span>{t("compareDiffBtn")}</span>
       </button>
 
       {open && (
         <section
           className={styles.compareCard}
-          aria-label="双文核心差异对照"
+          aria-label={t("compareCardAria")}
           data-parallel-compare-card="true"
         >
           <div className={styles.popoverHeader}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <strong>三行核心差异</strong>
+              <strong>{t("compareCardTitle")}</strong>
               {data?.offlineFallback && (
-                <span className={styles.offlinePill}>本地摘要兜底</span>
+                <span className={styles.offlinePill}>
+                  {t("compareOfflineBadge")}
+                </span>
               )}
             </div>
             <button
               type="button"
               className={styles.iconCloseBtn}
-              aria-label="收起差异卡"
+              aria-label={t("closeCompareAria")}
               onClick={() => setOpen(false)}
             >
               <X aria-hidden="true" />
@@ -376,7 +389,7 @@ export function ParallelCompareCapsule({
             {loading ? (
               <div className={styles.loadingInline} role="status">
                 <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
-                <span>正在提炼两篇论文的问题、方法与结论差异…</span>
+                <span>{t("compareLoading")}</span>
               </div>
             ) : (
               data?.rows.map((row) => (
@@ -389,19 +402,19 @@ export function ParallelCompareCapsule({
                   <div className={styles.compareCols}>
                     <div className={styles.compareSide}>
                       <span className={styles.compareSideLabel} title={data.leftTitle}>
-                        左 · {data.leftTitle}
+                        {t("compareLeftPrefix", { title: data.leftTitle })}
                       </span>
                       {row.leftSummary}
                     </div>
                     <div className={styles.compareSide}>
                       <span className={styles.compareSideLabel} title={data.rightTitle}>
-                        右 · {data.rightTitle}
+                        {t("compareRightPrefix", { title: data.rightTitle })}
                       </span>
                       {row.rightSummary}
                     </div>
                   </div>
                   <div className={styles.compareDeltaLine}>
-                    <strong>关键差异</strong>
+                    <strong>{t("compareKeyDelta")}</strong>
                     {row.keyDelta}
                   </div>
                 </div>
@@ -423,6 +436,7 @@ export function SecondaryParallelPane({
   onTitleResolved?: (title: string) => void;
   onClose: () => void;
 }) {
+  const t = useT("reader");
   const { session } = useDesk();
   const paperRes = useResource(
     `/api/papers/${encodeURIComponent(paperId)}`,
@@ -625,23 +639,26 @@ export function SecondaryParallelPane({
   return (
     <section
       className={styles.parallelRightPane}
-      aria-label="右侧并排对照阅读区"
+      aria-label={t("parallelPaneAria")}
       data-parallel-right-pane="true"
     >
       <header className={styles.paneSubBar}>
         <span
           className={styles.paneSubTitle}
-          title={secondaryPaper?.title ?? "正在载入对照论文…"}
+          title={secondaryPaper?.title ?? t("loadingComparePaper")}
         >
-          {secondaryPaper?.title ?? "正在载入对照论文…"}
+          {secondaryPaper?.title ?? t("loadingComparePaper")}
         </span>
 
         {totalPages > 0 && (
-          <div className={styles.paneMiniControls} aria-label="右侧缩放与页码">
+          <div
+            className={styles.paneMiniControls}
+            aria-label={t("rightControlsAria")}
+          >
             <button
               type="button"
               className={styles.paneMiniBtn}
-              aria-label="右侧缩小"
+              aria-label={t("rightZoomOutAria")}
               onClick={() => adjustZoom(-0.15)}
             >
               −
@@ -650,7 +667,7 @@ export function SecondaryParallelPane({
             <button
               type="button"
               className={styles.paneMiniBtn}
-              aria-label="右侧放大"
+              aria-label={t("rightZoomInAria")}
               onClick={() => adjustZoom(0.15)}
             >
               +
@@ -658,7 +675,7 @@ export function SecondaryParallelPane({
             <button
               type="button"
               className={styles.paneMiniBtn}
-              aria-label="右侧上一页"
+              aria-label={t("rightPrevPageAria")}
               disabled={currentPage <= 1}
               onClick={() => jumpToPage(currentPage - 1)}
             >
@@ -670,7 +687,7 @@ export function SecondaryParallelPane({
             <button
               type="button"
               className={styles.paneMiniBtn}
-              aria-label="右侧下一页"
+              aria-label={t("rightNextPageAria")}
               disabled={currentPage >= totalPages}
               onClick={() => jumpToPage(currentPage + 1)}
             >
@@ -682,16 +699,16 @@ export function SecondaryParallelPane({
         <Link
           href={`/reader/${encodeURIComponent(paperId)}`}
           className={styles.paneMiniBtn}
-          aria-label="全屏打开右侧论文"
-          title="全屏打开这篇论文"
+          aria-label={t("openRightFullscreenAria")}
+          title={t("openRightFullscreenTitle")}
         >
           <Maximize2 aria-hidden="true" />
         </Link>
         <button
           type="button"
           className={styles.paneMiniBtn}
-          aria-label="关闭右侧并排"
-          title="退出并排对照"
+          aria-label={t("closeParallelPaneAria")}
+          title={t("closeParallelPaneTitle")}
           onClick={onClose}
         >
           <X aria-hidden="true" />
@@ -702,13 +719,13 @@ export function SecondaryParallelPane({
         {!secondaryPaper ? (
           <div className={styles.loadingInline} role="status">
             <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
-            <span>正在加载对照论文…</span>
+            <span>{t("loadingComparePaper")}</span>
           </div>
         ) : hasPdf && !loadFailed ? (
           !activePdf ? (
             <div className={styles.loadingInline} role="status">
               <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
-              <span>正在渲染对照 PDF…</span>
+              <span>{t("renderingComparePdf")}</span>
             </div>
           ) : (
             activePdf.sizes.map((size, idx) => {
@@ -738,7 +755,7 @@ export function SecondaryParallelPane({
         ) : (
           <article className={styles.secondaryFallbackCard}>
             <span className={styles.notInLibBadge}>
-              {loadFailed ? "PDF 暂未加载，已切换摘要对照" : "暂无本地 PDF · 摘要对照"}
+              {loadFailed ? t("comparePdfFailedBadge") : t("compareNoPdfBadge")}
             </span>
             <h3>{secondaryPaper.title}</h3>
             {secondaryPaper.authors.length > 0 && (
@@ -750,7 +767,7 @@ export function SecondaryParallelPane({
               )}
             <p>
               {secondaryPaper.abstract?.trim() ||
-                "该篇暂未保存本地摘要或 PDF，可点击右上角全屏打开后上传 PDF。"}
+                t("compareNoAbstractFallback")}
             </p>
           </article>
         )}

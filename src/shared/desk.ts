@@ -62,7 +62,9 @@ const sourceTitle = z.object({
   paperId: id.nullable(),
   radarId: id.nullable(),
   citation: z.string(),
+  citationEn: z.string().optional(),
   status: z.string(),
+  statusEn: z.string().optional(),
 });
 export const deskEntry = sourceTitle.extend({
   id: key,
@@ -71,10 +73,11 @@ export const deskEntry = sourceTitle.extend({
   clipId: clipKey.optional(),
   page: page.optional(),
   captionZh: z.string().optional(),
+  captionEn: z.string().optional(),
   imageUrl: z.string().max(512).optional(),
 }).refine((item) => {
   if (item.clipId === undefined)
-    return item.imageUrl === undefined && item.page === undefined && item.captionZh === undefined;
+    return item.imageUrl === undefined && item.page === undefined && item.captionZh === undefined && item.captionEn === undefined;
   if (!clipKey.safeParse(item.paperId).success || !item.page || item.anchor || item.radarId) return false;
   const path = `/api/papers/${item.paperId}/highlights/${item.clipId}/image?key=`;
   return item.imageUrl?.startsWith(path) && /^[a-zA-Z0-9_-]{43}$/.test(item.imageUrl.slice(path.length));

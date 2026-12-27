@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
+import { useT } from "@/i18n/client/use-t";
 import { ToolbarPortal } from "../layout/toolbar-portal";
 import { Tracking } from "../tracking";
 import { DeadlinesView } from "./deadlines-view";
@@ -13,6 +14,7 @@ export function resolveVenuesTab(raw: string | null): VenuesTab {
 }
 
 export function VenuesView() {
+  const t = useT("venues");
   const router = useRouter();
   const searchParams = useSearchParams();
   const activeTab = resolveVenuesTab(searchParams.get("tab"));
@@ -31,7 +33,7 @@ export function VenuesView() {
         <div
           className="tabs"
           role="group"
-          aria-label="会议与期刊视图切换"
+          aria-label={t("viewSwitchAria")}
           data-venues-view-tabs="true"
         >
           <button
@@ -40,7 +42,7 @@ export function VenuesView() {
             data-venues-tab="deadlines"
             onClick={() => switchTab("deadlines")}
           >
-            截稿与放榜
+            {t("tabDeadlines")}
           </button>
           <button
             type="button"
@@ -48,7 +50,7 @@ export function VenuesView() {
             data-venues-tab="coverage"
             onClick={() => switchTab("coverage")}
           >
-            刊会覆盖
+            {t("tabCoverage")}
           </button>
         </div>
       </ToolbarPortal>

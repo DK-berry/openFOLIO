@@ -2,6 +2,7 @@
 
 import { Archive, Sparkles } from "lucide-react";
 import { listYears } from "@/shared/backfill-range";
+import { useT } from "@/i18n/client/use-t";
 import styles from "./backfill.module.css";
 
 export type YearCoverageItem = {
@@ -14,14 +15,6 @@ export type YearCoverageItem = {
   totalScanned?: number;
   matchedCount?: number;
   lastError?: string | null;
-};
-
-const STATUS_LABELS: Record<YearCoverageItem["status"], string> = {
-  complete: "已完备",
-  partial: "部分覆盖",
-  failed: "存在失败",
-  unavailable: "暂无索引",
-  pending: "待补档",
 };
 
 export function YearCoverageStrip({
@@ -51,6 +44,15 @@ export function YearCoverageStrip({
   onBackfillRange: (fromYear: number, toYear: number) => void;
   onBackfillMissing: (fromYear: number, toYear: number) => void;
 }) {
+  const t = useT("backfill");
+  const statusLabels: Record<YearCoverageItem["status"], string> = {
+    complete: t("statusComplete"),
+    partial: t("statusPartial"),
+    failed: t("statusFailed"),
+    unavailable: t("statusUnavailable"),
+    pending: t("statusPending"),
+  };
+
   const byYear = new Map((coverage ?? []).map((entry) => [entry.year, entry]));
   const years = listYears(minYear, maxYear);
 
@@ -78,42 +80,45 @@ export function YearCoverageStrip({
 
   const rangeText =
     selectedFrom === selectedTo
-      ? `${selectedFrom} 年`
+      ? t("singleYearRange", { year: String(selectedFrom) })
       : `${selectedFrom}–${selectedTo}`;
 
   return (
     <div
       className={styles.coverageStrip}
       role="region"
-      aria-label={`${minYear}–${maxYear} 逐年补档覆盖率`}
+      aria-label={t("coverageStripAria", { min: String(minYear), max: String(maxYear) })}
       data-year-coverage-strip="true"
     >
       <div className={styles.coverageHeader}>
         <div className={styles.coverageMeta}>
           <span className={styles.coverageTitle}>
-            {minYear}–{maxYear} 逐年覆盖矩阵
+            {t("coverageMatrixTitle", { min: String(minYear), max: String(maxYear) })}
             {venueLabel ? ` · ${venueLabel}` : ""}
           </span>
-          <div className={styles.coverageLegend} aria-label="覆盖状态图例">
+          <div
+            className={styles.coverageLegend}
+            aria-label={t("coverageLegendAria")}
+          >
             <span className={styles.legendItem}>
               <span className={styles.legendSwatch} data-status="complete" />
-              已完备
+              {t("statusComplete")}
             </span>
             <span className={styles.legendItem}>
               <span className={styles.legendSwatch} data-status="partial" />
-              部分覆盖
+              {t("statusPartial")}
             </span>
             <span className={styles.legendItem}>
               <span className={styles.legendSwatch} data-status="pending" />
-              待补档
+              {t("statusPending")}
             </span>
             <span className={styles.legendItem}>
               <span className={styles.legendSwatch} data-status="failed" />
-              存在失败
+              {t("statusFailed")}
             </span>
             <span className={styles.legendItem}>
               <span className={styles.legendSwatch} data-status="unavailable" />
-              未创刊/无索引
+              {t("legendUnavailable")}
             </span>
           </div>
         </div>
@@ -127,7 +132,7 @@ export function YearCoverageStrip({
             onClick={() => onBackfillRange(selectedFrom, selectedTo)}
           >
             <Archive size={13} aria-hidden="true" />
-            补档 {rangeText}
+            {t("backfillRangeBtn", { range: rangeText })}
           </button>
           <button
             type="button"
@@ -137,7 +142,7 @@ export function YearCoverageStrip({
             onClick={() => onBackfillMissing(selectedFrom, selectedTo)}
           >
             <Sparkles size={13} aria-hidden="true" />
-            仅补齐缺口年份
+            {t("backfillMissingBtn")}
             {missingInRange > 0 ? ` (${missingInRange})` : ""}
           </button>
         </div>
@@ -155,9 +160,17 @@ export function YearCoverageStrip({
             selectedTo === item.year;
           const venueDetail =
             item.totalVenues > 0
-              ? ` · 已覆盖 ${item.coveredVenues}/${item.totalVenues} 刊`
+              ? t("tileVenueDetail", {
+                  covered: item.coveredVenues,
+                  total: item.totalVenues,
+                })
               : "";
-          const tooltip = `${item.year} 年 · ${STATUS_LABELS[item.status]}${venueDetail} · 命中 ${item.paperCount} 篇（点击筛选本年）`;
+          const tooltip = t("tileTooltip", {
+            year: String(item.year),
+            status: statusLabels[item.status],
+            venueDetail,
+            count: item.paperCount,
+          });
 
           return (
             <button
@@ -175,7 +188,9 @@ export function YearCoverageStrip({
             >
               <span className={styles.coverageTileYear}>{item.year}</span>
               <span className={styles.coverageTileCount}>
-                {item.paperCount > 0 ? `${item.paperCount} 篇` : "—"}
+                {item.paperCount > 0
+                  ? t("tilePaperCount", { count: item.paperCount })
+                  : "—"}
               </span>
               <span
                 className={styles.coverageTileBar}

@@ -1,4 +1,13 @@
+import { MessagesScope } from "@/i18n/client/provider";
+import { load } from "@/i18n/server/load";
+import { getRenderSeed } from "@/i18n/server/render-seed";
 import { Inbox } from "@/components/triage/inbox";
-export default function Triage() {
-  return <Inbox />;
+
+export default async function Triage() {
+  const { locale } = await getRenderSeed();
+  return (
+    <MessagesScope pack={await load(locale, "triage")}>
+      <Inbox />
+    </MessagesScope>
+  );
 }

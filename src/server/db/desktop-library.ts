@@ -78,6 +78,7 @@ function validateDatabase(dir: string) {
   }
 }
 
+// Native UI preferences live at the original root across all generations.
 // Copy only per-library settings. Do not transfer login profiles, external
 // backup destinations, automatic download watchers, leases or update caches.
 function settings(dir: string, target?: string) {
@@ -349,8 +350,8 @@ export async function prepareDesktopLibrary() {
       verify?.validate(repo.client);
       requireCurrent(repo.client);
       if (verify && !verify.fresh) {
-        // Cached idempotency results refer to the previous engine session.
-        repo.client.exec("DELETE FROM desk_board_ops");
+        // Session idempotency results and wake times belong to the old engine.
+        repo.client.exec("DELETE FROM desk_board_ops; DELETE FROM platform_due");
         freezeCopiedWork(repo.client);
       }
       if (pending !== undefined) {

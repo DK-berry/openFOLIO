@@ -8,7 +8,7 @@ import {
   revisionedNote,
   revisionedNoteEnvelope,
 } from "@/app/api/papers/[id]/notes/contract";
-import { libraryFetch } from "../api";
+import { errors, libraryFetch } from "../api";
 
 export const EMPTY_NOTE = { revision: 0, markdown: "" };
 
@@ -33,7 +33,7 @@ async function read(
     (response.ok && response.headers.get(noteLibraryHeader) !== libraryScope)
   )
     throw new ChangedLibrary();
-  if (!response.ok) throw new Error("暂时无法读取笔记");
+  if (!response.ok) throw new Error(errors()("noteRead"));
   return response;
 }
 
@@ -75,7 +75,7 @@ export function useLibraryNote(paperId: string, libraryScope: string) {
           await mutate({ note }, false);
           return { conflict: note ?? EMPTY_NOTE };
         }
-        if (!response.ok) throw new Error("保存失败");
+        if (!response.ok) throw new Error(errors()("noteSave"));
         const saved = revisionedNote.parse(json);
         await mutate({ note: saved }, false);
         return { saved };

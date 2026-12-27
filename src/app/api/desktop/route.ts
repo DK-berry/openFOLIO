@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { desktopMessages } from "@/server/desktop/messages";
+import { reasonHeaders, type FailureReason } from "@/server/http";
 import { desktopInput } from "@/server/desktop/input";
 import {
   accounts,
@@ -20,7 +22,7 @@ import {
 
 import { workspaceStatus } from "@/server/seed/bootstrap";
 import { repository } from "@/server/db";
-const DESKTOP_VERSION = "0.13.0";
+const DESKTOP_VERSION = "0.14.0";
 
 function compareSemver(a: string, b: string): number {
   const pa = a.replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
@@ -62,15 +64,21 @@ export function GET() {
 }
 export async function POST(request: Request) {
   const native = globalThis.openfolio;
-  if (!native) return new Response(null, { status: 404 });
+  if (!native)
+    return new Response(null, { status: 404, headers: reasonHeaders("NOT_FOUND") });
   const body = await desktopInput(request, action);
-  if (!body.success) return Response.json({ ok: false }, { status: body.status });
+  if (!body.success)
+    return Response.json({ ok: false }, {
+      status: body.status,
+      headers: reasonHeaders(body.status === 413 ? "BODY_TOO_LARGE" : "INVALID_INPUT"),
+    });
+  const t = desktopMessages(request);
   const started = Date.now();
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(18000)]);
-  const reply = (ok: boolean, extra: object = {}) =>
+  const reply = (ok: boolean, extra: object = {}, reason: FailureReason = "INTERNAL_ERROR") =>
     Response.json(
       { ok, elapsedMs: Date.now() - started, ...extra },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: ok ? { "Cache-Control": "no-store" } : reasonHeaders(reason) },
     );
   try {
     const v = body.data;
@@ -91,7 +99,7 @@ export async function POST(request: Request) {
             u.hash ||
             u.pathname !== "/"
           )
-            return reply(false);
+            return reply(false, {}, "INVALID_INPUT");
           save("proxy.txt", u.origin);
         } else save("proxy.txt", v.url);
         return reply(true);
@@ -104,7 +112,7 @@ export async function POST(request: Request) {
       case "check_update": {
         const repo = (process.env.OPENFOLIO_UPDATE_REPO ?? "DK-berry/openFOLIO").trim();
         if (!/^[a-zA-Z0-9-]+\/[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(repo))
-          return reply(true, {current: DESKTOP_VERSION, available:false, message:"当前为开发/私有预览版，未配置公开更新源"});
+          return reply(true, { current: DESKTOP_VERSION, available: false, message: t("preview") });
         try {
           const res = await fetch(
             `https://api.github.com/repos/${repo}/releases/latest`,
@@ -122,15 +130,15 @@ export async function POST(request: Request) {
             return reply(true, {
               current: DESKTOP_VERSION,
               available: false,
-              message: `当前版本 v${DESKTOP_VERSION}，暂无公开正式版发布。`,
+              message: t("noRelease", { current: DESKTOP_VERSION }),
             });
           }
           if (!res.ok) {
             return reply(false, {
               current: DESKTOP_VERSION,
               available: false,
-              message: `更新服务返回状态 ${res.status}，请稍后重试。`,
-            });
+              message: t("badStatus", { status: res.status }),
+            }, "UPDATE_UNAVAILABLE");
           }
           const payload = (await res.json().catch(() => null)) as {
             tag_name?: string;
@@ -147,19 +155,19 @@ export async function POST(request: Request) {
             releaseId: payload?.id ?? null,
             available,
             message: available
-              ? `发现新正式版 v${latest}（当前 v${DESKTOP_VERSION}），请前往官方发布渠道核对签名后手动更新。`
-              : `当前已是最新正式版（v${DESKTOP_VERSION}）。`,
+              ? t("available", { latest, current: DESKTOP_VERSION })
+              : t("current", { current: DESKTOP_VERSION }),
           });
         } catch {
           return reply(false, {
             current: DESKTOP_VERSION,
             available: false,
-            message: "暂时无法连接更新服务，请检查网络或代理设置后重试。",
-          });
+            message: t("offline"),
+          }, "UPDATE_UNAVAILABLE");
         }
       }
       case "test": {
-        if (v.selection.mode === "api") return reply(false);
+        if (v.selection.mode === "api") return reply(false, {}, "INVALID_INPUT");
         if (v.selection.mode === "ollama") {
           const models = await listOllamaModels(signal);
           return reply(true, { models });
@@ -179,7 +187,7 @@ export async function POST(request: Request) {
     }
   } catch {
     return reply(false, {
-      message: "请检查官方 CLI、登录状态、模型和代理设置",
+      message: t("settings"),
     });
   }
 }

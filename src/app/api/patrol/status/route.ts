@@ -1,3 +1,4 @@
+import { requestLocale } from "@/i18n/server/request";
 import { body, respond } from "@/server/http";
 import {
   getPatrolStatus,
@@ -5,12 +6,19 @@ import {
 } from "@/server/pipeline/scheduler";
 import { patrolStatus, patrolUpdateInput } from "@/shared";
 
-export function GET() {
-  return respond(patrolStatus, (repo) => getPatrolStatus(repo));
+export function GET(request?: Request) {
+  return respond(patrolStatus, (repo) =>
+    getPatrolStatus(repo, Date.now(), requestLocale(request)),
+  );
 }
 
 export function PUT(request: Request) {
   return respond(patrolStatus, async (repo) =>
-    updatePatrolConfig(repo, await body(request, patrolUpdateInput, 16 * 1024)),
+    updatePatrolConfig(
+      repo,
+      await body(request, patrolUpdateInput, 16 * 1024),
+      Date.now(),
+      requestLocale(request),
+    ),
   );
 }

@@ -1,3 +1,4 @@
+import { outputContext } from "@/i18n/server/request";
 import { checkBrowserLibrary, checkLookup } from "@/server/library-session";
 import { z } from "zod";
 import {
@@ -9,7 +10,7 @@ import {
 } from "@/server/http";
 import {
   getOrGeneratePaperBrief,
-  readPaperBrief,
+  localizedPaperBrief,
 } from "@/server/ai/paper-brief";
 import { readerSource } from "@/shared/reader-source";
 
@@ -28,15 +29,17 @@ const briefRequestSchema = z.strictObject({
 });
 
 export async function GET(request: Request, context: Context) {
+  const output = outputContext(request);
   const rejected = checkLookup(request);
   if (rejected) return rejected;
   return respond(briefPayloadSchema, async (repo) => {
     const paper = repo.getPaper(await getId(context));
-    if (paper) return readPaperBrief(paper);
+    if (paper) return localizedPaperBrief(paper, output);
   });
 }
 
 export function POST(request: Request, context: Context) {
+  const output = outputContext(request);
   const denied = checkBrowserLibrary(request);
   if (denied) return denied;
   return respond(briefPayloadSchema, async (repo) => {
@@ -44,9 +47,9 @@ export function POST(request: Request, context: Context) {
     const options = await optionalJson(request, briefRequestSchema);
     const paper = repo.getPaper(paperId);
     if (!paper) return;
-    const result = await getOrGeneratePaperBrief(repo, paper, options ?? {});
+    const result = await getOrGeneratePaperBrief(repo, paper, { ...options, output });
     if (!result)
-      throw new InvalidInput("附件已变更，请重新生成", undefined, 409);
+      throw new InvalidInput("附件已变更，请重新生成", undefined, 409, "SOURCE_CHANGED");
     const { briefMd, transferMd, mode, generatedAt, parsedPagesCount, source } =
       result;
     return { briefMd, transferMd, mode, generatedAt, parsedPagesCount, source };

@@ -1,3 +1,4 @@
+import { outputContext } from "@/i18n/server/request";
 import { z } from "zod";
 import { id } from "@/shared/domain";
 import type { WorkEventItemV1 } from "@/shared/work-items-v1";
@@ -16,8 +17,13 @@ import { startWorkRunner } from "./runner";
 import { tableById, sourceById, exportArtifact } from "./artifacts";
 
 export function create(r: Request) {
+  const output = outputContext(r);
   return localEndpoint(r, async (repo) => {
-    const result = enqueue(repo, await body(r, createRequest, 32768));
+    const spec = await body(r, createRequest, 32768);
+    const columns = spec.defaultEvidenceColumn && output.locale === "en-US"
+      ? [{ id: "evidence", label: "Source evidence" }]
+      : spec.columns;
+    const result = enqueue(repo, { ...spec, columns, output });
     if (!result.deduplicated) startWorkRunner(repo);
     return localJson(result, result.deduplicated ? 200 : 201);
   });
@@ -35,12 +41,13 @@ export function list(r: Request) {
   });
 }
 export function get(r: Request, c: Context) {
+  const output = outputContext(r);
   return localEndpoint(r, async (repo) => {
     const row = itemById(repo, await getId(c));
     if (!row) return;
     return {
       item: snapshot(repo, row),
-      artifact: row.artifact_id ? await tableById(repo, row.artifact_id) : undefined,
+      artifact: row.artifact_id ? await tableById(repo, row.artifact_id, output) : undefined,
     };
   });
 }
@@ -87,12 +94,14 @@ export function cancel(r: Request, c: Context) {
   return localEndpoint(r, async (repo) => cancelItem(repo, await getId(c)));
 }
 export function artifact(r: Request, c: Context) {
+  const output = outputContext(r);
   return localEndpoint(r, async (repo) => {
-    const artifact = await tableById(repo, await getId(c));
+    const artifact = await tableById(repo, await getId(c), output);
     if (artifact) return { artifact };
   });
 }
 export function source(r: Request, c: { params: Promise<{ id: string; ordinal: string }> }) {
+  const output = outputContext(r);
   return localEndpoint(r, async (repo) => {
     const params = z
       .strictObject({
@@ -103,19 +112,21 @@ export function source(r: Request, c: { params: Promise<{ id: string; ordinal: s
           .transform(Number),
       })
       .parse(await c.params);
-    const source = await sourceById(repo, params.id, params.ordinal);
+    const source = await sourceById(repo, params.id, params.ordinal, output);
     if (source) return { source, excerpt: source.quote };
   });
 }
 export function download(r: Request, c: Context) {
+  const output = outputContext(r);
   return localEndpoint(r, async (repo) => {
     const format = z
       .enum(["markdown", "csv"])
       .parse(new URL(r.url).searchParams.get("format") ?? "markdown");
-    const artifact = await tableById(repo, await getId(c));
+    const artifact = await tableById(repo, await getId(c), output);
     if (!artifact) return;
-    return new Response(exportArtifact(artifact, format), {
+    return new Response(exportArtifact(artifact, format, output), {
       headers: {
+        "Content-Language": output.locale,
         "Content-Type":
           (format === "markdown" ? "text/markdown" : "text/csv") + "; charset=utf-8",
         "Content-Disposition":

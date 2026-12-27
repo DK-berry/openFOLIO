@@ -16,7 +16,7 @@ export default defineConfig({
   workers: 1,
   outputDir: join(dataDir, "playwright-results"),
   timeout: 60_000,
-  use: { baseURL, actionTimeout: 8_000, trace: "retain-on-failure" },
+  use: { locale: "zh-CN", baseURL, actionTimeout: 8_000, trace: "retain-on-failure" },
   projects: [
     {
       name: "1440-light",

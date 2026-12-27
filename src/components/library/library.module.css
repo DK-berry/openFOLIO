@@ -1642,7 +1642,7 @@
   }
 
   .tableFrame {
-    --table-cols: 24px minmax(285px, 1.6fr) 42px 80px 56px 68px 48px 113px;
+    --table-cols: 24px minmax(240px, 1.6fr) 42px 88px 56px 86px 48px 112px;
     --table-gap: 6px;
     --table-pad-x: 10px;
   }
@@ -1753,7 +1753,7 @@
   .colActions .readActionBtn {height:36px;min-width:70px;color:var(--accent);background:var(--tint);border:0;font-size:13px;}
   .colActions .iconSelect {height:36px;width:36px;}
   .colActions button[data-put-aside] {margin-right:auto;}
-  .colActions button[data-put-aside]::after {content:"放到手边";}
+  .colActions button[data-put-aside] [data-put-aside-label] {display:inline;}
   .rowTitle {font-size:14px;-webkit-line-clamp:3;}
 }
 @container (max-width: 540px) {

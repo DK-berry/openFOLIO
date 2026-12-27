@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -9,7 +10,11 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
-import { isIncompletePatrol, type JobProgress } from "@/shared";
+import {
+  jobFailureReason,
+  isIncompletePatrol,
+  type JobProgress,
+} from "@/shared";
 import { useSyncJobs } from "./sync-context";
 import styles from "./sync-banner.module.css";
 
@@ -41,46 +46,57 @@ function getProgressPercent(job: JobProgress): number {
 }
 
 function formatStageCopy(
+  t: ReturnType<typeof useT<"shell">>,
   job: JobProgress,
   stalledReason: "network" | "timeout" | null,
 ): string {
   if (stalledReason === "network") {
-    return "进度连接暂时中断，后台仍在继续处理";
+    return t("syncOffline");
   }
   if (stalledReason === "timeout") {
-    return "同步耗时略长，后台仍在处理中";
+    return t("syncSlow");
   }
-  if (job.stream === "latest" && job.lastError === "已取消") return "巡检已取消";
+  if (jobFailureReason(job) === "cancelled") return t("patrolCancelled");
   if (isIncompletePatrol(job)) {
-    const state = job.status === "failed" ? "巡检未完成" : "部分完成";
-    const pending = `待补 ${job.remainingVenues ?? job.failedVenues.length} 个来源、${job.remainingScores ?? 0} 篇评分`;
-    return (
-      `${state} · 新增 ${job.inserted} 篇 · ${pending}` +
-      (job.lastError ? " · " + job.lastError : "")
-    );
+    const state =
+      job.status === "failed" ? t("patrolIncomplete") : t("partial");
+    const pending = t("remaining", {
+      venues: job.remainingVenues ?? job.failedVenues.length,
+      scores: job.remainingScores ?? 0,
+    });
+    return t("patrolProgress", {
+      state: state,
+      added: job.inserted,
+      pending: pending,
+    });
   }
   if (job.status === "failed" || job.phase === "failed") {
-    return `同步未完成${job.lastError ? ` · ${job.lastError}` : ""}`;
+    return t("syncFailed");
   }
   if (job.status === "succeeded" || job.phase === "done") {
-    return `4/4 完成 · 新增 ${job.inserted} 篇高相关`;
+    return t("synced", { added: job.inserted });
   }
   switch (job.phase) {
     case "queued":
     case "fetch":
-      return `1/4 抓取学术源 (${job.completedVenues}/${job.totalVenues}${job.currentVenue ? ` · ${job.currentVenue}` : ""})`;
+      return t("fetching", {
+        done: job.completedVenues,
+        total: job.totalVenues,
+        venue: job.currentVenue ? ` · ${job.currentVenue}` : "",
+      });
     case "filter":
-      return `2/4 去重与初筛（已扫 ${job.scanned} 篇）`;
+      return t("filtering", { scanned: job.scanned });
     case "score":
-      return `3/4 AI 画像精排（已评 ${job.scored} 篇）`;
+      return t("ranking", { scored: job.scored });
     case "commit":
-      return `4/4 正在写入精选结果（新增 ${job.inserted} 篇）`;
+      return t("committing", { added: job.inserted });
     default:
-      return "正在准备同步任务…";
+      return t("preparing");
   }
 }
 
 export function SyncBanner() {
+  const t = useT("shell");
   const router = useRouter();
   const pathname = usePathname();
   const {
@@ -116,8 +132,9 @@ export function SyncBanner() {
           ? "failed"
           : "running";
   const percent = getProgressPercent(activeJob);
-  const stageCopy = formatStageCopy(activeJob, stalledReason);
-  const streamLabel = activeJob.stream === "backfill" ? "历史补档" : "文献巡检";
+  const stageCopy = formatStageCopy(t, activeJob, stalledReason);
+  const streamLabel =
+    activeJob.stream === "backfill" ? t("backfill") : t("patrol");
 
   if (collapsed) {
     return (
@@ -129,7 +146,7 @@ export function SyncBanner() {
         >
           <span className={styles.dot} data-state={visualState} />
           <span>{streamLabel}</span>
-          <span>{retryPatrol ? "待补跑" : `${percent}%`}</span>
+          <span>{retryPatrol ? t("retryPending") : `${percent}%`}</span>
           <ChevronDown size={14} />
         </button>
       </div>
@@ -168,22 +185,23 @@ export function SyncBanner() {
           </span>
 
           <div className={styles.actions}>
-            {(isSucceeded || retryPatrol) && activeJob.failedVenues.length > 0 && (
-              <button
-                type="button"
-                className={styles.warnBtn}
-                aria-expanded={showFailures}
-                onClick={() => {
-                  const next = !showFailures;
-                  setShowFailures(next);
-                  pauseAutoDismiss(next);
-                }}
-                title="查看采集失败的学术源"
-              >
-                <AlertCircle size={13} />
-                {activeJob.failedVenues.length} 个源暂未连上
-              </button>
-            )}
+            {(isSucceeded || retryPatrol) &&
+              activeJob.failedVenues.length > 0 && (
+                <button
+                  type="button"
+                  className={styles.warnBtn}
+                  aria-expanded={showFailures}
+                  onClick={() => {
+                    const next = !showFailures;
+                    setShowFailures(next);
+                    pauseAutoDismiss(next);
+                  }}
+                  title={t("showFailures")}
+                >
+                  <AlertCircle size={13} />
+                  {t("failedVenues", { total: activeJob.failedVenues.length })}
+                </button>
+              )}
 
             {isSucceeded && (
               <button
@@ -191,7 +209,7 @@ export function SyncBanner() {
                 className={styles.pillBtn}
                 onClick={handleViewNow}
               >
-                立即查看
+                {t("viewNow")}
               </button>
             )}
 
@@ -202,7 +220,7 @@ export function SyncBanner() {
                 onClick={reconnectJob}
               >
                 <RefreshCw size={12} />
-                重连进度
+                {t("reconnect")}
               </button>
             )}
 
@@ -217,7 +235,7 @@ export function SyncBanner() {
                 }
               >
                 <RefreshCw size={12} />
-                {retryPatrol ? "补跑未完成项" : "重试"}
+                {retryPatrol ? t("retryIncomplete") : t("retry")}
               </button>
             )}
 
@@ -229,7 +247,7 @@ export function SyncBanner() {
                   onClick={() => setCollapsed(true)}
                 >
                   <ChevronUp size={13} />
-                  收起
+                  {t("collapseBanner")}
                 </button>
                 <button
                   type="button"
@@ -237,7 +255,7 @@ export function SyncBanner() {
                   disabled={cancelling}
                   onClick={() => void cancelActiveJob()}
                 >
-                  取消
+                  {t("cancel")}
                 </button>
               </>
             )}
@@ -246,7 +264,7 @@ export function SyncBanner() {
               <button
                 type="button"
                 className={styles.ghostBtn}
-                aria-label="关闭同步提示"
+                aria-label={t("dismissSync")}
                 onClick={dismissBanner}
               >
                 <X size={14} />

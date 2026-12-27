@@ -1,3 +1,4 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import type {
   CellSourceV1,
   DigestDeltaV1,
@@ -11,7 +12,7 @@ import {
   type ToolSource,
 } from "../../synthesis/artifacts";
 import { pageText, quotePreview } from "@/shared/reader-source";
-import { gapCount, matches, material, revision, type Extracted } from "./evidence";
+import { evidenceGap, gapCount, matches, material, revision, type Extracted } from "./evidence";
 import { publicText } from "./public-text";
 import { hash, type Item, type Spec } from "./store";
 
@@ -24,54 +25,56 @@ function markdownCell(text: string) {
   const s = plain(text).replace(/[\\|<>\[\]!\x60*_]/g, "\\$&");
   return /^[=+\-@]/.test(s) ? "'" + s : s;
 }
-function grid(table: EvidenceTableArtifactV1) {
+function grid(table: EvidenceTableArtifactV1, en: boolean) {
   const sources = new Map(table.sources.map((s) => [s.ordinal, s]));
   return [
-    ["文献", ...table.columns.map((c) => c.label)],
+    [en ? "Paper" : "文献", ...table.columns.map((c) =>
+      table.defaultEvidenceColumn && c.id === "evidence" ? (en ? "Source evidence" : "原文证据") : c.label)],
     ...table.rows.map((row) => [
       row.paperTitle,
       ...table.columns.map((c) => {
         const cell = row.cells[c.id];
         const refs = cell.evidenceOrdinals.map((n) => sources.get(n));
         if (refs.some((s) => !s || s.sourceKind === "note" || s.sourceKind === "highlight"))
-          return "私人内容已省略";
+          return en ? "Private content omitted" : "私人内容已省略";
         const location = refs
           .map((s) =>
             s?.status === "stale" || s?.status === "source_removed"
-              ? "来源已变化"
+              ? en ? "Source changed" : "来源已变化"
               : s?.page
-                ? "PDF 第 " + s.page + " 页"
+                ? en ? "PDF p. " + s.page : "PDF 第 " + s.page + " 页"
                 : s?.sourceKind === "abstract"
-                  ? "摘要"
+                  ? en ? "Abstract" : "摘要"
                   : "",
           )
           .filter(Boolean)
-          .join("、");
-        return [cell.value, location && "（" + location + "）", cell.gapReason]
+          .join(en ? ", " : "、");
+        return [cell.value, location && (en ? `(${location})` : `（${location}）`), cell.gapReason]
           .filter(Boolean)
           .join(" ");
       }),
     ]),
   ];
 }
-export function exportArtifact(table: EvidenceTableArtifactV1, format: "markdown" | "csv") {
+export function exportArtifact(table: EvidenceTableArtifactV1, format: "markdown" | "csv", output?: OutputContext) {
+  const en = output?.locale === "en-US";
   // Earlier prose can mix personal notes with generated text. It has no
   // cell-level provenance, so export only bibliographic metadata for it.
   const rows = table.legacyMarkdownOnly
-    ? [["标题"], [table.title]]
+    ? [[en ? "Title" : "标题"], [table.title]]
     : !table.columns.length
       ? [
-          ["标题", "变化"],
+          en ? ["Title", "Changes"] : ["标题", "变化"],
           [table.title, table.markdown ?? ""],
         ]
-      : grid(table);
+      : grid(table, en);
   if (format === "csv")
     return "\uFEFF" + rows.map((r) => r.map((v) => csvCell(plain(v))).join(",")).join("\r\n");
   const lines = rows.map((r) => "| " + r.map(markdownCell).join(" | ") + " |");
   lines.splice(1, 0, "|" + rows[0].map(() => "---|").join(""));
   return "# " + markdownCell(table.title) + "\n\n" + lines.join("\n") + "\n";
 }
-function renderDigest(delta: DigestDeltaV1) {
+function renderDigest(delta: DigestDeltaV1, en: boolean) {
   return (
     [
       ...delta.summaryLines,
@@ -80,7 +83,7 @@ function renderDigest(delta: DigestDeltaV1) {
     ]
       .map(markdownCell)
       .join("\n\n")
-      .slice(0, 90000) || "本次暂无变化"
+      .slice(0, 90000) || (en ? "No changes this time" : "本次暂无变化")
   );
 }
 export function publish(
@@ -98,17 +101,20 @@ export function publish(
     title: publicText(spec.title),
     createdAt: "",
     columns: spec.columns,
+    defaultEvidenceColumn: spec.defaultEvidenceColumn,
     rows,
     sources: parts.flatMap((p) => p.sources),
     gapCount: gapCount({ rows }),
   };
-  const body = delta ? renderDigest(delta) : exportArtifact(table, "markdown");
+  const en = spec.output?.locale === "en-US";
+  const body = delta ? renderDigest(delta, en) : exportArtifact(table, "markdown", spec.output);
   const ids = delta ? delta.items.map((i) => i.paperId) : spec.paperIds;
   const artifact = createArtifact(repo, {
     kind: delta ? "weekly_digest" : "comparison_matrix",
     title: table.title.slice(0, 200),
     summary: delta
       ? body.slice(0, 400)
+      : en ? `Checked ${rows.length} papers, ${table.gapCount} evidence gaps`
       : "已核对 " + rows.length + " 篇文献，" + table.gapCount + " 个证据缺口",
     paperIds: ids.filter((id) => repo.getPaper(id)),
     markdown: body,
@@ -120,7 +126,7 @@ export function publish(
   ).run(item.id, item.plan_rev, artifact.id, fingerprint);
   if (!delta) {
     db.prepare("UPDATE research_artifacts SET structured_json=? WHERE id=?").run(
-      JSON.stringify({ columns: table.columns, rows }),
+      JSON.stringify({ columns: table.columns, defaultEvidenceColumn: table.defaultEvidenceColumn, rows }),
       artifact.id,
     );
     const write = db.prepare(
@@ -143,7 +149,7 @@ export function publish(
   }
   return { id: artifact.id, fingerprint };
 }
-async function legacySources(repo: Repository, refs: ToolSource[]) {
+async function legacySources(repo: Repository, refs: ToolSource[], en: boolean) {
   const sources: CellSourceV1[] = [];
   for (const [ordinal, ref] of refs.entries()) {
     const paper = repo.getPaper(ref.paperId);
@@ -157,7 +163,7 @@ async function legacySources(repo: Repository, refs: ToolSource[]) {
     sources.push({
       ordinal,
       paperId: ref.paperId,
-      paperTitle: publicText(paper?.title ?? "文献已移除"),
+      paperTitle: publicText(paper?.title ?? (en ? "Paper removed" : "文献已移除")),
       sourceKind: page ? "pdf_quote" : quote ? "abstract" : "missing",
       pdfAvailable: doc?.available ?? false,
       page: page?.page,
@@ -169,7 +175,8 @@ async function legacySources(repo: Repository, refs: ToolSource[]) {
             ? "needs_review"
             : "missing",
       quote,
-      reason: "历史交付物仅记录文献或页码，摘录需对照核实",
+      reason: en ? "Legacy deliverables only retain the paper or page. Check the excerpt against the source."
+        : "历史交付物仅记录文献或页码，摘录需对照核实",
     });
   }
   return sources;
@@ -184,6 +191,7 @@ function checkedSource(
   repo: Repository,
   ref: SourceRecord,
   doc: Awaited<ReturnType<typeof material>>,
+  en: boolean,
 ) {
   const source: CellSourceV1 = JSON.parse(ref.source_json);
   const paper = repo.getPaper(ref.paper_id);
@@ -195,21 +203,24 @@ function checkedSource(
     doc.digest === ref.input_digest &&
     doc.stamp === revision(paper) &&
     matches(source, doc)
-  )
+  ) {
+    if (source.reason) source.reason = evidenceGap(source.status, source.sourceKind, true, en);
     return source;
+  }
   source.status = paper ? "stale" : "source_removed";
-  source.reason = paper ? "原文或附件已变化，请重新核对" : "来源文献已移除";
+  source.reason = evidenceGap(source.status, source.sourceKind, false, en);
   delete source.page;
   delete source.quote;
   return source;
 }
-export async function sourceById(repo: Repository, id: string, ordinal: number) {
+export async function sourceById(repo: Repository, id: string, ordinal: number, output?: OutputContext) {
+  const en = output?.locale === "en-US";
   const ref = repo.client
     .prepare(
       "SELECT ordinal,paper_id,source_json,input_digest FROM artifact_evidence WHERE artifact_id=? AND ordinal=?",
     )
     .get(id, ordinal) as SourceRecord | undefined;
-  if (ref) return checkedSource(repo, ref, await material(repo.getPaper(ref.paper_id)));
+  if (ref) return checkedSource(repo, ref, await material(repo.getPaper(ref.paper_id)), en);
   // A missing ordinal must not trigger a full pass over all the other PDFs.
   const raw = repo.client
     .prepare(
@@ -219,12 +230,14 @@ export async function sourceById(repo: Repository, id: string, ordinal: number) 
     .get(id, id);
   if (typeof raw !== "string") return;
   const legacy = JSON.parse(raw)?.references?.[ordinal];
-  if (legacy) return { ...(await legacySources(repo, [legacy]))[0], ordinal };
+  if (legacy) return { ...(await legacySources(repo, [legacy], en))[0], ordinal };
 }
 export async function tableById(
   repo: Repository,
   id: string,
+  output?: OutputContext,
 ): Promise<EvidenceTableArtifactV1 | undefined> {
+  const en = output?.locale === "en-US";
   const record = artifactById(repo, id);
   if (!record) return;
   const meta = repo.client
@@ -245,7 +258,7 @@ export async function tableById(
       .pluck()
       .get(id);
     const refs = typeof raw === "string" ? JSON.parse(raw)?.references : undefined;
-    const sources = Array.isArray(refs) ? await legacySources(repo, refs) : [];
+    const sources = Array.isArray(refs) ? await legacySources(repo, refs, en) : [];
     return {
       ...base,
       rows: [],
@@ -257,6 +270,10 @@ export async function tableById(
     };
   }
   const table: EvidenceTableArtifactV1 = { ...base, ...JSON.parse(meta.data), sources: [] };
+  if (table.defaultEvidenceColumn) {
+    for (const column of table.columns) if (column.id === "evidence")
+      column.label = en ? "Source evidence" : "原文证据";
+  }
   const refs = repo.client
     .prepare(
       "SELECT ordinal,paper_id,source_json,input_digest FROM artifact_evidence WHERE artifact_id=? ORDER BY ordinal",
@@ -271,18 +288,19 @@ export async function tableById(
       for (const ordinal of cell.evidenceOrdinals) {
         const ref = map.get(ordinal);
         if (ref?.paper_id === row.paperId) {
-          const src = checkedSource(repo, ref, doc);
+          const src = checkedSource(repo, ref, doc, en);
+          if (cell.gapReason && src.reason && !cell.userEdited) cell.gapReason = src.reason;
           table.sources.push(src);
           if (src.status !== "stale" && src.status !== "source_removed") continue;
           cell.gapReason = src.reason;
         } else {
-          cell.gapReason = "来源记录缺失";
+          cell.gapReason = en ? "Missing source record" : "来源记录缺失";
         }
         cell.status = "stale";
       }
     }
   }
   table.gapCount = gapCount(table);
-  table.markdown = exportArtifact(table, "markdown");
+  table.markdown = exportArtifact(table, "markdown", output);
   return table;
 }

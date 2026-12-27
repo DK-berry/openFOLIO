@@ -42,6 +42,9 @@ import {
   type NewsPreferenceProfile,
   type NewsScheduleConfig,
 } from "@/shared";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
+import type { Locale } from "@/i18n/core/locale";
 import { ToolbarPortal } from "../layout/toolbar-portal";
 import { libraryFetch } from "../api";
 import { Empty, Loading, useToast } from "../ui/feedback";
@@ -57,22 +60,47 @@ const CATEGORY_ORDER = [
   "开源社区",
 ];
 
-type NewsKindFilter = "all" | NewsKind;
-
-const NEWS_KIND_FILTERS: Array<{ id: NewsKindFilter; label: string }> = [
-  { id: "all", label: "全部" },
-  { id: "community", label: "社区热议" },
-  { id: "conference", label: "顶会 & Best Paper" },
-  { id: "industry", label: "行业动态" },
-  { id: "official", label: "官方发布" },
-];
-
-const NEWS_KIND_BADGE_LABELS: Record<NewsKind, string> = {
-  community: "社区热议",
-  conference: "顶会动态",
-  industry: "行业动态",
-  official: "官方发布",
+const CATEGORY_LABELS_EN: Record<string, string> = {
+  学术圈热议: "Academic Buzz",
+  模型与架构: "Models & Architecture",
+  大厂与产业: "Industry & Labs",
+  算力与芯片: "Compute & Chips",
+  应用与实践: "Applications",
+  跨学科研究: "Interdisciplinary",
+  开源社区: "Open Source",
 };
+
+const SOURCE_LABELS_EN: Record<string, string> = {
+  "Google News 中文科研": "Google News (Chinese Research)",
+  "Reddit r/MachineLearning 热议": "Reddit r/MachineLearning",
+  "Hacker News 热门讨论": "Hacker News Discussions",
+  中文科研热议: "Chinese Research Buzz",
+  "X 海外 AI 圈动态": "X AI Community",
+  "NeurIPS 官方会讯": "NeurIPS Official",
+  "ICML 官方会讯": "ICML Official",
+  "ICLR 官方会讯": "ICLR Official",
+  "InfoQ 中文": "InfoQ China",
+  "IT之家 AI": "ITHome AI",
+  量子位: "QbitAI",
+};
+
+const ORIGINALITY_LABELS_EN: Record<string, string> = {
+  原创机制: "Original Mechanism",
+  实证发现: "Empirical Finding",
+  理论突破: "Theoretical Breakthrough",
+};
+
+function localizeCategory(raw: string, locale: Locale): string {
+  if (locale !== "en-US") return raw;
+  return CATEGORY_LABELS_EN[raw] ?? raw;
+}
+
+function localizeSourceName(raw: string, locale: Locale): string {
+  if (locale !== "en-US") return raw;
+  return SOURCE_LABELS_EN[raw] ?? raw;
+}
+
+type NewsKindFilter = "all" | NewsKind;
 
 const DEFAULT_SCHEDULE: NewsScheduleConfig = {
   enabled: true,
@@ -88,7 +116,7 @@ const EMPTY_PREFS: NewsPreferenceProfile = {
   totalInteractions: 0,
 };
 
-// V6-compatible permissive parser so UI seamlessly accepts both V5 and V6 Wave 2B payloads
+// V6-compatible permissive parser so UI seamlessly accepts both V5, V6, and v0.14 bilingual payloads
 const v6NewsItemSchema = z
   .object({
     id: z.string(),
@@ -100,8 +128,17 @@ const v6NewsItemSchema = z
     userAction: z.enum(["click", "like", "dismiss"]).nullish(),
     personalizedReason: z.string().nullish(),
     headlineZh: z.string(),
+    headlineEn: z.string().nullish(),
     summaryZh: z.string().nullable().optional().default(null),
+    summaryEn: z.string().nullish(),
     commentaryZh: z.string().nullish(),
+    commentaryEn: z.string().nullish(),
+    evidence: z
+      .object({
+        summaryEn: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
     newsKind: newsKindSchema.nullish(),
     conferenceTag: z.string().nullish(),
     sourceName: z.string(),
@@ -141,10 +178,12 @@ type SerendipityPaper = z.infer<typeof serendipityPaper> & {
 
 const serendipityEnvelopeSchema = z.union([
   serendipityPaper,
-  z.object({
-    paper: serendipityPaper.nullable(),
-    reading: readingSchema.optional(),
-  }).transform(({ paper, reading }) => paper && { ...paper, reading }),
+  z
+    .object({
+      paper: serendipityPaper.nullable(),
+      reading: readingSchema.optional(),
+    })
+    .transform(({ paper, reading }) => paper && { ...paper, reading }),
   z.object({ item: serendipityPaper.nullable() }).transform((v) => v.item),
   z.null(),
 ]);
@@ -182,10 +221,6 @@ function getShanghaiDay(now = Date.now()) {
   return new Date(now + SHANGHAI_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-/**
- * Compute milliseconds until the next scheduled Shanghai slot + grace delay
- * (default 45s after the slot so the backend cache write finishes first).
- */
 export function computeNextSlotRefreshDelayMs(
   slots: readonly string[],
   now = Date.now(),
@@ -221,11 +256,13 @@ export function formatNewsFreshness(
     itemCount: number;
   },
   now = Date.now(),
+  locale: Locale = "zh-CN",
 ): {
   summaryText: string;
   staleReason: string | null;
   separated: boolean;
 } {
+  const en = locale === "en-US";
   const contentIso = input.contentUpdatedAt || input.generatedAt;
   const checkedIso = input.lastCheckedAt || null;
   const contentTs = Date.parse(contentIso);
@@ -241,18 +278,27 @@ export function formatNewsFreshness(
   ) {
     const elapsedSinceCheck = now - checkedTs;
     const checkedLabel =
-      elapsedSinceCheck >= -30_000 && elapsedSinceCheck < JUST_CHECKED_WINDOW_MS
-        ? "刚刚检查"
-        : `${formatGeneratedTime(checkedIso)} 检查`;
+      elapsedSinceCheck >= -30_000 &&
+      elapsedSinceCheck < JUST_CHECKED_WINDOW_MS
+        ? en
+          ? "Checked just now"
+          : "刚刚检查"
+        : en
+          ? `Checked ${formatGeneratedTime(checkedIso)}`
+          : `${formatGeneratedTime(checkedIso)} 检查`;
     return {
-      summaryText: `内容更新 ${contentTime} · ${checkedLabel} · 精选 ${input.itemCount} 条`,
+      summaryText: en
+        ? `Updated ${contentTime} (UTC+8) · ${checkedLabel} · ${input.itemCount} ${input.itemCount === 1 ? "item" : "items"}`
+        : `内容更新 ${contentTime} · ${checkedLabel} · 精选 ${input.itemCount} 条`,
       staleReason,
       separated: true,
     };
   }
 
   return {
-    summaryText: `更新于 ${contentTime} · 精选 ${input.itemCount} 条`,
+    summaryText: en
+      ? `Updated ${contentTime} (UTC+8) · ${input.itemCount} ${input.itemCount === 1 ? "item" : "items"}`
+      : `更新于 ${contentTime} · 精选 ${input.itemCount} 条`,
     staleReason,
     separated: false,
   };
@@ -300,7 +346,7 @@ async function fetchNewsSafe(
     return { payload: null, unavailable: true };
   }
   if (!res.ok) {
-    throw new Error("无法加载学术与 AI 圈热点快报");
+    throw new Error("NEWS_LOAD_FAILED");
   }
   const parsed = v6NewsResponseSchema.parse(await res.json());
   return { payload: parsed, unavailable: false };
@@ -403,8 +449,26 @@ function resolveItemKind(item: V6NewsItem): NewsKind {
 }
 
 export function PulseView() {
+  const t = useT("pulse");
+  const { locale } = useLocale();
+  const en = locale === "en-US";
   const toast = useToast();
   const { mutate: revalidateGlobal } = useSWRConfig();
+
+  const newsKindFilters: Array<{ id: NewsKindFilter; label: string }> = [
+    { id: "all", label: t("kindAll") },
+    { id: "community", label: t("kindCommunity") },
+    { id: "conference", label: t("kindConferenceFilter") },
+    { id: "industry", label: t("kindIndustry") },
+    { id: "official", label: t("kindOfficial") },
+  ];
+
+  const newsKindBadgeLabels: Record<NewsKind, string> = {
+    community: t("kindCommunity"),
+    conference: t("kindConferenceBadge"),
+    industry: t("kindIndustry"),
+    official: t("kindOfficial"),
+  };
 
   const todayStr = useSyncExternalStore(
     subscribeToShanghaiDay,
@@ -414,22 +478,18 @@ export function PulseView() {
   const yesterdayStr = offsetDay(todayStr, 1);
   const twoDaysAgoStr = offsetDay(todayStr, 2);
 
-  // Empty string means "default / today"
   const [selectedDay, setSelectedDay] = useState<string>("");
   const [selectedKind, setSelectedKind] = useState<NewsKindFilter>("all");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [refreshing, setRefreshing] = useState(false);
 
-  // Serendipity action states
   const [swappingSerendipity, setSwappingSerendipity] = useState(false);
   const [savingSerendipity, setSavingSerendipity] = useState(false);
 
-  // Optimistic local interaction states (like / dismiss)
   const [localActions, setLocalActions] = useState<
     Record<string, "click" | "like" | "dismiss">
   >({});
 
-  // Popover states
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [resettingPrefs, setResettingPrefs] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -508,8 +568,6 @@ export function PulseView() {
         active = false;
         controller.abort();
         cancelAnimationFrame(startFrame);
-        // Changing days or receiving new data can dispose this effect
-        // before the request's finally handler gets to hide the spinner.
         setBgRefreshing(false);
       };
     }
@@ -540,7 +598,6 @@ export function PulseView() {
     shouldRetryOnError: false,
   });
 
-  // Live refresh when the Harness Assistant mutates news/pulse state
   useEffect(() => {
     function handleStateMutated(event: Event) {
       const scopes =
@@ -612,7 +669,6 @@ export function PulseView() {
   const prefsProfile = prefsRes.data?.profile ?? EMPTY_PREFS;
   const scheduleSlotsKey = scheduleConfig.slots.join(",");
 
-  // Same-day slot-aligned silent read-only sync (`cachedOnly=1`) + visibility revalidation (>5 min)
   useEffect(() => {
     if (!isViewingToday || !activeDay) return;
 
@@ -693,7 +749,6 @@ export function PulseView() {
     scheduleSlotsKey,
   ]);
 
-  // Clean editorial cap <= 10 items sorted by rank
   const items = useMemo(() => {
     const raw = payload?.items ?? [];
     return [...raw]
@@ -748,8 +803,6 @@ export function PulseView() {
     });
   }, [activeCategory, items, selectedKind]);
 
-  // If every item on the page came from a single initial batch (same batchSlot),
-  // show a calm masthead badge instead of 10 loud identical red NEW stickers.
   const isSingleInitialNewBatch = useMemo(() => {
     if (items.length <= 1) return false;
     if (!items.every((it) => it.isNew)) return false;
@@ -767,7 +820,7 @@ export function PulseView() {
         body: JSON.stringify({}),
       });
       if (res.status === 404) {
-        toast("学术圈快报接口尚未就绪，请稍后再试", true);
+        toast(t("refreshUnavailableToast"), true);
         return;
       }
       const parsed = v6NewsResponseSchema.safeParse(await res.json());
@@ -776,8 +829,6 @@ export function PulseView() {
         const now = Date.now();
         lastFetchedAtRef.current = now;
         setFreshnessClock(now);
-        // The user can change dates while the request is pending. Only a view
-        // subscribed to the response day receives its data.
         await revalidateGlobal(
           newsKey(fresh.day),
           { payload: fresh, unavailable: false },
@@ -785,15 +836,18 @@ export function PulseView() {
         );
       }
       if (!res.ok || !parsed.success) {
-        toast("更新快报失败，请稍后重试", true);
+        toast(t("refreshFailedToast"), true);
         return;
       }
       void datesRes.mutate();
       toast(
-        `已更新 ${parsed.data.day} 快报（精选 ${parsed.data.items.length} 条）`,
+        t("refreshedToast", {
+          day: parsed.data.day,
+          count: parsed.data.items.length,
+        }),
       );
     } catch {
-      toast("更新快报失败，请稍后重试", true);
+      toast(t("refreshFailedToast"), true);
     } finally {
       setRefreshing(false);
     }
@@ -809,7 +863,7 @@ export function PulseView() {
         body: JSON.stringify({ force: true }),
       });
       if (!res.ok) {
-        toast("换一篇破茧文章暂时不可用，请稍后重试", true);
+        toast(t("swapUnavailableToast"), true);
         return;
       }
       const parsed = serendipityEnvelopeSchema.safeParse(await res.json());
@@ -817,14 +871,16 @@ export function PulseView() {
         await revalidateGlobal(serendipityKey(parsed.data.day), parsed.data, {
           revalidate: false,
         });
-        toast(parsed.data.title === serendipity?.title
-          ? "暂时没有新的原创研究，已保留当前文章"
-          : "已为你更换今日破茧一文");
+        toast(
+          parsed.data.title === serendipity?.title
+            ? t("swapSameToast")
+            : t("swapDoneToast"),
+        );
       } else {
         await revalidateGlobal(serendipityKey(activeDay));
       }
     } catch {
-      toast("换一篇破茧文章失败，请稍后重试", true);
+      toast(t("swapFailedToast"), true);
     } finally {
       setSwappingSerendipity(false);
     }
@@ -840,7 +896,7 @@ export function PulseView() {
         body: JSON.stringify({ day: paper.day }),
       });
       if (!res.ok) {
-        toast("收藏破茧文章失败，请稍后重试", true);
+        toast(t("saveSerendipityFailedToast"), true);
         return;
       }
       const parsed = serendipitySaveResponseSchema.safeParse(await res.json());
@@ -863,9 +919,9 @@ export function PulseView() {
             key.startsWith("/api/papers?") ||
             key === PAPER_COUNT_URL),
       );
-      toast("已收藏到我的文献");
+      toast(t("savedToLibraryToast"));
     } catch {
-      toast("收藏破茧文章失败，请稍后重试", true);
+      toast(t("saveSerendipityFailedToast"), true);
     } finally {
       setSavingSerendipity(false);
     }
@@ -921,11 +977,9 @@ export function PulseView() {
           { revalidate: false },
         );
       }
-      if (action === "dismiss") {
-        toast("以后少推此类热点");
-      } else {
-        toast("已记录偏好，后续将优先推送此类热点");
-      }
+      toast(
+        action === "dismiss" ? t("feedbackDismissToast") : t("feedbackLikeToast"),
+      );
     } catch {
       setLocalActions((prev) => {
         const next = { ...prev };
@@ -933,7 +987,7 @@ export function PulseView() {
         else next[itemId] = previousAction;
         return next;
       });
-      toast("记录偏好失败，请稍后重试", true);
+      toast(t("feedbackFailedToast"), true);
     } finally {
       feedbackBusyRef.current.delete(itemId);
     }
@@ -943,7 +997,9 @@ export function PulseView() {
     if (resettingPrefs) return;
     setResettingPrefs(true);
     try {
-      const res = await libraryFetch("/api/news/preferences", { method: "DELETE" });
+      const res = await libraryFetch("/api/news/preferences", {
+        method: "DELETE",
+      });
       if (res.ok) {
         const parsed = newsPreferenceProfile.safeParse(await res.json());
         await prefsRes.mutate(
@@ -954,18 +1010,18 @@ export function PulseView() {
           { revalidate: false },
         );
         setLocalActions({});
-        toast("已重置热点阅读偏好");
+        toast(t("prefsResetToast"));
       } else if (res.status === 404) {
         await prefsRes.mutate(
           { profile: EMPTY_PREFS, supported: false },
           { revalidate: false },
         );
-        toast("已重置本地偏好状态");
+        toast(t("prefsResetLocalToast"));
       } else {
-        toast("重置偏好失败，请稍后重试", true);
+        toast(t("prefsResetFailedToast"), true);
       }
     } catch {
-      toast("重置偏好失败，请稍后重试", true);
+      toast(t("prefsResetFailedToast"), true);
     } finally {
       setResettingPrefs(false);
     }
@@ -994,11 +1050,11 @@ export function PulseView() {
           },
           { revalidate: false },
         );
-        toast("定时更新计划已暂存");
+        toast(t("scheduleStagedToast"));
         return;
       }
       if (!res.ok) {
-        toast("保存定时更新计划失败，请稍后重试", true);
+        toast(t("scheduleSaveFailedToast"), true);
         return;
       }
       const parsed = newsScheduleConfig.safeParse(await res.json());
@@ -1011,12 +1067,12 @@ export function PulseView() {
       toast(
         patch.enabled !== undefined
           ? nextPayload.enabled
-            ? "每日多时段快报定时更新已开启"
-            : "每日多时段快报定时更新已暂停"
-          : "每日快报更新时段已保存",
+            ? t("scheduleEnabledToast")
+            : t("schedulePausedToast")
+          : t("scheduleSavedToast"),
       );
     } catch {
-      toast("保存定时更新计划失败，请稍后重试", true);
+      toast(t("scheduleSaveFailedToast"), true);
     } finally {
       setSavingSchedule(false);
     }
@@ -1025,7 +1081,7 @@ export function PulseView() {
   function addScheduleSlot() {
     const cleaned = newSlot.trim();
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(cleaned)) {
-      toast("请输入有效时段（如 09:00 或 21:00）", true);
+      toast(t("scheduleInvalidTimeToast"), true);
       return;
     }
     if (scheduleConfig.slots.includes(cleaned)) {
@@ -1033,7 +1089,7 @@ export function PulseView() {
       return;
     }
     if (scheduleConfig.slots.length >= 8) {
-      toast("最多可设置 8 个每日更新时段", true);
+      toast(t("scheduleMaxSlotsToast"), true);
       return;
     }
     const nextSlots = [...scheduleConfig.slots, cleaned].sort();
@@ -1043,7 +1099,7 @@ export function PulseView() {
 
   function removeScheduleSlot(slot: string) {
     if (scheduleConfig.slots.length <= 1) {
-      toast("至少保留一个每日更新时段", true);
+      toast(t("scheduleMinSlotsToast"), true);
       return;
     }
     const nextSlots = scheduleConfig.slots.filter((s) => s !== slot);
@@ -1070,21 +1126,25 @@ export function PulseView() {
     <div
       className={styles.archiveBar}
       role="group"
-      aria-label="每日热点归档切换"
+      aria-label={t("archiveBarAria")}
       data-news-archive-bar="true"
     >
       <div className={styles.archivePills}>
         {[
-          { day: "", realDay: todayStr, label: "今天" },
-          { day: yesterdayStr, realDay: yesterdayStr, label: "昨天" },
-          { day: twoDaysAgoStr, realDay: twoDaysAgoStr, label: "前天" },
+          { day: "", realDay: todayStr, label: t("dayToday") },
+          { day: yesterdayStr, realDay: yesterdayStr, label: t("dayYesterday") },
+          {
+            day: twoDaysAgoStr,
+            realDay: twoDaysAgoStr,
+            label: t("dayTwoDaysAgo"),
+          },
         ].map((opt) => {
           const active =
             opt.day === "" ? isViewingToday : selectedDay === opt.day;
           const cnt = archiveCountMap.get(opt.realDay);
           return (
             <button
-              key={opt.label}
+              key={opt.realDay || "today"}
               type="button"
               className={styles.archivePill}
               aria-pressed={active}
@@ -1108,7 +1168,7 @@ export function PulseView() {
             size="md"
             variant="pill"
             active={otherArchiveDays.some((d) => d.day === selectedDay)}
-            aria-label="选择历史归档日期"
+            aria-label={t("archiveSelectAria")}
             data-archive-select="true"
             value={
               otherArchiveDays.some((d) => d.day === selectedDay)
@@ -1123,23 +1183,25 @@ export function PulseView() {
               }
             }}
           >
-            <option value="">历史归档 ({otherArchiveDays.length} 天)</option>
+            <option value="">
+              {t("archiveSelectPlaceholder", { count: otherArchiveDays.length })}
+            </option>
             {otherArchiveDays.map((d) => (
               <option key={d.day} value={d.day}>
-                {d.day}（{d.count} 条）
+                {t("archiveOptionItem", { day: d.day, count: d.count })}
               </option>
             ))}
           </Select>
         )}
 
-        <label className={styles.datePickerWrap} title="按日期查看历史归档">
+        <label className={styles.datePickerWrap} title={t("datePickerTitle")}>
           <Calendar size={13} aria-hidden="true" />
           <span className={styles.dateDisplay} data-date-display="true">
             {activeDay}
           </span>
           <input
             type="date"
-            aria-label="按日期查看热点归档"
+            aria-label={t("datePickerAria")}
             className={styles.dateInputOverlay}
             max={todayStr}
             value={activeDay}
@@ -1185,7 +1247,7 @@ export function PulseView() {
               }}
             >
               <SlidersHorizontal />
-              我的热点偏好
+              {t("prefsBtn")}
               {prefsProfile.totalInteractions > 0 && (
                 <span className={styles.prefBadgeCount}>
                   {prefsProfile.totalInteractions}
@@ -1197,16 +1259,18 @@ export function PulseView() {
               <div
                 className={styles.prefsPopover}
                 role="region"
-                aria-label="我的热点偏好"
+                aria-label={t("prefsBtn")}
                 data-news-prefs-popover="true"
               >
                 <div className={styles.prefsHeader}>
                   <div>
-                    <strong>我的热点偏好</strong>
+                    <strong>{t("prefsBtn")}</strong>
                     <small>
                       {prefsProfile.totalInteractions > 0
-                        ? `已学习 ${prefsProfile.totalInteractions} 次点击与反馈`
-                        : "尚未积累足够阅读反馈"}
+                        ? t("prefsLearnedCount", {
+                            count: prefsProfile.totalInteractions,
+                          })
+                        : t("prefsNoFeedbackYet")}
                     </small>
                   </div>
                   <button
@@ -1219,22 +1283,19 @@ export function PulseView() {
                     onClick={() => void handleResetPreferences()}
                   >
                     <RotateCcw size={12} />
-                    重置偏好
+                    {t("resetPrefsBtn")}
                   </button>
                 </div>
 
                 {prefsProfile.topCategories.length === 0 &&
                 prefsProfile.topKeywords.length === 0 ? (
-                  <p className={styles.prefsEmpty}>
-                    点击「原文」或使用卡片右侧的点赞 / 减少推荐，openFOLIO
-                    会自动学习你最关心的学术与 AI 领域。
-                  </p>
+                  <p className={styles.prefsEmpty}>{t("prefsEmptyDesc")}</p>
                 ) : (
                   <>
                     {prefsProfile.topCategories.length > 0 && (
                       <div className={styles.prefsSection}>
                         <span className={styles.prefsSectionTitle}>
-                          偏好频道权重
+                          {t("prefsCategoryWeights")}
                         </span>
                         <div className={styles.weightList}>
                           {prefsProfile.topCategories.slice(0, 6).map((cat) => {
@@ -1254,7 +1315,9 @@ export function PulseView() {
                                 className={styles.weightRow}
                               >
                                 <div className={styles.weightMeta}>
-                                  <span>{cat.category}</span>
+                                  <span>
+                                    {localizeCategory(cat.category, locale)}
+                                  </span>
                                   <span className={styles.weightScore}>
                                     {cat.weight > 0
                                       ? `+${cat.weight.toFixed(1)}`
@@ -1280,7 +1343,7 @@ export function PulseView() {
                     {prefsProfile.topKeywords.length > 0 && (
                       <div className={styles.prefsSection}>
                         <span className={styles.prefsSectionTitle}>
-                          高频关注关键词
+                          {t("prefsKeywords")}
                         </span>
                         <div className={styles.keywordChips}>
                           {prefsProfile.topKeywords.slice(0, 10).map((kw) => (
@@ -1312,7 +1375,7 @@ export function PulseView() {
             onClick={() => void handleRefresh()}
           >
             <RefreshCw className={refreshing ? "animate-spin" : ""} />
-            更新快报
+            {t("refreshBtn")}
           </button>
         </div>
       </ToolbarPortal>
@@ -1322,41 +1385,45 @@ export function PulseView() {
       ) : error && !serendipity ? (
         <Empty
           icon={<Flame size={36} className="accent" />}
-          title="暂时无法加载学术热点快报"
-          description="请稍后点击重试或更新快报。"
+          title={t("errorEmptyTitle")}
+          description={t("errorEmptyDesc")}
         >
           <button
             type="button"
             className="secondary"
             onClick={() => void mutate()}
           >
-            重试
+            {t("retry")}
           </button>
         </Empty>
       ) : data?.unavailable && !serendipity ? (
         <Empty
           icon={<Newspaper size={38} className="accent" />}
-          title="今日学术与前沿快报正在准备中"
-          description="每日精选 ≤ 10 条一句话学术与前沿动态，快报服务就绪后自动呈现。"
+          title={t("unavailableTitle")}
+          description={t("unavailableDesc")}
         />
       ) : (
         <div className={styles.scroll}>
           <div className={styles.container}>
-            {/* Daily Archive Date Switcher */}
             {archiveBar}
 
-            {/* Daily Serendipity Feature Card («今日破茧一文») above Academic News */}
             {serendipity && (
               <section
                 className={styles.serendipityCard}
-                aria-label={isViewingToday ? "今日破茧一文" : "当日破茧一文"}
+                aria-label={
+                  isViewingToday
+                    ? t("serendipityTodayLabel")
+                    : t("serendipityArchiveLabel")
+                }
                 data-serendipity-card="true"
               >
                 <div className={styles.serendipityTop}>
                   <div className={styles.serendipityEyebrowGroup}>
                     <span className={styles.serendipityEyebrow}>
                       <Compass size={13} aria-hidden="true" />
-                      {isViewingToday ? "今日破茧一文" : "当日破茧一文"}
+                      {isViewingToday
+                        ? t("serendipityTodayLabel")
+                        : t("serendipityArchiveLabel")}
                     </span>
                     <span
                       className={styles.disciplinePill}
@@ -1370,7 +1437,11 @@ export function PulseView() {
                         title={serendipity.reading.whyNotSurvey}
                         data-originality-type
                       >
-                        {serendipity.reading.originalityType}
+                        {en
+                          ? (ORIGINALITY_LABELS_EN[
+                              serendipity.reading.originalityType
+                            ] ?? serendipity.reading.originalityType)
+                          : serendipity.reading.originalityType}
                       </span>
                     )}
                   </div>
@@ -1389,7 +1460,7 @@ export function PulseView() {
                       ) : (
                         <Shuffle size={12} aria-hidden="true" />
                       )}
-                      {swappingSerendipity ? "筛选中…" : "换一篇"}
+                      {swappingSerendipity ? t("swappingBtn") : t("swapBtn")}
                     </button>
                   )}
                 </div>
@@ -1422,24 +1493,36 @@ export function PulseView() {
                   {serendipity.whyReadZh.trim() && (
                     <div className={styles.serendipityBlock}>
                       <span className={styles.serendipityBlockLabel}>
-                        {serendipity.reading ? "核心原创机制" : "破茧理由"}
+                        {serendipity.reading
+                          ? t("labelCoreMechanism")
+                          : t("labelWhyRead")}
                       </span>
-                      <p>{serendipity.reading?.breakthroughMechanism ?? serendipity.whyReadZh}</p>
+                      <p>
+                        {serendipity.reading?.breakthroughMechanism ??
+                          serendipity.whyReadZh}
+                      </p>
                     </div>
                   )}
                   {serendipity.crossDomainInsightZh.trim() && (
                     <div className={styles.serendipityBlock}>
                       <span className={styles.serendipityBlockLabel}>
-                        {serendipity.reading ? "给你的研究启发" : "跨界启发"}
+                        {serendipity.reading
+                          ? t("labelTransferIdea")
+                          : t("labelCrossDomain")}
                       </span>
-                      <p>{serendipity.reading?.transferIdea ?? serendipity.crossDomainInsightZh}</p>
+                      <p>
+                        {serendipity.reading?.transferIdea ??
+                          serendipity.crossDomainInsightZh}
+                      </p>
                     </div>
                   )}
                   {!serendipity.reading && serendipity.sharpTakeZh.trim() && (
                     <div
                       className={`${styles.serendipityBlock} ${styles.serendipityBlockSharp}`}
                     >
-                      <span className={styles.serendipityBlockLabel}>锐评</span>
+                      <span className={styles.serendipityBlockLabel}>
+                        {t("labelSharpTake")}
+                      </span>
                       <p>{serendipity.sharpTakeZh}</p>
                     </div>
                   )}
@@ -1465,7 +1548,9 @@ export function PulseView() {
                     ) : serendipity.savedPaperId ? null : (
                       <Bookmark size={13} />
                     )}
-                    {serendipity.savedPaperId ? "已入库 ✓" : "收藏入库"}
+                    {serendipity.savedPaperId
+                      ? t("savedCheckBtn")
+                      : t("saveToLibraryBtn")}
                   </button>
 
                   <a
@@ -1475,7 +1560,7 @@ export function PulseView() {
                     className="secondary"
                     data-serendipity-ext-link="true"
                   >
-                    看原文 ↗
+                    {t("readOriginalBtn")}
                   </a>
                 </div>
               </section>
@@ -1483,439 +1568,482 @@ export function PulseView() {
 
             <section
               className={styles.newsSection}
-              aria-label={isViewingToday ? "今日学术与前沿热点" : "学术与前沿热点归档"}
+              aria-label={
+                isViewingToday ? t("newsSectionToday") : t("newsSectionArchive")
+              }
               data-news-section="true"
             >
               <header className={styles.masthead} data-news-masthead="true">
-              <h2 className={styles.title}>
-                {isViewingToday ? "今日学术与前沿热点" : "学术与前沿热点归档"}
-              </h2>
-              <div className={styles.mastheadTop}>
-                {isViewingToday && isSingleInitialNewBatch && (
-                  <span
-                    className={styles.freshBatchTag}
-                    data-news-fresh-batch="true"
-                  >
-                    今日最新
-                  </span>
-                )}
-                {isViewingToday &&
-                  items.length > 0 &&
-                  payload?.generatedAt &&
-                  (() => {
-                    const fallbackNow =
-                      freshnessClock ??
-                      Date.parse(payload.lastCheckedAt || payload.generatedAt);
-                    const freshness = formatNewsFreshness(
-                      {
-                        generatedAt: payload.generatedAt,
-                        contentUpdatedAt: payload.contentUpdatedAt,
-                        lastCheckedAt: payload.lastCheckedAt,
-                        staleReason: payload.staleReason,
-                        itemCount: items.length,
-                      },
-                      fallbackNow,
-                    );
-                    return (
-                      <>
-                        <span
-                          className={styles.generatedText}
-                          data-news-freshness="true"
-                          data-freshness-separated={
-                            freshness.separated ? "true" : "false"
-                          }
-                        >
-                          {freshness.summaryText}
-                        </span>
-                        {freshness.staleReason && (
-                          <span
-                            className={styles.staleHint}
-                            data-news-stale-reason="true"
-                          >
-                            {freshness.staleReason}
-                          </span>
-                        )}
-                      </>
-                    );
-                  })()}
-
-                {/* Multi-Slot Schedule Pill & Inline Editor */}
-                {isViewingToday && (
-                  <div ref={scheduleRef} className={styles.scheduleWrap}>
-                    <button
-                      type="button"
-                      className={styles.schedulePill}
-                      aria-expanded={scheduleOpen}
-                      data-news-schedule-pill="true"
-                      data-enabled={scheduleConfig.enabled ? "true" : "false"}
-                      onClick={() => setScheduleOpen((v) => !v)}
+                <h2 className={styles.title}>
+                  {isViewingToday
+                    ? t("newsSectionToday")
+                    : t("newsSectionArchive")}
+                </h2>
+                <div className={styles.mastheadTop}>
+                  {isViewingToday && isSingleInitialNewBatch && (
+                    <span
+                      className={styles.freshBatchTag}
+                      data-news-fresh-batch="true"
                     >
-                      <Clock size={12} aria-hidden="true" />
-                      <span>
-                        {scheduleConfig.enabled
-                          ? `定时更新：${scheduleConfig.slots.join(" · ")}`
-                          : "定时更新已暂停"}
-                      </span>
-                    </button>
-
-                    {scheduleOpen && (
-                      <div
-                        className={styles.schedulePopover}
-                        role="region"
-                        aria-label="快报定时更新计划"
-                        data-news-schedule-popover="true"
-                      >
-                        <div className={styles.schedulePopoverHead}>
-                          <div>
-                            <strong>每日多时段增量补更</strong>
-                            <small>按所选时段更新今日要闻</small>
-                          </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-label="开关每日快报定时更新"
-                            aria-checked={scheduleConfig.enabled}
-                            disabled={savingSchedule}
-                            className="switch"
-                            onClick={() =>
-                              void saveSchedule({
-                                enabled: !scheduleConfig.enabled,
-                              })
-                            }
-                          />
-                        </div>
-
-                        <div className={styles.slotChips}>
-                          {scheduleConfig.slots.map((slot) => (
-                            <span key={slot} className={styles.slotChip}>
-                              <span>{slot}</span>
-                              <button
-                                type="button"
-                                className={styles.slotRemoveBtn}
-                                aria-label={`移除更新时段 ${slot}`}
-                                disabled={savingSchedule}
-                                onClick={() => removeScheduleSlot(slot)}
-                              >
-                                <X size={11} />
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-
-                        <div className={styles.slotAddRow}>
-                          <input
-                            type="time"
-                            aria-label="新增快报更新时段"
-                            value={newSlot}
-                            onChange={(e) => setNewSlot(e.target.value)}
-                            className={styles.slotTimeInput}
-                          />
-                          <button
-                            type="button"
-                            className="secondary"
-                            disabled={savingSchedule || !newSlot}
-                            onClick={addScheduleSlot}
-                          >
-                            <Plus size={13} />
-                            添加时段
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </header>
-
-            {isViewingToday && payload && payload.failedSources.length > 0 && (
-              <details className={styles.partialNote}>
-                <summary>
-                  <Info size={14} aria-hidden="true" />
-                  部分快报源暂未响应（{payload.failedSources.length} 个）
-                </summary>
-                <ul>
-                  {payload.failedSources.map((source) => (
-                    <li key={source}>{source}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
-
-            {isLoading || bgRefreshing ? (
-              <div className={styles.emptyArchiveCard}>
-                <Loading />
-              </div>
-            ) : !payload || items.length === 0 ? (
-              <div className={styles.emptyArchiveCard}>
-                <Empty
-                  icon={<Newspaper size={36} className="accent" />}
-                  title={
-                    isViewingToday
-                      ? "今日快报尚未生成"
-                      : `${activeDay} 暂无归档快报`
-                  }
-                  description={
-                    isViewingToday
-                      ? "点击「更新快报」立即拉取今日精选学术与前沿动态。"
-                      : "该日期尚未存档快报，可切换回「今天」或选择其他归档日期。"
-                  }
-                >
-                  {isViewingToday ? (
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={refreshing}
-                      onClick={() => void handleRefresh()}
-                    >
-                      <RefreshCw className={refreshing ? "animate-spin" : ""} />
-                      更新快报
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => setSelectedDay("")}
-                    >
-                      回到今天
-                    </button>
+                      {t("freshTodayTag")}
+                    </span>
                   )}
-                </Empty>
-              </div>
-            ) : (
-              <>
-                {/* News Kind Filter Pills (Community / Conference / Industry / Official) */}
-                <div
-                  className={styles.kindStrip}
-                  role="group"
-                  aria-label="新闻来源类型筛选"
-                  data-news-kind-strip="true"
-                >
-                  {NEWS_KIND_FILTERS.map((kind) => {
-                    const count =
-                      kind.id === "all" ? items.length : kindCounts[kind.id];
-                    return (
+                  {isViewingToday &&
+                    items.length > 0 &&
+                    payload?.generatedAt &&
+                    (() => {
+                      const fallbackNow =
+                        freshnessClock ??
+                        Date.parse(payload.lastCheckedAt || payload.generatedAt);
+                      const freshness = formatNewsFreshness(
+                        {
+                          generatedAt: payload.generatedAt,
+                          contentUpdatedAt: payload.contentUpdatedAt,
+                          lastCheckedAt: payload.lastCheckedAt,
+                          staleReason: payload.staleReason,
+                          itemCount: items.length,
+                        },
+                        fallbackNow,
+                        locale,
+                      );
+                      return (
+                        <>
+                          <span
+                            className={styles.generatedText}
+                            data-news-freshness="true"
+                            data-freshness-separated={
+                              freshness.separated ? "true" : "false"
+                            }
+                          >
+                            {freshness.summaryText}
+                          </span>
+                          {freshness.staleReason && (
+                            <span
+                              className={styles.staleHint}
+                              data-news-stale-reason="true"
+                            >
+                              {freshness.staleReason}
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
+
+                  {isViewingToday && (
+                    <div ref={scheduleRef} className={styles.scheduleWrap}>
                       <button
-                        key={kind.id}
                         type="button"
-                        className={styles.kindPill}
-                        aria-pressed={selectedKind === kind.id}
-                        data-news-kind-filter={kind.id}
-                        onClick={() => {
-                          setSelectedKind(kind.id);
-                          if (kind.id === "all") setSelectedCategory("all");
-                        }}
+                        className={styles.schedulePill}
+                        aria-expanded={scheduleOpen}
+                        data-news-schedule-pill="true"
+                        data-enabled={scheduleConfig.enabled ? "true" : "false"}
+                        onClick={() => setScheduleOpen((v) => !v)}
                       >
-                        <span>{kind.label}</span>
-                        <span className={styles.catCount}>{count}</span>
+                        <Clock size={12} aria-hidden="true" />
+                        <span>
+                          {scheduleConfig.enabled
+                            ? t("scheduleActiveLabel", {
+                                slots: scheduleConfig.slots.join(" · "),
+                              })
+                            : t("schedulePausedLabel")}
+                        </span>
                       </button>
-                    );
-                  })}
-                  {categories.length > 1 && (
-                    <Select
-                      size="md"
-                      variant="pill"
-                      active={activeCategory !== "all"}
-                      aria-label="热点分类筛选"
-                      value={activeCategory}
-                      onChange={(event) =>
-                        setSelectedCategory(event.target.value)
-                      }
-                    >
-                      <option value="all">不限频道</option>
-                      {categories.map(([category, count]) => (
-                        <option key={category} value={category}>
-                          {category}（{count}）
-                        </option>
-                      ))}
-                    </Select>
+
+                      {scheduleOpen && (
+                        <div
+                          className={styles.schedulePopover}
+                          role="region"
+                          aria-label={t("schedulePopoverAria")}
+                          data-news-schedule-popover="true"
+                        >
+                          <div className={styles.schedulePopoverHead}>
+                            <div>
+                              <strong>{t("schedulePopoverTitle")}</strong>
+                              <small>{t("schedulePopoverSub")}</small>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-label={t("scheduleToggleAria")}
+                              aria-checked={scheduleConfig.enabled}
+                              disabled={savingSchedule}
+                              className="switch"
+                              onClick={() =>
+                                void saveSchedule({
+                                  enabled: !scheduleConfig.enabled,
+                                })
+                              }
+                            />
+                          </div>
+
+                          <div className={styles.slotChips}>
+                            {scheduleConfig.slots.map((slot) => (
+                              <span key={slot} className={styles.slotChip}>
+                                <span>{slot}</span>
+                                <button
+                                  type="button"
+                                  className={styles.slotRemoveBtn}
+                                  aria-label={t("removeSlotAria", { slot })}
+                                  disabled={savingSchedule}
+                                  onClick={() => removeScheduleSlot(slot)}
+                                >
+                                  <X size={11} />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className={styles.slotAddRow}>
+                            <input
+                              type="time"
+                              aria-label={t("addSlotAria")}
+                              value={newSlot}
+                              onChange={(e) => setNewSlot(e.target.value)}
+                              className={styles.slotTimeInput}
+                            />
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={savingSchedule || !newSlot}
+                              onClick={addScheduleSlot}
+                            >
+                              <Plus size={13} />
+                              {t("addSlotBtn")}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
+              </header>
 
-                {visibleItems.length === 0 ? (
-                  <div className={styles.emptyArchiveCard}>
-                    <Empty
-                      icon={<Newspaper size={32} className="accent" />}
-                      title="当前筛选条件下暂无要闻"
-                      description="试试切换回「全部」查看当日完整快报。"
-                    >
+              {isViewingToday && payload && payload.failedSources.length > 0 && (
+                <details className={styles.partialNote}>
+                  <summary>
+                    <Info size={14} aria-hidden="true" />
+                    {t("partialSourcesSummary", {
+                      count: payload.failedSources.length,
+                    })}
+                  </summary>
+                  <ul>
+                    {payload.failedSources.map((source) => (
+                      <li key={source}>{localizeSourceName(source, locale)}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+
+              {isLoading || bgRefreshing ? (
+                <div className={styles.emptyArchiveCard}>
+                  <Loading />
+                </div>
+              ) : !payload || items.length === 0 ? (
+                <div className={styles.emptyArchiveCard}>
+                  <Empty
+                    icon={<Newspaper size={36} className="accent" />}
+                    title={
+                      isViewingToday
+                        ? t("emptyTodayTitle")
+                        : t("emptyArchiveTitle", { day: activeDay })
+                    }
+                    description={
+                      isViewingToday
+                        ? t("emptyTodayDesc")
+                        : t("emptyArchiveDesc")
+                    }
+                  >
+                    {isViewingToday ? (
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={refreshing}
+                        onClick={() => void handleRefresh()}
+                      >
+                        <RefreshCw
+                          className={refreshing ? "animate-spin" : ""}
+                        />
+                        {t("refreshBtn")}
+                      </button>
+                    ) : (
                       <button
                         type="button"
                         className="secondary"
-                        onClick={() => {
-                          setSelectedKind("all");
-                          setSelectedCategory("all");
-                        }}
+                        onClick={() => setSelectedDay("")}
                       >
-                        重置筛选
+                        {t("backToTodayBtn")}
                       </button>
-                    </Empty>
-                  </div>
-                ) : (
-                  <ol
-                    className={styles.newsList}
-                    aria-label={
-                      isViewingToday ? "今日学术与 AI 圈要闻" : "归档要闻"
-                    }
-                    data-news-list="true"
+                    )}
+                  </Empty>
+                </div>
+              ) : (
+                <>
+                  <div
+                    className={styles.kindStrip}
+                    role="group"
+                    aria-label={t("kindFilterAria")}
+                    data-news-kind-strip="true"
                   >
-                    {visibleItems.map((item) => {
-                      const dateLabel =
-                        item.publishedAt?.slice(0, 10) ?? payload.day;
-                      const effectiveAction =
-                        localActions[item.id] ?? item.userAction ?? null;
-                      const isLiked = effectiveAction === "like";
-                      const isDismissed = effectiveAction === "dismiss";
-                      const resolvedKind = item.newsKind ?? null;
-                      const showUnreadDot =
-                        isViewingToday &&
-                        item.isNew &&
-                        !isSingleInitialNewBatch;
-                      const primaryTag =
-                        item.conferenceTag?.trim() ||
-                        item.category?.trim() ||
-                        (resolvedKind
-                          ? NEWS_KIND_BADGE_LABELS[resolvedKind]
-                          : null);
-                      const isConferencePrimary = Boolean(
-                        item.conferenceTag?.trim(),
-                      );
-                      const metaLine = [
-                        item.sourceName,
-                        item.batchSlot ? `${item.batchSlot} 补充` : null,
-                        dateLabel,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ");
-
+                    {newsKindFilters.map((kind) => {
+                      const count =
+                        kind.id === "all" ? items.length : kindCounts[kind.id];
                       return (
-                        <li
-                          key={item.id}
-                          className={styles.newsItem}
-                          data-news-card="true"
-                          data-news-id={item.id}
-                          data-news-kind={resolvedKind ?? resolveItemKind(item)}
-                          data-dismissed={isDismissed ? "true" : undefined}
+                        <button
+                          key={kind.id}
+                          type="button"
+                          className={styles.kindPill}
+                          aria-pressed={selectedKind === kind.id}
+                          data-news-kind-filter={kind.id}
+                          onClick={() => {
+                            setSelectedKind(kind.id);
+                            if (kind.id === "all") setSelectedCategory("all");
+                          }}
                         >
-                          <div className={styles.newsBody}>
-                            <div className={styles.newsTopRow}>
-                              {primaryTag && (
-                                <span
-                                  className={styles.metaTag}
-                                  data-news-meta-tag="true"
-                                  data-conference-tag={
-                                    isConferencePrimary ? "true" : undefined
-                                  }
-                                >
-                                  {isConferencePrimary && (
-                                    <Award size={11} aria-hidden="true" />
-                                  )}
-                                  {primaryTag}
-                                </span>
-                              )}
-                              <span className={styles.metaLine}>
-                                {metaLine}
-                              </span>
-                              {item.personalizedReason?.trim() && (
-                                <span
-                                  className={styles.metaReason}
-                                  data-personalized-reason="true"
-                                >
-                                  · {item.personalizedReason}
-                                </span>
-                              )}
-                            </div>
-
-                            <h3 className={styles.headline}>
-                              {showUnreadDot && (
-                                <span
-                                  className={styles.newDot}
-                                  data-news-new-badge="true"
-                                  aria-label="今日新增"
-                                  title="今日新增"
-                                />
-                              )}
-                              <span>{item.headlineZh}</span>
-                            </h3>
-
-                            {item.summaryZh?.trim() && (
-                              <p className={styles.summary}>{item.summaryZh}</p>
-                            )}
-
-                            {item.commentaryZh?.trim() && (
-                              <div
-                                className={styles.commentaryStrip}
-                                data-news-commentary="true"
-                              >
-                                <span className={styles.commentaryBadge}>
-                                  <MessageSquareQuote
-                                    size={11}
-                                    aria-hidden="true"
-                                  />
-                                  锐评
-                                </span>
-                                <p className={styles.commentaryText}>
-                                  {item.commentaryZh}
-                                </p>
-                              </div>
-                            )}
-                          </div>
-
-                          <div className={styles.itemActions}>
-                            <div
-                              className={styles.feedbackGroup}
-                              role="group"
-                              aria-label="热点偏好反馈"
-                            >
-                              <button
-                                type="button"
-                                className={styles.feedbackBtn}
-                                aria-label={`喜欢这条热点：${item.headlineZh}`}
-                                aria-pressed={isLiked}
-                                data-news-like={item.id}
-                                data-active={isLiked ? "true" : undefined}
-                                title="多看此类热点"
-                                onClick={() =>
-                                  void handleFeedback(item.id, "like")
-                                }
-                              >
-                                <ThumbsUp size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                className={styles.feedbackBtn}
-                                aria-label={`少推此类热点：${item.headlineZh}`}
-                                aria-pressed={isDismissed}
-                                data-news-dismiss={item.id}
-                                data-active={isDismissed ? "true" : undefined}
-                                title="少推此类热点"
-                                onClick={() =>
-                                  void handleFeedback(item.id, "dismiss")
-                                }
-                              >
-                                <ThumbsDown size={13} />
-                              </button>
-                            </div>
-
-                            <a
-                              href={item.sourceUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className={styles.extLink}
-                              data-news-source-link={item.id}
-                              aria-label={`查看原文：${item.headlineZh}`}
-                              onClick={() => recordClick(item.id)}
-                            >
-                              原文
-                              <ArrowUpRight size={13} />
-                            </a>
-                          </div>
-                        </li>
+                          <span>{kind.label}</span>
+                          <span className={styles.catCount}>{count}</span>
+                        </button>
                       );
                     })}
-                  </ol>
-                )}
-              </>
-            )}
+                    {categories.length > 1 && (
+                      <Select
+                        size="md"
+                        variant="pill"
+                        active={activeCategory !== "all"}
+                        aria-label={t("categoryFilterAria")}
+                        value={activeCategory}
+                        onChange={(event) =>
+                          setSelectedCategory(event.target.value)
+                        }
+                      >
+                        <option value="all">{t("allChannelsOption")}</option>
+                        {categories.map(([category, count]) => (
+                          <option key={category} value={category}>
+                            {t("categoryOptionItem", {
+                              category: localizeCategory(category, locale),
+                              count,
+                            })}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </div>
+
+                  {visibleItems.length === 0 ? (
+                    <div className={styles.emptyArchiveCard}>
+                      <Empty
+                        icon={<Newspaper size={32} className="accent" />}
+                        title={t("emptyFilteredTitle")}
+                        description={t("emptyFilteredDesc")}
+                      >
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => {
+                            setSelectedKind("all");
+                            setSelectedCategory("all");
+                          }}
+                        >
+                          {t("resetFiltersBtn")}
+                        </button>
+                      </Empty>
+                    </div>
+                  ) : (
+                    <ol
+                      className={styles.newsList}
+                      aria-label={
+                        isViewingToday
+                          ? t("newsListTodayAria")
+                          : t("newsListArchiveAria")
+                      }
+                      data-news-list="true"
+                    >
+                      {visibleItems.map((item) => {
+                        const dateLabel =
+                          item.publishedAt?.slice(0, 10) ?? payload.day;
+                        const effectiveAction =
+                          localActions[item.id] ?? item.userAction ?? null;
+                        const isLiked = effectiveAction === "like";
+                        const isDismissed = effectiveAction === "dismiss";
+                        const resolvedKind = item.newsKind ?? null;
+                        const showUnreadDot =
+                          isViewingToday &&
+                          item.isNew &&
+                          !isSingleInitialNewBatch;
+                        const primaryTag =
+                          item.conferenceTag?.trim() ||
+                          (item.category?.trim()
+                            ? localizeCategory(item.category.trim(), locale)
+                            : null) ||
+                          (resolvedKind
+                            ? newsKindBadgeLabels[resolvedKind]
+                            : null);
+                        const isConferencePrimary = Boolean(
+                          item.conferenceTag?.trim(),
+                        );
+                        const metaLine = [
+                          localizeSourceName(item.sourceName, locale),
+                          item.batchSlot
+                            ? t("batchSupplement", { slot: item.batchSlot })
+                            : null,
+                          dateLabel,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ");
+
+                        const displayHeadline = en
+                          ? (item.headlineEn?.trim() || item.headlineZh)
+                          : item.headlineZh;
+                        const displaySummary = en
+                          ? (item.summaryEn?.trim() ||
+                            item.evidence?.summaryEn?.trim() ||
+                            item.summaryZh?.trim() ||
+                            null)
+                          : item.summaryZh?.trim() || null;
+                        const displayCommentary = en
+                          ? (item.commentaryEn?.trim() ||
+                            item.commentaryZh?.trim() ||
+                            null)
+                          : item.commentaryZh?.trim() || null;
+
+                        return (
+                          <li
+                            key={item.id}
+                            className={styles.newsItem}
+                            data-news-card="true"
+                            data-news-id={item.id}
+                            data-news-kind={
+                              resolvedKind ?? resolveItemKind(item)
+                            }
+                            data-dismissed={isDismissed ? "true" : undefined}
+                          >
+                            <div className={styles.newsBody}>
+                              <div className={styles.newsTopRow}>
+                                {primaryTag && (
+                                  <span
+                                    className={styles.metaTag}
+                                    data-news-meta-tag="true"
+                                    data-conference-tag={
+                                      isConferencePrimary ? "true" : undefined
+                                    }
+                                  >
+                                    {isConferencePrimary && (
+                                      <Award size={11} aria-hidden="true" />
+                                    )}
+                                    {primaryTag}
+                                  </span>
+                                )}
+                                <span className={styles.metaLine}>
+                                  {metaLine}
+                                </span>
+                                {item.personalizedReason?.trim() && (
+                                  <span
+                                    className={styles.metaReason}
+                                    data-personalized-reason="true"
+                                  >
+                                    · {item.personalizedReason}
+                                  </span>
+                                )}
+                              </div>
+
+                              <h3 className={styles.headline}>
+                                {showUnreadDot && (
+                                  <span
+                                    className={styles.newDot}
+                                    data-news-new-badge="true"
+                                    aria-label={t("newTodayAria")}
+                                    title={t("newTodayAria")}
+                                  />
+                                )}
+                                <span>{displayHeadline}</span>
+                              </h3>
+
+                              {displaySummary && (
+                                <p className={styles.summary}>
+                                  {displaySummary}
+                                </p>
+                              )}
+
+                              {displayCommentary && (
+                                <div
+                                  className={styles.commentaryStrip}
+                                  data-news-commentary="true"
+                                >
+                                  <span className={styles.commentaryBadge}>
+                                    <MessageSquareQuote
+                                      size={11}
+                                      aria-hidden="true"
+                                    />
+                                    {t("commentaryBadge")}
+                                  </span>
+                                  <p className={styles.commentaryText}>
+                                    {displayCommentary}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className={styles.itemActions}>
+                              <div
+                                className={styles.feedbackGroup}
+                                role="group"
+                                aria-label={t("feedbackGroupAria")}
+                              >
+                                <button
+                                  type="button"
+                                  className={styles.feedbackBtn}
+                                  aria-label={t("likeAria", {
+                                    title: displayHeadline,
+                                  })}
+                                  aria-pressed={isLiked}
+                                  data-news-like={item.id}
+                                  data-active={isLiked ? "true" : undefined}
+                                  title={t("likeTitle")}
+                                  onClick={() =>
+                                    void handleFeedback(item.id, "like")
+                                  }
+                                >
+                                  <ThumbsUp size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className={styles.feedbackBtn}
+                                  aria-label={t("dismissAria", {
+                                    title: displayHeadline,
+                                  })}
+                                  aria-pressed={isDismissed}
+                                  data-news-dismiss={item.id}
+                                  data-active={isDismissed ? "true" : undefined}
+                                  title={t("dismissTitle")}
+                                  onClick={() =>
+                                    void handleFeedback(item.id, "dismiss")
+                                  }
+                                >
+                                  <ThumbsDown size={13} />
+                                </button>
+                              </div>
+
+                              <a
+                                href={item.sourceUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={styles.extLink}
+                                data-news-source-link={item.id}
+                                aria-label={t("sourceLinkAria", {
+                                  title: displayHeadline,
+                                })}
+                                onClick={() => recordClick(item.id)}
+                              >
+                                {t("sourceLinkText")}
+                                <ArrowUpRight size={13} />
+                              </a>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </>
+              )}
             </section>
           </div>
         </div>

@@ -1,13 +1,20 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { Insights } from "@/server/analytics/insights";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
+import { useT } from "@/i18n/client/use-t";
 import styles from "./insights.module.css";
 
 export type VenueStats = Insights["venues"][number];
 export type ScholarStats = Insights["scholars"][number];
-const number = new Intl.NumberFormat("zh-CN");
+const number = new Intl.NumberFormat("en-US");
 export const formatCount = (value: number) => number.format(value);
 
 export function resolveRecentYears(years?: number[]): number[] {
@@ -18,7 +25,11 @@ export function resolveRecentYears(years?: number[]): number[] {
   return [latest - 2, latest - 1, latest];
 }
 
-export function backfillHref(venue: string, year?: number, directionId?: string) {
+export function backfillHref(
+  venue: string,
+  year?: number,
+  directionId?: string,
+) {
   const query = new URLSearchParams();
   if (year !== undefined) query.set("year", String(year));
   query.set("venue", venue);
@@ -149,6 +160,7 @@ export function VenueRanking({
   years: number[];
   select: (venue: VenueStats) => void;
 }) {
+  const t = useT("scholars");
   const recentYears = resolveRecentYears(years);
   const latestYear = recentYears[recentYears.length - 1]!;
   const { sort, change } = useSort<"total" | "name" | "year">("total", "name");
@@ -171,7 +183,7 @@ export function VenueRanking({
   );
   return (
     <section className={styles.panel} aria-labelledby="venue-ranking-title">
-      <h2 id="venue-ranking-title">刊会发文排行</h2>
+      <h2 id="venue-ranking-title">{t("venueRankingTitle")}</h2>
       <div className={styles.tableScroll}>
         <div
           role="table"
@@ -179,27 +191,27 @@ export function VenueRanking({
           className={styles.venueRanking}
         >
           <div role="row" className={styles.headingRow}>
-            <span role="columnheader">排名</span>
+            <span role="columnheader">{t("colRank")}</span>
             <SortHeading
               column="name"
-              label="刊会"
+              label={t("colVenue")}
               sort={sort}
               change={change}
             />
-            <span role="columnheader">类型</span>
+            <span role="columnheader">{t("colType")}</span>
             <SortHeading
               column="total"
-              label="发文总量"
+              label={t("colTotalPapers")}
               sort={sort}
               change={change}
             />
             <SortHeading
               column="year"
-              label={`${latestYear} 发文`}
+              label={t("colYearPapers", { year: String(latestYear) })}
               sort={sort}
               change={change}
             />
-            <span role="columnheader">高产学者</span>
+            <span role="columnheader">{t("colTopScholars")}</span>
           </div>
           {rows.map((venue, index) => {
             const trend = recentYears.map((year) => venue.byYear[year] ?? 0);
@@ -239,7 +251,9 @@ export function VenueRanking({
                   )}
                 </div>
                 <span role="cell" className={styles.muted}>
-                  {venue.type === "conference" ? "会议" : "期刊"}
+                  {venue.type === "conference"
+                    ? t("venueTypeConference")
+                    : t("venueTypeJournal")}
                 </span>
                 <span role="cell">
                   <DistributionBar count={venue.totalCount} max={max} />
@@ -250,8 +264,10 @@ export function VenueRanking({
                     className={styles.sparkline}
                     role="img"
                     aria-label={recentYears
-                      .map((year, i) => `${year} 年 ${trend[i]} 篇`)
-                      .join("，")}
+                      .map((year, i) =>
+                        t("yearPaperCount", { year: String(year), count: trend[i]! }),
+                      )
+                      .join(", ")}
                   >
                     {trend.map((count, i) => (
                       <span
@@ -261,7 +277,10 @@ export function VenueRanking({
                             ? Math.max(3, (count / trendMax) * 24)
                             : 2,
                         }}
-                        title={`${recentYears[i]} · ${count} 篇`}
+                        title={t("yearDotCount", {
+                          year: String(recentYears[i]!),
+                          count,
+                        })}
                       />
                     ))}
                   </span>
@@ -283,7 +302,7 @@ export function VenueRanking({
           })}
         </div>
       </div>
-      {!rows.length && <p className={styles.empty}>当前筛选下暂无刊会发文</p>}
+      {!rows.length && <p className={styles.empty}>{t("emptyVenuePapers")}</p>}
     </section>
   );
 }
@@ -324,6 +343,7 @@ export function ScholarRanking({
   scholars: ScholarStats[];
   select: (scholar: ScholarStats) => void;
 }) {
+  const t = useT("scholars");
   const { sort, change } = useSort<
     "totalCount" | "firstAuthorCount" | "lastAuthorCount" | "venueCount"
   >("totalCount");
@@ -334,7 +354,7 @@ export function ScholarRanking({
   );
   return (
     <section className={styles.panel} aria-labelledby="scholar-ranking-title">
-      <h2 id="scholar-ranking-title">学者发文排行</h2>
+      <h2 id="scholar-ranking-title">{t("scholarRankingTitle")}</h2>
       <div className={styles.tableScroll}>
         <div
           role="table"
@@ -342,32 +362,32 @@ export function ScholarRanking({
           className={styles.scholarRanking}
         >
           <div role="row" className={styles.headingRow}>
-            <span role="columnheader">学者与机构</span>
+            <span role="columnheader">{t("colScholarInstitution")}</span>
             <SortHeading
               column="totalCount"
-              label="总发文"
+              label={t("colTotal")}
               sort={sort}
               change={change}
             />
             <SortHeading
               column="firstAuthorCount"
-              label="一作"
+              label={t("colFirstAuthor")}
               sort={sort}
               change={change}
             />
             <SortHeading
               column="lastAuthorCount"
-              label="末作"
+              label={t("colLastAuthor")}
               sort={sort}
               change={change}
             />
             <SortHeading
               column="venueCount"
-              label="覆盖刊会"
+              label={t("colVenuesCovered")}
               sort={sort}
               change={change}
             />
-            <span role="columnheader">主力刊会</span>
+            <span role="columnheader">{t("colMainVenues")}</span>
           </div>
           {rows.map((scholar) => {
             const top = scholar.byVenue
@@ -404,7 +424,7 @@ export function ScholarRanking({
           })}
         </div>
       </div>
-      {!rows.length && <p className={styles.empty}>当前筛选下暂无学者</p>}
+      {!rows.length && <p className={styles.empty}>{t("emptyScholars")}</p>}
     </section>
   );
 }
@@ -420,13 +440,14 @@ const matrixStyle = (columns: number) =>
   }) as CSSProperties;
 
 function MatrixLegend() {
+  const t = useT("scholars");
   return (
-    <div className={styles.legend} aria-label="蓝色越深，发文量越高">
-      <span>少</span>
+    <div className={styles.legend} aria-label={t("legendAria")}>
+      <span>{t("legendLow")}</span>
       {[1, 2, 3, 4, 5].map((level) => (
         <i key={level} data-heat={level} aria-hidden="true" />
       ))}
-      <span>多</span>
+      <span>{t("legendHigh")}</span>
     </div>
   );
 }
@@ -438,11 +459,12 @@ export function VenueMatrix({
   matrix: Insights["venueYearMatrix"];
   directionId?: string;
 }) {
+  const t = useT("scholars");
   const max = Math.max(1, ...matrix.rows.flatMap((row) => row.counts));
   return (
     <section className={styles.panel} aria-labelledby="venue-matrix-title">
       <div className={styles.panelHeader}>
-        <h2 id="venue-matrix-title">刊会 × 年份</h2>
+        <h2 id="venue-matrix-title">{t("venueMatrixTitle")}</h2>
         <MatrixLegend />
       </div>
       {matrix.rows.length ? (
@@ -455,7 +477,7 @@ export function VenueMatrix({
           >
             <div className={styles.matrixRow} role="row">
               <span className={styles.matrixLabel} role="columnheader">
-                刊会
+                {t("colVenue")}
               </span>
               {matrix.years.map((year) => (
                 <span
@@ -474,7 +496,11 @@ export function VenueMatrix({
                 </span>
                 {row.counts.map((count, index) => {
                   const year = matrix.years[index]!;
-                  const label = `${row.abbr} · ${year}：${count} 篇`;
+                  const label = t("venueYearCellAria", {
+                    abbr: row.abbr,
+                    year: String(year),
+                    count,
+                  });
                   return (
                     <span role="cell" key={year}>
                       {isHeatCellInteractive(count) ? (
@@ -506,7 +532,7 @@ export function VenueMatrix({
           </div>
         </MatrixScrollFrame>
       ) : (
-        <p className={styles.empty}>当前筛选下暂无刊会发文</p>
+        <p className={styles.empty}>{t("emptyVenuePapers")}</p>
       )}
     </section>
   );
@@ -521,6 +547,7 @@ export function ScholarMatrix({
   scholars: ScholarStats[];
   select: (scholar: ScholarStats) => void;
 }) {
+  const t = useT("scholars");
   const byId = new Map(scholars.map((scholar) => [scholar.id, scholar]));
   const max = matrix.rows.reduce(
     (value, row) => Math.max(value, ...row.counts),
@@ -530,9 +557,9 @@ export function ScholarMatrix({
     <section className={styles.panel} aria-labelledby="scholar-matrix-title">
       <div className={styles.panelHeader}>
         <div className={styles.panelHeadingGroup}>
-          <h2 id="scholar-matrix-title">学者 × 刊会</h2>
+          <h2 id="scholar-matrix-title">{t("scholarMatrixTitle")}</h2>
           <span className={styles.panelCaption}>
-            仅展示前 12 刊会 · 前 15 学者
+            {t("scholarMatrixCaption")}
           </span>
         </div>
         <MatrixLegend />
@@ -547,7 +574,7 @@ export function ScholarMatrix({
           >
             <div className={styles.matrixRow} role="row">
               <span className={styles.matrixLabel} role="columnheader">
-                学者与机构
+                {t("colScholarInstitution")}
               </span>
               {matrix.venues.map((venue) => (
                 <span
@@ -582,7 +609,11 @@ export function ScholarMatrix({
                   </div>
                   {row.counts.map((count, index) => {
                     const venue = matrix.venues[index]!;
-                    const label = `${scholar.name} · ${venue.abbr}：${count} 篇`;
+                    const label = t("scholarVenueCellAria", {
+                      name: scholar.name,
+                      abbr: venue.abbr,
+                      count,
+                    });
                     return (
                       <span role="cell" key={venue.venueId} aria-label={label}>
                         <span
@@ -605,7 +636,7 @@ export function ScholarMatrix({
           </div>
         </MatrixScrollFrame>
       ) : (
-        <p className={styles.empty}>当前筛选下暂无学者</p>
+        <p className={styles.empty}>{t("emptyScholars")}</p>
       )}
     </section>
   );

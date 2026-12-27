@@ -1,3 +1,4 @@
+import { outputContext } from "@/i18n/server/request";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { researchArtifactSchema, type ResearchArtifact } from "@/shared/steward-v7";
@@ -171,6 +172,7 @@ export function csvCell(v: string) {
 }
 export const download = (r: Request, c: Context) =>
   libraryEndpoint(r, async (repo) => {
+    const output = outputContext(r);
     const item = artifactById(repo, await getId(c));
     if (!item) return;
     const format = z
@@ -188,7 +190,7 @@ export const download = (r: Request, c: Context) =>
     const csv = rows.length
       ? rows
       : [
-          ["标题", "摘要", "正文", "文献编号"],
+          output.locale === "en-US" ? ["Title", "Summary", "Body", "Paper IDs"] : ["标题", "摘要", "正文", "文献编号"],
           [item.title, item.summary, item.markdown, item.paperIds.join(" ")],
         ];
     return new Response(
@@ -197,6 +199,7 @@ export const download = (r: Request, c: Context) =>
         : "\uFEFF" + csv.map((row) => row.map(csvCell).join(",")).join("\r\n"),
       {
         headers: {
+          "Content-Language": output.locale,
           "Content-Type":
             (format === "md" ? "text/markdown" : "text/csv") + "; charset=utf-8",
           "Content-Disposition":

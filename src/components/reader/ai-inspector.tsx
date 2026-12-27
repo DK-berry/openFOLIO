@@ -14,6 +14,9 @@ import {
   X,
 } from "lucide-react";
 import { z } from "zod";
+import type { Locale } from "@/i18n/core/locale";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import { currentSource, withoutVerdict } from "@/shared/reader-source";
 import { type Paper } from "@/shared";
 import { PublicationHint } from "../library/paper-review";
@@ -61,14 +64,19 @@ const qaHistorySchema = z.object({
 
 const qaClearSchema = z.object({ deleted: z.number().int().nonnegative() });
 
-export function sanitizeReaderError(error: unknown): string {
+export function sanitizeReaderError(
+  error: unknown,
+  locale: Locale = "zh-CN",
+): string {
   const raw = error instanceof Error ? error.message : "";
   if (
     !raw ||
     raw.startsWith("[") ||
     /invalid_type|ZodError|Expected\s+/i.test(raw)
   ) {
-    return "AI 响应格式异常，请稍后重试";
+    return locale === "en-US"
+      ? "Unexpected AI response format. Try again later."
+      : "AI 响应格式异常，请稍后重试";
   }
   return raw;
 }
@@ -113,6 +121,8 @@ async function streamPaperQa(
   },
   signal: AbortSignal,
   onEvent: (event: QaStreamEvent) => void,
+  streamBrokenMessage: string,
+  locale: Locale,
 ): Promise<{
   completed: boolean;
   fallbackResult?: z.infer<typeof qaResponseSchema>;
@@ -129,7 +139,10 @@ async function streamPaperQa(
   });
 
   if (!response.ok) {
-    let message = `请求失败 (${response.status})`;
+    let message =
+      locale === "en-US"
+        ? `Request failed (${response.status})`
+        : `请求失败 (${response.status})`;
     try {
       const json = (await response.json()) as {
         error?: { message?: string };
@@ -148,7 +161,7 @@ async function streamPaperQa(
     return { completed: true, fallbackResult: parsed };
   }
   if (!response.body) {
-    throw new Error("问答流连接中断，请重试");
+    throw new Error(streamBrokenMessage);
   }
 
   const reader = response.body.getReader();
@@ -189,17 +202,7 @@ async function streamPaperQa(
 
 export type InspectorTab = "brief" | "transfer" | "qa";
 
-const QUICK_QUESTIONS = [
-  "核心建模假设与方法是什么？",
-  "实验证据最薄弱或可疑之处在哪？",
-  "这个方法可以怎样用到我的研究中？",
-];
-
-function formatTtft(ms?: number): string {
-  if (ms === undefined || ms < 0) return "";
-  if (ms < 950) return `首字 ${Math.max(50, Math.round(ms))}ms`;
-  return `首字 ${(ms / 1000).toFixed(1)}s`;
-}
+const QUICK_QUESTION_KEYS = ["quickQ1", "quickQ2", "quickQ3"] as const;
 
 export function AiInspector({
   paper,
@@ -222,6 +225,8 @@ export function AiInspector({
   onClearSelectedPassage: (passage: Passage) => void;
   onJumpToPage: OpenSource;
 }) {
+  const t = useT("reader");
+  const { locale } = useLocale();
   const toast = useToast();
   const router = useRouter();
   const [stewardOpen, setStewardOpen] = useState(false);
@@ -231,8 +236,14 @@ export function AiInspector({
   const activeReaderModel = resolveActiveModel("reader", modelsRes.data);
   const activeDeepEndpoint = effectiveRoleEndpoint(routingRes.data, "deep");
   const activeModelLabel = activeDeepEndpoint
-    ? formatEndpointLabel(activeDeepEndpoint)
+    ? formatEndpointLabel(activeDeepEndpoint, locale)
     : activeReaderModel.label;
+
+  function formatTtft(ms?: number): string {
+    if (ms === undefined || ms < 0) return "";
+    if (ms < 950) return t("ttftMs", { ms: Math.max(50, Math.round(ms)) });
+    return t("ttftSec", { sec: (ms / 1000).toFixed(1) });
+  }
 
   const [turnsState, setTurnsState] = useState<{
     paperId: string;
@@ -337,9 +348,9 @@ export function AiInspector({
       );
       historyGeneration.current++;
       setTurns([]);
-      toast("已清空本篇论文的问答记录");
+      toast(t("toastQaCleared"));
     } catch {
-      toast("清空问答失败，请重试", true);
+      toast(t("toastQaClearFailed"), true);
     } finally {
       setClearingQa(false);
     }
@@ -485,7 +496,7 @@ export function AiInspector({
                 ),
             );
           } else if (event.type === "error") {
-            const msg = sanitizeReaderError(new Error(event.message));
+            const msg = sanitizeReaderError(new Error(event.message), locale);
             setTurns((prev) =>
               prev.map((turn) =>
                 turn.id === tempTurnId
@@ -495,6 +506,8 @@ export function AiInspector({
             );
           }
         },
+        t("qaStreamBroken"),
+        locale,
       );
 
       if (controller.signal.aborted) {
@@ -524,9 +537,9 @@ export function AiInspector({
           ),
         );
       } else if (outcome.errorMessage) {
-        toast(sanitizeReaderError(new Error(outcome.errorMessage)), true);
+        toast(sanitizeReaderError(new Error(outcome.errorMessage), locale), true);
       } else if (!outcome.completed) {
-        const msg = "流式连接意外中断，回答未完成，请重试";
+        const msg = t("qaStreamDisconnected");
         setTurns((prev) =>
           prev.map((turn) =>
             turn.id === tempTurnId
@@ -547,7 +560,7 @@ export function AiInspector({
           ),
         );
       } else {
-        const message = sanitizeReaderError(error);
+        const message = sanitizeReaderError(error, locale);
         setTurns((prev) =>
           prev.map((turn) =>
             turn.id === tempTurnId
@@ -628,8 +641,8 @@ export function AiInspector({
       briefSource && onJumpToPage(briefSource, page),
   };
   const briefHint = briefSource
-    ? "页码只定位取材页，结论请对照原文判断。"
-    : "无当前版本的来源，页码仅作文本展示。";
+    ? t("briefEvidenceHint")
+    : t("briefNoSourceHint");
   const persistedCount = turns.filter((t) => t.status === "done").length;
 
   return (
@@ -649,18 +662,22 @@ export function AiInspector({
           onClick={() => setStewardOpen(true)}
         >
           <Sparkles size={13} aria-hidden="true" />
-          openFOLIO 助手
+          {t("aiAssistantBtn")}
         </button>
       </div>
 
-      <div className={styles.aiTabs} role="tablist" aria-label="AI 精读功能">
+      <div
+        className={styles.aiTabs}
+        role="tablist"
+        aria-label={t("aiTabsAria")}
+      >
         {(
           [
-            ["brief", "AI 摘要"],
-            ["transfer", "对研究的启发"],
-            ["qa", "问论文"],
+            ["brief", "aiTabBrief"],
+            ["transfer", "aiTabTransfer"],
+            ["qa", "aiTabQa"],
           ] as const
-        ).map(([tabKey, label]) => (
+        ).map(([tabKey, labelKey]) => (
           <button
             key={tabKey}
             type="button"
@@ -668,7 +685,7 @@ export function AiInspector({
             aria-selected={activeTab === tabKey}
             onClick={() => onTabChange(tabKey)}
           >
-            {label}
+            {t(labelKey)}
           </button>
         ))}
       </div>
@@ -679,11 +696,11 @@ export function AiInspector({
             <>
               <div className={styles.sectionHeader}>
                 <div>
-                  <strong>AI 摘要</strong>
+                  <strong>{t("aiTabBrief")}</strong>
                   <small>
                     {brief.mode === "llm"
                       ? activeModelLabel
-                      : "离线生成（未连接 AI）"}
+                      : t("briefOfflineSource")}
                   </small>
                 </div>
                 <button
@@ -697,7 +714,7 @@ export function AiInspector({
                   ) : (
                     <RefreshCw />
                   )}
-                  重新生成
+                  {t("regenerate")}
                 </button>
               </div>
               <p className={styles.evidenceHint}>{briefHint}</p>
@@ -709,9 +726,9 @@ export function AiInspector({
           ) : (
             <div className="center">
               <Sparkles size={32} className="accent" />
-              <h2>还没有 AI 摘要</h2>
+              <h2>{t("noBriefTitle")}</h2>
               <p className="muted">
-                将使用 {activeModelLabel} 结合你的科研画像生成精读摘要：这篇做了什么、核心贡献是什么、证据是否可靠。
+                {t("noBriefDesc", { model: activeModelLabel })}
               </p>
               <button
                 type="button"
@@ -724,7 +741,7 @@ export function AiInspector({
                 ) : (
                   <Sparkles />
                 )}
-                生成 AI 摘要
+                {t("generateBriefBtn")}
               </button>
             </div>
           )}
@@ -737,8 +754,8 @@ export function AiInspector({
             <>
               <div className={styles.sectionHeader}>
                 <div>
-                  <strong>对研究的启发</strong>
-                  <small>这篇论文能怎么用到你的研究里</small>
+                  <strong>{t("aiTabTransfer")}</strong>
+                  <small>{t("transferSubtitle")}</small>
                 </div>
                 <button
                   type="button"
@@ -751,7 +768,7 @@ export function AiInspector({
                   ) : (
                     <RefreshCw />
                   )}
-                  重新生成
+                  {t("regenerate")}
                 </button>
               </div>
               <p className={styles.evidenceHint}>{briefHint}</p>
@@ -763,10 +780,8 @@ export function AiInspector({
           ) : (
             <div className="center">
               <Compass size={32} className="accent" />
-              <h2>还没有研究启发</h2>
-              <p className="muted">
-                结合你的科研画像，梳理这篇论文的方法和思路可以如何借鉴到你的研究中。
-              </p>
+              <h2>{t("noTransferTitle")}</h2>
+              <p className="muted">{t("noTransferDesc")}</p>
               <button
                 type="button"
                 className="primary"
@@ -778,7 +793,7 @@ export function AiInspector({
                 ) : (
                   <Sparkles />
                 )}
-                立即生成
+                {t("generateNowBtn")}
               </button>
             </div>
           )}
@@ -826,29 +841,29 @@ export function AiInspector({
               {turns.length === 0 ? (
                 <div className="center" style={{ paddingBottom: 16 }}>
                   <Sparkles size={28} className="accent" />
-                  <h2>问问这篇论文</h2>
-                  <p className="muted">
-                    直接提问或在 PDF 中划选句子点「问 AI
-                    这段话」，回答实时呈现，完成后可查看有出处的引文。
-                  </p>
+                  <h2>{t("askPaperTitle")}</h2>
+                  <p className="muted">{t("askPaperDesc")}</p>
                   <div className={styles.quickPrompts}>
-                    {QUICK_QUESTIONS.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        className={styles.quickChip}
-                        onClick={() => void submitQuestion(q)}
-                      >
-                        {q}
-                      </button>
-                    ))}
+                    {QUICK_QUESTION_KEYS.map((qk) => {
+                      const q = t(qk);
+                      return (
+                        <button
+                          key={qk}
+                          type="button"
+                          className={styles.quickChip}
+                          onClick={() => void submitQuestion(q)}
+                        >
+                          {q}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               ) : (
                 <div className={styles.qaFeed} data-qa-feed="true">
                   <div className={styles.qaFeedHeader}>
                     <span className="muted text-[11.5px]">
-                      已保存 {persistedCount} 条问答记录
+                      {t("qaSavedCount", { count: persistedCount })}
                     </span>
                     {persistedCount > 0 && (
                       <button
@@ -859,7 +874,7 @@ export function AiInspector({
                         onClick={() => void clearQaHistory()}
                       >
                         <Trash2 size={12} aria-hidden="true" />
-                        清空问答
+                        {t("clearQaBtn")}
                       </button>
                     )}
                   </div>
@@ -903,9 +918,9 @@ export function AiInspector({
                             }
                           >
                             {selection
-                              ? `选区 · 第 ${selection.page} 页`
-                              : "提问时的选区"}
-                            ：
+                              ? t("qaSelectionPage", { page: selection.page })
+                              : t("qaSelectionFallback")}
+                            {locale === "en-US" ? ": " : "："}
                             {selection?.quote ??
                               turn.selectedText.slice(0, 220)}
                           </button>
@@ -919,8 +934,10 @@ export function AiInspector({
                             />
                             <span>
                               {turn.selectedPage
-                                ? `正在检索第 ${turn.selectedPage} 页与上下文…`
-                                : "正在检索原文并生成回答…"}
+                                ? t("qaConnectingPage", {
+                                    page: turn.selectedPage,
+                                  })
+                                : t("qaConnectingGeneric")}
                               {waitingMs >= 1200
                                 ? ` (${(waitingMs / 1000).toFixed(1)}s)`
                                 : ""}
@@ -930,7 +947,7 @@ export function AiInspector({
                               className={styles.qaCancelBtn}
                               onClick={stopQuestion}
                             >
-                              停止
+                              {t("stop")}
                             </button>
                           </div>
                         )}
@@ -940,7 +957,7 @@ export function AiInspector({
                             <div className={styles.qaMetaRow}>
                               {turn.mode === "offline" ? (
                                 <span className={styles.qaOfflineBadge}>
-                                  离线检索模式
+                                  {t("qaOfflineModeBadge")}
                                 </span>
                               ) : turn.modelLabel ? (
                                 <span className={styles.qaMetaBadge}>
@@ -983,7 +1000,7 @@ export function AiInspector({
                             role="status"
                             data-qa-stopped-bar="true"
                           >
-                            <span>已停止生成（未写入问答历史）</span>
+                            <span>{t("qaStoppedNotice")}</span>
                             <div className={styles.qaStoppedActions}>
                               <button
                                 type="button"
@@ -1002,14 +1019,14 @@ export function AiInspector({
                                   );
                                 }}
                               >
-                                重新提问
+                                {t("askAgain")}
                               </button>
                               <button
                                 type="button"
                                 className={styles.qaCancelBtn}
                                 onClick={() => removeDraftTurn(turn.id)}
                               >
-                                移除草稿
+                                {t("removeDraft")}
                               </button>
                             </div>
                           </div>
@@ -1017,7 +1034,9 @@ export function AiInspector({
 
                         {isError && (
                           <div className={styles.qaErrorRow} role="alert">
-                            <span>{turn.errorMessage ?? "追问失败，请重试"}</span>
+                            <span>
+                              {turn.errorMessage ?? t("qaErrorFallback")}
+                            </span>
                             <button
                               type="button"
                               className={styles.qaRetryBtn}
@@ -1035,7 +1054,7 @@ export function AiInspector({
                                 );
                               }}
                             >
-                              重试
+                              {t("retry")}
                             </button>
                           </div>
                         )}
@@ -1045,12 +1064,14 @@ export function AiInspector({
                             {checked.length > 0 && <PublicationHint paper={paper} />}
                             <p className={styles.evidenceHint}>
                               {checked.length
-                                ? "仅核对引文位置，回答是否符合原文需另行判断。"
+                                ? t("qaEvidenceVerified")
                                 : turn.source && !source
-                                  ? "附件版本不符，原引文已停用。"
-                                  : "无可核对的原文引文。"}
+                                  ? t("qaEvidenceStale")
+                                  : t("qaEvidenceNone")}
                               {!!turn.omittedCitations &&
-                                ` 已略去 ${turn.omittedCitations} 条无法核对或重复的引用。`}
+                                t("qaOmittedCitations", {
+                                  count: turn.omittedCitations,
+                                })}
                             </p>
                             {checked.map((cite, idx) => (
                               <div key={idx}>
@@ -1067,14 +1088,14 @@ export function AiInspector({
                                   </span>
                                   <span>
                                     {cite.quote}
-                                    {!cite.context && "（仅定位到页）"}
+                                    {!cite.context && t("qaPageOnlySuffix")}
                                   </span>
                                 </button>
                                 {cite.context &&
                                   (cite.context.before ||
                                     cite.context.after) && (
                                     <details className={styles.citationContext}>
-                                      <summary>查看上下文</summary>
+                                      <summary>{t("viewContext")}</summary>
                                       {cite.context.before}
                                       <strong>{cite.quote}</strong>
                                       {cite.context.after}
@@ -1099,7 +1120,11 @@ export function AiInspector({
                 onClick={jumpToFeedBottom}
               >
                 <ArrowDown size={13} aria-hidden="true" />
-                <span>{asking ? "正在生成 · 回到最新" : "回到最新回答"}</span>
+                <span>
+                  {asking
+                    ? t("qaScrollBottomStreaming")
+                    : t("qaScrollBottomIdle")}
+                </span>
               </button>
             )}
           </div>
@@ -1108,12 +1133,15 @@ export function AiInspector({
             {selectedPassage && (
               <div className={styles.contextBanner}>
                 <span>
-                  已选片段 [p.{selectedPassage.page}]：{selectedPassage.text}
+                  {t("selectedContextPrefix", {
+                    page: selectedPassage.page,
+                    text: selectedPassage.text,
+                  })}
                 </span>
                 <button
                   type="button"
                   className="icon"
-                  aria-label="清除划词上下文"
+                  aria-label={t("clearContextAria")}
                   onClick={() => onClearSelectedPassage(selectedPassage)}
                 >
                   <X />
@@ -1129,13 +1157,13 @@ export function AiInspector({
               }}
             >
               <textarea
-                aria-label="向论文提问"
+                aria-label={t("qaInputAria")}
                 className={styles.qaTextarea}
                 rows={2}
                 placeholder={
                   selectedPassage
-                    ? "针对选中片段继续追问…"
-                    : "输入关于论文方法、实验或迁移的问题…"
+                    ? t("qaInputPlaceholderPassage")
+                    : t("qaInputPlaceholderDefault")
                 }
                 value={question}
                 maxLength={2000}
@@ -1146,8 +1174,8 @@ export function AiInspector({
               {asking ? (
                 <button
                   type="button"
-                  aria-label="停止生成"
-                  title="停止生成"
+                  aria-label={t("stopGeneratingAria")}
+                  title={t("stopGeneratingAria")}
                   className={styles.qaStopFab}
                   data-qa-stop-btn="true"
                   onClick={stopQuestion}
@@ -1157,7 +1185,7 @@ export function AiInspector({
               ) : (
                 <button
                   type="submit"
-                  aria-label="发送追问"
+                  aria-label={t("sendQuestionAria")}
                   className="send"
                   disabled={!question.trim()}
                 >

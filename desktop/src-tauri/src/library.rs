@@ -4,7 +4,7 @@ use std::path::Path;
 // A session gets a new, unpublished directory until the engine confirms
 // migration and health. Never pass the old active-library to the new engine.
 pub fn plan(original: &Path) -> Result<(PathBuf, PathBuf)> {
-    let versions = original.join("v0.13");
+    let versions = original.join("v0.14");
     if !original.symlink_metadata()?.is_dir() {
         return Err("invalid library root".into());
     }
@@ -76,16 +76,21 @@ fn active_library(root: &Path) -> Result<PathBuf> {
     }
     Ok(path)
 }
-pub fn choose() -> Result<PathBuf> {
+pub fn choose(english: bool) -> Result<PathBuf> {
+    let prompt = if english {
+        "Select a legacy Folio data directory"
+    } else {
+        "请选择旧版 Folio 数据目录"
+    };
     #[cfg(target_os = "macos")]
     let result = Command::new("/usr/bin/osascript")
         .args([
             "-e",
-            "POSIX path of (choose folder with prompt \"Select a legacy Folio data directory\")",
+            &format!("POSIX path of (choose folder with prompt \"{prompt}\")"),
         ])
         .output()?;
     #[cfg(windows)]
- let result=Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-STA","-Command","Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::WriteLine($d.SelectedPath) }"]).output()?;
+ let result=Command::new("powershell.exe").env("OPENFOLIO_FOLDER_PROMPT", prompt).args(["-NoProfile","-NonInteractive","-STA","-Command","Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description=$env:OPENFOLIO_FOLDER_PROMPT; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::WriteLine($d.SelectedPath) }"]).output()?;
     if !result.status.success() {
         return Err("cancelled".into());
     }

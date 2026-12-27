@@ -1,4 +1,6 @@
 "use client";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useT } from "@/i18n/client/use-t";
 
 import { useState } from "react";
 import {
@@ -16,25 +18,13 @@ import { useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import styles from "./tasks-watch.module.css";
 
-export const automationItemSchema = z.object({
-  id: z.string(),
-  kind: z.string(),
-  enabled: z.boolean(),
-  times: z.array(z.string()),
-  weekday: z.number().optional(),
-  condition: z.record(z.string(), z.unknown()).nullable().optional(),
-  scheduleText: z.string(),
-  lastRunAt: z.string().nullable(),
-  lastSummary: z.string().nullable(),
-  running: z.boolean(),
-});
-
-export const automationsListSchema = z.object({
-  items: z.array(automationItemSchema),
-});
-
-export type AutomationItem = z.infer<typeof automationItemSchema>;
-
+import { automationItemSchema, type AutomationItem } from "./contracts";
+import { useFormat } from "@/i18n/client/provider";
+export {
+  automationItemSchema,
+  automationsListSchema,
+  type AutomationItem,
+} from "./contracts";
 const runResponseSchema = z.object({
   ok: z.boolean(),
   summary: z.string(),
@@ -42,76 +32,16 @@ const runResponseSchema = z.object({
   artifactId: z.string().optional(),
 });
 
-const BUILTIN_COPY: Record<string, { title: string; desc: string }> = {
-  patrol: {
-    title: "追踪刊会新论文自动提纯",
-    desc: "按定时槽自动巡检追踪刊会，生成中文看点推入待审阅。",
-  },
-  release_watch: {
-    title: "顶会放榜自动联动",
-    desc: "进入放榜窗口后自动探测公开录用名单，严筛高相关论文入队列。",
-  },
-  weekly_digest: {
-    title: "每周高价值论文周报",
-    desc: "每周汇总近期收藏与精读简报，生成可导出的研究周报产物。",
-  },
-  news_schedule: {
-    title: "学术热点与破茧一文定时刷新",
-    desc: "按每日时段自动刷新学术热点快报与跨学科破茧推荐。",
-  },
-};
-
 const okSchema = z.object({ ok: z.boolean() });
-
-function describeRule(
-  item: AutomationItem,
-  directionNameById: ReadonlyMap<string, string>,
-): { title: string; desc: string } {
-  const builtin = BUILTIN_COPY[item.id];
-  if (builtin) return builtin;
-  if (item.kind === "scholar_publication") {
-    return {
-      title: "关注学者新作自动加精读",
-      desc: "当已关注的学者发表匹配新论文时，自动加入精读清单。",
-    };
-  }
-  if (item.kind === "direction_score") {
-    const score =
-      typeof item.condition?.minScore === "number"
-        ? item.condition.minScore
-        : 85;
-    const rawDirId =
-      typeof item.condition?.directionId === "string"
-        ? item.condition.directionId
-        : "";
-    const dirName = rawDirId ? directionNameById.get(rawDirId) : undefined;
-    return {
-      title: dirName
-        ? `高分方向提醒：${dirName}（≥ ${score} 分）`
-        : `高分方向自动提醒（≥ ${score} 分）`,
-      desc: "当指定研究方向出现高相关新论文时，自动加入精读清单。",
-    };
-  }
-  return {
-    title: "自定义观察规则",
-    desc: "按预设条件自动筛选新论文并生成待办。",
-  };
+export function WatchRules(props: React.ComponentProps<typeof WatchRulesBody>) {
+  return (
+    <LazyScope ns="tasks">
+      <WatchRulesBody {...props} />
+    </LazyScope>
+  );
 }
 
-function formatRunTime(iso: string | null): string {
-  if (!iso) return "尚未运行";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
-
-export function WatchRules({
+function WatchRulesBody({
   items,
   onMutate,
   onOpenArtifact,
@@ -120,6 +50,98 @@ export function WatchRules({
   onMutate: () => Promise<unknown>;
   onOpenArtifact?: (artifactId: string) => void;
 }) {
+  const t = useT("tasks");
+  const format = useFormat();
+  function status(item: AutomationItem) {
+    if (item.running) return t("running");
+    switch (item.lastStatus) {
+      case "failed":
+      case "error":
+        return t("runFailed");
+      case "interrupted":
+        return t("interrupted");
+      case "partial":
+        return t("partial");
+      case "succeeded":
+        return t("executed");
+      default:
+        return null;
+    }
+  }
+  function schedule(item: AutomationItem) {
+    const day =
+      item.weekday == null
+        ? t("daily")
+        : format.date(Date.UTC(2023, 0, 1 + item.weekday), { weekday: "long" });
+    return t("schedule", { day, times: format.list(item.times) });
+  }
+  const BUILTIN_COPY: Record<string, { title: string; desc: string }> = {
+    patrol: {
+      title: t("scanTitle"),
+      desc: t("scanDesc"),
+    },
+    release_watch: {
+      title: t("releaseTitle"),
+      desc: t("releaseDesc"),
+    },
+    weekly_digest: {
+      title: t("digestTitle"),
+      desc: t("digestDesc"),
+    },
+    news_schedule: {
+      title: t("pulseTitle"),
+      desc: t("pulseDesc"),
+    },
+  };
+
+  function describeRule(
+    item: AutomationItem,
+    directionNameById: ReadonlyMap<string, string>,
+  ): { title: string; desc: string } {
+    const builtin = BUILTIN_COPY[item.id];
+    if (builtin) return builtin;
+    if (item.kind === "scholar_publication") {
+      return {
+        title: t("scholarTitle"),
+        desc: t("scholarDesc"),
+      };
+    }
+    if (item.kind === "direction_score") {
+      const score =
+        typeof item.condition?.minScore === "number"
+          ? item.condition.minScore
+          : 85;
+      const rawDirId =
+        typeof item.condition?.directionId === "string"
+          ? item.condition.directionId
+          : "";
+      const dirName = rawDirId ? directionNameById.get(rawDirId) : undefined;
+      return {
+        title: dirName
+          ? t("scoreTitle", { direction: dirName, score: score })
+          : t("scoreFallback", { score: score }),
+        desc: t("scoreDesc"),
+      };
+    }
+    return {
+      title: t("customRule"),
+      desc: t("customDesc"),
+    };
+  }
+
+  function formatRunTime(iso: string | null): string {
+    if (!iso) return t("never");
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return format.date(d, {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  }
+
   const toast = useToast();
   const directionsRes = useResource("/api/directions", directionList);
 
@@ -147,7 +169,7 @@ export function WatchRules({
       await onMutate();
       window.dispatchEvent(new Event("folio:sync-completed"));
     } catch {
-      toast("更新观察规则开关失败，请重试", true);
+      toast(t("toggleFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -161,12 +183,14 @@ export function WatchRules({
         `/api/automations/${encodeURIComponent(item.id)}`,
         automationItemSchema,
         "PUT",
-        item.id === "news_schedule" ? { slots: nextTimes } : { times: nextTimes },
+        item.id === "news_schedule"
+          ? { slots: nextTimes }
+          : { times: nextTimes },
       );
       await onMutate();
-      toast("已更新触发时间");
+      toast(t("timeSaved"));
     } catch {
-      toast("保存触发时间失败", true);
+      toast(t("timeFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -183,15 +207,12 @@ export function WatchRules({
       );
       await onMutate();
       window.dispatchEvent(new Event("folio:tasks-updated"));
-      toast(res.summary || "已执行观察规则");
+      toast(res.summary || t("executed"));
       if (res.artifactId && onOpenArtifact) {
         onOpenArtifact(res.artifactId);
       }
     } catch (error) {
-      toast(
-        error instanceof Error ? error.message : "立即运行失败，请稍后重试",
-        true,
-      );
+      toast(error instanceof Error ? error.message : t("runFailed"), true);
     } finally {
       setRunningId(null);
     }
@@ -207,12 +228,9 @@ export function WatchRules({
         "DELETE",
       );
       await onMutate();
-      toast("已删除自定义观察规则");
+      toast(t("removed"));
     } catch (error) {
-      toast(
-        error instanceof Error ? error.message : "删除观察规则失败",
-        true,
-      );
+      toast(error instanceof Error ? error.message : t("removeFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -221,7 +239,7 @@ export function WatchRules({
   async function handleCreateCustom() {
     if (busyId) return;
     if (templateKind === "direction_score" && !directionId) {
-      toast("请先选择一个研究方向", true);
+      toast(t("chooseFirst"), true);
       return;
     }
     setBusyId("create");
@@ -236,12 +254,9 @@ export function WatchRules({
       });
       setCreating(false);
       await onMutate();
-      toast("已创建自定义观察规则");
+      toast(t("created"));
     } catch (error) {
-      toast(
-        error instanceof Error ? error.message : "创建观察规则失败",
-        true,
-      );
+      toast(error instanceof Error ? error.message : t("createFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -255,6 +270,7 @@ export function WatchRules({
     <>
       {items.map((item) => {
         const copy = describeRule(item, directionNameById);
+        const summary = status(item);
         const isBuiltin = Boolean(BUILTIN_COPY[item.id]);
         const isRunning = runningId === item.id || item.running;
         const isEditing = editingId === item.id;
@@ -273,7 +289,7 @@ export function WatchRules({
                 type="button"
                 role="switch"
                 className="switch"
-                aria-label={`开关观察规则：${copy.title}`}
+                aria-label={t("toggle", { title: copy.title })}
                 aria-checked={item.enabled}
                 disabled={busyId === item.id}
                 data-automation-switch={item.id}
@@ -283,16 +299,16 @@ export function WatchRules({
 
             <div className={styles.ruleMeta}>
               <span>
-                {item.scheduleText} · {formatRunTime(item.lastRunAt)}
-                {item.lastSummary ? ` · ${item.lastSummary}` : ""}
+                {schedule(item)} · {formatRunTime(item.lastRunAt)}
+                {summary && ` · ${summary}`}
               </span>
               <div className={styles.ruleFootActions}>
                 {!isBuiltin && (
                   <button
                     type="button"
                     className={styles.iconMini}
-                    title="删除自定义规则"
-                    aria-label={`删除观察规则：${copy.title}`}
+                    title={t("deleteRule")}
+                    aria-label={t("deleteWatch", { title: copy.title })}
                     disabled={busyId === item.id}
                     data-automation-delete={item.id}
                     onClick={() => void deleteCustomRule(item)}
@@ -303,8 +319,8 @@ export function WatchRules({
                 <button
                   type="button"
                   className={styles.iconMini}
-                  title="调整时间"
-                  aria-label={`调整 ${copy.title} 时间`}
+                  title={t("editTime")}
+                  aria-label={t("editWhen", { title: copy.title })}
                   onClick={() =>
                     setEditingId((prev) => (prev === item.id ? null : item.id))
                   }
@@ -323,7 +339,7 @@ export function WatchRules({
                   ) : (
                     <Play size={12} aria-hidden="true" />
                   )}
-                  立即运行
+                  {t("run")}
                 </button>
               </div>
             </div>
@@ -337,7 +353,7 @@ export function WatchRules({
                       <button
                         type="button"
                         className="patrol-time-remove"
-                        aria-label={`移除 ${slot}`}
+                        aria-label={t("remove", { title: slot })}
                         onClick={() =>
                           void updateTimes(
                             item,
@@ -352,7 +368,7 @@ export function WatchRules({
                 ))}
                 <input
                   type="time"
-                  aria-label="添加触发时间"
+                  aria-label={t("addTime")}
                   className="patrol-time-input"
                   value={newSlot}
                   onChange={(event) => setNewSlot(event.target.value)}
@@ -367,7 +383,7 @@ export function WatchRules({
                     }
                   }}
                 >
-                  添加时间
+                  {t("addSlot")}
                 </button>
               </div>
             )}
@@ -383,15 +399,18 @@ export function WatchRules({
           onClick={() => setCreating(true)}
         >
           <Plus size={14} aria-hidden="true" />
-          新建自定义观察规则
+          {t("newRule")}
         </button>
       ) : (
-        <div className={styles.createRuleBox} data-automation-create-form="true">
-          <strong className="text-[12.5px]">新建观察规则模板</strong>
+        <div
+          className={styles.createRuleBox}
+          data-automation-create-form="true"
+        >
+          <strong className="text-[12.5px]">{t("newTemplate")}</strong>
           <Select
             size="md"
             fullWidth
-            aria-label="观察规则模板"
+            aria-label={t("template")}
             value={templateKind}
             onChange={(event) =>
               setTemplateKind(
@@ -399,12 +418,8 @@ export function WatchRules({
               )
             }
           >
-            <option value="scholar_publication">
-              关注学者发表新作 → 自动加入精读清单
-            </option>
-            <option value="direction_score">
-              研究方向出现高相关论文 → 自动加入精读清单
-            </option>
+            <option value="scholar_publication">{t("scholarTemplate")}</option>
+            <option value="direction_score">{t("scoreTemplate")}</option>
           </Select>
 
           {templateKind === "direction_score" && (
@@ -412,11 +427,11 @@ export function WatchRules({
               <Select
                 size="md"
                 fullWidth
-                aria-label="选择研究方向"
+                aria-label={t("chooseArea")}
                 value={directionId}
                 onChange={(event) => setDirectionId(event.target.value)}
               >
-                <option value="">请选择一个研究方向…</option>
+                <option value="">{t("placeholderArea")}</option>
                 {(directionsRes.data ?? []).map((dir) => (
                   <option key={dir.id} value={dir.id}>
                     {dir.name}
@@ -424,7 +439,7 @@ export function WatchRules({
                 ))}
               </Select>
               <label className="flex items-center justify-between text-[12px] muted">
-                <span>最低相关性分数阈值</span>
+                <span>{t("threshold")}</span>
                 <input
                   type="number"
                   min={50}
@@ -433,7 +448,10 @@ export function WatchRules({
                   value={minScore}
                   onChange={(event) =>
                     setMinScore(
-                      Math.min(100, Math.max(50, Number(event.target.value) || 85)),
+                      Math.min(
+                        100,
+                        Math.max(50, Number(event.target.value) || 85),
+                      ),
                     )
                   }
                 />
@@ -447,7 +465,7 @@ export function WatchRules({
               className={`secondary ${styles.miniBtn}`}
               onClick={() => setCreating(false)}
             >
-              取消
+              {t("cancel")}
             </button>
             <button
               type="button"
@@ -456,7 +474,7 @@ export function WatchRules({
               data-automation-create-submit="true"
               onClick={() => void handleCreateCustom()}
             >
-              创建规则
+              {t("create")}
             </button>
           </div>
         </div>

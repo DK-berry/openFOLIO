@@ -252,10 +252,35 @@ execFileSync(
 	],
 	{ cwd: engine },
 );
-writeFileSync(
-	"dist/index.html",
-	'<!doctype html><html lang="zh-CN"><head><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>openFOLIO · 你的本地开源科研雷达</title><link rel="stylesheet" href="start.css"></head><body><main class="splash"><div class="mark-wrap"><img src="mark.png" width="76" height="76" alt="openFOLIO"></div><h1>openFOLIO</h1><p class="slogan">你的本地开源科研雷达。</p><p class="subtitle">正在启动本地科研文献库与学术引擎…</p><div class="track" aria-hidden="true"><div class="bar"></div></div><p class="footnote">文库保存在本机；联网检索、云端大模型与云盘备份会按需发送相关内容。</p></main></body></html>',
-);
+for (const [lang, slogan, loading, privacy, recovery] of [
+	[
+		"zh-CN",
+		"你的本地开源科研雷达",
+		"正在启动本地科研文献库与学术引擎…",
+		"文库保存在本机。联网检索、云端大模型与云盘备份会按需发送相关内容。",
+		"无法安全打开文库。请完全退出所有版本，检查磁盘空间、文库和附件是否完整后重试。请勿删除原库或入口文件。",
+	],
+	[
+		"en",
+		"Your local, open-source research radar",
+		"Starting your library and research tools…",
+		"Your library stays on this device. Online searches, cloud models and cloud backups send relevant content as needed.",
+		"Unable to open your library safely. Quit all versions of openFOLIO, check free space and the integrity of your library and attachments, then try again. Keep the original library and its entry files.",
+	],
+]) {
+	const html = (body) =>
+		`<!doctype html><html lang="${lang}"><head><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>openFOLIO · ${slogan}</title><link rel="stylesheet" href="start.css"></head><body><main class="splash"><div class="mark-wrap"><img src="mark.png" width="76" height="76" alt="openFOLIO"></div><h1>openFOLIO</h1>${body}</main></body></html>`;
+	writeFileSync(
+		lang === "en" ? "dist/index-en.html" : "dist/index.html",
+		html(
+			`<p class="slogan">${slogan}</p><p class="subtitle">${loading}</p><div class="track" aria-hidden="true"><div class="bar"></div></div><p class="footnote">${privacy}</p>`,
+		),
+	);
+	writeFileSync(
+		lang === "en" ? "dist/error-en.html" : "dist/error-zh.html",
+		html(`<p role="alert">${recovery}</p>`),
+	);
+}
 writeFileSync(
 	"dist/start.css",
 	":root{color-scheme:light dark;--bg:#f7f7f5;--ink:#18181b;--muted:#646873;--line:rgba(15,23,42,.08);--accent:#0066cc;--track:rgba(15,23,42,.08)}@media(prefers-color-scheme:dark){:root{--bg:#0b0d11;--ink:#f2f4f8;--muted:#9aa4b2;--line:rgba(255,255,255,.1);--accent:#58a6ff;--track:rgba(255,255,255,.12)}}*{box-sizing:border-box;margin:0}body{min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC',system-ui,sans-serif;-webkit-font-smoothing:antialiased;user-select:none}.splash{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:32px;max-width:540px}.mark-wrap{width:76px;height:76px;display:grid;place-items:center}.mark-wrap img{display:block;width:76px;height:76px;border-radius:18px;filter:drop-shadow(0 12px 24px rgba(15,23,42,.2))}@media(prefers-color-scheme:dark){.mark-wrap img{box-shadow:0 0 0 1px rgba(255,255,255,.12),0 14px 32px rgba(0,0,0,.55);filter:none}}h1{margin-top:8px;font-size:22px;font-weight:650;letter-spacing:-.03em;line-height:1.2}.slogan{font-size:14.5px;font-weight:550;letter-spacing:-.01em;color:var(--ink);opacity:.88}.subtitle{margin-top:2px;font-size:13px;color:var(--muted)}.track{width:184px;height:4px;border-radius:999px;background:var(--track);overflow:hidden;margin-top:8px}.bar{width:46%;height:100%;border-radius:999px;background:var(--accent);animation:slide 1.4s cubic-bezier(.4,0,.2,1) infinite}.footnote{margin-top:16px;font-size:11.5px;color:var(--muted);opacity:.8;line-height:1.55}@keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}@media(prefers-reduced-motion:reduce){.bar{animation:none;width:62%;margin:0 auto}}",

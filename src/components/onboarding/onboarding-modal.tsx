@@ -1,4 +1,7 @@
 "use client";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
@@ -13,6 +16,7 @@ import {
 import {
   OPENFOLIO_BRAND_NAME,
   OPENFOLIO_SLOGAN_ZH,
+  OPENFOLIO_SLOGAN_EN,
   OpenFolioMark,
 } from "../brand/openfolio-mark";
 import { type Venue, venueList } from "@/shared";
@@ -27,7 +31,6 @@ import {
 import {
   RecommendProgressCard,
   RecommendStatusNotice,
-  TOPIC_EXAMPLES,
   VenueCandidateList,
   saveTrackedVenues,
   useVenueRecommend,
@@ -35,13 +38,17 @@ import {
 import { useToast } from "../ui/feedback";
 import styles from "./onboarding-modal.module.css";
 
-const STEP_LABELS = [
-  { num: 1, title: "研究方向" },
-  { num: 2, title: "连接大模型" },
-  { num: 3, title: "追踪刊会" },
-] as const;
+export function OnboardingModal(
+  props: React.ComponentProps<typeof OnboardingModalBody>,
+) {
+  return (
+    <LazyScope ns="onboarding">
+      <OnboardingModalBody {...props} />
+    </LazyScope>
+  );
+}
 
-export function OnboardingModal({
+function OnboardingModalBody({
   open,
   onClose,
   onCompleted,
@@ -52,6 +59,20 @@ export function OnboardingModal({
   onCompleted?: (trackedCount: number) => void;
   initialTopic?: string;
 }) {
+  const t = useT("onboarding");
+  const { locale } = useLocale();
+  const topicExamples = [
+    { label: t("climate"), topic: t("climateTopic") },
+    { label: t("economics"), topic: t("economicsTopic") },
+    { label: t("imaging"), topic: t("imagingTopic") },
+    { label: t("energy"), topic: t("energyTopic") },
+  ];
+  const STEP_LABELS = [
+    { num: 1, title: t("interests") },
+    { num: 2, title: t("model") },
+    { num: 3, title: t("track") },
+  ] as const;
+
   const toast = useToast();
   const { mutate: mutateGlobal } = useSWRConfig();
   const desktopRes = useDesktop();
@@ -74,10 +95,7 @@ export function OnboardingModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ onboardingCompleted: true }),
       });
-      await Promise.all([
-        mutateGlobal("/api/profile"),
-        desktopRes.mutate(),
-      ]);
+      await Promise.all([mutateGlobal("/api/profile"), desktopRes.mutate()]);
     } catch {
       // Non-fatal: modal still closes cleanly.
     }
@@ -125,9 +143,12 @@ export function OnboardingModal({
             const res = await libraryFetch("/api/desktop", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "save", selection: nextSelection }),
+              body: JSON.stringify({
+                action: "save",
+                selection: nextSelection,
+              }),
             });
-            if (!res.ok) throw new Error("保存官方账号模式失败，请检查授权后重试。");
+            if (!res.ok) throw new Error(t("accountFailed"));
             await Promise.all([
               desktopRes.mutate(),
               mutateGlobal("/api/models/routing"),
@@ -145,7 +166,7 @@ export function OnboardingModal({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "save", selection: nextSelection }),
           });
-          if (!res.ok) throw new Error("保存本地 Ollama 配置失败，请重试。");
+          if (!res.ok) throw new Error(t("ollamaFailed"));
           await Promise.all([
             desktopRes.mutate(),
             mutateGlobal("/api/models/routing"),
@@ -178,7 +199,7 @@ export function OnboardingModal({
               },
             );
             if (updated.plaintextDevWarning) {
-              toast("开发模式提示：当前非桌面钥匙串环境，密钥保存在本地开发目录");
+              toast(t("dev"));
             }
           }
           if (draft.apiKey.trim() || draft.apiHasKey || draft.apiDirty) {
@@ -190,9 +211,12 @@ export function OnboardingModal({
             const res = await libraryFetch("/api/desktop", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "save", selection: nextSelection }),
+              body: JSON.stringify({
+                action: "save",
+                selection: nextSelection,
+              }),
             });
-            if (!res.ok) throw new Error("启用 API 模型模式失败，请重试。");
+            if (!res.ok) throw new Error(t("apiFailed"));
           }
           await Promise.all([
             mutateGlobal("/api/models"),
@@ -202,9 +226,7 @@ export function OnboardingModal({
         }
       } catch (error) {
         setStep2Error(
-          error instanceof Error
-            ? error.message
-            : "保存模型配置失败，请检查密钥与接口地址后重试。",
+          error instanceof Error ? error.message : t("modelFailed"),
         );
         setSavingStep2(false);
         return;
@@ -229,19 +251,19 @@ export function OnboardingModal({
       if (result.invalidIssn) {
         rec.setStatus({
           tone: "error",
-          text: `请检查 ISSN 格式与校验位（${result.invalidIssn}），前 7 位数字，末位为数字或 X。`,
+          text: t("issn", { value: result.invalidIssn }),
         });
         return;
       }
       await markOnboardingDone();
       await venuesRes.mutate();
-      toast(`已开启追踪 ${result.count} 个刊会`);
+      toast(t("tracked", { total: result.count }));
       onCompleted?.(result.count);
       onClose();
     } catch {
       rec.setStatus({
         tone: "error",
-        text: "保存追踪刊会时遇到问题，请检查后重试。",
+        text: t("trackFailed"),
       });
     } finally {
       setSavingStep3(false);
@@ -255,7 +277,7 @@ export function OnboardingModal({
       className={styles.backdrop}
       role="dialog"
       aria-modal="true"
-      aria-label="openFOLIO 3 步快速引导"
+      aria-label={t("label")}
       data-onboarding-modal="true"
       data-onboarding-step={step}
     >
@@ -267,9 +289,13 @@ export function OnboardingModal({
               <OpenFolioMark size={22} />
               <div className={styles.brandIdentity}>
                 <span className={styles.brandName}>{OPENFOLIO_BRAND_NAME}</span>
-                <span className={styles.brandSlogan}>{OPENFOLIO_SLOGAN_ZH}</span>
+                <span className={styles.brandSlogan}>
+                  {locale === "en-US"
+                    ? OPENFOLIO_SLOGAN_EN
+                    : OPENFOLIO_SLOGAN_ZH}
+                </span>
               </div>
-              <span className={styles.brandBadge}>3 步快速引导</span>
+              <span className={styles.brandBadge}>{t("title")}</span>
             </div>
             <button
               type="button"
@@ -278,11 +304,11 @@ export function OnboardingModal({
               onClick={dismissOnboarding}
             >
               <X size={13} aria-hidden="true" />
-              稍后配置
+              {t("later")}
             </button>
           </div>
 
-          <div className={styles.stepper} aria-label="引导步骤">
+          <div className={styles.stepper} aria-label={t("steps")}>
             {STEP_LABELS.map((item) => {
               const state =
                 step === item.num
@@ -310,18 +336,16 @@ export function OnboardingModal({
         {step === 1 && (
           <div className={styles.bodyScroll} data-onboarding-body="true">
             <div className={styles.stepIntro}>
-              <h2 className={styles.stepTitle}>第 1 步：告诉我们你的研究方向</h2>
-              <p className={styles.stepSubtitle}>
-                我们将结合你选择的模型与 OpenAlex / Crossref 公开索引，为你推荐并并发核验 15–25 个核心追踪刊会。
-              </p>
+              <h2 className={styles.stepTitle}>{t("stepOne")}</h2>
+              <p className={styles.stepSubtitle}>{t("intro")}</p>
             </div>
 
             <label className={styles.topicField}>
-              <span>研究方向（支持中英文混合）</span>
+              <span>{t("areas")}</span>
               <input
-                aria-label="引导研究方向"
+                aria-label={t("areaField")}
                 className={styles.topicInput}
-                placeholder="例如：气候建模 / Climate modeling"
+                placeholder={t("placeholder")}
                 value={topic}
                 maxLength={400}
                 onChange={(e) => setTopic(e.target.value)}
@@ -329,7 +353,7 @@ export function OnboardingModal({
             </label>
 
             <div className={styles.examplesGrid}>
-              {TOPIC_EXAMPLES.map((ex) => (
+              {topicExamples.map((ex) => (
                 <button
                   key={ex.label}
                   type="button"
@@ -345,8 +369,8 @@ export function OnboardingModal({
             <div className={styles.privacyCard}>
               <ShieldCheck aria-hidden="true" />
               <span>
-                <strong>透明追踪承诺：</strong>
-                openFOLIO 仅追踪公开发表的论文标题与摘要目录，绝不自动付费下载 PDF；文库保存在本机；联网检索、云端大模型与云盘备份会按需发送相关内容。
+                <strong>{t("privacy")}</strong>
+                {t("policy")}
               </span>
             </div>
           </div>
@@ -355,10 +379,8 @@ export function OnboardingModal({
         {step === 2 && (
           <div className={styles.bodyScroll} data-onboarding-body="true">
             <div className={styles.stepIntro}>
-              <h2 className={styles.stepTitle}>第 2 步：连接大模型（可选）</h2>
-              <p className={styles.stepSubtitle}>
-                支持 Google Antigravity、OpenAI Codex、Gemini CLI、Claude CLI 官方账号，以及系统钥匙串托管的 API 密钥与本地 Ollama；完成后可在设置中自由混搭快速 / 深度模型。
-              </p>
+              <h2 className={styles.stepTitle}>{t("stepTwo")}</h2>
+              <p className={styles.stepSubtitle}>{t("models")}</p>
             </div>
 
             {step2Error && (
@@ -386,10 +408,8 @@ export function OnboardingModal({
         {step === 3 && (
           <div className={styles.bodyStep3} data-onboarding-body="true">
             <div className={styles.stepIntro}>
-              <h2 className={styles.stepTitle}>第 3 步：确认追踪刊会</h2>
-              <p className={styles.stepSubtitle}>
-                已核验项默认开启；暂未查到 ISSN 的刊会也可直接手动开启追踪或补填 ISSN。
-              </p>
+              <h2 className={styles.stepTitle}>{t("stepThree")}</h2>
+              <p className={styles.stepSubtitle}>{t("verified")}</p>
             </div>
 
             {rec.progress && (rec.busy || rec.rows.length === 0) && (
@@ -425,9 +445,7 @@ export function OnboardingModal({
                         setReplaceStarterVenues(e.target.checked)
                       }
                     />
-                    <span>
-                      仅追踪以上所选刊会（自动停用冷启动默认示例刊会）
-                    </span>
+                    <span>{t("only")}</span>
                   </label>
                 )}
               </>
@@ -444,7 +462,7 @@ export function OnboardingModal({
                 className="secondary"
                 onClick={dismissOnboarding}
               >
-                跳过引导
+                {t("skip")}
               </button>
               <button
                 type="button"
@@ -453,7 +471,7 @@ export function OnboardingModal({
                 data-onboarding-next="1"
                 onClick={() => setStep(2)}
               >
-                下一步：连接大模型
+                {t("next")}
                 <ArrowRight size={14} aria-hidden="true" />
               </button>
             </>
@@ -469,7 +487,7 @@ export function OnboardingModal({
                   onClick={() => setStep(1)}
                 >
                   <ArrowLeft size={14} aria-hidden="true" />
-                  上一步
+                  {t("previous")}
                 </button>
                 <button
                   type="button"
@@ -477,7 +495,7 @@ export function OnboardingModal({
                   disabled={savingStep2}
                   onClick={() => void saveDraftAndRunMatch(true)}
                 >
-                  暂不配置，本地目录匹配
+                  {t("local")}
                 </button>
               </div>
               <button
@@ -487,7 +505,7 @@ export function OnboardingModal({
                 data-onboarding-next="2"
                 onClick={() => void saveDraftAndRunMatch(false)}
               >
-                {savingStep2 ? "保存配置中…" : "推荐并并发核验刊会"}
+                {savingStep2 ? t("saving") : t("recommend")}
                 <ArrowRight size={14} aria-hidden="true" />
               </button>
             </>
@@ -506,7 +524,7 @@ export function OnboardingModal({
                   }}
                 >
                   <ArrowLeft size={14} aria-hidden="true" />
-                  {rec.busy ? "取消并返回" : "返回调整"}
+                  {rec.busy ? t("cancel") : t("back")}
                 </button>
                 {!rec.busy && rec.rows.length === 0 && (
                   <button
@@ -514,7 +532,7 @@ export function OnboardingModal({
                     className="secondary"
                     onClick={() => void rec.start(topic)}
                   >
-                    重新推荐
+                    {t("again")}
                   </button>
                 )}
               </div>
@@ -526,8 +544,8 @@ export function OnboardingModal({
                 onClick={() => void applyTracked()}
               >
                 {savingStep3
-                  ? "正在保存…"
-                  : `开始追踪选中的 ${selectedCount} 个刊会`}
+                  ? t("progress")
+                  : t("start", { total: selectedCount })}
               </button>
             </>
           )}

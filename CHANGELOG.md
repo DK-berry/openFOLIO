@@ -1,3 +1,27 @@
+# openFOLIO v0.14.0 · Release candidate / 候选版
+
+## English
+
+### Native bilingual workspace (`English ↔ 简体中文`)
+
+- **Complete 22-domain localization**: All 22 application namespaces (3,152 keys per locale across shell, triage, library, figure gallery, PDF reader, parallel compare, pulse, scholars, venues, deadlines, backfill, memory, steward, work items, desk, and settings) plus the `openFOLIO Connector` browser extension (`_locales/zh_CN`, `_locales/en_US`, 51 keys per locale) switch cleanly between `English` and `简体中文` with zero stray untranslated chrome.
+- **Persistent preferences & multi-tab sync**: Switch via the sidebar or the new Settings Language Card (`System / 简体中文 / English`). Web persists explicit choices via host-only HttpOnly `of_locale` cookies; desktop persists preferences atomically in `ui-preferences.v1.json` at the data root with bilingual splash/error pages and Rust v2 control channel sync.
+- **AI output language & localized exports**: Request-level language snapshots align Steward, Quick Explain, Citation Glance, Parallel Compare, Figure Gallery captions (`captionEn` / `captionZh`), Desk outlines, Pulse summaries (`evidence.summaryEn`), and Obsidian / Markdown / CSV / ICS exports with the active language without rewriting previously saved papers or notes.
+- **Standalone generation upgrade (`0.13 → 0.14`)**: Isolated `v0.14/` generation (`org.openfolio.desktop.v014`) migrates an independent copy with APFS copy-on-write attachment cloning and lossless paired rollback.
+- **Flagship documentation & community templates**: Redesigned concise bilingual `README.md` / `README.zh-CN.md` with Paper White showcase PNGs and animated GIFs, added `docs/TROUBLESHOOTING.md`, `CODE_OF_CONDUCT.md`, and bilingual GitHub Issue/PR templates.
+
+## 简体中文
+
+### 全站原生中英双语体验（`English ↔ 简体中文`）
+
+- **22 域与扩展 100% 双语覆盖**：全站 22 个业务命名空间（每语 3,152 键，覆盖工作台壳层、文献刷流、我的文献、全库图鉴、PDF 精读与双文并排、学术热点、学术洞察、刊会与截稿、历史补档、科研记忆、AI 管家工单、手边桌面与设置页）及 `openFOLIO Connector` 浏览器扩展（每语 51 键）均支持 `English ↔ 简体中文` 实时切换，英文界面零残留中文。
+- **跨端持久化与多标签同步**：支持侧栏一键切换与设置页语言卡片（`跟随系统 / 简体中文 / English`）双向同步；Web 端通过 HttpOnly `of_locale` Cookie 持久化，桌面端于数据原根 `ui-preferences.v1.json` 原子落盘并贯通 Rust v2 通道与双语启动/错误页。
+- **AI 输出语言快照与导出本地化**：Steward、原位速解、引文轻瞥、双文并排、全库图鉴图注（`captionEn` / `captionZh`）、手边提纲、学术热点（`evidence.summaryEn`）及 Obsidian / Markdown / CSV / ICS 导出按请求语言快照生成，不自动改写已入库原文与历史笔记。
+- **独立代际升级（`0.13 → 0.14`）**：`v0.14/` 独立代际（`org.openfolio.desktop.v014`）支持同卷 APFS 写时复制克隆与无损成对回退。
+- **旗舰双语文档与社区模板**：彻底重构极简聚焦核心功能的图文/动图版 `README.md` 与 `README.zh-CN.md`，新增 `docs/TROUBLESHOOTING.md`、`CODE_OF_CONDUCT.md` 及中英双语 GitHub Issue/PR 模板。
+
+---
+
 # openFOLIO v0.13.0 · Release candidate / 候选版
 
 ## English

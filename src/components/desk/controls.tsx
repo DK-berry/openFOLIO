@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import Link from "next/link";
 import { leaveWorkspace } from "../reader/return-point";
@@ -48,6 +49,7 @@ export function PutAside({
   className?: string;
   disabled?: boolean;
 }) {
+  const t = useT("core");
   const { data, edit, busy } = useDesk();
   const toast = useToast();
   const [sending, setSending] = useState(false);
@@ -56,13 +58,10 @@ export function PutAside({
     setSending(true);
     try {
       const next = await edit({ action: "add", source });
-      toast(next.revision === data.revision ? "已在手边" : "已放到手边");
+      toast(next.revision === data.revision ? t("onDesk") : t("putOnDesk"));
       onAdded?.();
     } catch (reason) {
-      toast(
-        reason instanceof Error ? reason.message : "未能放到手边，请重试",
-        true,
-      );
+      toast(reason instanceof Error ? reason.message : t("putFailed"), true);
     } finally {
       setSending(false);
     }
@@ -71,8 +70,8 @@ export function PutAside({
     <button
       type="button"
       data-put-aside={variant}
-      aria-label="放到手边"
-      title="放到手边"
+      aria-label={t("addDesk")}
+      title={t("addDesk")}
       className={className ?? styles.put}
       disabled={disabled || busy || !data}
       onClick={() => void add()}
@@ -84,12 +83,17 @@ export function PutAside({
           <Leaves size={17} />
         )}
       </span>
-      {variant !== "icon" && <span>{"放到手边"}</span>}
+      {variant !== "icon" ? (
+        <span>{t("addDesk")}</span>
+      ) : (
+        <span data-put-aside-label="true">{t("addDesk")}</span>
+      )}
     </button>
   );
 }
 
 export function ContinueReading() {
+  const t = useT("core");
   const { data, close, session } = useDesk();
   const recent = data?.recent;
   if (!recent) return null;
@@ -105,13 +109,15 @@ export function ContinueReading() {
       title={recent.title}
     >
       <span className={styles.line}>
-        <b>继续阅读</b>
-        <span>{recent.changed ? "PDF 已更换" : `第 ${recent.page} 页`}</span>
+        <b>{t("resume")}</b>
+        <span>
+          {recent.changed ? t("changed") : t("page", { page: recent.page })}
+        </span>
       </span>
       <strong>{recent.title}</strong>
       {recent.pages && !recent.changed && (
         <progress
-          aria-label="阅读位置"
+          aria-label={t("position")}
           max={recent.pages}
           value={recent.page}
         />
@@ -125,6 +131,7 @@ export function DeskButton({
   page,
   rail = false,
 }: Partial<ReaderHere> & { rail?: boolean }) {
+  const t = useT("core");
   const { data, open, syncPage } = useDesk();
   const pageNumber = page?.page,
     version = page?.version;
@@ -139,14 +146,14 @@ export function DeskButton({
   return (
     <button
       type="button"
-      aria-label="手边"
-      title="手边"
+      aria-label={t("desk")}
+      title={t("desk")}
       data-desk-trigger={rail ? "rail" : "bar"}
       className={rail ? styles.rail : styles.compact}
       onClick={() => open(paperId ? { paperId, page } : undefined)}
     >
       <Leaves />
-      <span>手边</span>
+      <span>{t("desk")}</span>
       {count ? <small>{count}</small> : null}
       {rail && <ChevronRight size={14} />}
     </button>
@@ -154,8 +161,9 @@ export function DeskButton({
 }
 
 export function ReadingRail() {
+  const t = useT("core");
   return (
-    <section className={styles.dock} aria-label="阅读">
+    <section className={styles.dock} aria-label={t("read")}>
       <ContinueReading />
       <DeskButton rail />
     </section>

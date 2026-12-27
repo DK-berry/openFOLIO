@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { Check, CloudUpload } from "lucide-react";
 import useSWR from "swr";
 import { z } from "zod";
+import { useFormat } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import { request } from "@/components/api";
 import { LoadError, Loading } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/select";
@@ -14,10 +16,6 @@ import styles from "./settings-cards.module.css";
 const endpoint = "/api/backup";
 const statusSchema = z.custom<BackupStatus>();
 const summarySchema = z.custom<BackupSummary>();
-const dateFormat = new Intl.DateTimeFormat("zh-CN", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 
 function fileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -26,6 +24,8 @@ function fileSize(bytes: number) {
 }
 
 export function BackupCard() {
+  const t = useT("settings");
+  const fmt = useFormat();
   const { data, error, mutate } = useSWR(
     endpoint,
     (url) => request(url, statusSchema),
@@ -47,21 +47,37 @@ export function BackupCard() {
   const cloudDrive = Boolean(data?.candidates.includes(target));
   const status =
     cloudDrive && data?.available
-      ? "云盘已就绪"
+      ? t("backupStatusCloudReady")
       : target && !cloudDrive
-        ? "自定义目录"
-        : "未检测到云盘";
+        ? t("backupStatusCustomDir")
+        : t("backupStatusNoCloud");
   const running = pending === "backup" || data?.running;
 
   async function restoreCopy() {
-    if (busyRef.current || !snapshot || !window.confirm("将校验快照并在重启后进入恢复副本。原文库保留，当前未备份的变更不会出现在副本中。继续？")) return;
+    if (
+      busyRef.current ||
+      !snapshot ||
+      !window.confirm(t("restoreConfirmPrompt"))
+    )
+      return;
     busyRef.current = true;
     setPending("restore");
     try {
-      const restored = await request(endpoint, z.object({library:z.string()}), "PUT", {snapshot,confirm:true});
-      setFeedback({ok:true,message:`已验证恢复副本 ${restored.library}。请完全退出并重启，启动检查通过后才会切换。原库保留，请勿移动入口文件。`});
-    } catch (error) {
-      setFeedback({ok:false,message:error instanceof Error ? error.message : "恢复失败，原库未更改"});
+      const restored = await request(
+        endpoint,
+        z.object({ library: z.string() }),
+        "PUT",
+        { snapshot, confirm: true },
+      );
+      setFeedback({
+        ok: true,
+        message: t("restoreSuccessFeedback", { library: restored.library }),
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : t("restoreFailedFeedback"),
+      });
     } finally {
       busyRef.current = false;
       setPending(undefined);
@@ -79,12 +95,13 @@ export function BackupCard() {
       await mutate(updated, false);
       if (savingPath) {
         setDraft(undefined);
-        setFeedback({ ok: true, message: "备份目录已保存" });
+        setFeedback({ ok: true, message: t("backupDirSavedFeedback") });
       }
-    } catch (error) {
+    } catch (err) {
       setFeedback({
         ok: false,
-        message: error instanceof Error ? error.message : "无法保存备份设置",
+        message:
+          err instanceof Error ? err.message : t("backupSaveFailedFeedback"),
       });
     } finally {
       busyRef.current = false;
@@ -101,12 +118,16 @@ export function BackupCard() {
       const result = await request(endpoint, summarySchema, "POST");
       setFeedback({
         ok: true,
-        message: `备份成功 · 数据库 ${fileSize(result.dbBytes)} · 新增 ${result.copiedPdfs} 份 PDF · 跳过 ${result.skippedPdfs} 份`,
+        message: t("backupSuccessFeedback", {
+          dbSize: fileSize(result.dbBytes),
+          copied: result.copiedPdfs,
+          skipped: result.skippedPdfs,
+        }),
       });
-    } catch (error) {
+    } catch (err) {
       setFeedback({
         ok: false,
-        message: error instanceof Error ? error.message : "备份失败，请重试",
+        message: err instanceof Error ? err.message : t("backupFailedFeedback"),
       });
     } finally {
       await mutate().catch(() => undefined);
@@ -124,10 +145,15 @@ export function BackupCard() {
       <div className={styles.sectionLead}>
         <h2 id="backup-title">
           <CloudUpload aria-hidden="true" />
-          数据备份（云盘或本地）
+          {t("backupTitle")}
         </h2>
         <p className="muted">
-          备份数据库、附件与脱敏设置。{data?.encrypted ? "已启用加密。" : data?.desktop ? "系统凭据不可用，备份已暂停。" : "当前为明文，请使用受信任的目录。"}
+          {t("backupDescBase")}
+          {data?.encrypted
+            ? t("backupDescEncrypted")
+            : data?.desktop
+              ? t("backupDescKeychainUnavailable")
+              : t("backupDescPlaintext")}
         </p>
       </div>
       {error ? (
@@ -144,7 +170,7 @@ export function BackupCard() {
               {status}
             </span>
             <span className="muted">
-              保留最近 {config.maxSnapshots} 份数据库快照
+              {t("backupKeepSnapshots", { count: config.maxSnapshots })}
             </span>
           </div>
           {Array.isArray(data.candidateDetails) &&
@@ -152,14 +178,18 @@ export function BackupCard() {
               <div
                 className="flex flex-wrap items-center gap-2"
                 role="group"
-                aria-label="已检测到的云盘同步目录"
+                aria-label={t("backupCandidatesAria")}
                 data-backup-cloud-candidates="true"
               >
-                <span className="text-[12px] muted">已检测到可用云盘：</span>
+                <span className="text-[12px] muted">
+                  {t("backupDetectedCloudsLabel")}
+                </span>
                 {data.candidateDetails.map((item) => {
                   const selected = path.trim() === item.path;
                   const providerLabel =
-                    item.provider === "local" ? "本机目录" : item.provider;
+                    item.provider === "local"
+                      ? t("backupLocalDir")
+                      : item.provider;
                   return (
                     <button
                       key={item.path}
@@ -172,7 +202,11 @@ export function BackupCard() {
                       onClick={() => setDraft(item.path)}
                     >
                       {selected && <Check size={11} aria-hidden="true" />}
-                      <span>{providerLabel} · 可用</span>
+                      <span>
+                        {t("backupCandidateAvailable", {
+                          provider: providerLabel,
+                        })}
+                      </span>
                     </button>
                   );
                 })}
@@ -186,12 +220,12 @@ export function BackupCard() {
             }}
           >
             <label className={styles.field}>
-              备份目标路径
+              {t("backupTargetDirLabel")}
               <input
                 className={styles.input}
                 value={path}
                 onChange={(event) => setDraft(event.target.value)}
-                placeholder="输入本机同步目录的绝对路径"
+                placeholder={t("backupTargetDirPlaceholder")}
                 list={data.candidates.length ? "backup-targets" : undefined}
                 disabled={Boolean(pending || running)}
                 autoComplete="off"
@@ -209,15 +243,15 @@ export function BackupCard() {
               className="secondary"
               disabled={!dirty || !path.trim() || Boolean(pending || running)}
             >
-              {pending === "path" ? "保存中…" : "保存目录"}
+              {pending === "path" ? t("saving") : t("saveDirBtn")}
             </button>
           </form>
           <div className={styles.cardActions}>
             {(() => {
               const autoBackupLabel =
                 config.intervalHours === 24
-                  ? "每日自动备份"
-                  : `每 ${config.intervalHours} 小时自动备份`;
+                  ? t("autoBackupDaily")
+                  : t("autoBackupInterval", { hours: config.intervalHours });
               const switchDisabled = !target || Boolean(pending || running);
               return (
                 <label
@@ -247,10 +281,10 @@ export function BackupCard() {
             >
               <CloudUpload aria-hidden="true" />
               {running
-                ? "备份中…"
+                ? t("backingUpBtn")
                 : cloudDrive
-                  ? "立即备份到云盘"
-                  : "立即备份"}
+                  ? t("backupToCloudBtn")
+                  : t("backupNowBtn")}
             </button>
           </div>
           {feedback && (
@@ -263,25 +297,23 @@ export function BackupCard() {
             </p>
           )}
           {target && !data.available && (
-            <p className="muted">备份目标不可用，请检查同步目录是否已挂载。</p>
+            <p className="muted">{t("backupUnavailableNote")}</p>
           )}
           <div className={styles.backupHistory}>
             {data.desktop && (
               <div className={styles.restoreBox}>
-                <h3>从加密快照恢复</h3>
-                <p className="muted">
-                  使用原系统凭据库中的密钥恢复到新文库，重启后生效。换机前请先安全迁移系统凭据并验证备份。
-                </p>
+                <h3>{t("restoreBoxTitle")}</h3>
+                <p className="muted">{t("restoreBoxDesc")}</p>
                 <div className={styles.restoreRow}>
                   <Select
                     size="lg"
                     wrapperClassName="flex-1 min-w-[220px]"
-                    aria-label="恢复快照"
+                    aria-label={t("restoreSnapshotAria")}
                     value={snapshot}
                     onChange={(e) => setSnapshot(e.target.value)}
                     disabled={Boolean(pending) || running}
                   >
-                    <option value="">选择已保存目录中的快照</option>
+                    <option value="">{t("restoreSelectPlaceholder")}</option>
                     {data.snapshots
                       .filter((item) => item.name.endsWith(".folio"))
                       .map((item) => (
@@ -302,25 +334,30 @@ export function BackupCard() {
                       !data.encrypted
                     }
                   >
-                    校验并恢复副本
+                    {t("restoreVerifyBtn")}
                   </button>
                 </div>
               </div>
             )}
-            <h3>最近备份记录</h3>
+            <h3>{t("recentBackupsTitle")}</h3>
             {config.recentRuns.length === 0 ? (
-              <p className="muted">还没有备份记录</p>
+              <p className="muted">{t("recentBackupsEmpty")}</p>
             ) : (
-              <ul aria-label="最近备份记录">
+              <ul aria-label={t("recentBackupsTitle")}>
                 {config.recentRuns.map((run, index) => (
                   <li key={`${run.at}-${index}`}>
                     <time dateTime={run.at}>
-                      {dateFormat.format(new Date(run.at))}
+                      {fmt.date(run.at, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
                     </time>
                     {run.status === "success" ? (
                       <span>
-                        {fileSize(run.summary.dbBytes)} · 新增{" "}
-                        {run.summary.copiedPdfs} 份 PDF
+                        {t("backupRunSummary", {
+                          dbSize: fileSize(run.summary.dbBytes),
+                          copied: run.summary.copiedPdfs,
+                        })}
                       </span>
                     ) : (
                       <span>{run.error}</span>
@@ -329,7 +366,9 @@ export function BackupCard() {
                       className={styles.statusPill}
                       data-state={run.status === "success" ? "ready" : "warn"}
                     >
-                      {run.status === "success" ? "成功" : "失败"}
+                      {run.status === "success"
+                        ? t("backupRunSuccess")
+                        : t("backupRunFailed")}
                     </span>
                   </li>
                 ))}

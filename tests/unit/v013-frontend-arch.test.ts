@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderLocalized as renderToStaticMarkup } from "./i18n-render";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { libraryFetch } from "@/components/api";
 import { apiContractManifest } from "@/server/api-contract-manifest";
@@ -173,31 +173,31 @@ describe("v0.13.0 P0-3: layered Error Boundaries isolate rendering faults", () =
     ).toBe(true);
 
     expect(readRepo("src/components/layout/workspace.tsx")).toContain(
-      'panelName="openFOLIO 助手"',
+      'panelName={t("assistantPanel")}',
     );
     expect(readRepo("src/components/layout/workspace.tsx")).toContain(
-      'panelName="学者档案抽屉"',
+      'panelName={t("scholarDrawer")}',
     );
     expect(readRepo("src/components/desk/provider.tsx")).toContain(
-      'panelName="手边桌面"',
+      'panelName={t("deskPanel")}',
     );
     expect(readRepo("src/components/desk/sheet.tsx")).toContain(
-      'panelName="手边二维桌面"',
+      'panelName={t("canvasPanel")}',
     );
     expect(readRepo("src/components/reader/reader-shell.tsx")).toContain(
-      'panelName="PDF 阅读器"',
+      'panelName={t("pdfViewerPanelName")}',
     );
     expect(readRepo("src/components/reader/reader-shell.tsx")).toContain(
-      'panelName="双文并排副窗"',
+      'panelName={t("parallelPanePanelName")}',
     );
     expect(readRepo("src/components/reader/reader-shell.tsx")).toContain(
-      'panelName="结构化笔记"',
+      'panelName={t("studioNotesTab")}',
     );
     expect(readRepo("src/components/reader/reader-shell.tsx")).toContain(
-      'panelName="AI 精读助手"',
+      'panelName={t("studioAiTab")}',
     );
     expect(readRepo("src/components/gallery/figure-gallery-view.tsx")).toContain(
-      'panelName="图表灯箱"',
+      'panelName={t("lightboxPanelName")}',
     );
   });
 

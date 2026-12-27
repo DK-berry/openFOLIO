@@ -11,6 +11,7 @@ export const planStepSchema = z.strictObject({
   title: z.string().min(1).max(120),
   status: z.enum(["pending", "in_progress", "done", "skipped", "failed"]),
   detail: z.string().max(240).optional(),
+  awaitingApproval: z.boolean().optional(),
   elapsedMs: z.number().int().nonnegative().optional(),
 });
 

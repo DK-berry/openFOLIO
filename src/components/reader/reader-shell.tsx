@@ -31,6 +31,9 @@ import {
   Sun,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { Locale } from "@/i18n/core/locale";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import {
   apiError,
   highlight,
@@ -79,7 +82,7 @@ import type {
 } from "@/shared/reader-companion-v1";
 import companionStyles from "./companion.module.css";
 import {
-  READER_READ_STATUS_OPTIONS,
+  READER_READ_STATUS_KEYS,
   resolveReaderBackTarget,
 } from "./reader-utils";
 import {
@@ -111,19 +114,35 @@ function subscribeViewport(listener: () => void) {
   };
 }
 
-function friendlyReaderPdfError(raw?: string): string {
-  if (!raw) return "自动下载没成功，可以点「上传 PDF」手动添加";
+function friendlyReaderPdfError(
+  raw?: string,
+  locale: Locale = "zh-CN",
+): string {
+  const isEn = locale === "en-US";
+  if (!raw) {
+    return isEn
+      ? "Automatic download failed. Use Upload PDF to attach a local file."
+      : "自动下载没成功，可以点「上传 PDF」手动添加";
+  }
   if (/未获取到这篇论文的 PDF/.test(raw)) {
-    return raw;
+    return isEn
+      ? "Couldn’t fetch the PDF automatically. Upload a local PDF instead."
+      : raw;
   }
-  if (/文库已切换|PDF 版本不同/.test(raw)) return raw;
+  if (/文库已切换|PDF 版本不同|Library switched/i.test(raw)) return raw;
   if (/SHA-256|校验/i.test(raw)) {
-    return "PDF 文件处理失败，请重试或换一个文件";
+    return isEn
+      ? "PDF processing failed. Try again or upload a different file."
+      : "PDF 文件处理失败，请重试或换一个文件";
   }
-  if (/暂无开放获取/i.test(raw)) {
-    return "暂未找到开放获取的 PDF，可以手动上传";
+  if (/暂无开放获取|no oa/i.test(raw)) {
+    return isEn
+      ? "No open-access PDF found. You can upload a local copy."
+      : "暂未找到开放获取的 PDF，可以手动上传";
   }
-  return "自动下载没成功，可以点「上传 PDF」手动添加";
+  return isEn
+    ? "Automatic download failed. Use Upload PDF to attach a local file."
+    : "自动下载没成功，可以点「上传 PDF」手动添加";
 }
 
 const PAPER_TONE_KEY = "folio:reader-paper-tone";
@@ -164,6 +183,11 @@ function subscribeNoop() {
 type ReaderProps = { paperId: string; libraryScope: string };
 
 function ReaderInner({ paperId, libraryScope }: ReaderProps) {
+  const t = useT("reader");
+  const tCore = useT("core");
+  const { locale } = useLocale();
+  const importanceLabel = (value: PaperImportance) =>
+    tCore((["reference", "important", "mustRead"] as const)[value - 1]);
   const toast = useToast();
   const { session } = useDesk();
   const searchParams = useSearchParams();
@@ -181,7 +205,9 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     label?: string;
   } | null>(null);
   const [parallelPaperId, setParallelPaperId] = useState<string | null>(null);
-  const [parallelTitle, setParallelTitle] = useState<string>("对照论文");
+  const [parallelTitle, setParallelTitle] = useState<string>(
+    t("comparePaperDefaultTitle"),
+  );
   const savedLayoutBeforeParallel = useRef<{
     left: boolean | null;
     right: boolean | null;
@@ -216,6 +242,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     returnPath ?? fromParam,
     referrerBack,
     currentOrigin,
+    locale,
   );
 
   const [reviewing, setReviewing] = useState(false);
@@ -308,9 +335,9 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       });
       if (!res.ok) throw new Error();
       window.dispatchEvent(new Event("folio:tasks-updated"));
-      toast("已加入精读清单");
+      toast(t("toastAddedReadingList"));
     } catch {
-      toast("加入精读清单失败，请重试", true);
+      toast(t("toastAddReadingListFailed"), true);
     } finally {
       setAddingReadingTask(false);
     }
@@ -346,9 +373,9 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     checking.current?.abort();
     const nonce = ++jumpNonce.current;
     setJumpTarget({ page, rects, nonce });
-    setPreview((previous) => previous && { ...previous, message: "临时查看" });
+    setPreview((previous) => previous && { ...previous, message: t("previewTempView") });
     return nonce;
-  }, []);
+  }, [t]);
   const handleDocLoaded = useCallback((next: PDFDocumentProxy | null) => {
     checking.current?.abort();
     returnFocus.current = null;
@@ -403,7 +430,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         false,
       );
     } catch {
-      toast("未能更新重要度，请重试", true);
+      toast(t("toastImportanceFailed"), true);
     } finally {
       setSavingImportance(false);
     }
@@ -442,7 +469,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       );
       if (seq !== readStatusSeqRef.current) return;
       await paperRes.mutate(updated, false);
-      toast("阅读状态已更新");
+      toast(t("toastReadStatusUpdated"));
     } catch (error) {
       if (
         controller.signal.aborted ||
@@ -451,7 +478,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         return;
       }
       if (seq !== readStatusSeqRef.current) return;
-      toast("更新状态失败，请重试", true);
+      toast(t("toastReadStatusFailed"), true);
     }
   }
 
@@ -467,11 +494,12 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       );
       await paperRes.mutate(result.paper, false);
       await briefRes.mutate();
-      toast(`PDF 已就绪（共 ${result.pageCount} 页）`);
+      toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
       toast(
         friendlyReaderPdfError(
           error instanceof Error ? error.message : undefined,
+          locale,
         ),
         true,
       );
@@ -496,19 +524,22 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       if (!response.ok) {
         const parsedErr = apiError.safeParse(json);
         throw new Error(
-          parsedErr.success ? parsedErr.data.error.message : "上传 PDF 失败",
+          parsedErr.success
+            ? parsedErr.data.error.message
+            : t("uploadPdf"),
         );
       }
       const result = downloadResponseSchema.parse(json);
       await paperRes.mutate(result.paper, false);
       await briefRes.mutate();
-      toast(`PDF 已就绪（共 ${result.pageCount} 页）`);
+      toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
       toast(
         source === "browser" && error instanceof Error
           ? error.message
           : friendlyReaderPdfError(
               error instanceof Error ? error.message : undefined,
+              locale,
             ),
         true,
       );
@@ -529,10 +560,10 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       );
       await briefRes.mutate(result, false);
       await paperRes.mutate();
-      toast(force ? "已重新生成 AI 摘要与研究启发" : "AI 摘要与研究启发已就绪");
+      toast(force ? t("toastBriefRegenerated") : t("toastBriefReady"));
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : "生成 AI 摘要失败，请重试",
+        error instanceof Error ? error.message : t("toastBriefFailed"),
         true,
       );
     } finally {
@@ -570,13 +601,13 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       );
       await recordHighlight(created);
     } catch {
-      toast("创建高亮失败，请重试", true);
+      toast(t("toastHighlightFailed"), true);
       return false;
     }
     if (quote) {
       await insertAnnotation(created);
     } else {
-      toast(`已添加第 ${created.page} 页高亮`);
+      toast(t("toastHighlightAdded", { page: created.page }));
     }
     return true;
   }
@@ -600,8 +631,8 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     } catch {
       toast(
         draft.image.size > 5 * 1024 * 1024
-          ? "图片超过 5 MB，请缩小框选范围"
-          : "保存剪藏失败，请重试",
+          ? t("toastClipTooLarge")
+          : t("toastClipFailed"),
         true,
       );
       return false;
@@ -612,12 +643,12 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       ask({
         page: draft.page,
         text: draft.pageText,
-        question: `请根据论文第 ${draft.page} 页的原文解释我框选的图表或公式，优先引用相关图注和公式说明。说明它要回答的问题、变量含义和作者据此得出的结论。原文信息不足时请明确指出。`,
+        question: t("promptAnalyzeClip", { page: draft.page }),
         askImmediately: true,
       });
-      toast("剪藏已保存");
+      toast(t("toastClipSaved"));
     } else {
-      toast("剪藏已保存");
+      toast(t("toastClipSaved"));
     }
     return true;
   }
@@ -637,10 +668,10 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         (list) => list?.map((h) => (h.id === highlightId ? updated : h)),
         false,
       );
-      toast("批注已保存");
+      toast(t("toastAnnotationSaved"));
       return true;
     } catch {
-      toast("保存批注失败，请重试", true);
+      toast(t("toastAnnotationFailed"), true);
       return false;
     }
   }
@@ -656,23 +687,23 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         (list) => list?.filter((h) => h.id !== highlightId),
         false,
       );
-      toast("标注已删除");
+      toast(t("toastAnnotationDeleted"));
     } catch {
-      toast("删除标注失败，请重试", true);
+      toast(t("toastAnnotationDeleteFailed"), true);
     }
   }
 
   async function insertAnnotation(created: Highlight) {
     const existing = noteRes.data ?? (await noteRes.mutate());
     if (!existing || noteRes.changed) {
-      toast("标注已保存，笔记暂时无法打开", true);
+      toast(t("toastNoteUnavailable"), true);
       return;
     }
     studio.setDraft(
       (draft) =>
         appendMarkdown(
           draft ?? existing.note?.markdown ?? "",
-          annotationMarkdown(created),
+          annotationMarkdown(created, locale),
         ),
       existing.note ?? EMPTY_NOTE,
     );
@@ -686,7 +717,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     if (!studio.dirty) return;
     event.preventDefault();
     if (await studio.persist()) window.location.assign(link);
-    else toast("笔记保存失败，请重试后再导出", true);
+    else toast(t("toastSaveBeforeExport"), true);
   }
 
   async function copyBibtex() {
@@ -697,9 +728,9 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       if (!response.ok) throw new Error("BibTeX unavailable");
       await navigator.clipboard.writeText(await response.text());
       setExportOpen(false);
-      toast("BibTeX 已复制");
+      toast(t("toastBibtexCopied"));
     } catch {
-      toast("复制 BibTeX 失败，请重试", true);
+      toast(t("toastBibtexFailed"), true);
     }
   }
 
@@ -730,11 +761,14 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       } catch (error) {
         if (!controller.signal.aborted) {
           setGlanceState(null);
-          toast(error instanceof LibraryChanged ? error.message : "暂时无法查询库内引文，请重试", true);
+          toast(
+            error instanceof LibraryChanged ? error.message : t("toastGlanceFailed"),
+            true,
+          );
         }
       }
     },
-    [toast],
+    [t, toast],
   );
 
   const enterParallel = useCallback(
@@ -749,10 +783,10 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       setGlanceState(null);
       setDrawerOpen(false);
       setInspectorOpen(false);
-      setParallelTitle("对照论文");
+      setParallelTitle(t("comparePaperDefaultTitle"));
       setParallelPaperId(targetId);
     },
-    [drawerOpen, inspectorOpen, paperId, parallelPaperId],
+    [drawerOpen, inspectorOpen, paperId, parallelPaperId, t],
   );
 
   function glancePaper(targetPaperId: string, title: string) {
@@ -772,7 +806,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
   async function appendMarkdownToNote(markdownSnippet: string, toastMessage: string) {
     const existing = noteRes.data ?? (await noteRes.mutate());
     if (!existing || noteRes.changed) {
-      toast("暂时无法写入笔记，请稍后重试", true);
+      toast(t("toastNoteWriteFailed"), true);
       return;
     }
     studio.setDraft(
@@ -788,7 +822,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     } else {
       setStudioTab("notes");
       setInspectorOpen(true);
-      toast("内容已留在笔记草稿中，请核对保存状态", true);
+      toast(t("toastNoteStayedInDraft"), true);
     }
   }
 
@@ -797,13 +831,16 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     result: QuickExplainResponseV1,
   ) {
     await appendMarkdownToNote(
-      formatQuickExplainNote(selection.text, selection.page, result),
-      "速解已记入笔记",
+      formatQuickExplainNote(selection.text, selection.page, result, locale),
+      t("toastQuickExplainSaved"),
     );
   }
 
   function handleQuoteEcho(item: ReaderEchoItemV1) {
-    void appendMarkdownToNote(formatEchoNoteMarkdown(item), "库内回响已摘入笔记");
+    void appendMarkdownToNote(
+      formatEchoNoteMarkdown(item, locale),
+      t("toastEchoQuoted"),
+    );
   }
 
   const jumpFromAi: OpenSource = async (source, page, citation) => {
@@ -818,12 +855,12 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       (typeof paper.metadata.pageCount === "number" &&
         paper.metadata.pageCount !== doc.numPages)
     ) {
-      toast("无法在当前 PDF 核对该页，请重新打开论文", true);
+      toast(t("toastCannotVerifyPage"), true);
       return;
     }
     const from = previewControls.current?.begin();
     if (!from) {
-      toast("正在恢复阅读位置，请稍后重试");
+      toast(t("toastRestoringPosition"));
       return;
     }
     if (!preview && document.activeElement instanceof HTMLElement)
@@ -833,7 +870,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     checking.current = controller;
     const nonce = ++jumpNonce.current;
     setJumpTarget(null);
-    setPreview({ from, message: "核对引文中…" });
+    setPreview({ from, message: t("previewChecking") });
     if (!wideRight) setInspectorOpen(false);
     try {
       const rects = citation?.context
@@ -863,14 +900,14 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       setPreview({
         from,
         message: rects.length
-          ? "查看原句"
+          ? t("previewViewingQuote")
           : citation
-            ? "原句无法唯一定位，仅显示该页"
-            : "仅定位到页",
+            ? t("previewPageFallback")
+            : t("previewPageOnly"),
       });
     } catch {
       if (!controller.signal.aborted)
-        setPreview({ from, message: "附件已变更或不可用，请重新打开" });
+        setPreview({ from, message: t("previewAttachmentChanged") });
     }
   };
 
@@ -963,17 +1000,17 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
           (browserPdfMatch === "doi" || browserPdfMatch === "title") && (
             <span
               className={styles.verifiedBadge}
-              title="本篇 PDF 已核对"
-              aria-label="本篇 PDF 已核对"
+              title={t("pdfVerifiedLabel")}
+              aria-label={t("pdfVerifiedLabel")}
               data-pdf-verified="true"
             >
               <CheckCircle2 aria-hidden="true" />
-              <span className="sr-only">本篇 PDF 已核对</span>
+              <span className="sr-only">{t("pdfVerifiedLabel")}</span>
             </span>
           )}
         <ImportancePicker
           className={styles.importance}
-          aria-label={`${PAPER_IMPORTANCE[currentPaper.importance].stars} ${PAPER_IMPORTANCE[currentPaper.importance].label}`}
+          aria-label={`${PAPER_IMPORTANCE[currentPaper.importance].stars} ${importanceLabel(currentPaper.importance)}`}
           value={currentPaper.importance}
           disabled={savingImportance}
           onChoose={(value) => void updateImportance(value)}
@@ -985,15 +1022,15 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         <Select
           size="md"
           wrapperClassName={styles.statusSelectWrap}
-          aria-label="阅读状态"
+          aria-label={t("readStatusAria")}
           value={currentPaper.readStatus}
           onChange={(event) =>
             void updateReadStatus(event.target.value as Paper["readStatus"])
           }
         >
-          {READER_READ_STATUS_OPTIONS.map(([value, label]) => (
+          {READER_READ_STATUS_KEYS.map(([value, labelKey]) => (
             <option key={value} value={value}>
-              {label}
+              {t(labelKey)}
             </option>
           ))}
         </Select>
@@ -1003,33 +1040,33 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             <div
               className={styles.segmented}
               role="group"
-              aria-label="PDF 交互方式"
+              aria-label={t("pdfInteractionAria")}
             >
               <button
                 type="button"
                 aria-pressed={mode === "text"}
                 onClick={() => setMode("text")}
               >
-                文本划词
+                {t("modeTextSelect")}
               </button>
               <button
                 type="button"
                 aria-pressed={mode === "crop"}
                 onClick={() => setMode("crop")}
               >
-                框选截图
+                {t("modeAreaCrop")}
               </button>
             </div>
             <div
               className={styles.pdfControls}
-              aria-label="PDF 页面与缩放控制"
+              aria-label={t("pdfControlsAria")}
               data-current-page={currentPage}
               data-total-pages={totalPages}
             >
               <button
                 type="button"
                 className={styles.zoomLabel}
-                aria-label="缩小"
+                aria-label={t("zoomOutAria")}
                 onClick={() => zoom(-0.15)}
               >
                 −
@@ -1040,15 +1077,18 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 aria-pressed={zoomMode === "fit"}
                 onClick={() => setZoomMode("fit")}
               >
-                适应宽度
+                {t("zoomFitBtn")}
               </button>
-              <output className={styles.zoomPercent} aria-label="当前缩放比例">
+              <output
+                className={styles.zoomPercent}
+                aria-label={t("zoomPercentAria")}
+              >
                 {Math.round(scale * 100)}%
               </output>
               <button
                 type="button"
                 className={styles.zoomLabel}
-                aria-label="放大"
+                aria-label={t("zoomInAria")}
                 onClick={() => zoom(0.15)}
               >
                 +
@@ -1057,7 +1097,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
               <button
                 type="button"
                 className={styles.pageArrow}
-                aria-label="上一页"
+                aria-label={t("prevPageAria")}
                 disabled={currentPage <= 1}
                 onClick={() => handleJumpToPage(currentPage - 1)}
               >
@@ -1073,7 +1113,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 }}
               >
                 <input
-                  aria-label="当前页码"
+                  aria-label={t("currentPageAria")}
                   inputMode="numeric"
                   disabled={!totalPages}
                   className={styles.pageInput}
@@ -1085,7 +1125,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
               <button
                 type="button"
                 className={styles.pageArrow}
-                aria-label="下一页"
+                aria-label={t("nextPageAria")}
                 disabled={!totalPages || currentPage >= totalPages}
                 onClick={() => handleJumpToPage(currentPage + 1)}
               >
@@ -1120,8 +1160,8 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
               data-paper-tone-toggle="true"
               title={
                 paperTone === "soft"
-                  ? "当前：深色柔光护眼纸面（点击切换为原色）"
-                  : "当前：PDF 原色纸面（点击切换为柔光护眼）"
+                  ? t("paperToneSoftTitle")
+                  : t("paperToneOriginalTitle")
               }
               onClick={togglePaperTone}
             >
@@ -1130,7 +1170,11 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
               ) : (
                 <Sun aria-hidden="true" />
               )}
-              <span>{paperTone === "soft" ? "柔光" : "原色"}</span>
+              <span>
+                {paperTone === "soft"
+                  ? t("paperToneSoft")
+                  : t("paperToneOriginal")}
+              </span>
             </button>
           )}
           <div className={styles.desktopInlineActions}>
@@ -1146,7 +1190,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 ) : (
                   <Download />
                 )}
-                获取 PDF
+                {t("fetchPdf")}
               </button>
             )}
             <button
@@ -1157,7 +1201,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
               onClick={() => void addPaperToReadingList()}
             >
               <ListPlus />
-              加入精读清单
+              {t("addToReadingList")}
             </button>
             <button
               type="button"
@@ -1170,7 +1214,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
               ) : (
                 <FileUp />
               )}
-              {hasPdf ? "替换 PDF" : "上传 PDF"}
+              {hasPdf ? t("replacePdf") : t("uploadPdf")}
             </button>
             <div ref={exportMenuRef} className={styles.exportWrap}>
               <button
@@ -1180,21 +1224,24 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 onClick={() => setExportOpen((open) => !open)}
               >
                 <FileDown />
-                导出
+                {t("exportBtn")}
               </button>
               {exportOpen && (
-                <div className={styles.exportMenu} aria-label="导出格式">
+                <div
+                  className={styles.exportMenu}
+                  aria-label={t("exportMenuAria")}
+                >
                   <a
                     href={`/api/papers/${paperId}/export?format=obsidian`}
                     download
                     onClick={downloadObsidian}
                   >
                     <FileText />
-                    导出 Obsidian .md
+                    {t("exportObsidian")}
                   </a>
                   <button type="button" onClick={() => void copyBibtex()}>
                     <ClipboardCopy />
-                    复制 BibTeX
+                    {t("copyBibtex")}
                   </button>
                   <a
                     href={`/api/papers/${paperId}/export?format=markdown`}
@@ -1202,7 +1249,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                     onClick={() => setExportOpen(false)}
                   >
                     <FileText />
-                    导出笔记 (.md)
+                    {t("exportNotesMd")}
                   </a>
                   <a
                     href={`/api/papers/${paperId}/export?format=bibtex`}
@@ -1210,7 +1257,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                     onClick={() => setExportOpen(false)}
                   >
                     <Download />
-                    导出引用 (.bib)
+                    {t("exportCitationBib")}
                   </a>
                 </div>
               )}
@@ -1221,7 +1268,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             ref={fileInputRef}
             type="file"
             accept="application/pdf,.pdf"
-            aria-label="工具栏上传 PDF"
+            aria-label={t("toolbarUploadPdfAria")}
             hidden
             onChange={(event) => {
               const file = event.target.files?.[0];
@@ -1234,8 +1281,8 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             <button
               type="button"
               className={styles.panelToggle}
-              aria-label="更多操作"
-              title="PDF 与导出操作"
+              aria-label={t("moreActionsAria")}
+              title={t("moreActionsTitle")}
               aria-expanded={moreOpen}
               aria-haspopup="menu"
               data-reader-more-btn="true"
@@ -1247,7 +1294,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
               <div
                 className={styles.exportMenu}
                 role="menu"
-                aria-label="更多操作"
+                aria-label={t("moreActionsAria")}
               >
                 {!hasPdf && canDownloadPdf && (
                   <button
@@ -1259,7 +1306,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                     }}
                   >
                     <Download />
-                    获取 PDF
+                    {t("fetchPdf")}
                   </button>
                 )}
                 <button
@@ -1271,7 +1318,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                   }}
                 >
                   <ListPlus />
-                  加入精读清单
+                  {t("addToReadingList")}
                 </button>
                 <button
                   type="button"
@@ -1282,7 +1329,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                   }}
                 >
                   <FileUp />
-                  {hasPdf ? "替换 PDF" : "上传 PDF"}
+                  {hasPdf ? t("replacePdf") : t("uploadPdf")}
                 </button>
                 <div className={styles.menuDivider} />
                 <a
@@ -1294,7 +1341,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                   }}
                 >
                   <FileText />
-                  导出 Obsidian .md
+                  {t("exportObsidian")}
                 </a>
                 <button
                   type="button"
@@ -1304,7 +1351,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                   }}
                 >
                   <ClipboardCopy />
-                  复制 BibTeX
+                  {t("copyBibtex")}
                 </button>
                 <a
                   href={`/api/papers/${paperId}/export?format=markdown`}
@@ -1312,7 +1359,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                   onClick={() => setMoreOpen(false)}
                 >
                   <FileText />
-                  导出笔记 (.md)
+                  {t("exportNotesMd")}
                 </a>
                 <a
                   href={`/api/papers/${paperId}/export?format=bibtex`}
@@ -1320,7 +1367,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                   onClick={() => setMoreOpen(false)}
                 >
                   <Download />
-                  导出引用 (.bib)
+                  {t("exportCitationBib")}
                 </a>
               </div>
             )}
@@ -1329,8 +1376,10 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
           <button
             type="button"
             className={styles.panelToggle}
-            aria-label="左栏"
-            title={leftOpen ? "收起左栏目录" : "展开左栏目录"}
+            aria-label={t("leftPanelLabel")}
+            title={
+              leftOpen ? t("leftPanelCollapseTitle") : t("leftPanelExpandTitle")
+            }
             aria-expanded={leftOpen}
             onClick={() => {
               if (!leftOpen && !wideRight) setInspectorOpen(false);
@@ -1338,13 +1387,19 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             }}
           >
             <PanelLeft />
-            <span className={styles.panelToggleLabel}>左栏</span>
+            <span className={styles.panelToggleLabel}>
+              {t("leftPanelLabel")}
+            </span>
           </button>
           <button
             type="button"
             className={styles.panelToggle}
-            aria-label="右栏"
-            title={rightOpen ? "收起右栏工作区" : "展开右栏工作区"}
+            aria-label={t("rightPanelLabel")}
+            title={
+              rightOpen
+                ? t("rightPanelCollapseTitle")
+                : t("rightPanelExpandTitle")
+            }
             aria-expanded={rightOpen}
             onClick={() => {
               if (!rightOpen && !wideRight) setDrawerOpen(false);
@@ -1352,7 +1407,9 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             }}
           >
             <PanelRight />
-            <span className={styles.panelToggleLabel}>右栏</span>
+            <span className={styles.panelToggleLabel}>
+              {t("rightPanelLabel")}
+            </span>
           </button>
         </div>
       </header>
@@ -1376,7 +1433,10 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             {!reading.initial ? (
               <Loading />
             ) : (
-              <PanelErrorBoundary panelName="PDF 阅读器" resetKey={paperId}>
+              <PanelErrorBoundary
+                panelName={t("pdfViewerPanelName")}
+                resetKey={paperId}
+              >
                 <PdfViewer
                   reading={reading}
                   previewControls={previewControls}
@@ -1408,14 +1468,17 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                     ask({
                       page: selection.page,
                       text: selection.text,
-                      question:
-                        "请结合论文上下文解释这段原文，并说明它在方法或结论中的作用。",
+                      question: t("promptExplainPassage"),
                       askImmediately: !explanation,
                       stewardPrompt: explanation
                         ? [
-                            `请结合第 ${selection.page} 页的上下文，继续解释这段原文。`,
-                            `原文摘录：「${selection.text.slice(0, 550)}」`,
-                            `速解参考：${explanation.explanation.slice(0, 330)}`,
+                            t("stewardContinueLine1", { page: selection.page }),
+                            t("stewardContinueLine2", {
+                              text: selection.text.slice(0, 550),
+                            }),
+                            t("stewardContinueLine3", {
+                              explanation: explanation.explanation.slice(0, 330),
+                            }),
                           ].join("\n")
                         : undefined,
                     })
@@ -1436,7 +1499,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 <span role="status">{preview.message}</span>
                 <button type="button" onClick={returnToReading}>
                   <ArrowLeft size={14} aria-hidden="true" />
-                  返回阅读 · 第 {preview.from} 页
+                  {t("previewReturnBtn", { page: preview.from })}
                 </button>
               </div>
             )}
@@ -1452,7 +1515,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 rightTitle={parallelTitle}
               />
               <PanelErrorBoundary
-                panelName="双文并排副窗"
+                panelName={t("parallelPanePanelName")}
                 resetKey={parallelPaperId}
                 onClose={exitParallel}
               >
@@ -1475,8 +1538,8 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
               onCopyQuery={(q) => {
                 void navigator.clipboard
                   .writeText(q)
-                  .then(() => toast("已复制检索词"))
-                  .catch(() => toast("复制失败，请手动复制", true));
+                  .then(() => toast(t("toastCopiedQuery")))
+                  .catch(() => toast(t("toastCopyQueryFailed"), true));
               }}
               onClose={() => {
                 glanceAbortRef.current?.abort();
@@ -1488,12 +1551,12 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         <aside
           className={styles.inspectorPane}
           style={{ width: inspectorWidth }}
-          aria-label="笔记与 AI 助手"
+          aria-label={t("inspectorPaneAria")}
           hidden={!rightOpen}
         >
           <div
             role="separator"
-            aria-label="调整右栏宽度"
+            aria-label={t("resizeInspectorAria")}
             aria-orientation="vertical"
             aria-valuenow={inspectorWidth}
             aria-valuemin={380}
@@ -1517,7 +1580,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             <div
               className={styles.studioTabs}
               role="tablist"
-              aria-label="右栏工作区"
+              aria-label={t("rightWorkspaceAria")}
             >
               <button
                 type="button"
@@ -1525,7 +1588,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 aria-selected={studioTab === "notes"}
                 onClick={() => setStudioTab("notes")}
               >
-                结构化笔记
+                {t("studioNotesTab")}
               </button>
               <button
                 type="button"
@@ -1533,7 +1596,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 aria-selected={studioTab === "ai"}
                 onClick={() => setStudioTab("ai")}
               >
-                AI 精读助手
+                {t("studioAiTab")}
               </button>
             </div>
           </header>
@@ -1541,7 +1604,11 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             {noteRes.error && !noteRes.changed && !noteRes.data ? (
               <LoadError retry={() => void noteRes.mutate()} />
             ) : (
-              <PanelErrorBoundary panelName="结构化笔记" resetKey={paperId} compact>
+              <PanelErrorBoundary
+                panelName={t("studioNotesTab")}
+                resetKey={paperId}
+                compact
+              >
                 <NoteStudio
                   studio={studio}
                   currentPage={currentPage}
@@ -1555,7 +1622,11 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             )}
           </div>
           <div className={styles.studioPanel} hidden={studioTab !== "ai"}>
-            <PanelErrorBoundary panelName="AI 精读助手" resetKey={paperId} compact>
+            <PanelErrorBoundary
+              panelName={t("studioAiTab")}
+              resetKey={paperId}
+              compact
+            >
               <AiInspector
                 paper={currentPaper}
                 activeTab={activeTab}

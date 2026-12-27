@@ -40,10 +40,8 @@ test("offers the formal download for an Elsevier DOI from radar and reader", asy
     await slide.getByRole("button", { name: "下载 PDF 并阅读" }).click();
     await expect(page).toHaveURL(/\/reader\/[^/]+$/);
     paperId = new URL(page.url()).pathname.split("/").at(-1);
-    const download = page
-      .getByRole("button", { name: "获取 PDF", exact: true })
-      .first();
-    await download.click();
+    await page.locator("[data-reader-more-btn]").click();
+    await page.getByRole("menu").getByRole("button", { name: "获取 PDF", exact: true }).click();
     await expect
       .poll(() => attempts)
       .toEqual([

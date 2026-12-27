@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import {
   createContext,
@@ -75,6 +76,7 @@ function readIgnoredVersion(): string | null {
 }
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
+  const t = useT("shell");
   const desktopRes = useDesktop();
   const supported = Boolean(desktopRes.data?.desktop);
 
@@ -82,8 +84,21 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [verified, setVerified] = useState<UpdateVerified | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [installMessage, setInstallMessage] = useState<string | null>(null);
+  type StatusKey =
+    | "offline"
+    | "expired"
+    | "downloadFailed"
+    | "cleanup"
+    | "interrupted"
+    | "tokenExpired"
+    | "installFailed"
+    | "launchFailed";
+  const [errorKey, setErrorMessage] = useState<StatusKey | null>(null);
+  const errorMessage = errorKey && t(errorKey);
+  const [installKey, setInstallMessage] = useState<
+    "restarting" | "installerOpened" | null
+  >(null);
+  const installMessage = installKey && t(installKey);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [badgeDismissed, setBadgeDismissed] = useState(false);
 
@@ -111,7 +126,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         if (p === "failed") {
           const last = updateEvent.safeParse(event);
           if (last.success && last.data.type === "error") {
-            setErrorMessage(last.data.reason);
+            setErrorMessage("cleanup");
             setPhase("error");
           }
         }
@@ -151,16 +166,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         });
         const raw: unknown = await res.json().catch(() => null);
         if (!res.ok) {
-          const msg =
-            raw &&
-            typeof raw === "object" &&
-            "error" in raw &&
-            raw.error &&
-            typeof raw.error === "object" &&
-            "message" in raw.error &&
-            typeof raw.error.message === "string"
-              ? raw.error.message
-              : "暂时无法连接更新服务，请检查网络或代理设置后重试。";
+          const msg = "offline";
           setPhase("error");
           setErrorMessage(msg);
           if (openSheet) setSheetOpen(true);
@@ -188,7 +194,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         return parsed;
       } catch {
         setPhase("error");
-        setErrorMessage("暂时无法连接更新服务，请检查网络或代理设置后重试。");
+        setErrorMessage("offline");
         if (openSheet) setSheetOpen(true);
         return null;
       }
@@ -199,7 +205,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const startDownload = useCallback(async () => {
     if (!info?.runId) {
       setPhase("error");
-      setErrorMessage("更新会话已过期，请重新检查更新。");
+      setErrorMessage("expired");
       return;
     }
     downloadAbortRef.current?.abort();
@@ -222,12 +228,9 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
-        const raw = (await res.json().catch(() => null)) as {
-          error?: { message?: string };
-        } | null;
-        throw new Error(
-          raw?.error?.message || "下载未能启动，请重新检查更新后重试。",
-        );
+        setPhase("error");
+        setErrorMessage("downloadFailed");
+        return;
       }
 
       const reader = res.body.getReader();
@@ -260,7 +263,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
             } else if (ev.type === "error") {
               reachedTerminal = true;
               setPhase("error");
-              setErrorMessage(ev.reason);
+              setErrorMessage("cleanup");
             }
           }
         }
@@ -271,20 +274,16 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
 
       if (!reachedTerminal && !controller.signal.aborted) {
         setPhase("error");
-        setErrorMessage("下载连接提前中断，请重试。");
+        setErrorMessage("interrupted");
       }
-    } catch (error) {
+    } catch {
       if (controller.signal.aborted) {
         setPhase(info.available ? "available" : "idle");
         setProgress(null);
         return;
       }
       setPhase("error");
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "下载或校验未完成，已自动清理临时文件。",
-      );
+      setErrorMessage("cleanup");
     } finally {
       if (downloadAbortRef.current === controller) {
         downloadAbortRef.current = null;
@@ -305,7 +304,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const triggerInstall = useCallback(async () => {
     if (!verified?.installToken) {
       setPhase("error");
-      setErrorMessage("校验凭证已过期，请重新下载安装包。");
+      setErrorMessage("tokenExpired");
       return;
     }
     setPhase("installing");
@@ -316,28 +315,18 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ installToken: verified.installToken }),
       });
-      const raw = (await res.json().catch(() => null)) as {
-        mode?: string;
-        message?: string;
-        error?: { message?: string };
-      } | null;
       if (!res.ok) {
-        throw new Error(
-          raw?.error?.message || "启动安装失败，请重新下载后重试。",
-        );
+        setPhase("error");
+        setErrorMessage("installFailed");
+        return;
       }
       setPhase("installed");
       setInstallMessage(
-        raw?.message ||
-          (info?.channel === "signed"
-            ? "已完成更新准备，正在自动重启 openFOLIO…"
-            : "安装包已通过 SHA-256 校验并已打开，请按系统提示完成安装；本地文献库与钥匙串数据将完整保留。"),
+        info?.channel === "signed" ? "restarting" : "installerOpened",
       );
-    } catch (error) {
+    } catch {
       setPhase("error");
-      setErrorMessage(
-        error instanceof Error ? error.message : "启动安装程序失败，请重试。",
-      );
+      setErrorMessage("launchFailed");
     }
   }, [info, verified]);
 

@@ -1,0 +1,108 @@
+export type Spec = {
+  recalibratedToast: { before: number; after: number };
+  recalibrateFailedToast: Record<never, never>;
+  modeGroupAria: Record<never, never>;
+  modeSwipe: Record<never, never>;
+  modeList: Record<never, never>;
+  modeTimeline: Record<never, never>;
+  filterBarAria: { range: string };
+  filterDirectionAria: Record<never, never>;
+  allDirectionsOption: { count: number };
+  filterVenueAria: Record<never, never>;
+  allVenuesOption: { count: number };
+  groupConferences: { count: number };
+  groupJournals: { count: number };
+  groupPreprintsFeeds: { count: number };
+  metricsLoadFailed: Record<never, never>;
+  retry: Record<never, never>;
+  metricsLoading: Record<never, never>;
+  metricsTitle: {
+    recentLabel: string;
+    recent: number;
+    histLabel: string;
+    hist: number;
+    classics: number;
+    total: number;
+  };
+  metricsClassicLabel: Record<never, never>;
+  manageTitle: Record<never, never>;
+  manageMenuAria: Record<never, never>;
+  actionBackfillSelected: { range: string };
+  actionBackfillMissing: { range: string };
+  actionCurrentSweep: { year: string };
+  actionFullBackfill: { range: string };
+  actionRecalibrate: Record<never, never>;
+  emptyTitle: Record<never, never>;
+  emptyDesc: { range: string };
+  deepBackfillRangeBtn: { range: string };
+  completionTitle: Record<never, never>;
+  continueDeepBackfill: Record<never, never>;
+
+  // Year range picker
+  quickAll: Record<never, never>;
+  quickRecent5: Record<never, never>;
+  quickClassic: Record<never, never>;
+  quickChipsAria: Record<never, never>;
+  startYearAria: Record<never, never>;
+  endYearAria: Record<never, never>;
+  coverageOverviewBtn: Record<never, never>;
+
+  // Year coverage strip
+  statusComplete: Record<never, never>;
+  statusPartial: Record<never, never>;
+  statusFailed: Record<never, never>;
+  statusUnavailable: Record<never, never>;
+  statusPending: Record<never, never>;
+  singleYearRange: { year: string };
+  coverageStripAria: { min: string; max: string };
+  coverageMatrixTitle: { min: string; max: string };
+  coverageLegendAria: Record<never, never>;
+  legendUnavailable: Record<never, never>;
+  backfillRangeBtn: { range: string };
+  backfillMissingBtn: Record<never, never>;
+  tileVenueDetail: { covered: number; total: number };
+  tileTooltip: {
+    year: string;
+    status: string;
+    venueDetail: string;
+    count: number;
+  };
+  tilePaperCount: { count: number };
+
+  // Evolution timeline
+  invalidServerResponse: { status: number };
+  unknownAuthor: Record<never, never>;
+  savedToLibraryToast: Record<never, never>;
+  saveFailedToast: Record<never, never>;
+  timelineEmptyTitle: Record<never, never>;
+  timelineEmptyDesc: Record<never, never>;
+  startDeepBackfillBtn: { min: string; max: string };
+  legendFilterAria: Record<never, never>;
+  allDirectionsPill: Record<never, never>;
+  followedScholarsLegend: Record<never, never>;
+  savedLegend: Record<never, never>;
+  timelineSummarySingleYear: { year: string; shown: number; total: number };
+  timelineSummaryCurated: { shown: number; total: number };
+  timelineSummaryAll: { count: number };
+  svgAriaSingleYear: { year: string };
+  svgAriaMultiYear: { min: string; max: string };
+  yAxisTitle: Record<never, never>;
+  colAriaYear: { year: string; total: number };
+  colAriaMonth: { label: string; total: number };
+  nodeAria: { title: string; year: string; citations: number };
+  milestoneStart: { year: string };
+  trackedVenueFallback: Record<never, never>;
+  citationsLabel: { value: string };
+  captionSingleYear: { year: string };
+  captionMultiYear: Record<never, never>;
+  previewCardAria: Record<never, never>;
+  followedScholarPaper: Record<never, never>;
+  savedBadge: Record<never, never>;
+  closePreviewAria: Record<never, never>;
+  tldrLabel: Record<never, never>;
+  inLibraryLink: Record<never, never>;
+  saveToLibraryBtn: Record<never, never>;
+  viewOriginalLink: Record<never, never>;
+  collapseAbstract: Record<never, never>;
+  expandAbstract: Record<never, never>;
+};

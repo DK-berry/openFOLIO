@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import { useId, useRef, type ComponentProps, type ReactNode } from "react";
 import { Check } from "lucide-react";
@@ -15,6 +16,7 @@ export function ImportancePicker({
   onChoose: (value: PaperImportance) => void;
   children: ReactNode;
 }) {
+  const t = useT("core");
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
   return (
@@ -49,9 +51,9 @@ export function ImportancePicker({
         popover="auto"
         className={styles.panel}
         role="group"
-        aria-label="论文重要度"
+        aria-label={t("importance")}
       >
-        {PAPER_IMPORTANCE_OPTIONS.map(({ value: option, stars, label }) => (
+        {PAPER_IMPORTANCE_OPTIONS.map(({ value: option, stars }) => (
           <button
             key={option}
             type="button"
@@ -62,7 +64,9 @@ export function ImportancePicker({
             }}
           >
             <ImportanceStars>{stars}</ImportanceStars>
-            <span>{label}</span>
+            <span>
+              {t((["reference", "important", "mustRead"] as const)[option - 1])}
+            </span>
             {value === option && <Check size={14} aria-hidden="true" />}
           </button>
         ))}

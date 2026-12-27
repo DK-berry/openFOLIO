@@ -8,6 +8,10 @@ import {
   type MemorySuggestion,
   type ResearchMemory,
 } from "@/shared/research-memory";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useT } from "@/i18n/client/use-t";
+import type { Translator } from "@/i18n/core/types";
+import type { Spec as MemorySpec } from "@/i18n/messages/memory/spec";
 import { request } from "../api";
 import { useToast } from "../ui/feedback";
 import styles from "./memory.module.css";
@@ -21,22 +25,52 @@ export const MEMORY_CATEGORY_LABELS: Record<ResearchMemory["category"], string> 
     reading_style: "精读风格",
   };
 
+export function getMemoryCategoryLabel(
+  category: ResearchMemory["category"],
+  t: Translator<MemorySpec>,
+): string {
+  switch (category) {
+    case "direction":
+      return t("catDirection");
+    case "method":
+      return t("catMethod");
+    case "dislike":
+      return t("catDislike");
+    case "venue":
+      return t("catVenue");
+    case "reading_style":
+      return t("catReadingStyle");
+  }
+}
+
 const decideResponse = z.object({
   ok: z.boolean(),
   memory: researchMemory.optional(),
 });
 
-export function MemorySuggestionBar({
-  suggestions,
-  onResolved,
-}: {
+export type MemorySuggestionBarProps = {
   suggestions: readonly MemorySuggestion[];
   onResolved?: (
     suggestionId: string,
     decision: "accept" | "dismiss",
     memory?: ResearchMemory,
   ) => void;
-}) {
+};
+
+export function MemorySuggestionBar(props: MemorySuggestionBarProps) {
+  if (props.suggestions.length === 0) return null;
+  return (
+    <LazyScope ns="memory">
+      <MemorySuggestionBarBody {...props} />
+    </LazyScope>
+  );
+}
+
+function MemorySuggestionBarBody({
+  suggestions,
+  onResolved,
+}: MemorySuggestionBarProps) {
+  const t = useT("memory");
   const toast = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; content: string } | null>(
@@ -77,13 +111,13 @@ export function MemorySuggestionBar({
       toast(
         decision === "accept"
           ? suggestion.category === "dislike"
-            ? "已记录该子主题降权偏好"
-            : "已记住这项科研偏好"
-          : "已保留现状并忽略该建议",
+            ? t("suggestionAcceptedDislikeToast")
+            : t("suggestionAcceptedToast")
+          : t("suggestionDismissedToast"),
       );
       onResolved?.(suggestion.id, decision, result.memory);
     } catch {
-      toast("处理记忆建议失败，请重试", true);
+      toast(t("suggestionFailedToast"), true);
     } finally {
       setBusyId(null);
     }
@@ -93,7 +127,7 @@ export function MemorySuggestionBar({
     <div
       className={styles.suggestionList}
       role="region"
-      aria-label="待确认新记忆建议"
+      aria-label={t("suggestionsRegionAria")}
       data-memory-suggestions="true"
     >
       {suggestions.map((suggestion) => {
@@ -104,14 +138,16 @@ export function MemorySuggestionBar({
 
         const headingText = isDislike
           ? isSubtopic
-            ? "建议降低子主题权重"
-            : "建议减少此类推送"
-          : `待确认新记忆 · ${MEMORY_CATEGORY_LABELS[suggestion.category]}`;
+            ? t("headingSubtopicDownrank")
+            : t("headingReduceSimilar")
+          : t("headingNewMemory", {
+              category: getMemoryCategoryLabel(suggestion.category, t),
+            });
 
         const protectionNote = isDislike
           ? suggestion.parentDirection
-            ? `仅降低此细分主题排序权重，不关闭主研究方向「${suggestion.parentDirection}」`
-            : "仅降低此类细分主题权重，不关闭你的核心研究方向"
+            ? t("protectionWithParent", { parent: suggestion.parentDirection })
+            : t("protectionGeneric")
           : null;
 
         return (
@@ -135,7 +171,7 @@ export function MemorySuggestionBar({
               <span>{headingText}</span>
               {suggestion.sampleCount && suggestion.sampleCount > 0 && (
                 <span className={styles.suggestionSamplePill}>
-                  近期 {suggestion.sampleCount} 篇
+                  {t("recentSamples", { count: suggestion.sampleCount })}
                 </span>
               )}
             </div>
@@ -149,7 +185,7 @@ export function MemorySuggestionBar({
                 }}
               >
                 <input
-                  aria-label="微调记忆建议内容"
+                  aria-label={t("tweakSuggestionAria")}
                   className={styles.suggestionEditInput}
                   maxLength={300}
                   value={editing.content}
@@ -165,7 +201,7 @@ export function MemorySuggestionBar({
                     disabled={busy}
                     onClick={() => setEditing(null)}
                   >
-                    取消
+                    {t("cancel")}
                   </button>
                   <button
                     type="submit"
@@ -173,16 +209,17 @@ export function MemorySuggestionBar({
                     disabled={busy || !editing.content.trim()}
                     data-confirm-edited-suggestion={suggestion.id}
                   >
-                    {isDislike ? "确认降权" : "确认记住"}
+                    {isDislike ? t("confirmDownrank") : t("confirmRemember")}
                   </button>
                 </div>
               </form>
             ) : (
               <>
                 <p className={styles.suggestionContent}>
-                  {suggestion.content.includes("「")
+                  {suggestion.content.includes("「") ||
+                  suggestion.content.startsWith("\"")
                     ? suggestion.content
-                    : `「${suggestion.content}」`}
+                    : t("quotedContent", { content: suggestion.content })}
                 </p>
                 {protectionNote && (
                   <p
@@ -204,7 +241,7 @@ export function MemorySuggestionBar({
                       data-accept-suggestion={suggestion.id}
                       onClick={() => void decide(suggestion, "accept")}
                     >
-                      {isDislike ? "降低权重" : "记住"}
+                      {isDislike ? t("actionDownrank") : t("actionRemember")}
                     </button>
                     <button
                       type="button"
@@ -219,7 +256,7 @@ export function MemorySuggestionBar({
                       }
                     >
                       <Pencil size={11} aria-hidden="true" />
-                      微调
+                      {t("actionTweak")}
                     </button>
                     <button
                       type="button"
@@ -228,7 +265,7 @@ export function MemorySuggestionBar({
                       data-dismiss-suggestion={suggestion.id}
                       onClick={() => void decide(suggestion, "dismiss")}
                     >
-                      {isDislike ? "保留不变" : "忽略"}
+                      {isDislike ? t("actionKeep") : t("actionIgnore")}
                     </button>
                   </div>
                 </div>

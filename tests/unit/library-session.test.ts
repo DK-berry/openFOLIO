@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { readLibraryState, saveLibraryState } from "@/components/library/library-session";
+import { privateLookup, readLibraryState, saveLibraryState } from "@/components/library/library-session";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -62,4 +62,19 @@ it("rejects malformed and oversized queries without truncating valid Unicode", (
     entries.set("openfolio:library-state", JSON.stringify({ scope: "first", query }));
     expect(readLibraryState("first").query).toBe("");
   }
+});
+
+it.each([
+  ["en", "en-US", "The library has changed. Refresh and try again."],
+  ["zh-CN", "zh-CN", "文库已切换，请刷新后重试"],
+])("rejects private lookups in the page locale (%s) before sending the query", async (lang, locale, message) => {
+  vi.stubGlobal("document", { documentElement: { lang, dataset: { locale } } });
+  vi.stubGlobal("window", { location: { origin: "http://localhost" } });
+  const fetch = vi.fn().mockResolvedValue(
+    new Response(null, { headers: { "X-Library-Session": "other" } }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  await expect(privateLookup("initial", "/api/papers?q=private")).rejects.toThrow(message);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledWith("/api/collections", expect.objectContaining({ method: "HEAD" }));
 });

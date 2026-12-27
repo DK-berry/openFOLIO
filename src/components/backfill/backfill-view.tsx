@@ -1,6 +1,10 @@
 "use client";
 
-import { minYear as DEFAULT_MIN_YEAR, maxYear, listYears } from "@/shared/backfill-range";
+import {
+  minYear as DEFAULT_MIN_YEAR,
+  maxYear,
+  listYears,
+} from "@/shared/backfill-range";
 import { useEffect, useRef, useState } from "react";
 import {
   Archive,
@@ -17,6 +21,9 @@ import { useSWRConfig } from "swr";
 import { z } from "zod";
 import { backfillStatus, directionList, venueList } from "@/shared";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
+import { localizeVenueTier } from "../triage/publication";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import { request, useResource } from "../api";
 import dynamic from "next/dynamic";
 import { ToolbarPortal } from "../layout/toolbar-portal";
@@ -74,6 +81,8 @@ const recalibrateResultSchema = z.object({
 });
 
 export function BackfillView() {
+  const { locale } = useLocale();
+  const t = useT("backfill");
   const toast = useToast();
   const manageRef = useRef<HTMLDetailsElement>(null);
   const barRef = useRef<HTMLElement>(null);
@@ -122,8 +131,6 @@ export function BackfillView() {
   const venuesRes = useResource("/api/venues", venueList);
   const { startBackfill, isSyncingBackfill } = useSyncJobs();
 
-  // Read deep-link filters from ?year=&yearFrom=&yearTo=&venue=&direction= after mount
-  // so /backfill keeps prerendering cleanly without requiring a Suspense boundary.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -187,7 +194,8 @@ export function BackfillView() {
     const needle = venueQuery.toLowerCase();
     const match = venuesRes.data.find(
       (venue) =>
-        venue.id.toLowerCase() === needle || venue.abbr.trim().toLowerCase() === needle,
+        venue.id.toLowerCase() === needle ||
+        venue.abbr.trim().toLowerCase() === needle,
     );
     if (!match) return;
     const frame = requestAnimationFrame(() => {
@@ -269,9 +277,14 @@ export function BackfillView() {
         { revalidate: true },
       );
       window.dispatchEvent(new Event("folio:sync-completed"));
-      toast(`已重校：高相关论文从 ${res.highBefore} 篇更新为 ${res.highAfter} 篇`);
+      toast(
+        t("recalibratedToast", {
+          before: res.highBefore,
+          after: res.highAfter,
+        }),
+      );
     } catch {
-      toast("重校相关性失败，请稍后重试", true);
+      toast(t("recalibrateFailedToast"), true);
     } finally {
       setRecalibrating(false);
     }
@@ -293,7 +306,8 @@ export function BackfillView() {
           entry.status === "partial" ||
           entry.paperCount > 0,
       ).length
-    : Object.values(stats?.yearHistogram ?? {}).filter((count) => count > 0).length;
+    : Object.values(stats?.yearHistogram ?? {}).filter((count) => count > 0)
+        .length;
 
   const selectedVenueObj = venuesRes.data?.find((v) => v.id === venueId);
   const selectedRangeText =
@@ -301,12 +315,11 @@ export function BackfillView() {
       ? `${selectedFrom}`
       : `${selectedFrom}–${selectedTo}`;
 
-  // Unified single 3-segment switcher: 刷流 | 列表 | 演进图谱
   const unifiedModeSwitcher = (
     <div
       className="tabs"
       role="group"
-      aria-label="补档视图模式"
+      aria-label={t("modeGroupAria")}
       data-backfill-mode-toggle="true"
     >
       <button
@@ -314,14 +327,14 @@ export function BackfillView() {
         aria-pressed={viewMode === "swipe"}
         onClick={() => setViewMode("swipe")}
       >
-        刷流
+        {t("modeSwipe")}
       </button>
       <button
         type="button"
         aria-pressed={viewMode === "list"}
         onClick={() => setViewMode("list")}
       >
-        列表
+        {t("modeList")}
       </button>
       <button
         type="button"
@@ -330,17 +343,16 @@ export function BackfillView() {
         onClick={() => setViewMode("timeline")}
       >
         <ScatterChart size={13} aria-hidden="true" />
-        演进图谱
+        {t("modeTimeline")}
       </button>
     </div>
   );
 
-  // Compact sub-bar row + expandable 2000–present year coverage matrix
   const topSlot = (
     <section
       ref={barRef}
       className={styles.bar}
-      aria-label={`${rangeLabel} 补档筛选栏`}
+      aria-label={t("filterBarAria", { range: rangeLabel })}
     >
       <div className={styles.compactRow}>
         <YearRangePicker
@@ -355,7 +367,6 @@ export function BackfillView() {
         />
 
         <div className={styles.selectGroup}>
-          {/* Hide duplicate direction dropdown in timeline mode where chart legend filters directions */}
           {viewMode !== "timeline" &&
             directionsRes.data &&
             directionsRes.data.length > 0 && (
@@ -363,11 +374,15 @@ export function BackfillView() {
                 size="md"
                 active={Boolean(directionId)}
                 wrapperClassName={styles.dirSelectWrap}
-                aria-label="按研究方向筛选补档"
+                aria-label={t("filterDirectionAria")}
                 value={directionId}
                 onChange={(e) => setDirectionId(e.target.value)}
               >
-                <option value="">全部研究方向 ({directionsRes.data.length})</option>
+                <option value="">
+                  {t("allDirectionsOption", {
+                    count: directionsRes.data.length,
+                  })}
+                </option>
                 {directionsRes.data.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -379,8 +394,12 @@ export function BackfillView() {
           {venuesRes.data &&
             venuesRes.data.length > 0 &&
             (() => {
-              const confVenues = venuesRes.data.filter((v) => v.kind === "conference");
-              const journalVenues = venuesRes.data.filter((v) => v.kind === "journal");
+              const confVenues = venuesRes.data.filter(
+                (v) => v.kind === "conference",
+              );
+              const journalVenues = venuesRes.data.filter(
+                (v) => v.kind === "journal",
+              );
               const otherVenues = venuesRes.data.filter(
                 (v) => v.kind !== "conference" && v.kind !== "journal",
               );
@@ -389,15 +408,22 @@ export function BackfillView() {
                   size="md"
                   active={Boolean(venueId)}
                   wrapperClassName={styles.dirSelectWrap}
-                  aria-label="按刊会筛选补档"
+                  aria-label={t("filterVenueAria")}
                   value={venueId}
                   onChange={(e) => setVenueId(e.target.value)}
                 >
-                  <option value="">全部已追踪刊会 ({venuesRes.data.length})</option>
+                  <option value="">
+                    {t("allVenuesOption", { count: venuesRes.data.length })}
+                  </option>
                   {confVenues.length > 0 && (
-                    <optgroup label={`学术会议 (${confVenues.length})`}>
+                    <optgroup
+                      label={t("groupConferences", { count: confVenues.length })}
+                    >
                       {confVenues.map((v) => {
-                        const tier = formatVenueTierLabel(v.rankValue, v.abbr);
+                        const tier = localizeVenueTier(
+                          formatVenueTierLabel(v.rankValue, v.abbr),
+                          locale,
+                        );
                         return (
                           <option key={v.id} value={v.id}>
                             {v.abbr}
@@ -408,9 +434,14 @@ export function BackfillView() {
                     </optgroup>
                   )}
                   {journalVenues.length > 0 && (
-                    <optgroup label={`学术期刊 (${journalVenues.length})`}>
+                    <optgroup
+                      label={t("groupJournals", { count: journalVenues.length })}
+                    >
                       {journalVenues.map((v) => {
-                        const tier = formatVenueTierLabel(v.rankValue, v.abbr);
+                        const tier = localizeVenueTier(
+                          formatVenueTierLabel(v.rankValue, v.abbr),
+                          locale,
+                        );
                         return (
                           <option key={v.id} value={v.id}>
                             {v.abbr}
@@ -421,9 +452,16 @@ export function BackfillView() {
                     </optgroup>
                   )}
                   {otherVenues.length > 0 && (
-                    <optgroup label={`预印本与追踪刊会 (${otherVenues.length})`}>
+                    <optgroup
+                      label={t("groupPreprintsFeeds", {
+                        count: otherVenues.length,
+                      })}
+                    >
                       {otherVenues.map((v) => {
-                        const tier = formatVenueTierLabel(v.rankValue, v.abbr);
+                        const tier = localizeVenueTier(
+                          formatVenueTierLabel(v.rankValue, v.abbr),
+                          locale,
+                        );
                         return (
                           <option key={v.id} value={v.id}>
                             {v.abbr}
@@ -443,13 +481,13 @@ export function BackfillView() {
               data-backfill-metrics="error"
               role="alert"
             >
-              统计加载失败{" "}
+              {t("metricsLoadFailed")}{" "}
               <button
                 type="button"
                 className="chip-toggle"
                 onClick={() => void statusRes.mutate()}
               >
-                重试
+                {t("retry")}
               </button>
             </span>
           ) : !stats ? (
@@ -458,16 +496,23 @@ export function BackfillView() {
               data-backfill-metrics="loading"
               role="status"
             >
-              统计加载中…
+              {t("metricsLoading")}
             </span>
           ) : (
             <span
               className={styles.compactMetrics}
               data-backfill-metrics="true"
-              title={`${recentLabel}: ${recentCount} · ${historicalLabel}: ${historicalCount} · 高引经典: ${stats.classics} · 总计: ${stats.total}`}
+              title={t("metricsTitle", {
+                recentLabel,
+                recent: recentCount,
+                histLabel: historicalLabel,
+                hist: historicalCount,
+                classics: stats.classics,
+                total: stats.total,
+              })}
             >
               {recentLabel} <strong>{recentCount}</strong> · {historicalLabel}{" "}
-              <strong>{historicalCount}</strong> · 经典{" "}
+              <strong>{historicalCount}</strong> · {t("metricsClassicLabel")}{" "}
               <strong>{stats.classics}</strong>
             </span>
           )}
@@ -517,11 +562,15 @@ export function BackfillView() {
         }
       }}
     >
-      <summary className="popover-btn" title="补档管理" aria-label="补档管理">
+      <summary
+        className="popover-btn"
+        title={t("manageTitle")}
+        aria-label={t("manageTitle")}
+      >
         <Ellipsis size={15} aria-hidden="true" />
-        <span className={styles.managementLabel}>补档管理</span>
+        <span className={styles.managementLabel}>{t("manageTitle")}</span>
       </summary>
-      <div className={styles.managementMenu} aria-label="补档管理操作">
+      <div className={styles.managementMenu} aria-label={t("manageMenuAria")}>
         <button
           type="button"
           disabled={isSyncingBackfill}
@@ -533,7 +582,8 @@ export function BackfillView() {
             });
           }}
         >
-          <CalendarRange size={14} /> 补档选中区间 ({selectedRangeText})
+          <CalendarRange size={14} />{" "}
+          {t("actionBackfillSelected", { range: selectedRangeText })}
         </button>
         <button
           type="button"
@@ -546,7 +596,8 @@ export function BackfillView() {
             });
           }}
         >
-          <Sparkles size={14} /> 仅补齐缺口年份 ({selectedRangeText})
+          <Sparkles size={14} />{" "}
+          {t("actionBackfillMissing", { range: selectedRangeText })}
         </button>
         <button
           type="button"
@@ -557,7 +608,7 @@ export function BackfillView() {
             triggerCurrentSweep();
           }}
         >
-          <Radar size={14} /> 当年全刊补档 ({lastYear})
+          <Radar size={14} /> {t("actionCurrentSweep", { year: String(lastYear) })}
         </button>
         <button
           type="button"
@@ -568,7 +619,8 @@ export function BackfillView() {
             triggerFullBackfill();
           }}
         >
-          <RefreshCw size={14} /> {rangeLabel} 全量补档
+          <RefreshCw size={14} />{" "}
+          {t("actionFullBackfill", { range: rangeLabel })}
         </button>
         <button
           type="button"
@@ -584,7 +636,7 @@ export function BackfillView() {
           ) : (
             <Scale size={14} />
           )}
-          重校相关性
+          {t("actionRecalibrate")}
         </button>
       </div>
     </details>
@@ -632,8 +684,8 @@ export function BackfillView() {
       primaryToolbarAction={primaryAction}
       onSyncOverride={triggerFullBackfill}
       syncBusyOverride={isSyncingBackfill}
-      emptyTitle="还没有历史补档论文"
-      emptyDescription={`可自由选择 ${rangeLabel} 任意年份区间补档，或在会议与期刊中对单个来源补档。`}
+      emptyTitle={t("emptyTitle")}
+      emptyDescription={t("emptyDesc", { range: rangeLabel })}
       emptyAction={
         <div className={styles.emptyActions}>
           <button
@@ -643,21 +695,25 @@ export function BackfillView() {
             onClick={triggerCurrentSweep}
           >
             <Radar size={16} />
-            当年全刊补档 ({lastYear})
+            {t("actionCurrentSweep", { year: String(lastYear) })}
           </button>
           <button
             type="button"
             className="secondary"
             disabled={isSyncingBackfill}
-            onClick={() => triggerRangeBackfill(selectedFrom, selectedTo, { includeClassics: true })}
+            onClick={() =>
+              triggerRangeBackfill(selectedFrom, selectedTo, {
+                includeClassics: true,
+              })
+            }
           >
             <Archive size={16} />
-            {selectedRangeText} 深度补档
+            {t("deepBackfillRangeBtn", { range: selectedRangeText })}
           </button>
         </div>
       }
-      completionTitle="当前补档论文已全部审阅完"
-      refreshLabel="继续深度补档"
+      completionTitle={t("completionTitle")}
+      refreshLabel={t("continueDeepBackfill")}
     />
   );
 }

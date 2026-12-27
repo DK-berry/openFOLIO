@@ -32,6 +32,12 @@ import {
   type VenueCoverageItem,
 } from "@/shared";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
+import { formatFor } from "@/i18n/core/format";
+import type { Locale } from "@/i18n/core/locale";
+import type { Translator } from "@/i18n/core/types";
+import type { Spec as TrackingSpec } from "@/i18n/messages/tracking/spec";
 import { request, useResource } from "./api";
 import { ToolbarPortal } from "./layout/toolbar-portal";
 import { useSyncJobs } from "./sync/sync-context";
@@ -47,23 +53,14 @@ import { Select } from "./ui/select";
 
 type Entry = Venue | Direction;
 
-const kinds = {
-  conference: "会议",
-  journal: "期刊",
-  preprint: "预印本",
-  feed: "热榜 / 追踪刊会",
-};
-
-const connectors = {
-  openalex: "自动匹配",
-  dblp: "DBLP",
-  openreview: "OpenReview",
-  arxiv: "arXiv",
-  hf_papers: "Hugging Face Daily Papers",
-  custom_url: "自定义网址",
-};
-
 type VenueGroupKey = "priority" | "general" | "preprint_feed";
+type VenueKindBadgeId =
+  | "top_conference"
+  | "conference"
+  | "top_journal"
+  | "journal"
+  | "preprint"
+  | "feed";
 
 export function classifyVenueGroup(v: Venue): VenueGroupKey {
   if (v.kind === "preprint" || v.kind === "feed") return "preprint_feed";
@@ -73,63 +70,155 @@ export function classifyVenueGroup(v: Venue): VenueGroupKey {
 function isTopConference(v: Venue): boolean {
   if (v.kind !== "conference") return false;
   const rank = v.rankValue ?? "";
-  return (
-    /CCF-A/i.test(rank) || rank.includes("顶会")
-  );
+  return /CCF-A|top\s+conf/i.test(rank) || rank.includes("顶会");
 }
 
 function isTopJournal(v: Venue): boolean {
   if (v.kind !== "journal") return false;
   const rank = v.rankValue ?? "";
-  return /CCF-A|Q1|顶刊|Nature|Science/i.test(rank);
+  return /CCF-A|Q1|顶刊|Nature|Science|top\s+journal/i.test(rank);
 }
 
-function getVenueKindBadge(v: Pick<Venue, "abbr" | "kind" | "rankValue">): {
-  label: string;
-  isTop: boolean;
-} {
+function classifyVenueKindBadge(
+  v: Pick<Venue, "abbr" | "kind" | "rankValue">,
+): { id: VenueKindBadgeId; isTop: boolean } {
   if (v.kind === "conference") {
     const top = isTopConference(v as Venue);
-    return { label: top ? "顶会" : "会议", isTop: top };
+    return { id: top ? "top_conference" : "conference", isTop: top };
   }
   if (v.kind === "journal") {
     const top = isTopJournal(v as Venue);
-    return { label: top ? "顶刊" : "期刊", isTop: top };
+    return { id: top ? "top_journal" : "journal", isTop: top };
   }
   if (v.kind === "preprint") {
-    return { label: "预印本", isTop: false };
+    return { id: "preprint", isTop: false };
   }
-  return { label: "追踪刊会", isTop: false };
+  return { id: "feed", isTop: false };
+}
+
+function formatKindBadgeLabel(
+  id: VenueKindBadgeId,
+  locale: Locale,
+  t?: Translator<TrackingSpec>,
+): string {
+  if (t) {
+    switch (id) {
+      case "top_conference":
+        return t("badgeTopConference");
+      case "conference":
+        return t("kindConference");
+      case "top_journal":
+        return t("badgeTopJournal");
+      case "journal":
+        return t("kindJournal");
+      case "preprint":
+        return t("kindPreprint");
+      case "feed":
+        return t("badgeTrackedFeed");
+    }
+  }
+  if (locale === "en-US") {
+    switch (id) {
+      case "top_conference":
+        return "Top Conf.";
+      case "conference":
+        return "Conference";
+      case "top_journal":
+        return "Top Journal";
+      case "journal":
+        return "Journal";
+      case "preprint":
+        return "Preprint";
+      case "feed":
+        return "Tracked Feed";
+    }
+  }
+  switch (id) {
+    case "top_conference":
+      return "顶会";
+    case "conference":
+      return "会议";
+    case "top_journal":
+      return "顶刊";
+    case "journal":
+      return "期刊";
+    case "preprint":
+      return "预印本";
+    case "feed":
+      return "追踪刊会";
+  }
 }
 
 export function resolveVenueBadges(
   v: Pick<Venue, "abbr" | "kind" | "rankValue">,
-): { kindLabel: string; isTop: boolean; rankLabel: string | null } {
-  const kindBadge = getVenueKindBadge(v);
+  locale: Locale = "zh-CN",
+  t?: Translator<TrackingSpec>,
+): {
+  kindId: VenueKindBadgeId;
+  kindLabel: string;
+  isTop: boolean;
+  rankLabel: string | null;
+} {
+  const kindBadge = classifyVenueKindBadge(v);
+  const kindLabel = formatKindBadgeLabel(kindBadge.id, locale, t);
   const cleanedRank = formatVenueTierLabel(v.rankValue, v.abbr);
   if (!cleanedRank) {
-    return { kindLabel: kindBadge.label, isTop: kindBadge.isTop, rankLabel: null };
-  }
-
-  if (
-    cleanedRank === kindBadge.label ||
-    (kindBadge.label === "顶会" && cleanedRank === "领域顶会") ||
-    (kindBadge.label === "顶刊" && cleanedRank === "领域顶刊")
-  ) {
     return {
-      kindLabel:
-        cleanedRank === "领域顶会" || cleanedRank === "领域顶刊"
-          ? cleanedRank
-          : kindBadge.label,
+      kindId: kindBadge.id,
+      kindLabel,
       isTop: kindBadge.isTop,
       rankLabel: null,
     };
   }
 
+  const isFieldTopConf =
+    cleanedRank === "领域顶会" || /^top\s+conference$/i.test(cleanedRank);
+  const isFieldTopJournal =
+    cleanedRank === "领域顶刊" || /^top\s+journal$/i.test(cleanedRank);
+  const isSameKind =
+    cleanedRank === kindLabel ||
+    (kindBadge.id === "top_conference" &&
+      (cleanedRank === "顶会" || isFieldTopConf)) ||
+    (kindBadge.id === "top_journal" &&
+      (cleanedRank === "顶刊" || isFieldTopJournal)) ||
+    (kindBadge.id === "conference" && cleanedRank === "会议") ||
+    (kindBadge.id === "journal" && cleanedRank === "期刊") ||
+    (kindBadge.id === "preprint" && cleanedRank === "预印本");
+
+  if (isSameKind) {
+    const promoted = isFieldTopConf
+      ? (t ? t("badgeFieldTopConference") : locale === "en-US" ? "Top Conference" : "领域顶会")
+      : isFieldTopJournal
+        ? (t ? t("badgeFieldTopJournal") : locale === "en-US" ? "Top Journal" : "领域顶刊")
+        : kindLabel;
+    return {
+      kindId: kindBadge.id,
+      kindLabel: promoted,
+      isTop: kindBadge.isTop,
+      rankLabel: null,
+    };
+  }
+
+  const localizedRank =
+    locale === "en-US"
+      ? cleanedRank === "未评级"
+        ? "Unrated"
+        : cleanedRank === "领域顶会"
+          ? "Top Conference"
+          : cleanedRank === "领域顶刊"
+            ? "Top Journal"
+            : cleanedRank === "顶会"
+              ? "Top Venue"
+              : cleanedRank === "顶刊"
+                ? "Top Journal"
+                : cleanedRank
+      : cleanedRank;
+
   return {
-    kindLabel: kindBadge.label,
+    kindId: kindBadge.id,
+    kindLabel,
     isTop: kindBadge.isTop,
-    rankLabel: cleanedRank,
+    rankLabel: localizedRank,
   };
 }
 
@@ -165,6 +254,8 @@ export function summarizeVenueError(
 
 export function formatCoverageScopeLabel(
   items: ReadonlyArray<Pick<VenueCoverageItem, "yearsCovered">>,
+  locale: Locale = "zh-CN",
+  t?: Translator<TrackingSpec>,
 ): string {
   const uniqueYears = new Set<string>();
   for (const item of items) {
@@ -173,12 +264,24 @@ export function formatCoverageScopeLabel(
   }
   if (uniqueYears.size === 1) {
     const only = Array.from(uniqueYears)[0]!;
-    return `${only} 本轮扫描`;
+    return t
+      ? t("coverageScopeYear", { year: only })
+      : locale === "en-US"
+        ? `${only} scan`
+        : `${only} 本轮扫描`;
   }
   if (uniqueYears.size === 0) {
-    return "本年度扫描";
+    return t
+      ? t("coverageScopeAnnual")
+      : locale === "en-US"
+        ? "Annual scan"
+        : "本年度扫描";
   }
-  return "本轮扫描";
+  return t
+    ? t("coverageScopeCurrent")
+    : locale === "en-US"
+      ? "Current scan"
+      : "本轮扫描";
 }
 
 type VenueTypeFilter = "all" | "conference" | "journal";
@@ -187,7 +290,7 @@ type VenueDomainFilter = "all" | "priority" | "general";
 function extractFocusSummary(rubricPrompt: string): string | null {
   const text = rubricPrompt.trim();
   if (!text) return null;
-  const focusMatch = text.match(/核心关注[：:]\s*([^\n。！？]+[。！？]?)/);
+  const focusMatch = text.match(/(?:核心关注|Core focus)[：:]\s*([^\n。！？]+[。！？]?)/i);
   if (focusMatch?.[1]) return focusMatch[1].trim();
   const lines = text
     .split(/\r?\n/)
@@ -197,45 +300,67 @@ function extractFocusSummary(rubricPrompt: string): string | null {
         l &&
         !l.startsWith("你是 Folio") &&
         !l.startsWith("你是 openFOLIO") &&
-        !l.startsWith("评分档位"),
+        !l.startsWith("评分档位") &&
+        !/^You are (?:Folio|openFOLIO)/i.test(l),
     );
   const first = lines[0];
   if (!first) return null;
   return first.length > 90 ? first.slice(0, 90) + "…" : first;
 }
 
-function friendlyTrackingError(raw: string): string {
+function friendlyTrackingError(raw: string, t: Translator<TrackingSpec>): string {
   if (/slug/i.test(raw)) {
-    return "名称需要包含文字或数字，请修改后重试";
+    return t("slugError");
   }
   return raw;
 }
 
 function SourceFields({ entry }: { entry?: Venue }) {
+  const t = useT("tracking");
+  const kinds = {
+    conference: t("kindConference"),
+    journal: t("kindJournal"),
+    preprint: t("kindPreprint"),
+    feed: t("kindFeed"),
+  };
+  const connectors = {
+    openalex: t("connectorAuto"),
+    dblp: "DBLP",
+    openreview: "OpenReview",
+    arxiv: "arXiv",
+    hf_papers: "Hugging Face Daily Papers",
+    custom_url: t("connectorCustom"),
+  };
+
   return (
     <>
       <label>
-        简称
+        {t("abbrLabel")}
         <input
           name="abbr"
           required
           defaultValue={entry?.abbr}
-          placeholder="例如：NeurIPS、AGU"
+          placeholder={t("abbrPlaceholder")}
         />
       </label>
       <label>
-        完整名称
+        {t("fullNameLabel")}
         <input
           name="fullName"
           required
           defaultValue={entry?.fullName}
-          placeholder="例如：Journal of Example Research"
+          placeholder={t("fullNamePlaceholder")}
         />
       </label>
       <div className="field-row">
         <label>
-          类型
-          <Select size="lg" fullWidth name="kind" defaultValue={entry?.kind ?? "conference"}>
+          {t("typeLabel")}
+          <Select
+            size="lg"
+            fullWidth
+            name="kind"
+            defaultValue={entry?.kind ?? "conference"}
+          >
             {Object.entries(kinds).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
@@ -244,11 +369,11 @@ function SourceFields({ entry }: { entry?: Venue }) {
           </Select>
         </label>
         <label>
-          级别
+          {t("rankLabel")}
           <input
             name="rankValue"
             defaultValue={entry?.rankValue ?? ""}
-            placeholder="如 CCF-A / 领域顶会 / CAS Q1"
+            placeholder={t("rankPlaceholder")}
           />
         </label>
       </div>
@@ -256,12 +381,12 @@ function SourceFields({ entry }: { entry?: Venue }) {
       <details className="advanced-disclosure">
         <summary>
           <ChevronRight size={14} />
-          高级设置（数据来源）
+          {t("advancedSourceSettings")}
         </summary>
         <div className="advanced-disclosure-body">
           <div className="field-row">
             <label>
-              数据来源
+              {t("dataSourceLabel")}
               <Select
                 size="lg"
                 fullWidth
@@ -276,7 +401,7 @@ function SourceFields({ entry }: { entry?: Venue }) {
               </Select>
             </label>
             <label>
-              评级体系
+              {t("rankSystemLabel")}
               <Select
                 size="lg"
                 fullWidth
@@ -285,18 +410,22 @@ function SourceFields({ entry }: { entry?: Venue }) {
               >
                 {venue.shape.rankSystem.options.map((k) => (
                   <option key={k} value={k}>
-                    {k === "other" ? "其他" : k.toUpperCase()}
+                    {k === "other" ? t("rankSystemOther") : k.toUpperCase()}
                   </option>
                 ))}
               </Select>
             </label>
           </div>
           <label>
-            <input type="checkbox" name="priority" defaultChecked={entry?.connectorConfig.priority === true} />
-            标为优先来源
+            <input
+              type="checkbox"
+              name="priority"
+              defaultChecked={entry?.connectorConfig.priority === true}
+            />
+            {t("markPriority")}
           </label>
           <label>
-            官网链接
+            {t("homeUrlLabel")}
             <input
               type="url"
               name="homeUrl"
@@ -311,54 +440,55 @@ function SourceFields({ entry }: { entry?: Venue }) {
 }
 
 function DirectionFields({ entry }: { entry?: Direction }) {
+  const t = useT("tracking");
   return (
     <>
       <label>
-        方向名称
+        {t("directionNameLabel")}
         <input
           name="name"
           required
           defaultValue={entry?.name}
-          placeholder="例如：可复现研究"
+          placeholder={t("directionNamePlaceholder")}
         />
       </label>
       <label>
-        关注关键词（用逗号分隔）
+        {t("keywordsLabel")}
         <textarea
           name="keywords"
           rows={3}
           defaultValue={entry?.keywords.join(", ")}
-          placeholder="例如：reproducibility, replication study, 可复现性"
+          placeholder={t("keywordsPlaceholder")}
         />
       </label>
       <label>
-        不想看的内容 / 排除词（用逗号分隔）
+        {t("excludeLabel")}
         <textarea
           name="exclude"
           rows={2}
           defaultValue={entry?.exclude.join(", ")}
-          placeholder="例如：纯问卷调查, 产品宣传"
+          placeholder={t("excludePlaceholder")}
         />
       </label>
 
       <details className="advanced-disclosure">
         <summary>
           <ChevronRight size={14} />
-          高级设置（筛选规则与权重）
+          {t("advancedDirectionSettings")}
         </summary>
         <div className="advanced-disclosure-body">
           <label>
-            筛选标准
+            {t("rubricLabel")}
             <textarea
               name="rubricPrompt"
               rows={4}
               defaultValue={entry?.rubricPrompt ?? ""}
-              placeholder="描述 AI 评分时重点关注的问题与排除规则…"
+              placeholder={t("rubricPlaceholder")}
             />
           </label>
           <div className="field-row">
             <label>
-              权重
+              {t("weightLabel")}
               <input
                 type="number"
                 min="0"
@@ -369,7 +499,7 @@ function DirectionFields({ entry }: { entry?: Direction }) {
               />
             </label>
             <label>
-              标记颜色
+              {t("colorLabel")}
               <input
                 type="color"
                 name="color"
@@ -383,13 +513,21 @@ function DirectionFields({ entry }: { entry?: Direction }) {
   );
 }
 
-function editData(form: FormData, sources: boolean, creating: boolean, entry?: Entry) {
+function editData(
+  form: FormData,
+  sources: boolean,
+  creating: boolean,
+  entry?: Entry,
+) {
   const values = Object.fromEntries(form);
   if (sources) {
     const { priority, ...fields } = values;
-    const config = entry && "connectorConfig" in entry && entry.connectorType === fields.connectorType
-      ? entry.connectorConfig
-      : {};
+    const config =
+      entry &&
+      "connectorConfig" in entry &&
+      entry.connectorType === fields.connectorType
+        ? entry.connectorConfig
+        : {};
     return {
       ...fields,
       ...(priority || "priority" in config
@@ -418,20 +556,26 @@ function editData(form: FormData, sources: boolean, creating: boolean, entry?: E
   };
 }
 
-function formatPatrolTime(iso: string | null): string {
-  if (!iso) return "尚未执行";
+function formatPatrolTime(
+  iso: string | null,
+  locale: Locale = "zh-CN",
+  t?: Translator<TrackingSpec>,
+): string {
+  if (!iso) return t ? t("neverRun") : locale === "en-US" ? "Never run" : "尚未执行";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("zh-CN", {
+  return formatFor(locale).date(d, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   });
 }
 
 function PatrolStrip() {
+  const t = useT("tracking");
+  const { locale } = useLocale();
   const toast = useToast();
   const { triggerPatrol, isSyncingLatest } = useSyncJobs();
   const patrolRes = useResource("/api/patrol/status", patrolStatus);
@@ -444,12 +588,12 @@ function PatrolStrip() {
     return (
       <section
         className="settings-card patrol-card"
-        aria-label="后台定时自动巡检"
+        aria-label={t("patrolAria")}
         data-patrol-card="true"
       >
         <div className="settings-scope-bar">
           <p role="alert" className="text-[13px]">
-            暂时无法加载自动巡检状态
+            {t("patrolLoadError")}
           </p>
           <button
             type="button"
@@ -457,7 +601,7 @@ function PatrolStrip() {
             disabled={patrolRes.isValidating}
             onClick={() => void patrolRes.mutate()}
           >
-            {patrolRes.isValidating ? "重试中…" : "重试"}
+            {patrolRes.isValidating ? t("retrying") : t("retry")}
           </button>
         </div>
       </section>
@@ -479,12 +623,12 @@ function PatrolStrip() {
       toast(
         patch.enabled !== undefined
           ? updated.enabled
-            ? "后台定时自动巡检已开启"
-            : "后台定时自动巡检已暂停"
-          : "巡检计划时间已保存",
+            ? t("patrolEnabledToast")
+            : t("patrolPausedToast")
+          : t("patrolTimesSavedToast"),
       );
     } catch {
-      toast("更新自动巡检配置失败，请重试", true);
+      toast(t("patrolSaveErrorToast"), true);
     } finally {
       setSaving(false);
     }
@@ -494,7 +638,7 @@ function PatrolStrip() {
     if (!data) return;
     const cleaned = newTime.trim();
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(cleaned)) {
-      toast("请输入有效时间（如 08:00 或 20:00）", true);
+      toast(t("patrolInvalidTimeToast"), true);
       return;
     }
     if (data.times.includes(cleaned)) {
@@ -502,7 +646,7 @@ function PatrolStrip() {
       return;
     }
     if (data.times.length >= 6) {
-      toast("最多可设置 6 个每日巡检时间点", true);
+      toast(t("patrolMaxTimesToast"), true);
       return;
     }
     const nextTimes = [...data.times, cleaned].sort();
@@ -512,24 +656,24 @@ function PatrolStrip() {
 
   function removeTimeSlot(slot: string) {
     if (!data || data.times.length <= 1) {
-      toast("至少保留一个每日巡检时间点", true);
+      toast(t("patrolMinTimesToast"), true);
       return;
     }
-    const nextTimes = data.times.filter((t) => t !== slot);
+    const nextTimes = data.times.filter((item) => item !== slot);
     void savePatrol({ times: nextTimes });
   }
 
   return (
     <section
       className="settings-card patrol-card"
-      aria-label="后台定时自动巡检"
+      aria-label={t("patrolAria")}
       data-patrol-card="true"
     >
       <div className="patrol-row">
         <div className="patrol-lead">
           <div className="patrol-title-line">
             <Clock size={15} className="accent" />
-            <strong>后台定时自动巡检</strong>
+            <strong>{t("patrolTitle")}</strong>
             <span
               className={
                 data.enabled
@@ -537,14 +681,28 @@ function PatrolStrip() {
                   : "patrol-status-pill"
               }
             >
-              {data.enabled ? "自动巡检已开启" : "已暂停"}
+              {data.enabled ? t("patrolStatusOn") : t("patrolStatusPaused")}
             </span>
             <span className="patrol-meta">
-              <span>每日 {data.times.join(" · ")}</span>
+              <span>{t("patrolDailyTimes", { times: data.times.join(" · ") })}</span>
+              {locale === "en-US" && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{t("patrolTimezoneNote")}</span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
-              <span>上次 {formatPatrolTime(data.lastPatrolAt)}</span>
+              <span>
+                {t("patrolLastRun", {
+                  time: formatPatrolTime(data.lastPatrolAt, locale, t),
+                })}
+              </span>
               <span aria-hidden="true">·</span>
-              <span>下次 {formatPatrolTime(data.nextPatrolAt)}</span>
+              <span>
+                {t("patrolNextRun", {
+                  time: formatPatrolTime(data.nextPatrolAt, locale, t),
+                })}
+              </span>
             </span>
           </div>
           {data.lastSummary && (
@@ -565,12 +723,12 @@ function PatrolStrip() {
             aria-expanded={editingTimes}
             onClick={() => setEditingTimes((v) => !v)}
           >
-            {editingTimes ? "收起时间" : "调整时间"}
+            {editingTimes ? t("patrolHideTimes") : t("patrolAdjustTimes")}
           </button>
           <button
             type="button"
             role="switch"
-            aria-label="开关后台定时自动巡检"
+            aria-label={t("patrolToggleAria")}
             aria-checked={data.enabled}
             disabled={saving}
             className="switch"
@@ -583,7 +741,7 @@ function PatrolStrip() {
             onClick={() => void triggerPatrol({ retryId: data.retryJob?.jobId })}
           >
             <Play size={13} />
-            {data.retryJob ? "补跑未完成项" : "立即巡检一次"}
+            {data.retryJob ? t("patrolRetryIncomplete") : t("patrolRunNow")}
           </button>
           {data.retryJob && (
             <button
@@ -592,7 +750,7 @@ function PatrolStrip() {
               disabled={isSyncingLatest}
               onClick={() => void triggerPatrol({ fresh: true })}
             >
-              重新巡检全部
+              {t("patrolRescanAll")}
             </button>
           )}
         </div>
@@ -600,17 +758,19 @@ function PatrolStrip() {
 
       {editingTimes && (
         <div className="patrol-schedule-bar">
-          <span className="patrol-schedule-label">每日巡检时间</span>
+          <span className="patrol-schedule-label">
+            {t("patrolDailyScheduleLabel")}
+          </span>
           <div className="patrol-time-chips">
-            {data.times.map((t) => (
-              <span key={t} className="patrol-time-chip">
-                <span>{t}</span>
+            {data.times.map((slot) => (
+              <span key={slot} className="patrol-time-chip">
+                <span>{slot}</span>
                 <button
                   type="button"
                   className="patrol-time-remove"
-                  aria-label={`移除 ${t}`}
+                  aria-label={t("patrolRemoveTimeAria", { time: slot })}
                   disabled={saving}
-                  onClick={() => removeTimeSlot(t)}
+                  onClick={() => removeTimeSlot(slot)}
                 >
                   <X size={11} />
                 </button>
@@ -619,7 +779,7 @@ function PatrolStrip() {
             <span className="patrol-time-add">
               <input
                 type="time"
-                aria-label="新增巡检时间"
+                aria-label={t("patrolAddTimeAria")}
                 value={newTime}
                 onChange={(e) => setNewTime(e.target.value)}
                 className="patrol-time-input"
@@ -630,14 +790,14 @@ function PatrolStrip() {
                 disabled={saving || !newTime}
                 onClick={addTimeSlot}
               >
-                添加
+                {t("add")}
               </button>
               <button
                 type="button"
                 className="chip-subtle"
                 onClick={() => setEditingTimes(false)}
               >
-                完成
+                {t("done")}
               </button>
             </span>
           </div>
@@ -653,7 +813,7 @@ export function fetchVenueCoverage(path: string) {
 
 type CoverageFilterKey = "all" | VenueCoverageItem["status"];
 
-const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+const PROVIDER_DISPLAY_NAMES_ZH: Record<string, string> = {
   crossref: "Crossref",
   crossref_openalex: "Crossref / OpenAlex",
   openalex: "OpenAlex",
@@ -679,10 +839,26 @@ const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   custom_url: "自定义源",
 };
 
-export function formatProviderDisplay(raw?: string | null): string | null {
+const PROVIDER_DISPLAY_NAMES_EN: Record<string, string> = {
+  ...PROVIDER_DISPLAY_NAMES_ZH,
+  archive: "Archive Proceedings",
+  aaai_icwsm: "AAAI Proceedings",
+  springer_volume: "Springer Proceedings",
+  icdm_program: "ICDM Official Program",
+  official_schedule: "Official Schedule",
+  neurips_virtual: "NeurIPS Virtual",
+  custom_url: "Custom Source",
+};
+
+export function formatProviderDisplay(
+  raw?: string | null,
+  locale: Locale = "zh-CN",
+): string | null {
   const key = raw?.trim().toLowerCase();
   if (!key) return null;
-  return PROVIDER_DISPLAY_NAMES[key] ?? raw!.trim();
+  const table =
+    locale === "en-US" ? PROVIDER_DISPLAY_NAMES_EN : PROVIDER_DISPLAY_NAMES_ZH;
+  return table[key] ?? raw!.trim();
 }
 
 function classifyCoverageStatus(
@@ -700,31 +876,65 @@ function classifyCoverageStatus(
   return "pending";
 }
 
-export function formatCoverageBadge(cov?: VenueCoverageItem): {
+export function formatCoverageBadge(
+  cov?: VenueCoverageItem,
+  locale: Locale = "zh-CN",
+  t?: Translator<TrackingSpec>,
+): {
   text: string;
   tone: "complete" | "partial" | "failed" | "pending" | "neutral";
   title?: string;
 } {
+  const en = locale === "en-US";
   if (!cov) {
-    return { text: "待补档", tone: "pending" };
+    return {
+      text: t ? t("coveragePending") : en ? "Pending backfill" : "待补档",
+      tone: "pending",
+    };
   }
-  const providerLabel = formatProviderDisplay(cov.providerUsed);
+  const providerLabel = formatProviderDisplay(cov.providerUsed, locale);
   if (classifyCoverageStatus(cov) === "failed") {
     return {
       text:
         cov.totalScanned > 0
-          ? `补档中断 · 已扫 ${cov.totalScanned.toLocaleString("en-US")} · 命中 ${cov.matchedCount.toLocaleString("en-US")}`
-          : "补档异常 · 覆盖未知",
+          ? t
+            ? t("coverageFailedPartial", {
+                scanned: cov.totalScanned,
+                matched: cov.matchedCount,
+              })
+            : en
+              ? `Interrupted · ${cov.totalScanned.toLocaleString("en-US")} scanned · ${cov.matchedCount.toLocaleString("en-US")} matched`
+              : `补档中断 · 已扫 ${cov.totalScanned.toLocaleString("en-US")} · 命中 ${cov.matchedCount.toLocaleString("en-US")}`
+          : t
+            ? t("coverageFailedUnknown")
+            : en
+              ? "Backfill error · Unknown coverage"
+              : "补档异常 · 覆盖未知",
       tone: "failed",
       title:
         cov.status === "complete"
-          ? "历史扫描为零，请重新补档"
-          : (cov.lastError ?? "上次补档未完成，可点击右侧补档本刊重试"),
+          ? t
+            ? t("coverageZeroScannedHint")
+            : en
+              ? "Zero papers scanned previously; please backfill again"
+              : "历史扫描为零，请重新补档"
+          : (cov.lastError ??
+            (t
+              ? t("coverageFailedRetryHint")
+              : en
+                ? "Last backfill did not finish. Use Backfill on the right to retry."
+                : "上次补档未完成，可点击右侧补档本刊重试")),
     };
   }
   if (cov.status === "unavailable") {
     return {
-      text: cov.lastError?.split(" · ")[0] || "无届次或未出卷",
+      text:
+        cov.lastError?.split(" · ")[0] ||
+        (t
+          ? t("coverageUnavailable")
+          : en
+            ? "No edition or volume yet"
+            : "无届次或未出卷"),
       tone: "neutral",
       title: cov.lastError ?? undefined,
     };
@@ -735,19 +945,49 @@ export function formatCoverageBadge(cov?: VenueCoverageItem): {
     cov.totalScanned > 0
   ) {
     const yearSpan = cov.yearsCovered?.trim();
-    const scopeText = yearSpan ? `${yearSpan} 本轮扫描` : "本轮扫描";
+    const scopeText = yearSpan
+      ? t
+        ? t("coverageScopeYear", { year: yearSpan })
+        : en
+          ? `${yearSpan} scan`
+          : `${yearSpan} 本轮扫描`
+      : t
+        ? t("coverageScopeCurrent")
+        : en
+          ? "Current scan"
+          : "本轮扫描";
     const parts = [
       scopeText,
-      `已扫 ${cov.totalScanned.toLocaleString("en-US")}`,
-      `命中 ${cov.matchedCount.toLocaleString("en-US")}`,
+      t
+        ? t("coverageScannedPart", { count: cov.totalScanned })
+        : en
+          ? `${cov.totalScanned.toLocaleString("en-US")} scanned`
+          : `已扫 ${cov.totalScanned.toLocaleString("en-US")}`,
+      t
+        ? t("coverageMatchedPart", { count: cov.matchedCount })
+        : en
+          ? `${cov.matchedCount.toLocaleString("en-US")} matched`
+          : `命中 ${cov.matchedCount.toLocaleString("en-US")}`,
       providerLabel,
     ].filter(Boolean);
     const titleParts = [
       cov.lastError,
       cov.lastScannedAt
-        ? `上次覆盖扫描：${formatPatrolTime(cov.lastScannedAt)}`
+        ? t
+          ? t("coverageLastScannedTitle", {
+              time: formatPatrolTime(cov.lastScannedAt, locale, t),
+            })
+          : en
+            ? `Last coverage scan: ${formatPatrolTime(cov.lastScannedAt, locale)}`
+            : `上次覆盖扫描：${formatPatrolTime(cov.lastScannedAt, locale)}`
         : null,
-      providerLabel ? `数据源：${providerLabel}` : null,
+      providerLabel
+        ? t
+          ? t("coverageProviderTitle", { provider: providerLabel })
+          : en
+            ? `Source: ${providerLabel}`
+            : `数据源：${providerLabel}`
+        : null,
     ].filter(Boolean);
     return {
       text: parts.join(" · "),
@@ -755,12 +995,17 @@ export function formatCoverageBadge(cov?: VenueCoverageItem): {
       title: titleParts.length > 0 ? titleParts.join(" · ") : undefined,
     };
   }
-  return { text: "待补档", tone: "pending" };
+  return {
+    text: t ? t("coveragePending") : en ? "Pending backfill" : "待补档",
+    tone: "pending",
+  };
 }
 
 export function Tracking({ sources }: { sources: boolean }) {
+  const t = useT("tracking");
+  const { locale } = useLocale();
   const path = sources ? "/api/venues" : "/api/directions";
-  const labelName = sources ? "会议/期刊" : "研究兴趣";
+  const labelName = sources ? t("entityVenue") : t("entityDirection");
   const Icon = sources ? LibraryBig : Compass;
   const { startVenueBackfill, isSyncingBackfill } = useSyncJobs();
 
@@ -825,10 +1070,14 @@ export function Tracking({ sources }: { sources: boolean }) {
       await mutate();
       setEditing(undefined);
       setDeleting(undefined);
-      toast(method === "DELETE" ? `已删除${labelName}` : `已保存${labelName}`);
+      toast(
+        method === "DELETE"
+          ? t("deletedEntity", { entity: labelName })
+          : t("savedEntity", { entity: labelName }),
+      );
     } catch (e) {
-      const raw = e instanceof Error ? e.message : "操作失败，请重试";
-      const message = friendlyTrackingError(raw);
+      const raw = e instanceof Error ? e.message : t("actionFailed");
+      const message = friendlyTrackingError(raw, t);
       if (editing) setFormError(message);
       else toast(message, true);
     } finally {
@@ -847,7 +1096,7 @@ export function Tracking({ sources }: { sources: boolean }) {
       onClick={() => setEditing("create")}
     >
       <Plus />
-      添加{labelName}
+      {t("addEntity", { entity: labelName })}
     </button>
   );
 
@@ -907,12 +1156,12 @@ export function Tracking({ sources }: { sources: boolean }) {
         [
           {
             key: "priority" as const,
-            title: "优先来源",
+            title: t("prioritySources"),
             items: items.filter((v) => classifyVenueGroup(v) === "priority"),
           },
           {
             key: "general" as const,
-            title: "其他来源",
+            title: t("otherSources"),
             items: items.filter((v) => classifyVenueGroup(v) === "general"),
           },
         ] as Array<{
@@ -927,8 +1176,8 @@ export function Tracking({ sources }: { sources: boolean }) {
         ? [
             {
               key: "conference" as const,
-              baseHeading: "学术会议",
-              en: "Conferences",
+              baseHeading: t("sectionConferences"),
+              en: locale === "zh-CN" ? "Conferences" : "",
               icon: Presentation,
               total: conferenceItems.length,
               subgroups: buildDomainSubgroups(conferenceItems),
@@ -939,8 +1188,8 @@ export function Tracking({ sources }: { sources: boolean }) {
         ? [
             {
               key: "journal" as const,
-              baseHeading: "学术期刊",
-              en: "Journals",
+              baseHeading: t("sectionJournals"),
+              en: locale === "zh-CN" ? "Journals" : "",
               icon: BookOpen,
               total: journalItems.length,
               subgroups: buildDomainSubgroups(journalItems),
@@ -951,14 +1200,14 @@ export function Tracking({ sources }: { sources: boolean }) {
         ? [
             {
               key: "other" as const,
-              baseHeading: "预印本与追踪刊会",
-              en: "Preprints & Feeds",
+              baseHeading: t("sectionPreprintsFeeds"),
+              en: locale === "zh-CN" ? "Preprints & Feeds" : "",
               icon: Rss,
               total: otherItems.length,
               subgroups: [
                 {
                   key: "preprint_feed" as const,
-                  title: "预印本与热榜",
+                  title: t("subgroupPreprintsFeeds"),
                   items: otherItems,
                 },
               ],
@@ -971,7 +1220,7 @@ export function Tracking({ sources }: { sources: boolean }) {
     const typeSections = rawSections.map((section, idx) => ({
       ...section,
       heading:
-        rawSections.length > 1
+        locale === "zh-CN" && rawSections.length > 1
           ? `${cnOrdinals[idx] ?? ""}${section.baseHeading}`
           : section.baseHeading,
     }));
@@ -987,7 +1236,7 @@ export function Tracking({ sources }: { sources: boolean }) {
       <div className="settings-card">
         <div className="settings-scope-bar">
           <p role="alert" className="text-[13px]">
-            暂时无法加载刊会补档覆盖数据
+            {t("coverageLoadErrorText")}
           </p>
           <button
             className="secondary"
@@ -995,7 +1244,7 @@ export function Tracking({ sources }: { sources: boolean }) {
             disabled={coverageRes.isValidating}
             onClick={() => void coverageRes.mutate()}
           >
-            {coverageRes.isValidating ? "重试中…" : "重试"}
+            {coverageRes.isValidating ? t("retrying") : t("retry")}
           </button>
         </div>
       </div>
@@ -1004,14 +1253,17 @@ export function Tracking({ sources }: { sources: boolean }) {
     return (
       <>
         <ToolbarPortal>
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex items-center gap-2 ml-auto min-w-0 shrink">
             {venuesData.length > 0 && (
-              <label className="search" style={{ width: 200 }}>
+              <label
+                className="search"
+                style={{ width: "clamp(120px, 13vw, 190px)", minWidth: 0 }}
+              >
                 <Search />
                 <input
                   type="search"
-                  aria-label="搜索会议或期刊"
-                  placeholder="搜索会议或期刊"
+                  aria-label={t("searchVenuesPlaceholder")}
+                  placeholder={t("searchVenuesPlaceholder")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -1035,8 +1287,8 @@ export function Tracking({ sources }: { sources: boolean }) {
               {coverageError}
               <Empty
                 icon={<Icon size={44} className="accent" />}
-                title="还没有关注的会议/期刊"
-                description="添加会议、期刊或预印本平台，建立你的论文关注清单。"
+                title={t("emptyVenuesTitle")}
+                description={t("emptyVenuesDesc")}
               >
                 {addButton}
               </Empty>
@@ -1064,19 +1316,19 @@ export function Tracking({ sources }: { sources: boolean }) {
                   <div
                     className="venue-type-tabs"
                     role="group"
-                    aria-label="按会议与期刊类型筛选"
+                    aria-label={t("filterByTypeAria")}
                     data-venue-type-tabs="true"
                   >
                     {(
                       [
                         [
                           "conference",
-                          "学术会议",
+                          t("sectionConferences"),
                           totalConferences,
                           Presentation,
                         ],
-                        ["journal", "学术期刊", totalJournals, BookOpen],
-                        ["all", "全部", venuesData.length, LibraryBig],
+                        ["journal", t("sectionJournals"), totalJournals, BookOpen],
+                        ["all", t("filterAll"), venuesData.length, LibraryBig],
                       ] as const
                     ).map(([typeKey, label, count, TypeIcon]) => (
                       <button
@@ -1098,14 +1350,14 @@ export function Tracking({ sources }: { sources: boolean }) {
                     <div
                       className="tabs"
                       role="group"
-                      aria-label="按研究领域筛选"
+                      aria-label={t("filterByDomainAria")}
                       data-venue-domain-tabs="true"
                     >
                       {(
                         [
-                          ["all", "全部领域"],
-                          ["priority", "优先来源"],
-                          ["general", "其他来源"],
+                          ["all", t("filterAllDomains")],
+                          ["priority", t("prioritySources")],
+                          ["general", t("otherSources")],
                         ] as const
                       ).map(([domKey, label]) => (
                         <button
@@ -1122,7 +1374,10 @@ export function Tracking({ sources }: { sources: boolean }) {
 
                     <div className="settings-scope-meta">
                       <span className="tabular-nums">
-                        已关注 {enabledCount}/{venuesData.length}
+                        {t("followedFraction", {
+                          enabled: enabledCount,
+                          total: venuesData.length,
+                        })}
                       </span>
                       <button
                         type="button"
@@ -1131,7 +1386,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                         aria-pressed={enabledOnly}
                         onClick={() => setEnabledOnly((v) => !v)}
                       >
-                        仅看已启用
+                        {t("enabledOnly")}
                       </button>
                       {hasAnyVenueFilter && (
                         <button
@@ -1145,7 +1400,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                             setSearch("");
                           }}
                         >
-                          重置
+                          {t("reset")}
                         </button>
                       )}
                     </div>
@@ -1155,35 +1410,41 @@ export function Tracking({ sources }: { sources: boolean }) {
                 {coverageRes.data && (
                   <div
                     className="venue-filter-bottom"
-                    aria-label="刊会补档覆盖审计汇总"
+                    aria-label={t("coverageAuditAria")}
                   >
                     <div className="venue-coverage-stat">
                       <CheckCircle2 size={14} className="accent shrink-0" />
                       <span className="tabular-nums">
-                        {formatCoverageScopeLabel(coverageRes.data.items)} ·
-                        覆盖 {coverageRes.data.summary.coveredVenues}/
-                        {coverageRes.data.summary.totalVenues} · 命中{" "}
-                        {coverageRes.data.summary.totalMatched} 篇
+                        {t("coverageSummaryText", {
+                          scope: formatCoverageScopeLabel(
+                            coverageRes.data.items,
+                            locale,
+                            t,
+                          ),
+                          covered: coverageRes.data.summary.coveredVenues,
+                          total: coverageRes.data.summary.totalVenues,
+                          matched: coverageRes.data.summary.totalMatched,
+                        })}
                       </span>
                     </div>
                     <div
                       className="venue-coverage-filters"
                       role="group"
-                      aria-label="按补档覆盖状态筛选"
+                      aria-label={t("filterByCoverageAria")}
                       data-venue-coverage-filters="true"
                     >
                       {(
                         [
-                          ["all", "全部", venuesData.length],
-                          ["complete", "已覆盖", coverageCounts.complete],
-                          ["partial", "部分覆盖", coverageCounts.partial],
-                          ["pending", "待补档", coverageCounts.pending],
+                          ["all", t("filterAll"), venuesData.length],
+                          ["complete", t("coverageFilterComplete"), coverageCounts.complete],
+                          ["partial", t("coverageFilterPartial"), coverageCounts.partial],
+                          ["pending", t("coverageFilterPending"), coverageCounts.pending],
                           [
                             "unavailable",
-                            "无届次或未出卷",
+                            t("coverageFilterUnavailable"),
                             coverageCounts.unavailable,
                           ],
-                          ["failed", "补档异常", coverageCounts.failed],
+                          ["failed", t("coverageFilterFailed"), coverageCounts.failed],
                         ] as const
                       ).map(([key, label, count]) => (
                         <button
@@ -1207,8 +1468,8 @@ export function Tracking({ sources }: { sources: boolean }) {
               {typeSections.length === 0 ? (
                 <Empty
                   icon={<Search size={30} />}
-                  title="没有匹配的会议或期刊"
-                  description="试试切换会议/期刊类型、研究领域、覆盖状态筛选或更换搜索词。"
+                  title={t("noMatchingVenuesTitle")}
+                  description={t("noMatchingVenuesDesc")}
                 >
                   {hasAnyVenueFilter && (
                     <button
@@ -1222,7 +1483,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                         setSearch("");
                       }}
                     >
-                      重置筛选
+                      {t("resetFilters")}
                     </button>
                   )}
                 </Empty>
@@ -1233,7 +1494,11 @@ export function Tracking({ sources }: { sources: boolean }) {
                     <section
                       key={section.key}
                       className="venue-type-section"
-                      aria-label={`${section.heading}（${section.en}）`}
+                      aria-label={
+                        section.en
+                          ? `${section.heading} (${section.en})`
+                          : section.heading
+                      }
                       data-venue-type-section={section.key}
                     >
                       <div className="venue-type-heading">
@@ -1244,9 +1509,11 @@ export function Tracking({ sources }: { sources: boolean }) {
                             aria-hidden="true"
                           />
                           <h2>{section.heading}</h2>
-                          <span className="venue-type-heading-en">
-                            {section.en}
-                          </span>
+                          {section.en && (
+                            <span className="venue-type-heading-en">
+                              {section.en}
+                            </span>
+                          )}
                         </div>
                         <span className="venue-type-total">
                           {section.total}
@@ -1271,16 +1538,20 @@ export function Tracking({ sources }: { sources: boolean }) {
                                 const covBadge =
                                   !cov && coverageRes.error
                                     ? {
-                                        text: "覆盖加载失败",
+                                        text: t("coverageLoadFailed"),
                                         tone: "neutral" as const,
-                                        title: "补档覆盖数据加载失败，请点击上方重试",
+                                        title: t("coverageLoadFailedTitle"),
                                       }
-                                    : formatCoverageBadge(cov);
-                                const resolvedBadges = resolveVenueBadges(entry);
+                                    : formatCoverageBadge(cov, locale, t);
+                                const resolvedBadges = resolveVenueBadges(
+                                  entry,
+                                  locale,
+                                  t,
+                                );
                                 const rawErrorText =
                                   cov?.status === "failed"
                                     ? cov.lastError?.trim() ||
-                                      "上次补档未完成，可点击右侧「补档本刊」重试"
+                                      t("coverageFailedRetryHint")
                                     : cov?.status === "unavailable" ||
                                         cov?.status === "partial"
                                       ? cov.lastError?.trim() || null
@@ -1383,7 +1654,9 @@ export function Tracking({ sources }: { sources: boolean }) {
                                                 }))
                                               }
                                             >
-                                              {errorExpanded ? "收起" : "展开详情"}
+                                              {errorExpanded
+                                                ? t("collapse")
+                                                : t("expandDetails")}
                                             </button>
                                           )}
                                         </div>
@@ -1393,11 +1666,15 @@ export function Tracking({ sources }: { sources: boolean }) {
                                     <button
                                       type="button"
                                       className="venue-backfill-btn"
-                                      aria-label={`补档 ${entry.abbr}`}
+                                      aria-label={t("backfillVenueAria", {
+                                        abbr: entry.abbr,
+                                      })}
                                       title={
                                         isSyncingBackfill
-                                          ? "全局补档进行中，结束后可单刊重试"
-                                          : `单独补档 ${entry.abbr}`
+                                          ? t("backfillBusyTitle")
+                                          : t("backfillSingleTitle", {
+                                              abbr: entry.abbr,
+                                            })
                                       }
                                       disabled={
                                         isSyncingBackfill ||
@@ -1416,13 +1693,15 @@ export function Tracking({ sources }: { sources: boolean }) {
                                       }}
                                     >
                                       <Archive size={13} />
-                                      补档本刊
+                                      {t("backfillVenueBtn")}
                                     </button>
 
                                     <button
                                       type="button"
                                       role="switch"
-                                      aria-label={"追踪 " + entry.abbr}
+                                      aria-label={t("trackItemAria", {
+                                        name: entry.abbr,
+                                      })}
                                       aria-checked={entry.enabled}
                                       disabled={pending}
                                       className="switch"
@@ -1434,7 +1713,9 @@ export function Tracking({ sources }: { sources: boolean }) {
                                     />
                                     <button
                                       type="button"
-                                      aria-label={"编辑 " + entry.abbr}
+                                      aria-label={t("editItemAria", {
+                                        name: entry.abbr,
+                                      })}
                                       className="icon"
                                       onClick={() => setEditing(entry)}
                                     >
@@ -1442,7 +1723,9 @@ export function Tracking({ sources }: { sources: boolean }) {
                                     </button>
                                     <button
                                       type="button"
-                                      aria-label={"删除 " + entry.abbr}
+                                      aria-label={t("deleteItemAria", {
+                                        name: entry.abbr,
+                                      })}
                                       className="icon"
                                       disabled={pending}
                                       onClick={() => setDeleting(entry)}
@@ -1466,7 +1749,11 @@ export function Tracking({ sources }: { sources: boolean }) {
 
         {editing && (
           <Dialog
-            title={(current ? "编辑" : "添加") + labelName}
+            title={
+              current
+                ? t("editEntity", { entity: labelName })
+                : t("addEntity", { entity: labelName })
+            }
             close={() => {
               setEditing(undefined);
               setFormError("");
@@ -1479,7 +1766,12 @@ export function Tracking({ sources }: { sources: boolean }) {
                 void change(
                   current ? "PATCH" : "POST",
                   current,
-                  editData(new FormData(e.currentTarget), true, !current, current ?? undefined),
+                  editData(
+                    new FormData(e.currentTarget),
+                    true,
+                    !current,
+                    current ?? undefined,
+                  ),
                 );
               }}
             >
@@ -1500,10 +1792,10 @@ export function Tracking({ sources }: { sources: boolean }) {
                     setFormError("");
                   }}
                 >
-                  取消
+                  {t("cancel")}
                 </button>
                 <button type="submit" disabled={pending} className="primary">
-                  保存
+                  {t("save")}
                 </button>
               </footer>
             </form>
@@ -1521,7 +1813,7 @@ export function Tracking({ sources }: { sources: boolean }) {
     );
   }
 
-  // Directions («研究兴趣»)
+  // Directions
   const directionsData = data as Direction[];
   const enabledDirs = directionsData.filter((d) => d.enabled).length;
 
@@ -1536,8 +1828,8 @@ export function Tracking({ sources }: { sources: boolean }) {
       {directionsData.length === 0 ? (
         <Empty
           icon={<Icon size={44} className="accent" />}
-          title="还没有研究兴趣"
-          description="告诉 openFOLIO 你关注的研究主题和关键词，每天帮你自动挑出相关论文。"
+          title={t("emptyDirectionsTitle")}
+          description={t("emptyDirectionsDesc")}
         >
           {addButton}
         </Empty>
@@ -1546,7 +1838,10 @@ export function Tracking({ sources }: { sources: boolean }) {
           <div className="settings-container">
             <div className="settings-group-title">
               <span>
-                当前启用 {enabledDirs} / {directionsData.length} 个研究兴趣
+                {t("enabledDirectionsCount", {
+                  enabled: enabledDirs,
+                  total: directionsData.length,
+                })}
               </span>
             </div>
 
@@ -1593,19 +1888,19 @@ export function Tracking({ sources }: { sources: boolean }) {
                                 }))
                               }
                             >
-                              {isExpanded ? "收起" : `+${hiddenCount}`}
+                              {isExpanded ? t("collapse") : `+${hiddenCount}`}
                             </button>
                           )}
                         </div>
                       ) : (
-                        <small className="mt-1">暂未设置关键词</small>
+                        <small className="mt-1">{t("noKeywordsYet")}</small>
                       )}
                     </div>
 
                     <button
                       type="button"
                       role="switch"
-                      aria-label={"追踪 " + entry.name}
+                      aria-label={t("trackItemAria", { name: entry.name })}
                       aria-checked={entry.enabled}
                       disabled={pending}
                       className="switch"
@@ -1617,7 +1912,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                     />
                     <button
                       type="button"
-                      aria-label={"编辑 " + entry.name}
+                      aria-label={t("editItemAria", { name: entry.name })}
                       className="icon"
                       onClick={() => setEditing(entry)}
                     >
@@ -1625,7 +1920,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                     </button>
                     <button
                       type="button"
-                      aria-label={"删除 " + entry.name}
+                      aria-label={t("deleteItemAria", { name: entry.name })}
                       className="icon"
                       disabled={pending}
                       onClick={() => setDeleting(entry)}
@@ -1642,7 +1937,11 @@ export function Tracking({ sources }: { sources: boolean }) {
 
       {editing && (
         <Dialog
-          title={(current ? "编辑" : "添加") + labelName}
+          title={
+            current
+              ? t("editEntity", { entity: labelName })
+              : t("addEntity", { entity: labelName })
+          }
           close={() => {
             setEditing(undefined);
             setFormError("");
@@ -1676,10 +1975,10 @@ export function Tracking({ sources }: { sources: boolean }) {
                   setFormError("");
                 }}
               >
-                取消
+                {t("cancel")}
               </button>
               <button type="submit" disabled={pending} className="primary">
-                保存
+                {t("save")}
               </button>
             </footer>
           </form>

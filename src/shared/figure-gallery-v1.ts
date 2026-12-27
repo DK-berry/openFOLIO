@@ -25,6 +25,7 @@ export interface FigureClipItemV1 {
   height?: number;
   byteSize?: number;
   clipType: FigureClipTypeV1;
+  captionEn?: string;    // English projection, never stored in caption_zh.
   captionZh: string;     // 一句话精炼中文图注（空字符串表示尚待生成）
   tags: string[];        // 最多 5 个简洁关键词
   captionStatus: FigureCaptionStatusV1;
@@ -53,6 +54,7 @@ export interface FigureGalleryResponseV1 {
 }
 
 export interface UpdateFigureClipRequestV1 {
+  captionEn?: string;    // Edit the English projection without replacing the Chinese original.
   captionZh?: string;    // 用户手工编辑后自动设为 captionStatus = "manual"，AI 永不覆盖
   clipType?: FigureClipTypeV1;
   tags?: string[];

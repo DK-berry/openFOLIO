@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import useSWR from "swr";
 import { z } from "zod";
+import { useT } from "@/i18n/client/use-t";
 import { libraryFetch, request } from "@/components/api";
 import { useToast } from "@/components/ui/feedback";
 import { useDesktop } from "./desktop";
@@ -45,6 +46,7 @@ type DownloadsAction =
   | { action: "save_library"; libraryUrl: string };
 
 export function PublishersAccessCard() {
+  const t = useT("settings");
   const toast = useToast();
   const desktop = useDesktop().data;
   const isDesktop = Boolean(desktop?.desktop);
@@ -63,12 +65,12 @@ export function PublishersAccessCard() {
       const reply = (await res.json()) as { ok?: boolean; code?: string };
       if (reply.ok && reply.code) {
         setPairCode(reply.code);
-        toast("已生成本次 Connector 配对码");
+        toast(t("pairCodeGeneratedToast"));
       } else {
-        toast("生成配对码失败，请重试", true);
+        toast(t("pairCodeFailedToast"), true);
       }
     } catch {
-      toast("生成配对码失败，请重试", true);
+      toast(t("pairCodeFailedToast"), true);
     } finally {
       setPairBusy(false);
     }
@@ -103,17 +105,17 @@ export function PublishersAccessCard() {
       await mutate(result.status, false);
       if (input.action === "save_library") {
         setDraft(null);
-        toast("图书馆入口已保存");
+        toast(t("libraryPortalSavedToast"));
       }
       if (input.action === "scan") {
         toast(
           result.imported.length
-            ? `已入库 ${result.imported.length} 篇论文`
-            : "本次扫描没有找到匹配的 PDF",
+            ? t("scanImportedToast", { count: result.imported.length })
+            : t("scanNoneToast"),
         );
       }
     } catch (error) {
-      toast(error instanceof Error ? error.message : "操作失败，请重试", true);
+      toast(error instanceof Error ? error.message : t("actionFailedToast"), true);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -126,7 +128,7 @@ export function PublishersAccessCard() {
       await navigator.clipboard.writeText(connector.extensionDir);
       setCopied(true);
     } catch {
-      toast("复制失败，请选中下方路径手动复制", true);
+      toast(t("copyFailedToast"), true);
     }
   }
 
@@ -139,7 +141,7 @@ export function PublishersAccessCard() {
       <div className={styles.sectionLead}>
         <h2 id="pdf-access-title">
           <FileDown aria-hidden="true" />
-          PDF 获取与浏览器插件
+          {t("publishersTitle")}
         </h2>
       </div>
 
@@ -147,23 +149,21 @@ export function PublishersAccessCard() {
         className={styles.connectorCard}
         aria-labelledby="connector-title"
       >
-        <h3 id="connector-title">openFOLIO Connector（Edge / Chrome）</h3>
+        <h3 id="connector-title">{t("connectorTitle")}</h3>
         <ol className={styles.connectorSteps}>
           <li>
-            在 Edge 或 Chrome 地址栏打开 <code>edge://extensions</code> /{" "}
-            <code>chrome://extensions</code>，开启「开发人员模式」。
+            {t("connectorStep1Before")} <code>edge://extensions</code> /{" "}
+            <code>chrome://extensions</code>
+            {t("connectorStep1After")}
           </li>
-          <li>点击「加载解压缩的扩展」，选择下方插件目录。</li>
-          <li>
-            在桌面端设置获取「本次 Connector 配对码」，粘贴到浏览器右上角
-            openFOLIO Connector 弹窗中即可完成配对。
-          </li>
+          <li>{t("connectorStep2")}</li>
+          <li>{t("connectorStep3")}</li>
         </ol>
         <div className={styles.connectorPath}>
           <code>
             {connectorError
-              ? "无法读取插件目录"
-              : (connector?.extensionDir ?? "正在读取插件目录…")}
+              ? t("connectorDirError")
+              : (connector?.extensionDir ?? t("connectorDirLoading"))}
           </code>
           {connectorError ? (
             <button
@@ -172,7 +172,7 @@ export function PublishersAccessCard() {
               onClick={() => void mutateConnector()}
             >
               <RotateCcw aria-hidden="true" />
-              重试
+              {t("retry")}
             </button>
           ) : (
             <button
@@ -187,7 +187,7 @@ export function PublishersAccessCard() {
                 <Copy aria-hidden="true" />
               )}
               <span aria-live="polite">
-                {copied ? "已复制" : "复制插件目录路径"}
+                {copied ? t("copied") : t("copyExtensionDirBtn")}
               </span>
             </button>
           )}
@@ -200,20 +200,17 @@ export function PublishersAccessCard() {
               onClick={() => void fetchPairCode()}
             >
               <KeyRound size={14} aria-hidden="true" />
-              {pairBusy ? "获取中…" : "获取配对码"}
+              {pairBusy ? t("fetchingPairCode") : t("getPairCodeBtn")}
             </button>
           )}
         </div>
         {pairCode && (
           <div className={styles.testFeedback} data-ok="true" role="status">
-            <span>本次配对码：</span>
+            <span>{t("currentPairCodeLabel")}</span>
             <code>{pairCode}</code>
           </div>
         )}
-        <p className="muted">
-          在日常已登录机构账号的浏览器里打开 ScienceDirect、Springer、IEEE 或
-          ACM 的论文，点右上角 openFOLIO Connector 图标即可一键入库精读。
-        </p>
+        <p className="muted">{t("connectorFootnote")}</p>
       </section>
 
       <section
@@ -222,21 +219,23 @@ export function PublishersAccessCard() {
       >
         <div className={styles.downloadsBridgeHeader}>
           <div className={styles.downloadsBridgeInfo}>
-            <h3 id="downloads-title">下载目录自动入库</h3>
+            <h3 id="downloads-title">{t("downloadsTitle")}</h3>
             <p className="muted">
               {downloadsError
-                ? "无法读取下载目录状态"
+                ? t("downloadsStatusError")
                 : downloads
-                  ? `${downloads.watchDir} · ${downloads.pendingPaperCount} 篇待补全文 · ${
-                      downloads.watching
-                        ? "监听中"
+                  ? t("downloadsStatusLine", {
+                      dir: downloads.watchDir,
+                      count: downloads.pendingPaperCount,
+                      state: downloads.watching
+                        ? t("downloadsStateWatching")
                         : !downloads.enabled
-                          ? "已关闭"
+                          ? t("downloadsStateOff")
                           : !downloads.available
-                            ? "目录不可用"
-                            : "等待监听"
-                    }`
-                  : "正在读取状态…"}
+                            ? t("downloadsStateUnavailable")
+                            : t("downloadsStateWaiting"),
+                    })
+                  : t("downloadsStatusLoading")}
             </p>
           </div>
           <div className={styles.actionGroup}>
@@ -247,18 +246,18 @@ export function PublishersAccessCard() {
                 onClick={() => void mutate()}
               >
                 <RotateCcw aria-hidden="true" />
-                重试
+                {t("retry")}
               </button>
             )}
             <label
               className={styles.switchControl}
               data-disabled={!downloads || busy ? "true" : undefined}
             >
-              <span>自动监听下载目录</span>
+              <span>{t("autoWatchDownloads")}</span>
               <button
                 type="button"
                 role="switch"
-                aria-label="自动监听下载目录"
+                aria-label={t("autoWatchDownloads")}
                 aria-checked={downloads?.enabled ?? false}
                 className="switch"
                 disabled={!downloads || busy}
@@ -275,12 +274,15 @@ export function PublishersAccessCard() {
               disabled={!downloads?.available || busy}
               onClick={() => void updateDownloads({ action: "scan" })}
             >
-              立即扫描一次
+              {t("scanNowBtn")}
             </button>
           </div>
         </div>
         {Boolean(downloads?.recentImports.length) && (
-          <ul className={styles.downloadsImportList} aria-label="最近自动入库">
+          <ul
+            className={styles.downloadsImportList}
+            aria-label={t("recentAutoImportsAria")}
+          >
             {downloads?.recentImports.map((item) => (
               <li key={item.paperId}>
                 <Link
@@ -292,7 +294,7 @@ export function PublishersAccessCard() {
                   <span className={styles.downloadsImportTitle}>
                     {item.title}
                   </span>
-                  <span>{item.pageCount} 页</span>
+                  <span>{t("pageCountLabel", { count: item.pageCount })}</span>
                   <ArrowUpRight size={14} aria-hidden="true" />
                 </Link>
               </li>
@@ -311,9 +313,9 @@ export function PublishersAccessCard() {
           });
         }}
       >
-        <h3>学校图书馆入口</h3>
+        <h3>{t("libraryPortalTitle")}</h3>
         <label className={styles.field}>
-          <span>学校图书馆入口网址</span>
+          <span>{t("libraryPortalUrlLabel")}</span>
           <input
             type="url"
             className={styles.input}
@@ -329,7 +331,7 @@ export function PublishersAccessCard() {
             className="secondary"
             disabled={busy || !downloads || draft === null}
           >
-            保存入口
+            {t("savePortalBtn")}
           </button>
           {libraryUrl && (
             <a
@@ -338,7 +340,7 @@ export function PublishersAccessCard() {
               rel="noreferrer"
               className="secondary"
             >
-              在浏览器打开 ↗
+              {t("openInBrowserBtn")}
             </a>
           )}
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useStewardT } from "./messages";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookmarkPlus,
@@ -20,7 +21,7 @@ import { paperList } from "@/shared";
 import { researchArtifactSchema, type ResearchArtifact } from "@/shared/steward-v7";
 import { useStewardResource, type StewardClient } from "./session";
 import { useToast } from "../ui/feedback";
-import { ARTIFACT_KIND_META } from "./artifact-card";
+import { artifactKindMeta } from "./artifact-card";
 import { MarkdownTableView } from "./markdown-table";
 import styles from "./steward-v7.module.css";
 
@@ -46,6 +47,7 @@ export function ArtifactPanel({
   onAskArtifact?: (artifact: ResearchArtifact) => void;
   onNavigate: (path: string) => void;
 }) {
+  const t = useStewardT();
   const toast = useToast();
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -99,7 +101,7 @@ export function ArtifactPanel({
     );
   }, [artifact.paperIds, paperSearch, papersRes.data]);
 
-  const meta = ARTIFACT_KIND_META[artifact.kind];
+  const meta = artifactKindMeta(t)[artifact.kind];
   const KindIcon = meta.icon;
 
   async function handleCopy() {
@@ -108,10 +110,10 @@ export function ArtifactPanel({
         `# ${artifact.title}\n\n${artifact.markdown}`,
       );
       setCopied(true);
-      toast("已复制研究产物 Markdown");
+      toast(t("copiedOutput"));
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      toast("复制失败，请手动选中复制", true);
+      toast(t("copyFailed"), true);
     }
   }
 
@@ -126,9 +128,9 @@ export function ArtifactPanel({
         { pinned: !artifact.pinned },
       );
       onUpdated?.(updated);
-      toast(updated.pinned ? "已置顶此研究产物" : "已取消置顶");
+      toast(updated.pinned ? t("pinned") : t("unpinned"));
     } catch {
-      if (!client.signal.aborted) toast("更新置顶状态失败，请重试", true);
+      if (!client.signal.aborted) toast(t("pinUpdateFailed"), true);
     } finally {
       setPinBusy(false);
     }
@@ -145,11 +147,11 @@ export function ArtifactPanel({
         { paperId },
       );
       setSavePopoverOpen(false);
-      toast(`已存入《${paperTitle.slice(0, 28)}》精读笔记`);
+      toast(t("savedNote", { value: paperTitle.slice(0, 28) }));
     } catch (error) {
       if (client.signal.aborted) return;
       toast(
-        error instanceof Error ? error.message : "存入笔记失败，请重试",
+        error instanceof Error ? error.message : t("noteFailed"),
         true,
       );
     } finally {
@@ -172,7 +174,7 @@ export function ArtifactPanel({
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
-      if (!client.signal.aborted) toast("导出研究产物失败，请重试", true);
+      if (!client.signal.aborted) toast(t("exportFailed"), true);
     }
   }
 
@@ -186,7 +188,7 @@ export function ArtifactPanel({
       style={{ ["--steward-dock-width" as string]: `${dockWidth}px` }}
       role="dialog"
       aria-modal="false"
-      aria-label={`研究产物画布：${artifact.title}`}
+      aria-label={t("canvasAria", { value: artifact.title })}
       data-artifact-panel="true"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -202,7 +204,7 @@ export function ArtifactPanel({
               </span>
               {artifact.paperIds.length > 0 && (
                 <span className={styles.artifactCardMeta}>
-                  关联 {artifact.paperIds.length} 篇文库论文
+                  {t("linkedPapers", { count: artifact.paperIds.length })}
                 </span>
               )}
             </div>
@@ -213,8 +215,8 @@ export function ArtifactPanel({
             <button
               type="button"
               className="icon"
-              aria-label={artifact.pinned ? "取消置顶" : "置顶产物"}
-              title={artifact.pinned ? "取消置顶" : "置顶产物"}
+              aria-label={artifact.pinned ? t("unpin") : t("pinOutput")}
+              title={artifact.pinned ? t("unpin") : t("pinOutput")}
               disabled={pinBusy}
               onClick={() => void handleTogglePin()}
             >
@@ -226,8 +228,8 @@ export function ArtifactPanel({
             <button
               type="button"
               className={`icon ${styles.artifactExpandBtn}`}
-              aria-label={expanded ? "还原侧边阅读" : "居中放大阅读"}
-              title={expanded ? "还原侧边阅读" : "居中放大阅读"}
+              aria-label={expanded ? t("dock") : t("expand")}
+              title={expanded ? t("dock") : t("expand")}
               onClick={() => setExpanded((prev) => !prev)}
             >
               {expanded ? (
@@ -239,7 +241,7 @@ export function ArtifactPanel({
             <button
               type="button"
               className="icon"
-              aria-label="关闭研究产物画布"
+              aria-label={t("closeCanvas")}
               onClick={onClose}
             >
               <X aria-hidden="true" />
@@ -247,25 +249,25 @@ export function ArtifactPanel({
           </div>
         </header>
 
-        <div className={styles.artifactToolbar} role="toolbar" aria-label="产物操作">
+        <div className={styles.artifactToolbar} role="toolbar" aria-label={t("actions")}>
           <button
             type="button"
             className={styles.artifactToolBtn}
-            title="复制 Markdown"
-            aria-label="复制 Markdown"
+            title={t("copyMarkdown")}
+            aria-label={t("copyMarkdown")}
             data-artifact-copy="true"
             onClick={() => void handleCopy()}
           >
             {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-            <span>{copied ? "已复制" : "复制"}</span>
+            <span>{copied ? t("copied") : t("copy")}</span>
           </button>
 
           <button
             type="button"
             onClick={() => void download("md")}
             className={styles.artifactToolBtn}
-            title="导出 Markdown (.md)"
-            aria-label="导出 .md"
+            title={t("exportMarkdown")}
+            aria-label={t("exportMd")}
             data-artifact-export-md="true"
           >
             <Download aria-hidden="true" />
@@ -276,8 +278,8 @@ export function ArtifactPanel({
             type="button"
             onClick={() => void download("csv")}
             className={styles.artifactToolBtn}
-            title="导出表格 (.csv)"
-            aria-label="导出 .csv"
+            title={t("exportCsv")}
+            aria-label={t("exportTable")}
             data-artifact-export-csv="true"
           >
             <Table2 aria-hidden="true" />
@@ -289,28 +291,28 @@ export function ArtifactPanel({
               type="button"
               className={styles.artifactToolBtn}
               aria-expanded={savePopoverOpen}
-              title="存入论文精读笔记"
-              aria-label="存入论文笔记"
+              title={t("saveNotes")}
+              aria-label={t("saveToNotes")}
               data-artifact-save-note-btn="true"
               onClick={() => setSavePopoverOpen((prev) => !prev)}
             >
               <BookmarkPlus aria-hidden="true" />
-              <span>存笔记</span>
+              <span>{t("addNote")}</span>
             </button>
 
             {savePopoverOpen && (
               <div
                 className={styles.saveNotePopover}
                 role="dialog"
-                aria-label="选择要存入笔记的论文"
+                aria-label={t("selectPaper")}
                 data-artifact-save-note-popover="true"
               >
                 <label className="search">
                   <Search aria-hidden="true" />
                   <input
                     type="search"
-                    aria-label="搜索文库论文"
-                    placeholder="搜索我的文献…"
+                    aria-label={t("searchLibrary")}
+                    placeholder={t("searchHintLibrary")}
                     value={paperSearch}
                     onChange={(event) => setPaperSearch(event.target.value)}
                   />
@@ -318,10 +320,10 @@ export function ArtifactPanel({
 
                 <div className={styles.saveNoteList}>
                   {!papersRes.data ? (
-                    <span className={styles.saveNoteHint}>正在读取文库论文…</span>
+                    <span className={styles.saveNoteHint}>{t("loadingLibrary")}</span>
                   ) : sortedPapers.length === 0 ? (
                     <span className={styles.saveNoteHint}>
-                      我的文献中暂无可存入的论文，请先收藏论文。
+                      {t("emptyLibrary")}
                     </span>
                   ) : (
                     sortedPapers.slice(0, 20).map((item) => {
@@ -348,8 +350,8 @@ export function ArtifactPanel({
                             <span className="truncate">{item.title}</span>
                           </span>
                           <span className={styles.saveNoteHint}>
-                            {isLinked ? "本产物引用 · " : ""}
-                            {item.publishedAt?.slice(0, 4) ?? "本地文库"}
+                            {isLinked ? t("cited") : ""}
+                            {item.publishedAt?.slice(0, 4) ?? t("library")}
                           </span>
                         </button>
                       );
@@ -364,8 +366,8 @@ export function ArtifactPanel({
             <button
               type="button"
               className={`${styles.artifactToolBtn} ${styles.artifactToolBtnPrimary} ml-auto`}
-              title="围绕此产物追问"
-              aria-label="围绕此产物追问"
+              title={t("followOutput")}
+              aria-label={t("followOutput")}
               data-artifact-ask-btn="true"
               onClick={() => {
                 onAskArtifact(artifact);
@@ -373,7 +375,7 @@ export function ArtifactPanel({
               }}
             >
               <MessageSquare aria-hidden="true" />
-              <span>追问</span>
+              <span>{t("follow")}</span>
             </button>
           )}
         </div>

@@ -1,4 +1,4 @@
-import {minYear,maxYear} from "@/shared/backfill-range";
+import { minYear, maxYear } from "@/shared/backfill-range";
 import {
   Archive,
   BookOpen,
@@ -13,23 +13,36 @@ import {
 
 export type NavItem = {
   path: string;
-  name: string;
+  name:
+    | "triage"
+    | "pulse"
+    | "scholars"
+    | "library"
+    | "backfill"
+    | "venues"
+    | "directions"
+    | "settings";
   icon: LucideIcon;
   subtitle?: string;
 };
 
 export const primaryPages: NavItem[] = [
-  { path: "/triage", name: "待审阅", icon: Inbox },
-  { path: "/pulse", name: "学术热点", icon: Flame },
-  { path: "/scholars", name: "学术洞察", icon: Network },
-  { path: "/library", name: "我的文献", icon: BookOpen },
-  { path: "/backfill", name: "历史补档", icon: Archive, subtitle: minYear+"–"+maxYear() },
+  { path: "/triage", name: "triage", icon: Inbox },
+  { path: "/pulse", name: "pulse", icon: Flame },
+  { path: "/scholars", name: "scholars", icon: Network },
+  { path: "/library", name: "library", icon: BookOpen },
+  {
+    path: "/backfill",
+    name: "backfill",
+    icon: Archive,
+    subtitle: minYear + "–" + maxYear(),
+  },
 ];
 
 export const settingsPages: NavItem[] = [
-  { path: "/venues", name: "会议与期刊", icon: LibraryBig },
-  { path: "/directions", name: "研究兴趣", icon: Compass },
-  { path: "/settings", name: "偏好与设置", icon: Settings2 },
+  { path: "/venues", name: "venues", icon: LibraryBig },
+  { path: "/directions", name: "directions", icon: Compass },
+  { path: "/settings", name: "settings", icon: Settings2 },
 ];
 
 export const pages: NavItem[] = [...primaryPages, ...settingsPages];

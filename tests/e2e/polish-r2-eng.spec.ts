@@ -149,11 +149,18 @@ test("keeps the original PDF renderable after a corrupt local upload", async ({
     page.getByText("Original PDF content", { exact: true }),
   ).toBeVisible();
 
-  const replacement = await importLocal(
-    request,
-    title,
-    fixturePdf("Replacement PDF content"),
-  );
+  // A title alone cannot authorize replacing an attachment. Different bytes
+  // create an independent paper unless we upload to the original paper ID.
+  const bytes = fixturePdf("Replacement PDF content");
+  const separate = await importLocal(request, title, bytes);
+  expect(separate.status()).toBe(201);
+  expect((await separate.json()).paper.id).not.toBe(paper.id);
+  expect(await (await request.get(url)).body()).toEqual(original);
+  const replacement = await request.post(`/api/papers/${paper.id}/download`, {
+    multipart: {
+      file: { name: "replacement.pdf", mimeType: "application/pdf", buffer: bytes },
+    },
+  });
   expect(replacement.status()).toBe(200);
   expect((await replacement.json()).paper.metadata.pdfVersion).toBe(2);
   await page.reload();

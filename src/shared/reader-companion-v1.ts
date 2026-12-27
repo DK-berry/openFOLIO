@@ -15,6 +15,7 @@ export interface ReaderGlanceResponseV1 {
     venue?: string;
     year?: number;
     tldrZh?: string;
+    tldrEn?: string;
     abstractSnippet?: string;
     hasLocalPdf: boolean;
     starRating?: number;

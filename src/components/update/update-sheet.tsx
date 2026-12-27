@@ -1,4 +1,7 @@
 "use client";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 
 import { useEffect, useState } from "react";
 import {
@@ -21,21 +24,30 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 }
 
-function formatSpeed(bps: number): string {
-  if (bps <= 0) return "计算中…";
-  if (bps < 1024 ** 2) return `${(bps / 1024).toFixed(0)} KB/s`;
-  return `${(bps / 1024 ** 2).toFixed(1)} MB/s`;
-}
-
-function formatEta(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return "";
-  if (sec < 60) return `预计剩余 ${Math.ceil(sec)} 秒`;
-  const min = Math.floor(sec / 60);
-  const rem = Math.ceil(sec % 60);
-  return `预计剩余 ${min} 分 ${rem} 秒`;
-}
-
 export function UpdateSheetModal() {
+  return (
+    <LazyScope ns="update">
+      <UpdateSheetModalBody />
+    </LazyScope>
+  );
+}
+
+function UpdateSheetModalBody() {
+  const t = useT("update");
+  function formatSpeed(bps: number): string {
+    if (bps <= 0) return t("calculating");
+    if (bps < 1024 ** 2) return `${(bps / 1024).toFixed(0)} KB/s`;
+    return `${(bps / 1024 ** 2).toFixed(1)} MB/s`;
+  }
+
+  function formatEta(sec: number): string {
+    if (!Number.isFinite(sec) || sec <= 0) return "";
+    if (sec < 60) return t("seconds", { seconds: Math.ceil(sec) });
+    const min = Math.floor(sec / 60);
+    const rem = Math.ceil(sec % 60);
+    return t("minutes", { minutes: min, seconds: rem });
+  }
+
   const {
     phase,
     info,
@@ -52,7 +64,9 @@ export function UpdateSheetModal() {
     triggerInstall,
   } = useDesktopUpdate();
 
-  const [lang, setLang] = useState<"zh" | "en">("zh");
+  const { locale } = useLocale();
+  const [chosen, setLang] = useState<"zh" | "en">();
+  const lang = chosen ?? (locale === "en-US" ? "en" : "zh");
 
   useEffect(() => {
     if (!sheetOpen) return;
@@ -84,16 +98,16 @@ export function UpdateSheetModal() {
     Boolean(info && !info.available && info.current === info.latest);
   const sheetTitle =
     phase === "up_to_date"
-      ? "当前已是最新版本"
+      ? t("current")
       : phase === "checking"
-        ? "正在检查软件更新…"
+        ? t("checking")
         : phase === "installed"
-          ? "安装程序已就绪"
+          ? t("ready")
           : phase === "error"
             ? info
-              ? "更新未能完成"
-              : "检查更新失败"
-            : "发现 openFOLIO 新版本";
+              ? t("incomplete")
+              : t("failed")
+            : t("available");
   const downloadTargetName = info?.asset?.name?.trim() ?? "";
   const assetDisplayName = downloadTargetName || verified?.fileName || "";
 
@@ -102,7 +116,7 @@ export function UpdateSheetModal() {
       className={styles.backdrop}
       role="dialog"
       aria-modal="true"
-      aria-label="openFOLIO 软件更新"
+      aria-label={t("title")}
       data-update-sheet="true"
       data-update-phase={phase}
       onClick={(event) => {
@@ -121,12 +135,15 @@ export function UpdateSheetModal() {
                 <div className={styles.versionRow}>
                   <span className={styles.versionPill}>
                     {isUpToDate
-                      ? `当前版本 v${info.current}`
+                      ? t("version", { version: info.current })
                       : `v${info.current} → v${info.latest}`}
                   </span>
                   {!isUpToDate && info.asset && (
                     <span>
-                      {info.asset.name}{info.asset.size ? ` · ${formatBytes(info.asset.size)}` : ""}
+                      {info.asset.name}
+                      {info.asset.size
+                        ? ` · ${formatBytes(info.asset.size)}`
+                        : ""}
                     </span>
                   )}
                   {!isUpToDate && !info.asset && assetDisplayName && (
@@ -141,7 +158,7 @@ export function UpdateSheetModal() {
             <button
               type="button"
               className="icon"
-              aria-label="关闭更新窗口"
+              aria-label={t("closeWindow")}
               onClick={() => setSheetOpen(false)}
             >
               <X aria-hidden="true" />
@@ -153,7 +170,7 @@ export function UpdateSheetModal() {
           {phase === "checking" && (
             <div className="flex items-center gap-2 py-4 muted" role="status">
               <LoaderCircle size={16} className="animate-spin" />
-              <span>正在匿名查询公开正式版元数据…</span>
+              <span>{t("query")}</span>
             </div>
           )}
 
@@ -161,11 +178,9 @@ export function UpdateSheetModal() {
             <div className={styles.progressCard} role="status">
               <span className={styles.verifiedBadge}>
                 <CheckCircle2 aria-hidden="true" />
-                当前已是最新正式版（v{info.current}）
+                {t("latest", { version: info.current })}
               </span>
-              <p className={styles.honestNote}>
-                openFOLIO 不会静默上传设备指纹，仅在你主动检查更新时匿名读取公开版本信息。
-              </p>
+              <p className={styles.honestNote}>{t("privacy")}</p>
             </div>
           )}
 
@@ -177,12 +192,12 @@ export function UpdateSheetModal() {
             >
               <div className={styles.fallbackHead}>
                 <ShieldCheck size={14} aria-hidden="true" />
-                <span>已通过官方直连通道核验版本</span>
+                <span>{t("verified")}</span>
               </div>
               <p className={styles.honestNote}>
                 {info?.fallbackReason === "rate_limited"
-                  ? "当前网络出口触发 GitHub API 匿名限流，已自动切换官方发布页直连校验；安装包下载后仍严格执行 SHA-256 完整性校验。"
-                  : "已通过官方发布页直连通道核验版本与摘要清单；安装包下载后仍严格执行 SHA-256 完整性校验。"}
+                  ? t("limit")
+                  : t("fallback")}
               </p>
               {!notesText && info?.releaseUrl && (
                 <a
@@ -192,7 +207,7 @@ export function UpdateSheetModal() {
                   className={styles.fallbackReleaseLink}
                   data-update-release-link="true"
                 >
-                  前往 GitHub 官方发布页查看完整更新说明
+                  {t("github")}
                   <ArrowUpRight size={13} aria-hidden="true" />
                 </a>
               )}
@@ -200,11 +215,11 @@ export function UpdateSheetModal() {
           )}
 
           {notesText && phase !== "up_to_date" && (
-            <section aria-label="更新亮点">
+            <section aria-label={t("highlights")}>
               <div className={styles.notesHead}>
-                <span className={styles.notesTitle}>本次更新亮点</span>
+                <span className={styles.notesTitle}>{t("changes")}</span>
                 {hasBothNotes && (
-                  <div className="tabs" role="group" aria-label="更新说明语言">
+                  <div className="tabs" role="group" aria-label={t("language")}>
                     <button
                       type="button"
                       aria-pressed={lang === "zh"}
@@ -240,17 +255,20 @@ export function UpdateSheetModal() {
               <div className={styles.progressTop}>
                 <span>
                   {phase === "verifying"
-                    ? "下载完成，正在独立核验 SHA-256 摘要…"
+                    ? t("checkingHash")
                     : downloadTargetName
-                      ? `正在下载 ${downloadTargetName}`
-                      : "正在下载安装包"}
+                      ? t("downloading", { file: downloadTargetName })
+                      : t("download")}
                 </span>
-                <span className={styles.progressPct} data-update-progress-pct="true">
+                <span
+                  className={styles.progressPct}
+                  data-update-progress-pct="true"
+                >
                   {phase === "verifying"
                     ? "100%"
                     : hasKnownTotal
                       ? `${safePercent}%`
-                      : "下载中"}
+                      : t("progress")}
                 </span>
               </div>
               <div className={styles.track}>
@@ -272,8 +290,8 @@ export function UpdateSheetModal() {
                 <div className={styles.metricsLine} data-update-metrics="true">
                   {hasKnownTotal ? (
                     <>
-                      已下载 {formatBytes(progress.downloadedBytes)} /{" "}
-                      {formatBytes(progress.totalBytes)} ·{" "}
+                      {t("downloaded")} {formatBytes(progress.downloadedBytes)}{" "}
+                      / {formatBytes(progress.totalBytes)} ·{" "}
                       {formatSpeed(progress.speedBps)}
                       {progress.etaSec > 0
                         ? ` · ${formatEta(progress.etaSec)}`
@@ -281,8 +299,8 @@ export function UpdateSheetModal() {
                     </>
                   ) : (
                     <>
-                      已下载 {formatBytes(progress.downloadedBytes)} ·{" "}
-                      {formatSpeed(progress.speedBps)}
+                      {t("downloaded")} {formatBytes(progress.downloadedBytes)}{" "}
+                      · {formatSpeed(progress.speedBps)}
                     </>
                   )}
                 </div>
@@ -310,11 +328,11 @@ export function UpdateSheetModal() {
                   data-update-sha256-verified="true"
                 >
                   <ShieldCheck aria-hidden="true" />
-                  SHA-256 校验通过
+                  {t("valid")}
                 </span>
                 <details className={styles.digestDetails}>
                   <summary>
-                    查看完整性摘要（{verified.sha256.slice(0, 12)}…）
+                    {t("showHash", { hash: verified.sha256.slice(0, 12) })}
                   </summary>
                   <div className={styles.digestMono}>
                     {verified.fileName}
@@ -324,8 +342,8 @@ export function UpdateSheetModal() {
                 <p className={styles.honestNote}>
                   {installMessage ||
                     (info?.channel === "signed"
-                      ? "安装包已通过签名与 SHA-256 双重校验，点击下方按钮将自动完成更新并重启；本地文献库与钥匙串数据完整保留。"
-                      : "安装包已通过 SHA-256 完整性校验。点击下方按钮将为你打开安装包，按系统引导完成覆盖即可；你的本地文献库与钥匙串凭据将完整保留。")}
+                      ? t("restartHint")
+                      : t("installerHint"))}
                 </p>
               </div>
             )}
@@ -349,7 +367,7 @@ export function UpdateSheetModal() {
               className={styles.ignoreBtn}
               onClick={() => ignoreVersion(info.latest)}
             >
-              忽略此版本
+              {t("ignore")}
             </button>
           )}
           {isBusyDownload && (
@@ -358,7 +376,7 @@ export function UpdateSheetModal() {
               className="secondary"
               onClick={() => setSheetOpen(false)}
             >
-              后台收起
+              {t("hide")}
             </button>
           )}
 
@@ -370,7 +388,7 @@ export function UpdateSheetModal() {
                   className="secondary"
                   onClick={() => setSheetOpen(false)}
                 >
-                  稍后再说
+                  {t("later")}
                 </button>
                 <button
                   type="button"
@@ -379,7 +397,7 @@ export function UpdateSheetModal() {
                   onClick={() => void startDownload()}
                 >
                   <Download size={14} aria-hidden="true" />
-                  立即更新
+                  {t("update")}
                 </button>
               </>
             )}
@@ -391,7 +409,7 @@ export function UpdateSheetModal() {
                 data-update-cancel-btn="true"
                 onClick={() => void cancelDownload()}
               >
-                取消下载
+                {t("cancel")}
               </button>
             )}
 
@@ -402,7 +420,7 @@ export function UpdateSheetModal() {
                   className="secondary"
                   onClick={() => setSheetOpen(false)}
                 >
-                  稍后安装
+                  {t("defer")}
                 </button>
                 <button
                   type="button"
@@ -411,9 +429,7 @@ export function UpdateSheetModal() {
                   onClick={() => void triggerInstall()}
                 >
                   <ShieldCheck size={14} aria-hidden="true" />
-                  {info?.channel === "signed"
-                    ? "重启并完成更新"
-                    : "打开安装程序"}
+                  {info?.channel === "signed" ? t("restart") : t("open")}
                 </button>
               </>
             )}
@@ -421,7 +437,7 @@ export function UpdateSheetModal() {
             {phase === "installing" && (
               <button type="button" className="primary" disabled>
                 <LoaderCircle size={14} className="animate-spin" />
-                正在安全保存文库并启动安装…
+                {t("installing")}
               </button>
             )}
 
@@ -432,7 +448,7 @@ export function UpdateSheetModal() {
                   className="secondary"
                   onClick={() => setSheetOpen(false)}
                 >
-                  关闭
+                  {t("close")}
                 </button>
                 <button
                   type="button"
@@ -443,7 +459,7 @@ export function UpdateSheetModal() {
                   }
                 >
                   <RefreshCw size={14} aria-hidden="true" />
-                  重试
+                  {t("retry")}
                 </button>
               </>
             )}
@@ -454,7 +470,7 @@ export function UpdateSheetModal() {
                 className="primary"
                 onClick={() => setSheetOpen(false)}
               >
-                好的
+                {t("ok")}
               </button>
             )}
           </div>

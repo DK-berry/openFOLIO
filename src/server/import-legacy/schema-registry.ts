@@ -78,6 +78,8 @@ const platform = {
   missing: {},
 };
 
+const scheduled = { ...platform, required: { ...board, platform_due: "name due_at" } };
+
 // Oldest to newest. Unknown lengths (including incomplete releases) never
 // inherit capabilities by inequality. Only the final generation is writable.
 export const SchemaCapabilityRegistry: readonly SchemaCapability[] = [
@@ -119,12 +121,8 @@ export const SchemaCapabilityRegistry: readonly SchemaCapability[] = [
     missing: preBoard,
   },
   { ...platform, generation: "v0.12", prefix: 13 },
-  {
-    ...platform,
-    generation: "v0.13",
-    prefix: 14,
-    required: { ...board, platform_due: "name due_at" },
-  },
+  { ...scheduled, generation: "v0.13", prefix: 14 },
+  { ...scheduled, generation: "v0.14", prefix: 15 },
 ];
 export const currentGeneration = SchemaCapabilityRegistry.at(-1)!.generation;
 export const managedGenerations = SchemaCapabilityRegistry.filter(

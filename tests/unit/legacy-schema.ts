@@ -1,5 +1,18 @@
 import type Database from "better-sqlite3";
 
+// Reverse the generation marker only. Locale is independent of library data.
+export function beforeLocale(db: Database.Database) {
+  db.exec(`
+    DROP TABLE engine_generation;
+    CREATE TABLE engine_generation (
+      id INTEGER PRIMARY KEY CHECK(id=1),
+      generation TEXT NOT NULL CHECK(generation='v0.13')
+    );
+    INSERT INTO engine_generation VALUES(1,'v0.13');
+    DELETE FROM __drizzle_migrations WHERE created_at > 1797490013000;
+  `);
+}
+
 // Restore the last spatial release in disposable fixtures.
 export function beforePlatform(db: Database.Database) {
   db.exec(`

@@ -1,3 +1,4 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import { eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import type { PulseItem, PulseResponse } from "@/shared/v3";
@@ -8,17 +9,20 @@ import { readCache, writeCache } from "../social/cache";
 import { syncScholars } from "../social/sync";
 import { recordObservation, type Observation } from "./evidence";
 import { arxiv, hfPapers, repositories } from "./sources";
-import { buildBrief, rankItems, cachedBrief } from "./briefing";
+import { buildBrief, rankItems, cachedBrief, pulseItemsForOutput } from "./briefing";
 
 type Source = PulseItem["source"];
-// App Router can load the GET and POST handlers in separate module bundles.
-const runtime = globalThis as typeof globalThis & {
-  folioPulseFlights?: WeakMap<Repository, Map<string, Promise<PulseResponse>>>;
+// Coalesce feed I/O per day, but only coalesce explicit model work for the
+// same language. A simultaneous GET must neither launch nor suppress it.
+type Flight = {
+  sources: Promise<void>;
+  briefs: Map<string, Promise<void>>;
+  readers: number;
 };
-const flights = (runtime.folioPulseFlights ??= new WeakMap<
-  Repository,
-  Map<string, Promise<PulseResponse>>
->());
+const runtime = globalThis as typeof globalThis & {
+  folioPulseFlights?: WeakMap<Repository, Map<string, Flight>>;
+};
+const flights = runtime.folioPulseFlights ??= new WeakMap<Repository, Map<string, Flight>>();
 export const refreshInput = z.strictObject({
   day: z.iso.date().optional(),
   useLlm: z.boolean().optional(),
@@ -51,19 +55,20 @@ function current(repo: Repository, day: string) {
 export function readPulse(
   repo: Repository,
   day = shanghaiDay(),
+  output?: OutputContext,
 ): PulseResponse {
   const ranked = current(repo, day);
   const failedSources = readCache<Source[]>(repo, "pulse:" + day) ?? [];
   return {
     day,
-    items: ranked.map((r) => r.item),
-    brief: cachedBrief(repo, day, ranked),
+    items: pulseItemsForOutput(repo, day, ranked, output),
+    brief: cachedBrief(repo, day, ranked, output),
     partial: failedSources.length > 0,
     failedSources,
   };
 }
 
-async function refresh(repo: Repository, day: string, useLlm: boolean) {
+async function refreshSources(repo: Repository, day: string) {
   const directions = repo.listDirections();
   const store = (signal: AbortSignal, items: Observation[]) =>
     repo.db.transaction((tx) => {
@@ -96,40 +101,53 @@ async function refresh(repo: Repository, day: string, useLlm: boolean) {
   );
   const failedSources = sources.filter((_, i) => !results[i]);
   writeCache(repo, "pulse:" + day, failedSources, 1800000);
-  const ranked = current(repo, day);
-  await buildBrief(repo, day, ranked, useLlm);
-  return readPulse(repo, day);
 }
 
-export function refreshPulse(
+export async function refreshPulse(
   repo: Repository,
   { day = shanghaiDay(), useLlm = true }: z.infer<typeof refreshInput> = {},
+  output?: OutputContext,
 ): Promise<PulseResponse> {
   let days = flights.get(repo);
   if (!days) {
     days = new Map();
     flights.set(repo, days);
   }
-  const pending = days.get(day);
-  if (pending) return pending;
-  const task = refresh(repo, day, useLlm).finally(() => days.delete(day));
-  days.set(day, task);
-  return task;
+  let flight = days.get(day);
+  if (!flight) {
+    flight = { sources: refreshSources(repo, day), briefs: new Map(), readers: 0 };
+    days.set(day, flight);
+  }
+  flight.readers++;
+  try {
+    const key = (output?.locale ?? "zh-CN") + ":" + (output?.promptVersion ?? 1);
+    let result = flight.briefs.get(key);
+    if (useLlm && !result) {
+      result = flight.sources.then(() => buildBrief(repo, day, current(repo, day), true, output));
+      flight.briefs.set(key, result);
+    }
+    await (result ?? flight.sources);
+    return readPulse(repo, day, output);
+  } finally {
+    if (!--flight.readers) days.delete(day);
+  }
 }
 
 export async function getPulse(
   repo: Repository,
   day = shanghaiDay(),
   cachedOnly = false,
+  output?: OutputContext,
 ) {
-  if (cachedOnly) return readPulse(repo, day);
-  const pending = flights.get(repo)?.get(day);
-  if (pending) return pending;
-  const cached = readPulse(repo, day);
+  if (cachedOnly) return readPulse(repo, day, output);
+  if (flights.get(repo)?.has(day)) return refreshPulse(repo, { day, useLlm: false }, output);
+  const cached = readPulse(repo, day, output);
   if (readCache(repo, "pulse:" + day)) return cached;
   if (cached.items.length) {
-    void refreshPulse(repo, { day }).catch(() => {});
+    void refreshPulse(repo, { day, useLlm: false }, output).catch(() => {});
     return cached;
   }
-  return refreshPulse(repo, { day });
+  // Loading a view (including a locale switch) can fetch feed data but
+  // model inference belongs to the explicit refresh operation.
+  return refreshPulse(repo, { day, useLlm: false }, output);
 }

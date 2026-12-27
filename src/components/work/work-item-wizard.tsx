@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkT } from "./messages";
 import { useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { ArrowLeft, LoaderCircle, Plus, Sparkles, Trash2 } from "lucide-react";
@@ -18,7 +19,7 @@ import {
   DEFAULT_WORK_BUDGET,
   MAX_EVIDENCE_COLUMNS,
   MAX_EVIDENCE_PAPERS,
-  PRESET_EVIDENCE_COLUMNS,
+  workLabels,
 } from "./work-api";
 import styles from "./work.module.css";
 
@@ -33,6 +34,8 @@ export function WorkItemWizard({
   onCancel,
   onCreated,
 }: WorkItemWizardProps) {
+  const t = useWorkT();
+  const { PRESET_EVIDENCE_COLUMNS } = workLabels(t);
   const [template, setTemplate] = useState<WorkTemplateV1>("evidence_table");
   const isTable = template === "evidence_table";
   const papersRes = useResource(isTable ? "/api/papers" : null, paperList);
@@ -75,7 +78,7 @@ export function WorkItemWizard({
     setSelectedPaperIds((prev) => {
       if (prev.includes(id)) return prev.filter((item) => item !== id);
       if (prev.length >= MAX_EVIDENCE_PAPERS) {
-        setError(`单次工单最多选择 ${MAX_EVIDENCE_PAPERS} 篇文献，以保证核对精度。`);
+        setError(t("maxPapers", { value: MAX_EVIDENCE_PAPERS }));
         return prev;
       }
       return [...prev, id];
@@ -110,16 +113,16 @@ export function WorkItemWizard({
   async function handleSubmit() {
     if (submitting) return;
     if (!isTable && !watch) {
-      setError("请在订阅中启用一个跟进范围。");
+      setError(t("chooseWatch"));
       return;
     }
     if (isTable && selectedPaperIds.length === 0) {
-      setError("请至少选择 1 篇文献。");
+      setError(t("minPapers"));
       return;
     }
     const validCols = columns.filter((c) => c.label.trim().length > 0);
     if (template === "evidence_table" && validCols.length === 0) {
-      setError("请至少保留 1 个对比维度列。");
+      setError(t("minColumns"));
       return;
     }
     setSubmitting(true);
@@ -130,13 +133,13 @@ export function WorkItemWizard({
         title:
           title.trim() ||
           (template === "evidence_table"
-            ? `${selectedPaperIds.length} 篇文献证据对照`
-            : `${watch?.name} · 变更摘要`),
+            ? t("tableTitle", { count: selectedPaperIds.length })
+            : t("digestTitle", { value: watch?.name ?? "" })),
         intent:
           intent.trim() ||
           (template === "evidence_table"
-            ? "按选定维度抽取可回原页核对的结构化证据，并标注缺口。"
-            : "汇总订阅范围内未读的新增、补齐和待核对事项。"),
+            ? t("tableIntent")
+            : t("digestIntent")),
         paperIds: selectedPaperIds,
         columns: validCols,
         maxCalls,
@@ -152,7 +155,7 @@ export function WorkItemWizard({
       const res = await createWorkItem(payload);
       onCreated(res.item);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "发起工单失败，请重试");
+      setError(err instanceof Error ? err.message : t("startFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -168,23 +171,23 @@ export function WorkItemWizard({
           disabled={submitting}
         >
           <ArrowLeft aria-hidden="true" />
-          <span>返回工单</span>
+          <span>{t("backToTasks")}</span>
         </button>
-        <strong className={styles.topBarTitle}>新建科研工单</strong>
+        <strong className={styles.topBarTitle}>{t("newResearchTask")}</strong>
       </div>
 
       <div className={styles.scrollBody}>
         <div className={styles.wizardField}>
-          <span className={styles.wizardFieldTitle}>1. 选择工单模板</span>
-          <div className={styles.templateGrid} role="group" aria-label="工单模板">
+          <span className={styles.wizardFieldTitle}>{t("selectTemplate")}</span>
+          <div className={styles.templateGrid} role="group" aria-label={t("template")}>
             <button
               type="button"
               className={styles.templateCard}
               aria-pressed={template === "evidence_table"}
               onClick={() => setTemplate("evidence_table")}
             >
-              <strong>跨篇可回原页证据表</strong>
-              <small>最多 12 篇 × 3 列，逐格核对原文页码并标出缺口</small>
+              <strong>{t("sourceTable")}</strong>
+              <small>{t("tableHint")}</small>
             </button>
             <button
               type="button"
@@ -192,21 +195,21 @@ export function WorkItemWizard({
               aria-pressed={template === "delta_digest"}
               onClick={() => setTemplate("delta_digest")}
             >
-              <strong>变更摘要</strong>
-              <small>追踪新增论文、补齐原文与待核对记录的增量变化</small>
+              <strong>{t("changesDigest")}</strong>
+              <small>{t("digestHint")}</small>
             </button>
           </div>
         </div>
 
         <div className={styles.wizardField}>
-          <label htmlFor="work-title-input">工单名称</label>
+          <label htmlFor="work-title-input">{t("taskName")}</label>
           <input
             id="work-title-input"
             className={styles.textInput}
             placeholder={
               template === "evidence_table"
-                ? "例如：核心方法与实验设定对照"
-                : "例如：本周新入库文献变更摘要"
+                ? t("taskNameHint")
+                : t("digestNameHint")
             }
             maxLength={120}
             value={title}
@@ -215,11 +218,11 @@ export function WorkItemWizard({
         </div>
 
         <div className={styles.wizardField}>
-          <label htmlFor="work-intent-input">目标说明（选填）</label>
+          <label htmlFor="work-intent-input">{t("intent")}</label>
           <textarea
             id="work-intent-input"
             className={styles.textArea}
-            placeholder="补充你最想厘清的问题或对比重点，保持简洁即可…"
+            placeholder={t("intentHint")}
             maxLength={600}
             value={intent}
             onChange={(event) => setIntent(event.target.value)}
@@ -228,60 +231,59 @@ export function WorkItemWizard({
 
         {!isTable ? (
           <div className={styles.wizardField}>
-            <span className={styles.wizardFieldTitle}>2. 选择已启用的订阅</span>
+            <span className={styles.wizardFieldTitle}>{t("selectWatch")}</span>
             {watches.length ? (
               <Select
                 fullWidth
                 size="sm"
-                aria-label="选择已启用的订阅"
+                aria-label={t("activeWatch")}
                 value={watch?.id ?? ""}
                 onChange={(event) => setWatchId(event.target.value)}
               >
-                {!watch && <option value="">请重新选择订阅</option>}
+                {!watch && <option value="">{t("reselectWatch")}</option>}
                 {watches.map((w) => (
                   <option key={w.id} value={w.id}>
-                    {w.name} · {w.pendingDeltaCount} 条变更
+                    {w.name} · {t("changeTotal", { count: w.pendingDeltaCount })}
                   </option>
                 ))}
               </Select>
             ) : (
               <span className="muted">
                 {watchesRes.error
-                  ? "订阅读取失败，请刷新后重试。"
+                  ? t("refreshWatch")
                   : !watchesRes.data
-                    ? "正在读取订阅…"
-                    : "请先在「订阅」中创建或启用一个跟进范围。"}
+                    ? t("fetchingWatches")
+                    : t("enableWatch")}
               </span>
             )}
             <small className="muted">
-              使用本地变更记录，不调用外部模型。交付后会将本次差量标为已读。
+              {t("localDigest")}
             </small>
           </div>
         ) : (
           <div className={styles.wizardField}>
             <div className={styles.sectionLabel}>
               <span className={styles.wizardFieldTitle}>
-                2. 选择文献范围（已选 {selectedPaperIds.length} / {MAX_EVIDENCE_PAPERS}{" "}
-                篇）
+                {t("selectPapers", { value: selectedPaperIds.length, other: MAX_EVIDENCE_PAPERS })}
               </span>
             </div>
             <input
               type="search"
               className={styles.textInput}
-              placeholder="筛选我的文献…"
-              aria-label="筛选我的文献"
+              placeholder={t("filterHint")}
+              aria-label={t("filterLibrary")}
               value={paperSearch}
               onChange={(event) => setPaperSearch(event.target.value)}
             />
             <div className={styles.paperPickList}>
               {papersRes.error ? (
                 <div className={styles.emptyState} role="alert">
-                  文献读取失败，请刷新后重试。
+                  {t("papersFailed")}
                 </div>
               ) : !papersRes.data ? (
-                <div className={styles.emptyState}>正在加载文献库…</div>
+                <div className={styles.emptyState}>{t("loadingLibrary")}</div>
               ) : filteredPapers.length === 0 ? (
-                <div className={styles.emptyState}>未匹配到文献</div>
+                <div className={styles.emptyState}>{t("noMatch")}</div>
               ) : (
                 filteredPapers.slice(0, 60).map((item) => {
                   const checked = selectedPaperIds.includes(item.id);
@@ -296,7 +298,7 @@ export function WorkItemWizard({
                         {item.title}
                       </span>
                       <small className="muted shrink-0">
-                        {item.pdfStatus === "ready" ? "PDF" : "摘要"}
+                        {item.pdfStatus === "ready" ? "PDF" : t("abstract")}
                       </small>
                     </label>
                   );
@@ -310,7 +312,7 @@ export function WorkItemWizard({
           <div className={styles.wizardField}>
             <div className={styles.sectionLabel}>
               <span className={styles.wizardFieldTitle}>
-                3. 关注维度（最多 {MAX_EVIDENCE_COLUMNS} 列）
+                {t("selectColumns", { value: MAX_EVIDENCE_COLUMNS })}
               </span>
               {columns.length < MAX_EVIDENCE_COLUMNS && (
                 <button
@@ -319,7 +321,7 @@ export function WorkItemWizard({
                   onClick={() => addColumn()}
                 >
                   <Plus size={11} className="inline mr-0.5" aria-hidden="true" />
-                  新增维度
+                  {t("addColumn")}
                 </button>
               )}
             </div>
@@ -329,8 +331,8 @@ export function WorkItemWizard({
                 <div key={col.id} className={styles.columnDraftRow}>
                   <input
                     className={styles.textInput}
-                    aria-label={`关注维度 ${idx + 1}`}
-                    placeholder={`维度 ${idx + 1}（如：核心方法）`}
+                    aria-label={t("column", { value: idx + 1 })}
+                    placeholder={t("columnHint", { value: idx + 1 })}
                     maxLength={40}
                     value={col.label}
                     onChange={(event) => updateColumn(idx, event.target.value)}
@@ -339,7 +341,7 @@ export function WorkItemWizard({
                     <button
                       type="button"
                       className={styles.compactBtn}
-                      aria-label={`移除维度 ${idx + 1}`}
+                      aria-label={t("removeColumn", { value: idx + 1 })}
                       onClick={() => removeColumn(idx)}
                     >
                       <Trash2 aria-hidden="true" />
@@ -369,25 +371,25 @@ export function WorkItemWizard({
         {isTable && (
           <div className={styles.sectionBox} data-work-budget-preview="true">
             <div className={styles.sectionLabel}>
-              <span>范围与调用预算预览</span>
-              <span>{allowExternalModel ? "已允许外部模型" : "仅本地整理"}</span>
+              <span>{t("scopeBudget")}</span>
+              <span>{allowExternalModel ? t("externalEnabled") : t("local")}</span>
             </div>
             <div className={styles.itemMeta}>
-              <span>文献：{selectedPaperIds.length} 篇</span>
+              <span>{t("papersLabel", { value: selectedPaperIds.length })}</span>
               {template === "evidence_table" && (
-                <span>· 维度：{columns.filter((c) => c.label.trim()).length} 列</span>
+                <span>{t("columnsLabel", { value: columns.filter((c) => c.label.trim()).length })}</span>
               )}
-              <span>· 预算上限：{allowExternalModel ? maxCalls : 0} 次调用</span>
+              <span>{t("budgetLabel", { value: allowExternalModel ? maxCalls : 0 })}</span>
             </div>
 
             {allowExternalModel && (
               <div className={styles.switchRow}>
-                <span>工单调用上限（最多 32,000 Token）</span>
+                <span>{t("budgetLimit")}</span>
                 <input
                   type="number"
                   min={1}
                   max={MAX_EVIDENCE_PAPERS}
-                  aria-label="工单调用上限"
+                  aria-label={t("callLimit")}
                   className={styles.textInput}
                   style={{ width: 84 }}
                   value={maxCalls}
@@ -407,7 +409,7 @@ export function WorkItemWizard({
             )}
 
             <label className={styles.switchRow}>
-              <span>允许使用已配置的外部模型</span>
+              <span>{t("allowExternal")}</span>
               <input
                 type="checkbox"
                 checked={allowExternalModel}
@@ -416,7 +418,7 @@ export function WorkItemWizard({
             </label>
 
             <label className={styles.switchRow}>
-              <span>缺 PDF 时允许保留缺口交付</span>
+              <span>{t("allowGaps")}</span>
               <input
                 type="checkbox"
                 checked={allowDeliveryWithGaps}
@@ -440,7 +442,7 @@ export function WorkItemWizard({
           disabled={submitting}
           onClick={onCancel}
         >
-          取消
+          {t("cancel")}
         </button>
         <button
           type="button"
@@ -454,7 +456,7 @@ export function WorkItemWizard({
           ) : (
             <Sparkles aria-hidden="true" />
           )}
-          <span>{submitting ? "正在发起…" : "确认发起工单"}</span>
+          <span>{submitting ? t("creating") : t("startTask")}</span>
         </button>
       </div>
     </div>

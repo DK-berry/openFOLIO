@@ -1,6 +1,6 @@
 "use client";
 
-import {minYear,maxYear} from "@/shared/backfill-range";
+import { minYear, maxYear } from "@/shared/backfill-range";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import useSWR, { useSWRConfig } from "swr";
@@ -26,8 +26,15 @@ import {
   type Direction,
   type Venue,
 } from "@/shared";
-import { RADAR_BACKFILL_COUNT, RADAR_PAGE_SIZE } from "@/shared/radar-feed-contract";
+import {
+  RADAR_BACKFILL_COUNT,
+  RADAR_PAGE_SIZE,
+} from "@/shared/radar-feed-contract";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
+import { documentLocale } from "@/i18n/core/locale";
 import { formatHttpErrorMessage, libraryFetch, request } from "../api";
 import { useScholarDrawer } from "../scholars/scholar-context";
 import { cleanAcademicTitle } from "../triage/editorial-abstract";
@@ -94,9 +101,13 @@ export async function fetchBackfillTimelinePayload(
     ? await libraryFetch(timelineUrl, { signal })
     : await libraryFetch(timelineUrl);
   if (response.status === 404) {
-    const fallbackItems = await request(fallbackRadarUrl, radarList, "GET", undefined, {
-      signal,
-    });
+    const fallbackItems = await request(
+      fallbackRadarUrl,
+      radarList,
+      "GET",
+      undefined,
+      { signal },
+    );
     return {
       mode: "legacy",
       items: fallbackItems.map((item) => timelineItemSchema.parse(item)),
@@ -122,8 +133,11 @@ export async function fetchBackfillTimelinePayload(
     );
   }
   if (!hasJson) {
+    const en = documentLocale() === "en-US";
     throw new Error(
-      `服务端返回了无效响应（HTTP ${response.status}），请稍后重试`,
+      en
+        ? `Invalid server response (HTTP ${response.status}). Please try again.`
+        : `服务端返回了无效响应（HTTP ${response.status}），请稍后重试`,
     );
   }
   return parseBackfillTimelinePayload(parsedJson, (item) =>
@@ -148,7 +162,26 @@ function formatCitations(count: number | null | undefined): string {
   return String(count);
 }
 
-function firstAuthorSummary(item: TimelineRadarItem): string {
+const MONTH_SHORT_EN = [
+  "",
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function firstAuthorSummary(
+  item: TimelineRadarItem,
+  unknownFallback: string,
+): string {
   const firstProfile =
     item.authorProfiles?.find((a) => a.position === "first") ??
     item.authorProfiles?.[0];
@@ -157,20 +190,10 @@ function firstAuthorSummary(item: TimelineRadarItem): string {
       ? `${firstProfile.name} · ${firstProfile.affiliation}`
       : firstProfile.name;
   }
-  return item.authors[0] ?? "未知作者";
+  return item.authors[0] ?? unknownFallback;
 }
 
-export function EvolutionTimeline({
-  directions,
-  venues,
-  yearFilter,
-  yearRange,
-  externalDirection,
-  externalVenue,
-  onTriggerBackfill,
-  onSelectYear,
-  isSyncingBackfill,
-}: {
+export type EvolutionTimelineProps = {
   directions: Direction[];
   venues: Venue[];
   yearFilter?: string;
@@ -180,7 +203,29 @@ export function EvolutionTimeline({
   onTriggerBackfill: () => void;
   onSelectYear?: (year: number) => void;
   isSyncingBackfill: boolean;
-}) {
+};
+
+export function EvolutionTimeline(props: EvolutionTimelineProps) {
+  return (
+    <LazyScope ns="backfill" fallback={<Loading />}>
+      <EvolutionTimelineBody {...props} />
+    </LazyScope>
+  );
+}
+
+function EvolutionTimelineBody({
+  directions,
+  venues,
+  yearFilter,
+  yearRange,
+  externalDirection,
+  externalVenue,
+  onTriggerBackfill,
+  onSelectYear,
+  isSyncingBackfill,
+}: EvolutionTimelineProps) {
+  const t = useT("backfill");
+  const { locale } = useLocale();
   const toast = useToast();
   const { mutate: globalMutate } = useSWRConfig();
   const { isFollowedAuthor } = useScholarDrawer();
@@ -220,15 +265,12 @@ export function EvolutionTimeline({
     }
     const qs = timelineParams.toString();
     return {
-      timelineUrl: qs ? `/api/backfill/timeline?${qs}` : "/api/backfill/timeline",
+      timelineUrl: qs
+        ? `/api/backfill/timeline?${qs}`
+        : "/api/backfill/timeline",
       fallbackRadarUrl: `/api/radar?${radarParams.toString()}`,
     };
-  }, [
-    yearFilter,
-    yearRange,
-    effectiveDirection,
-    externalVenue,
-  ]);
+  }, [yearFilter, yearRange, effectiveDirection, externalVenue]);
 
   const timelineAbortRef = useRef<AbortController | null>(null);
   useEffect(() => () => timelineAbortRef.current?.abort(), []);
@@ -389,19 +431,33 @@ export function EvolutionTimeline({
       : TIMELINE_PLOT_W;
 
   const columnStats = useMemo(() => {
+    const formatAxisLabel = (key: number) =>
+      axisMode.kind === "single_year"
+        ? locale === "en-US"
+          ? (MONTH_SHORT_EN[key] ?? `M${key}`)
+          : `${key}月`
+        : String(key);
+
     if (clientLayout && (payload?.mode !== "overview" || !payload.columnStats)) {
-      return clientLayout.columnStats;
+      return clientLayout.columnStats.map((stat) => ({
+        ...stat,
+        label: formatAxisLabel(stat.key),
+      }));
     }
     const byKey = new Map((payload?.columnStats ?? []).map((s) => [s.key, s]));
     if (clientLayout) {
       return clientLayout.columnStats.map((stat) => {
         const serverStat = byKey.get(stat.key);
-        if (!serverStat) return stat;
-        const total = Math.max(stat.shown, serverStat.total);
+        const total = serverStat
+          ? Math.max(stat.shown, serverStat.total)
+          : stat.total;
         return {
           ...stat,
+          label: formatAxisLabel(stat.key),
           total,
-          overflow: serverStat.overflow ?? Math.max(0, total - stat.shown),
+          overflow:
+            serverStat?.overflow ??
+            (serverStat ? Math.max(0, total - stat.shown) : stat.overflow),
           compactCount: formatCompactCount(total),
         };
       });
@@ -417,7 +473,7 @@ export function EvolutionTimeline({
       const total = Math.max(shown, serverStat?.total ?? shown);
       return {
         key,
-        label: axisMode.kind === "single_year" ? `${key}月` : String(key),
+        label: formatAxisLabel(key),
         x: columnIndexToX(idx, keys.length),
         total,
         shown,
@@ -425,7 +481,7 @@ export function EvolutionTimeline({
         compactCount: formatCompactCount(total),
       };
     });
-  }, [clientLayout, payload, plottedNodes, axisMode.kind, keys]);
+  }, [clientLayout, payload, plottedNodes, axisMode.kind, keys, locale]);
 
   const totalBaseCount =
     payload?.mode === "overview"
@@ -516,9 +572,9 @@ export function EvolutionTimeline({
       if (harvested.length > 0) {
         window.dispatchEvent(new Event("folio:scholars-updated"));
       }
-      toast("已收藏到「我的文献」");
+      toast(t("savedToLibraryToast"));
     } catch {
-      toast("收藏失败，请稍后重试", true);
+      toast(t("saveFailedToast"), true);
     } finally {
       setSavingId(null);
     }
@@ -541,8 +597,8 @@ export function EvolutionTimeline({
     return (
       <Empty
         icon={<Archive size={38} className="accent" />}
-        title="当前区间演进图谱暂无文献数据"
-        description="启动深度补档后，可按发表年份与引用影响力探索研究脉络。"
+        title={t("timelineEmptyTitle")}
+        description={t("timelineEmptyDesc")}
       >
         <button
           type="button"
@@ -551,7 +607,7 @@ export function EvolutionTimeline({
           onClick={onTriggerBackfill}
         >
           <Archive size={16} />
-          启动 {minYear}–{maxYear()} 深度补档
+          {t("startDeepBackfillBtn", { min: String(minYear), max: String(maxYear()) })}
         </button>
       </Empty>
     );
@@ -578,11 +634,10 @@ export function EvolutionTimeline({
       data-timeline-mode={axisMode.kind}
     >
       <div className={styles.inner}>
-        {/* Restrained Monochrome / Single-Accent Direction Legend */}
         <div
           className={styles.legendBar}
           role="group"
-          aria-label="按研究方向图例筛选"
+          aria-label={t("legendFilterAria")}
         >
           <div className={styles.directionPills}>
             <button
@@ -593,7 +648,7 @@ export function EvolutionTimeline({
               onMouseEnter={() => setHoveredDirectionId(null)}
               onClick={() => setLegendDirectionId("")}
             >
-              <span>全部方向</span>
+              <span>{t("allDirectionsPill")}</span>
               <span className={styles.dirCount}>{totalBaseCount}</span>
             </button>
             {visibleDirections.map((dir) => {
@@ -630,23 +685,29 @@ export function EvolutionTimeline({
           <div className={styles.metaLegend}>
             <span className={styles.metaLegendItem}>
               <span className={styles.haloSwatch} aria-hidden="true" />
-              关注学者
+              {t("followedScholarsLegend")}
             </span>
             <span className={styles.metaLegendItem}>
               <span className={styles.savedSwatch} aria-hidden="true" />
-              已入库
+              {t("savedLegend")}
             </span>
             <span>
               {axisMode.kind === "single_year"
-                ? `${axisMode.year} 年按月分布 · 展示 ${plottedNodes.length} / ${totalVisibleCount} 篇`
+                ? t("timelineSummarySingleYear", {
+                    year: String(axisMode.year),
+                    shown: plottedNodes.length,
+                    total: totalVisibleCount,
+                  })
                 : plottedNodes.length < totalVisibleCount
-                  ? `精选展示 ${plottedNodes.length} / 共 ${totalVisibleCount} 篇`
-                  : `当前展示 ${plottedNodes.length} 篇`}
+                  ? t("timelineSummaryCurated", {
+                      shown: plottedNodes.length,
+                      total: totalVisibleCount,
+                    })
+                  : t("timelineSummaryAll", { count: plottedNodes.length })}
             </span>
           </div>
         </div>
 
-        {/* 2D SVG Timeline Canvas */}
         <div className={styles.stage}>
           <svg
             className={styles.svg}
@@ -654,8 +715,8 @@ export function EvolutionTimeline({
             role="img"
             aria-label={
               axisMode.kind === "single_year"
-                ? `${axisMode.year} 年论文月度分布图`
-                : minYear+"–"+maxYear()+" 研究演进图谱"
+                ? t("svgAriaSingleYear", { year: String(axisMode.year) })
+                : t("svgAriaMultiYear", { min: String(minYear), max: String(maxYear()) })
             }
             data-timeline-svg="true"
             onClick={(e) => {
@@ -664,7 +725,6 @@ export function EvolutionTimeline({
               }
             }}
           >
-            {/* First timeline Milestone Backdrop Band & Line */}
             {milestoneColumn && (
               <g data-timeline-milestone-guide={minYear}>
                 <rect
@@ -685,7 +745,6 @@ export function EvolutionTimeline({
               </g>
             )}
 
-            {/* Horizontal Citation Gridlines (log scale) */}
             {TIMELINE_CITATION_TICKS.map((tick) => {
               const y = citationsToTimelineY(tick);
               return (
@@ -711,7 +770,6 @@ export function EvolutionTimeline({
               );
             })}
 
-            {/* Y-axis label */}
             <text
               x={16}
               y={TIMELINE_PAD_TOP + TIMELINE_PLOT_H / 2}
@@ -719,10 +777,9 @@ export function EvolutionTimeline({
               transform={`rotate(-90 16 ${TIMELINE_PAD_TOP + TIMELINE_PLOT_H / 2})`}
               className={styles.axisTitle}
             >
-              引用影响力（对数尺度）
+              {t("yAxisTitle")}
             </text>
 
-            {/* Vertical Column Gridlines, Density Backdrop & Single-Row Aligned Counts */}
             {columnStats.map((stat, colIdx) => {
               const canFilterYear =
                 axisMode.kind === "multi_year" &&
@@ -762,7 +819,6 @@ export function EvolutionTimeline({
                     />
                   )}
 
-                  {/* Clickable Column Hit-Target & Density Bar */}
                   {stat.total > 0 && (
                     <rect
                       x={stat.x - barW / 2}
@@ -783,7 +839,6 @@ export function EvolutionTimeline({
                     />
                   )}
 
-                  {/* Compact Non-Colliding Top Count Aligned Directly With Column */}
                   {stat.total > 0 && (
                     <text
                       x={stat.x}
@@ -799,8 +854,14 @@ export function EvolutionTimeline({
                       tabIndex={canFilterYear ? 0 : undefined}
                       aria-label={
                         canFilterYear
-                          ? `${stat.key} 年共 ${stat.total} 篇，点击筛选本年`
-                          : `${stat.label} 共 ${stat.total} 篇`
+                          ? t("colAriaYear", {
+                              year: String(stat.key),
+                              total: stat.total,
+                            })
+                          : t("colAriaMonth", {
+                              label: stat.label,
+                              total: stat.total,
+                            })
                       }
                       onClick={(e) => {
                         if (!canFilterYear) return;
@@ -823,7 +884,6 @@ export function EvolutionTimeline({
                     </text>
                   )}
 
-                  {/* Bottom Axis Tick Label (Clickable in Multi-Year Mode) */}
                   {showBottomTick && (
                     <text
                       x={stat.x}
@@ -834,7 +894,8 @@ export function EvolutionTimeline({
                           ? styles.axisTickInteractive
                           : axisMode.kind === "multi_year" &&
                               (stat.key === axisMode.years[0] ||
-                                stat.key === axisMode.years[axisMode.years.length - 1])
+                                stat.key ===
+                                  axisMode.years[axisMode.years.length - 1])
                             ? styles.axisTickStrong
                             : styles.axisTick
                       }
@@ -851,7 +912,6 @@ export function EvolutionTimeline({
               );
             })}
 
-            {/* Paper Nodes (Restrained Single Accent + Neutral Gray Palette) */}
             {plottedNodes.map((node) => {
               const isSelected = selectedId === node.item.id;
               const isHovered = hoveredId === node.item.id;
@@ -877,7 +937,11 @@ export function EvolutionTimeline({
                   style={{ opacity: dimmed ? 0.22 : 1 }}
                   tabIndex={0}
                   role="button"
-                  aria-label={`${node.item.title} (${node.year}, 引用 ${node.citations})`}
+                  aria-label={t("nodeAria", {
+                    title: node.item.title,
+                    year: String(node.year),
+                    citations: node.citations,
+                  })}
                   data-timeline-node={node.item.id}
                   onMouseEnter={() => setHoveredId(node.item.id)}
                   onMouseLeave={() =>
@@ -947,7 +1011,6 @@ export function EvolutionTimeline({
               );
             })}
 
-            {/* First timeline Milestone Pill rendered in dedicated top track above scatter dots (0px overlap) */}
             {milestoneColumn && (
               <g data-timeline-milestone={minYear}>
                 <rect
@@ -974,14 +1037,13 @@ export function EvolutionTimeline({
                     textAnchor="middle"
                     className={styles.milestoneLabel}
                   >
-                    {minYear} 补档起点
+                    {t("milestoneStart", { year: String(minYear) })}
                   </text>
                 </g>
               </g>
             )}
           </svg>
 
-          {/* Floating Apple Tooltip on Hover */}
           {hoveredNode &&
             (() => {
               const hoveredVenue = venueMap.get(hoveredNode.item.venueId ?? "");
@@ -989,7 +1051,7 @@ export function EvolutionTimeline({
                 hoveredNode.item.venueAbbr ??
                   hoveredVenue?.abbr ??
                   hoveredNode.item.rawVenue ??
-                  "已追踪刊会",
+                  t("trackedVenueFallback"),
                 hoveredVenue?.kind,
                 hoveredNode.year,
               );
@@ -1026,30 +1088,28 @@ export function EvolutionTimeline({
                     {!hoveredVenueBadge.yearIncluded && (
                       <span>{hoveredNode.year}</span>
                     )}
-                    <span>引用 {formatCitations(hoveredNode.citations)}</span>
+                    <span>
+                      {t("citationsLabel", {
+                        value: formatCitations(hoveredNode.citations),
+                      })}
+                    </span>
                   </div>
                   <div className={styles.tooltipAuthor}>
-                    {firstAuthorSummary(hoveredNode.item)}
+                    {firstAuthorSummary(hoveredNode.item, t("unknownAuthor"))}
                   </div>
                 </div>
               );
             })()}
 
-          {/* Restrained Single-Line Interaction Footer (No duplicate hintCard) */}
           <div className={styles.chartCaption}>
             {axisMode.kind === "single_year" ? (
-              <span>
-                已切换至 {axisMode.year} 年 1–12 月分布 · 悬停预览 · 点击展开详情并收藏 · 纵轴为对数引用尺度
-              </span>
+              <span>{t("captionSingleYear", { year: String(axisMode.year) })}</span>
             ) : (
-              <span>
-                悬停预览 · 点击展开详情并收藏 · 点击年份列筛选本年 · 纵轴为对数引用尺度
-              </span>
+              <span>{t("captionMultiYear")}</span>
             )}
           </div>
         </div>
 
-        {/* Selected Paper Sleek Bottom Preview Card */}
         {selectedNode &&
           (() => {
             const selectedVenue = venueMap.get(selectedNode.item.venueId ?? "");
@@ -1057,7 +1117,7 @@ export function EvolutionTimeline({
               selectedNode.item.venueAbbr ??
                 selectedVenue?.abbr ??
                 selectedNode.item.rawVenue ??
-                "已追踪刊会",
+                t("trackedVenueFallback"),
               selectedVenue?.kind,
               selectedNode.year,
             );
@@ -1068,7 +1128,7 @@ export function EvolutionTimeline({
             return (
               <section
                 className={styles.previewCard}
-                aria-label="选中论文预览"
+                aria-label={t("previewCardAria")}
                 data-timeline-preview="true"
               >
                 <div className={styles.previewTop}>
@@ -1093,15 +1153,19 @@ export function EvolutionTimeline({
                       </span>
                     )}
                     <span className={styles.metaPill}>
-                      引用 {formatCitations(selectedNode.citations)}
+                      {t("citationsLabel", {
+                        value: formatCitations(selectedNode.citations),
+                      })}
                     </span>
                     {selectedNode.hasFollowedAuthor && (
-                      <span className={styles.followedBadge}>关注学者论文</span>
+                      <span className={styles.followedBadge}>
+                        {t("followedScholarPaper")}
+                      </span>
                     )}
                     {selectedNode.isSaved && (
                       <span className={styles.savedBadge}>
                         <CheckCircle2 size={12} />
-                        已收藏入库
+                        {t("savedBadge")}
                       </span>
                     )}
                   </div>
@@ -1109,7 +1173,7 @@ export function EvolutionTimeline({
                   <button
                     type="button"
                     className="icon"
-                    aria-label="关闭论文预览"
+                    aria-label={t("closePreviewAria")}
                     onClick={() => setSelectedId(null)}
                   >
                     <X size={16} />
@@ -1141,7 +1205,7 @@ export function EvolutionTimeline({
 
                 {selectedNode.item.aiTldr && (
                   <div className={styles.previewTldr}>
-                    <strong>一句话看懂：</strong>
+                    <strong>{t("tldrLabel")}</strong>
                     {selectedNode.item.aiTldr}
                   </div>
                 )}
@@ -1156,7 +1220,7 @@ export function EvolutionTimeline({
                   {selectedNode.isSaved ? (
                     <Link href="/library" className="secondary">
                       <BookmarkCheck size={15} />
-                      已在我的文献
+                      {t("inLibraryLink")}
                     </Link>
                   ) : (
                     <button
@@ -1170,7 +1234,7 @@ export function EvolutionTimeline({
                       ) : (
                         <Bookmark size={15} />
                       )}
-                      收藏入库
+                      {t("saveToLibraryBtn")}
                     </button>
                   )}
 
@@ -1181,7 +1245,7 @@ export function EvolutionTimeline({
                       rel="noreferrer"
                       className="secondary"
                     >
-                      查看原文
+                      {t("viewOriginalLink")}
                       <ArrowUpRight size={15} />
                     </a>
                   )}
@@ -1195,12 +1259,12 @@ export function EvolutionTimeline({
                       {abstractExpanded ? (
                         <>
                           <ChevronUp size={15} />
-                          收起摘要
+                          {t("collapseAbstract")}
                         </>
                       ) : (
                         <>
                           <ChevronDown size={15} />
-                          展开摘要
+                          {t("expandAbstract")}
                         </>
                       )}
                     </button>

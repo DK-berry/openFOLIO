@@ -9,12 +9,28 @@ export const stewardPages = {
   settings: "偏好与设置",
 } as const;
 
+export const stewardPagesEn = {
+  triage: "To review",
+  backfill: "Backfill",
+  library: "My papers",
+  pulse: "Academic pulse",
+  scholars: "Scholar insights",
+  venues: "Conferences and journals",
+  directions: "Research interests",
+  settings: "Settings",
+} as const satisfies Record<keyof typeof stewardPages, string>;
+
 export type StewardPage = keyof typeof stewardPages;
 export const stewardPageIds = Object.keys(stewardPages) as StewardPage[];
 export const stewardSettingsAnchors = ["profile", "models", "publishers", "backup"] as const;
 export type StewardSettingsAnchor = (typeof stewardSettingsAnchors)[number];
 
 const aliases: Record<string, StewardPage> = {
+  radar: "triage",
+  "paper radar": "triage",
+  "my library": "library",
+  ...Object.fromEntries(stewardPageIds.map((page) => [page, page])),
+  ...Object.fromEntries(stewardPageIds.map((page) => [stewardPagesEn[page].toLowerCase(), page])),
   论文雷达: "triage",
   雷达: "triage",
   学者图谱: "scholars",
@@ -25,6 +41,7 @@ const aliases: Record<string, StewardPage> = {
 };
 
 export function resolveStewardPage(name: string) {
+  name = name.trim().toLowerCase();
   return Object.hasOwn(aliases, name) ? aliases[name] : undefined;
 }
 

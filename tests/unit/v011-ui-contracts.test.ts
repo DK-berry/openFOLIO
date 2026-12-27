@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderLocalized as renderToStaticMarkup } from "./i18n-render";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   EvidenceTableArtifactV1,

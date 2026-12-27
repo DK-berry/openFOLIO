@@ -206,9 +206,7 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   padding-left: 16px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
 }
 
 .summaryCol {

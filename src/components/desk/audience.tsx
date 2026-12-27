@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import { LibraryClipImage } from "../clip-image";
 
@@ -7,7 +8,8 @@ import { ChevronLeft, ChevronRight, Maximize, Minimize, X } from "lucide-react";
 import { deskEntry, type DeskEntry } from "@/shared/desk";
 import type { DeskBoardNodeV1 } from "@/shared/desk-board-v1";
 import { libraryFetch, probeLibrarySession } from "../api";
-import { resolveDeskClipAttachment } from "./desk-clip-meta";
+import { useLocale } from "@/i18n/client/provider";
+import { deskCaption, resolveDeskClipAttachment } from "./desk-clip-meta";
 import {
   readTicket,
   saveTicket,
@@ -27,7 +29,10 @@ export type AudienceSlide =
   | {
       kind: "synthesis_card";
       id: string;
-      node: Pick<DeskBoardNodeV1, "id" | "kind" | "title" | "markdown" | "citations">;
+      node: Pick<
+        DeskBoardNodeV1,
+        "id" | "kind" | "title" | "markdown" | "citations"
+      >;
       groupTitle?: string;
     };
 
@@ -58,6 +63,8 @@ export function AudienceSlideContent({
   slide: AudienceSlide;
   onUnavailable?: () => void;
 }) {
+  const t = useT("audience");
+  const { locale } = useLocale();
   if (slide.kind === "synthesis_card") {
     const lines = renderSynthesisLines(slide.node.markdown ?? "");
     return (
@@ -70,7 +77,7 @@ export function AudienceSlideContent({
         {slide.groupTitle && (
           <span className={styles.slideKicker}>{slide.groupTitle}</span>
         )}
-        <h2>{slide.node.title || "本节提纲"}</h2>
+        <h2>{slide.node.title || t("outline")}</h2>
         {lines.length > 0 && (
           <div className={styles.slideSynthesisBody}>
             {lines.map((line, idx) => (
@@ -81,9 +88,12 @@ export function AudienceSlideContent({
         {slide.node.citations && slide.node.citations.length > 0 && (
           <div className={styles.slideCitations}>
             {slide.node.citations.map((cite, idx) => (
-              <span key={`${cite.paperId}-${idx}`} className={styles.slideCitationPill}>
+              <span
+                key={`${cite.paperId}-${idx}`}
+                className={styles.slideCitationPill}
+              >
                 {cite.paperTitle}
-                {cite.page ? ` · 第 ${cite.page} 页` : ""}
+                {cite.page ? " " + t("pageSuffix", { page: cite.page }) : ""}
               </span>
             ))}
           </div>
@@ -107,11 +117,16 @@ export function AudienceSlideContent({
           <LibraryClipImage
             src={clip.imageUrl}
             onUnavailable={onUnavailable}
-            alt={clip.captionZh || `${clip.paperShortTitle} 第 ${clip.page} 页`}
+            alt={
+              deskCaption(clip, locale) ||
+              t("pageTitle", { title: clip.paperShortTitle, page: clip.page })
+            }
             className={styles.slideClipImg}
           />
-          {clip.captionZh && (
-            <p className={styles.slideClipCaption}>{clip.captionZh}</p>
+          {deskCaption(clip, locale) && (
+            <p className={styles.slideClipCaption}>
+              {deskCaption(clip, locale)}
+            </p>
           )}
         </div>
       ) : (
@@ -131,16 +146,21 @@ export function AudienceSlideContent({
       )}
       <h2>{item.title}</h2>
       <span className={styles.label}>
-        {item.citation}
+        {locale === "en-US"
+          ? (item.citationEn ?? item.citation)
+          : item.citation}
         {(clip?.page || item.anchor?.page) &&
-          ` · 第 ${clip?.page ?? item.anchor?.page} 页`}
-        {item.status && ` · ${item.status}`}
+          " " +
+            t("pageSuffix", { page: clip?.page ?? item.anchor?.page ?? "" })}
+        {item.status &&
+          ` · ${locale === "en-US" ? (item.statusEn ?? item.status) : item.status}`}
       </span>
     </article>
   );
 }
 
 export function Audience({ session }: { session: string }) {
+  const t = useT("audience");
   const dialog = useRef<HTMLDialogElement>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
   const exitButton = useRef<HTMLButtonElement>(null);
@@ -205,7 +225,13 @@ export function Audience({ session }: { session: string }) {
         });
         if (controller.signal.aborted) return;
         if (!response.ok) {
-          pause(response.status === 403 ? "closed" : response.status === 404 ? "unavailable" : "paused");
+          pause(
+            response.status === 403
+              ? "closed"
+              : response.status === 404
+                ? "unavailable"
+                : "paused",
+          );
           return;
         }
         const data = await response.json();
@@ -214,7 +240,8 @@ export function Audience({ session }: { session: string }) {
           pause("unavailable");
           return;
         }
-        const groupTitle = typeof data.groupTitle === "string" ? data.groupTitle : undefined;
+        const groupTitle =
+          typeof data.groupTitle === "string" ? data.groupTitle : undefined;
         let slide: AudienceSlide;
         if (isSynthesisSlideId(id)) {
           if (!ticket.fromBoard || data.kind !== "synthesis_card") {
@@ -223,7 +250,12 @@ export function Audience({ session }: { session: string }) {
           }
           slide = { kind: "synthesis_card", id, node: data, groupTitle };
         } else {
-          slide = { kind: "desk_item", id, item: deskEntry.parse(data), groupTitle };
+          slide = {
+            kind: "desk_item",
+            id,
+            item: deskEntry.parse(data),
+            groupTitle,
+          };
         }
         if (!check) {
           saveTicket({ ...ticket, current: id, pending: false });
@@ -271,8 +303,7 @@ export function Audience({ session }: { session: string }) {
         return;
       }
       const navigation = performance.getEntriesByType("navigation")[0] as
-        | PerformanceNavigationTiming
-        | undefined;
+        PerformanceNavigationTiming | undefined;
       try {
         saveTicket({ ...ticket, pending: false });
       } catch {
@@ -361,7 +392,7 @@ export function Audience({ session }: { session: string }) {
       ref={dialog}
       className={styles.sheet}
       data-presenting="true"
-      aria-label="演示"
+      aria-label={t("presentation")}
       onCancel={(e) => {
         e.preventDefault();
         pause();
@@ -383,7 +414,7 @@ export function Audience({ session }: { session: string }) {
           <button
             className={styles.exit}
             ref={exitButton}
-            aria-label="退出演示"
+            aria-label={t("exit")}
             onClick={() => void exit()}
           >
             <X />
@@ -392,7 +423,7 @@ export function Audience({ session }: { session: string }) {
         {canExpand && (
           <button
             className={styles.full}
-            aria-label={full ? "退出全屏" : "全屏"}
+            aria-label={full ? t("leaveFull") : t("full")}
             onClick={() => {
               const operation = document.fullscreenElement
                 ? document.exitFullscreen()
@@ -412,19 +443,19 @@ export function Audience({ session }: { session: string }) {
           <div className={styles.cover}>
             <p>
               {screen === "loading"
-                ? "正在核对来源…"
+                ? t("checking")
                 : screen === "paused"
-                  ? "演示已暂停"
+                  ? t("paused")
                   : screen === "closed"
-                    ? "演示已结束"
-                    : "原文已更改或不可用"}
+                    ? t("ended")
+                    : t("changed")}
             </p>
             {screen === "paused" && (
               <button
                 ref={resumeButton}
                 onClick={() => void load(readTicket())}
               >
-                继续演示
+                {t("resume")}
               </button>
             )}
             {screen !== "loading" && (
@@ -433,7 +464,7 @@ export function Audience({ session }: { session: string }) {
                 className={styles.leave}
                 onClick={() => void exit()}
               >
-                退出演示
+                {t("exit")}
               </button>
             )}
           </div>
@@ -441,7 +472,7 @@ export function Audience({ session }: { session: string }) {
         {typeof screen === "object" && (
           <footer>
             <button
-              aria-label="上一份"
+              aria-label={t("previous")}
               disabled={!screen.index}
               onClick={() => step(-1)}
             >
@@ -451,7 +482,7 @@ export function Audience({ session }: { session: string }) {
               {screen.index + 1} / {screen.count}
             </span>
             <button
-              aria-label="下一份"
+              aria-label={t("next")}
               disabled={screen.index === screen.count - 1}
               onClick={() => step(1)}
             >

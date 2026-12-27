@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderLocalized as renderToStaticMarkup } from "./i18n-render";
+import {createT} from "@/i18n/core/translate";
+import type { Spec as DeskSpec } from "@/i18n/messages/desk/spec";
+import deskZh from "@/i18n/messages/desk/zh-CN";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deskSnapshot, deskMutation, type DeskEntry } from "@/shared/desk";
 import type { DeskBoardStateV1 } from "@/shared/desk-board-v1";
@@ -410,7 +413,7 @@ describe("v0.12.0 Module B: Desk Spatial Board & /present contracts", () => {
     const outlined = await organizeDeskBoard(input);
     expect(outlined.offlineFallback).toBe(true);
     expect(outlined.createdSynthesisNode?.kind).toBe("synthesis_card");
-    expect(formatSynthesisCardMarkdown(outlined.createdSynthesisNode!)).toContain("来源引用");
+    expect(formatSynthesisCardMarkdown(outlined.createdSynthesisNode!,createT<DeskSpec>("zh-CN",deskZh))).toContain("来源引用");
   });
 
   it("computes spatial geometry, presentationOrder, and renders Figure Clip & Synthesis slides in /present", () => {
@@ -558,7 +561,7 @@ describe("v0.12.0 HIG zero-shortcut, libraryFetch & clean boundary guardrails", 
       "utf8",
     );
     expect(libView).toContain('data-library-gallery-tab="true"');
-    expect(libView).toContain("图鉴视图");
+    expect(libView).toContain('aria-label={t("galleryView")}');
     expect(libView).not.toContain("对比矩阵");
     expect(libView).not.toContain("证据综合");
   });

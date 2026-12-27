@@ -32,6 +32,8 @@ import {
 } from "lucide-react";
 import { z } from "zod";
 import useSWR, { useSWRConfig } from "swr";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import {
   apiError,
   directionList,
@@ -40,6 +42,7 @@ import {
   paperCount,
   type PaperBatchInput,
   type PaperCollection,
+  type PaperImportance,
   PAPER_COUNT_URL,
   PAPER_IMPORTANCE,
   venueList,
@@ -63,7 +66,7 @@ import { useWindowedSlice } from "../ui/use-windowed-slice";
 import { parseAbstractStructure } from "@/shared/abstract-structure";
 import { decodeHtmlEntities } from "@/shared/html-entities";
 import { isDegenerateRadarCopy } from "@/shared/radar-copy";
-import { formatVenueWithYear } from "../triage/publication";
+import { formatVenueWithYear, localizeVenueTier } from "../triage/publication";
 import { Dialog, Empty, LoadError, Loading, useToast } from "../ui/feedback";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { Select } from "../ui/select";
@@ -74,13 +77,11 @@ import {
   CollectionMenu,
   PaperActions,
   PaperGroups,
+  READ_STATUS_KEYS,
   copyBibtex,
   downloadCitations,
-  readStatuses,
 } from "./library-management";
 import {
-  PDF_FILTER_OPTIONS,
-  SORT_FIELD_OPTIONS,
   computeAvailableYears,
   computeDirectionCounts,
   computeImportanceCounts,
@@ -106,7 +107,26 @@ import { FigureGalleryView } from "../gallery/figure-gallery-view";
 import { fetchGalleryClips } from "../gallery/gallery-api";
 import styles from "./library.module.css";
 
-const statusTabs = [["all", "全部"], ...readStatuses] as const;
+const STATUS_TAB_KEYS = [["all", "statusAll"], ...READ_STATUS_KEYS] as const;
+const SORT_FIELD_KEY_LIST: ReadonlyArray<
+  readonly [
+    PaperSortField,
+    "sortSaved" | "sortImportance" | "sortYear" | "sortDirection" | "sortTitle",
+  ]
+> = [
+  ["saved", "sortSaved"],
+  ["importance", "sortImportance"],
+  ["year", "sortYear"],
+  ["direction", "sortDirection"],
+  ["title", "sortTitle"],
+];
+const PDF_FILTER_KEY_LIST: ReadonlyArray<
+  readonly [PdfFilterValue, "pdfAll" | "pdfReady" | "pdfNone"]
+> = [
+  ["all", "pdfAll"],
+  ["ready", "pdfReady"],
+  ["none", "pdfNone"],
+];
 const VIEW_STORAGE_KEY = "folio-library-view";
 const VIEW_CHANGE_EVENT = "folio:library-view-change";
 
@@ -282,7 +302,13 @@ function SortableHeaderButton({
   sortDir: SortDirection;
   onSort: (field: PaperSortField) => void;
 }) {
+  const t = useT("library");
   const active = activeField === field;
+  const ariaLabel = !active
+    ? t("sortHeaderAria", { label })
+    : sortDir === "desc"
+      ? t("sortHeaderDescAria", { label })
+      : t("sortHeaderAscAria", { label });
   return (
     <button
       type="button"
@@ -290,7 +316,7 @@ function SortableHeaderButton({
       data-active={active}
       data-sort-header={field}
       data-sort-dir={active ? sortDir : undefined}
-      aria-label={`按${label}排序${active ? (sortDir === "desc" ? "（当前降序）" : "（当前升序）") : ""}`}
+      aria-label={ariaLabel}
       onClick={() => onSort(field)}
     >
       <span>{label}</span>
@@ -312,6 +338,7 @@ function SortableHeaderButton({
 }
 
 export function LibraryView() {
+  const t = useT("library");
   const { data, error, mutate } = useSWR(
     "/api/collections",
     loadLibraryCollections,
@@ -374,8 +401,8 @@ export function LibraryView() {
 
   if (changed) return (
     <div role="alert" className="center">
-      <p>文库已切换，请先复制未保存的内容，再刷新页面。</p>
-      <button type="button" className="secondary" onClick={() => location.reload()}>刷新页面</button>
+      <p>{t("sessionChangedNotice")}</p>
+      <button type="button" className="secondary" onClick={() => location.reload()}>{t("refreshPage")}</button>
     </div>
   );
   if (!checked) return <Loading />;
@@ -397,6 +424,7 @@ type LibraryProps = {
 };
 
 function ScopedLibrary(props: LibraryProps) {
+  const t = useT("library");
   const { scope } = props;
   const [selection, setSelection] = useState(() => {
     const ids = new URLSearchParams(window.location.search).getAll("view");
@@ -456,16 +484,16 @@ function ScopedLibrary(props: LibraryProps) {
       return (
         <Empty
           icon={<BookOpen />}
-          title="无法打开此视图"
-          description="视图可能已删除、来自其他文库或暂时无法读取。"
+          title={t("cannotOpenViewTitle")}
+          description={t("cannotOpenViewDesc")}
         >
           {valid && (
             <button className="secondary" onClick={() => void named.mutate()}>
-              重试
+              {t("retry")}
             </button>
           )}
           <button className="secondary" onClick={() => select(null)}>
-            查看全部文献
+            {t("viewAllPapers")}
           </button>
         </Empty>
       );
@@ -498,6 +526,11 @@ function LibraryContents({
   selectView: (id: string | null) => void;
   refreshView: () => Promise<unknown>;
 }) {
+  const t = useT("library");
+  const tCore = useT("core");
+  const { locale, nowMs } = useLocale();
+  const importanceLabel = (value: PaperImportance) =>
+    tCore((["reference", "important", "mustRead"] as const)[value - 1]);
   const activeView = result?.view;
   const [origin] = useState(() => {
     if (!restoreSession) return;
@@ -895,7 +928,7 @@ function LibraryContents({
         input.collection && refreshCollections(),
       ]);
     } catch {
-      toast("未能更新论文，请重试", true);
+      toast(t("toastUpdateFailed"), true);
     } finally {
       setBatchBusy(false);
     }
@@ -914,9 +947,9 @@ function LibraryContents({
         mutate(PAPER_COUNT_URL),
       ]);
       window.dispatchEvent(new Event("folio:papers-changed"));
-      toast("已移出收藏");
+      toast(t("toastRemoved"));
     } catch {
-      toast("未能移出收藏，请重试", true);
+      toast(t("toastRemoveFailed"), true);
     } finally {
       setBusyId(null);
     }
@@ -947,14 +980,14 @@ function LibraryContents({
       toast(
         exists
           ? dirName
-            ? `已移出「${dirName}」`
-            : "已移除方向归类"
+            ? t("toastRemovedFromDir", { name: dirName })
+            : t("toastRemovedDirGeneric")
           : dirName
-            ? `已归类至「${dirName}」`
-            : "已更新方向归类",
+            ? t("toastAddedToDir", { name: dirName })
+            : t("toastUpdatedDirGeneric"),
       );
     } catch {
-      toast("更新方向归类失败，请重试", true);
+      toast(t("toastDirFailed"), true);
     } finally {
       setSavingDirPaperId(null);
     }
@@ -973,9 +1006,9 @@ function LibraryContents({
       await refreshPapers((list) =>
         list?.map((p) => (p.id === entry.id ? result.paper : p)),
       );
-      toast(`PDF 已就绪（共 ${result.pageCount} 页）`);
+      toast(t("toastPdfReady", { count: result.pageCount }));
     } catch {
-      toast("自动下载没成功，可以点「上传 PDF」手动添加", true);
+      toast(t("toastPdfAutoFailed"), true);
       await refreshPapers();
     } finally {
       setBusyId(null);
@@ -996,16 +1029,25 @@ function LibraryContents({
       if (!response.ok) {
         const parsedErr = apiError.safeParse(json);
         throw new Error(
-          parsedErr.success ? parsedErr.data.error.message : "上传 PDF 失败",
+          parsedErr.success
+            ? parsedErr.data.error.message
+            : t("toastUploadPdfFailed"),
         );
       }
       const result = downloadResultSchema.parse(json);
       await refreshPapers((list) =>
         list?.map((p) => (p.id === paperId ? result.paper : p)),
       );
-      toast(`PDF 已就绪（共 ${result.pageCount} 页）`);
+      toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
-      toast(error instanceof Error && error.message.includes("文库已切换") ? error.message : "上传 PDF 失败，请确认文件是有效的 PDF", true);
+      toast(
+        error instanceof Error &&
+          (error.message.includes("文库已切换") ||
+            error.message.includes("Library switched"))
+          ? error.message
+          : t("toastUploadPdfInvalid"),
+        true,
+      );
     } finally {
       setBusyId(null);
       setUploadTargetId(null);
@@ -1019,24 +1061,31 @@ function LibraryContents({
       onRemove: () => void;
     }> = [];
     if (statusFilter !== "all") {
-      chips.push({
-        key: "status",
-        label: readStatuses.find(([value]) => value === statusFilter)![1],
-        onRemove: () => setStatusFilter("all"),
-      });
+      const match = READ_STATUS_KEYS.find(([value]) => value === statusFilter);
+      if (match) {
+        chips.push({
+          key: "status",
+          label: t(match[1]),
+          onRemove: () => setStatusFilter("all"),
+        });
+      }
     }
     if (collectionFilter) {
       chips.push({
         key: "collection",
-        label: `分组：${activeCollection?.name ?? "不可用"}`,
+        label: t("chipCollection", {
+          name: activeCollection?.name ?? t("unavailableFallback"),
+        }),
         onRemove: () => setCollectionFilter(""),
       });
     }
     if (directionFilter) {
-      const dirName = directionMap.get(directionFilter)?.name ?? "已选类别";
+      const dirName =
+        directionMap.get(directionFilter)?.name ??
+        t("selectedDirectionFallback");
       chips.push({
         key: "direction",
-        label: `类别：${dirName}`,
+        label: t("chipDirection", { name: dirName }),
         onRemove: () => setDirectionFilter(""),
       });
     }
@@ -1045,28 +1094,38 @@ function LibraryContents({
         importanceFilter === "2+" ? null : PAPER_IMPORTANCE[importanceFilter];
       chips.push({
         key: "importance",
-        label: meta ? `星级：${meta.stars} ${meta.label}` : "星级：两星以上",
+        label:
+          meta && importanceFilter !== "2+"
+            ? t("chipImportance", {
+                stars: meta.stars,
+                label: tCore(
+                  (["reference", "important", "mustRead"] as const)[
+                    importanceFilter - 1
+                  ],
+                ),
+              })
+            : t("chipImportance2Plus"),
         onRemove: () => setImportanceFilter("all"),
       });
     }
     if (yearFilter !== "all") {
       chips.push({
         key: "year",
-        label: `年份：${yearFilter}`,
+        label: t("chipYear", { year: yearFilter }),
         onRemove: () => setYearFilter("all"),
       });
     }
     if (pdfFilter !== "all") {
       chips.push({
         key: "pdf",
-        label: pdfFilter === "ready" ? "PDF：已有 PDF" : "PDF：缺 PDF",
+        label: pdfFilter === "ready" ? t("chipPdfReady") : t("chipPdfNone"),
         onRemove: () => setPdfFilter("all"),
       });
     }
     if (search) {
       chips.push({
         key: "search",
-        label: `关键词：${search}`,
+        label: t("chipSearch", { query: search }),
         onRemove: () => {
           setQuery("");
           setSearch("");
@@ -1075,6 +1134,8 @@ function LibraryContents({
     }
     return chips;
   }, [
+    t,
+    tCore,
     activeCollection,
     collectionFilter,
     statusFilter,
@@ -1115,9 +1176,9 @@ function LibraryContents({
               <Search />
               <input
                 type="search"
-                aria-label="搜索论文"
+                aria-label={t("searchPlaceholder")}
                 maxLength={200}
-                placeholder="搜索论文"
+                placeholder={t("searchPlaceholder")}
                 value={query}
                 onCompositionStart={() => setComposing(true)}
                 onCompositionEnd={(e) => {
@@ -1133,7 +1194,7 @@ function LibraryContents({
               onClick={() => setShowImport(true)}
             >
               <Plus />
-              添加论文
+              {t("addPaper")}
             </button>
           </div>
         </div>
@@ -1143,7 +1204,7 @@ function LibraryContents({
         ref={uploadInputRef}
         type="file"
         accept="application/pdf,.pdf"
-        aria-label="为论文上传 PDF"
+        aria-label={t("uploadPdfAria")}
         style={{ display: "none" }}
         onChange={(e) => {
           const picked = e.target.files?.[0];
@@ -1177,20 +1238,24 @@ function LibraryContents({
             className={styles.controlBar}
             data-library-control-bar="true"
             role="toolbar"
-            aria-label="文献筛选与排序"
+            aria-label={t("toolbarAria")}
           >
             {!gallery ? (
               <>
                 <div className={styles.controlStatus}>
-                  <div className="tabs" role="group" aria-label="阅读状态筛选">
-                    {statusTabs.map(([value, label]) => (
+                  <div
+                    className="tabs"
+                    role="group"
+                    aria-label={t("readStatusFilterAria")}
+                  >
+                    {STATUS_TAB_KEYS.map(([value, labelKey]) => (
                       <button
                         key={value}
                         type="button"
                         aria-pressed={statusFilter === value}
                         onClick={() => setStatusFilter(value)}
                       >
-                        {label}
+                        {t(labelKey)}
                       </button>
                     ))}
                   </div>
@@ -1211,14 +1276,17 @@ function LibraryContents({
                   active={Boolean(directionFilter)}
                   wrapperClassName={styles.filterSelectWrap}
                   selectClassName={styles.filterSelectInput}
-                  aria-label="按类别筛选"
+                  aria-label={t("directionFilterAria")}
                   value={directionFilter}
                   onChange={(event) => setDirectionFilter(event.target.value)}
                 >
-                  <option value="">全部类别</option>
+                  <option value="">{t("allDirections")}</option>
                   {directions.map((dir) => (
                     <option key={dir.id} value={dir.id}>
-                      {dir.name}（{directionCounts.get(dir.id) ?? 0}）
+                      {t("optionWithCount", {
+                        name: dir.name,
+                        count: directionCounts.get(dir.id) ?? 0,
+                      })}
                     </option>
                   ))}
                 </Select>
@@ -1244,14 +1312,14 @@ function LibraryContents({
                   active={yearFilter !== "all"}
                   wrapperClassName={styles.filterSelectWrap}
                   selectClassName={styles.filterSelectYear}
-                  aria-label="按年份筛选"
+                  aria-label={t("yearFilterAria")}
                   value={yearFilter}
                   onChange={(event) => setYearFilter(event.target.value)}
                 >
-                  <option value="all">全部年份</option>
+                  <option value="all">{t("allYears")}</option>
                   {availableYears.map(({ year, count }) => (
                     <option key={year} value={year}>
-                      {year}（{count}）
+                      {t("optionWithCount", { name: year, count })}
                     </option>
                   ))}
                 </Select>
@@ -1266,15 +1334,15 @@ function LibraryContents({
                   active={pdfFilter !== "all"}
                   wrapperClassName={styles.filterSelectWrap}
                   selectClassName={styles.filterSelectPdf}
-                  aria-label="按 PDF 状态筛选"
+                  aria-label={t("pdfFilterAria")}
                   value={pdfFilter}
                   onChange={(event) =>
                     setPdfFilter(event.target.value as PdfFilterValue)
                   }
                 >
-                  {PDF_FILTER_OPTIONS.map(([value, label]) => (
+                  {PDF_FILTER_KEY_LIST.map(([value, labelKey]) => (
                     <option key={value} value={value}>
-                      {label}
+                      {t(labelKey)}
                     </option>
                   ))}
                 </Select>
@@ -1295,7 +1363,7 @@ function LibraryContents({
                       <button
                         type="button"
                         className={styles.filterTrigger}
-                        aria-label="更多筛选"
+                        aria-label={t("moreFiltersAria")}
                         aria-expanded={moreFiltersOpen}
                         aria-haspopup="true"
                         data-active={extraFilterCount > 0}
@@ -1304,18 +1372,20 @@ function LibraryContents({
                         <SlidersHorizontal size={13} aria-hidden="true" />
                         <span>
                           {extraFilterCount > 0
-                            ? `筛选 (${extraFilterCount})`
-                            : "更多筛选"}
+                            ? t("moreFiltersActive", {
+                                count: extraFilterCount,
+                              })
+                            : t("moreFiltersButton")}
                         </span>
                       </button>
                       {moreFiltersOpen && (
                         <div
                           className={styles.moreFiltersPanel}
                           role="region"
-                          aria-label="更多筛选条件"
+                          aria-label={t("moreFiltersPanelAria")}
                         >
                           <label className={styles.moreFilterField}>
-                            <span>星级</span>
+                            <span>{t("colImportance")}</span>
                             <ImportanceFilterSelect
                               narrow
                               value={importanceFilter}
@@ -1324,32 +1394,32 @@ function LibraryContents({
                             />
                           </label>
                           <label className={styles.moreFilterField}>
-                            <span>年份</span>
+                            <span>{t("yearLabel")}</span>
                             <Select
                               size="md"
                               fullWidth
                               active={yearFilter !== "all"}
-                              aria-label="按年份筛选"
+                              aria-label={t("yearFilterAria")}
                               value={yearFilter}
                               onChange={(event) =>
                                 setYearFilter(event.target.value)
                               }
                             >
-                              <option value="all">全部年份</option>
+                              <option value="all">{t("allYears")}</option>
                               {availableYears.map(({ year, count }) => (
                                 <option key={year} value={year}>
-                                  {year}（{count}）
+                                  {t("optionWithCount", { name: year, count })}
                                 </option>
                               ))}
                             </Select>
                           </label>
                           <label className={styles.moreFilterField}>
-                            <span>PDF 状态</span>
+                            <span>{t("pdfStatusLabel")}</span>
                             <Select
                               size="md"
                               fullWidth
                               active={pdfFilter !== "all"}
-                              aria-label="按 PDF 状态筛选"
+                              aria-label={t("pdfFilterAria")}
                               value={pdfFilter}
                               onChange={(event) =>
                                 setPdfFilter(
@@ -1357,9 +1427,9 @@ function LibraryContents({
                                 )
                               }
                             >
-                              {PDF_FILTER_OPTIONS.map(([value, label]) => (
+                              {PDF_FILTER_KEY_LIST.map(([value, labelKey]) => (
                                 <option key={value} value={value}>
-                                  {label}
+                                  {t(labelKey)}
                                 </option>
                               ))}
                             </Select>
@@ -1377,7 +1447,7 @@ function LibraryContents({
                   variant="inline"
                   wrapperClassName={styles.sortSelectWrap}
                   selectClassName={styles.sortSelect}
-                  aria-label="排序方式"
+                  aria-label={t("sortByAria")}
                   value={sortField}
                   onChange={(event) =>
                     handleSortFieldChange(
@@ -1385,9 +1455,9 @@ function LibraryContents({
                     )
                   }
                 >
-                  {SORT_FIELD_OPTIONS.map(([value, label]) => (
+                  {SORT_FIELD_KEY_LIST.map(([value, labelKey]) => (
                     <option key={value} value={value}>
-                      按{label}
+                      {t("sortByOption", { label: t(labelKey) })}
                     </option>
                   ))}
                 </Select>
@@ -1397,11 +1467,11 @@ function LibraryContents({
                   data-sort-direction={sortDir}
                   aria-label={
                     sortDir === "desc"
-                      ? "当前降序，切换为升序"
-                      : "当前升序，切换为降序"
+                      ? t("sortDescSwitchAria")
+                      : t("sortAscSwitchAria")
                   }
                   title={
-                    sortDir === "desc" ? "降序（点击切换升序）" : "升序（点击切换降序）"
+                    sortDir === "desc" ? t("sortDescTitle") : t("sortAscTitle")
                   }
                   onClick={() =>
                     setSortDir((prev) => (prev === "desc" ? "asc" : "desc"))
@@ -1419,19 +1489,21 @@ function LibraryContents({
             ) : (
               <div className={styles.galleryBarLead}>
                 <Images size={15} className="accent" aria-hidden="true" />
-                <span>全库视觉图鉴</span>
+                <span>{t("galleryHeaderTitle")}</span>
               </div>
             )}
 
             <div className={styles.controlMeta}>
               <span className={styles.countLabel} data-library-count="true">
-                {gallery ? `共 ${galleryTotal} 张图表` : `共 ${rows.length} 篇`}
+                {gallery
+                  ? t("galleryCount", { count: galleryTotal })
+                  : t("papersCount", { count: rows.length })}
               </span>
-              <div className="tabs" role="group" aria-label="文献显示方式">
+              <div className="tabs" role="group" aria-label={t("displayModeAria")}>
                 <button
                   type="button"
-                  aria-label="列表视图"
-                  title="列表视图"
+                  aria-label={t("listView")}
+                  title={t("listView")}
                   aria-pressed={compact}
                   onClick={() => writeStoredViewMode("compact")}
                 >
@@ -1439,8 +1511,8 @@ function LibraryContents({
                 </button>
                 <button
                   type="button"
-                  aria-label="卡片视图"
-                  title="卡片视图"
+                  aria-label={t("cardView")}
+                  title={t("cardView")}
                   aria-pressed={viewMode === "cards"}
                   onClick={() => writeStoredViewMode("cards")}
                 >
@@ -1450,13 +1522,13 @@ function LibraryContents({
                   type="button"
                   className={styles.galleryTabBtn}
                   data-library-gallery-tab="true"
-                  aria-label="图鉴视图"
-                  title="图鉴"
+                  aria-label={t("galleryView")}
+                  title={t("galleryTab")}
                   aria-pressed={gallery}
                   onClick={() => writeStoredViewMode("gallery")}
                 >
                   <Images size={14} aria-hidden="true" />
-                  <span>图鉴</span>
+                  <span>{t("galleryTab")}</span>
                   {galleryTotal > 0 && (
                     <span className={styles.galleryTabBadge}>
                       {galleryTotal > 99 ? "99+" : galleryTotal}
@@ -1472,7 +1544,7 @@ function LibraryContents({
               className={styles.activeFilterBar}
               data-active-filter-bar="true"
               role="region"
-              aria-label="已选筛选条件"
+              aria-label={t("activeFiltersAria")}
             >
               <div className={styles.activeChips}>
                 {activeChips.map((chip) => (
@@ -1493,7 +1565,7 @@ function LibraryContents({
                 className={styles.clearAllBtn}
                 onClick={clearFilters}
               >
-                清空筛选
+                {t("clearFilters")}
               </button>
             </div>
           )}
@@ -1503,8 +1575,8 @@ function LibraryContents({
           ) : !hasAnyPapers && !hasFilters && !activeView ? (
             <Empty
               icon={<BookOpen size={42} className="accent" />}
-              title="还没有收藏论文"
-              description="在「待审阅」里点收藏，或把论文链接、DOI、PDF 直接添加进来。"
+              title={t("emptyLibraryTitle")}
+              description={t("emptyLibraryDesc")}
             >
               <div className={styles.emptyActions}>
                 <button
@@ -1513,25 +1585,25 @@ function LibraryContents({
                   onClick={() => setShowImport(true)}
                 >
                   <Plus />
-                  添加论文
+                  {t("addPaper")}
                 </button>
                 <Link className="secondary" href="/triage">
-                  前往待审阅
+                  {t("goToTriage")}
                 </Link>
               </div>
             </Empty>
           ) : rows.length === 0 ? (
             <Empty
               icon={<Search size={32} />}
-              title="没有符合条件的论文"
-              description="试试调整筛选条件、清空筛选或更换搜索词。"
+              title={t("noMatchingTitle")}
+              description={t("noMatchingDesc")}
             >
               <button
                 type="button"
                 className="secondary"
                 onClick={clearFilters}
               >
-                清空筛选
+                {t("clearFilters")}
               </button>
             </Empty>
           ) : compact ? (
@@ -1548,7 +1620,7 @@ function LibraryContents({
                         ref={selectAllRef}
                         type="checkbox"
                         className={styles.paperCheckbox}
-                        aria-label="全选当前列表文献"
+                        aria-label={t("selectAllAria")}
                         checked={allVisibleSelected}
                         onChange={(event) =>
                           toggleSelection(visibleRowIds, event.target.checked)
@@ -1557,7 +1629,7 @@ function LibraryContents({
                     </div>
                     <div className={styles.colTitle} data-col="title">
                       <SortableHeaderButton
-                        label="文献"
+                        label={t("colPaper")}
                         field="title"
                         activeField={sortField}
                         sortDir={sortDir}
@@ -1566,7 +1638,7 @@ function LibraryContents({
                     </div>
                     <div className={styles.colYear} data-col="year">
                       <SortableHeaderButton
-                        label="年份"
+                        label={t("colYear")}
                         field="year"
                         activeField={sortField}
                         sortDir={sortDir}
@@ -1575,7 +1647,7 @@ function LibraryContents({
                     </div>
                     <div className={styles.colCategory} data-col="category">
                       <SortableHeaderButton
-                        label="类别"
+                        label={t("colCategory")}
                         field="direction"
                         activeField={sortField}
                         sortDir={sortDir}
@@ -1584,7 +1656,7 @@ function LibraryContents({
                     </div>
                     <div className={styles.colImportance} data-col="importance">
                       <SortableHeaderButton
-                        label="星级"
+                        label={t("colImportance")}
                         field="importance"
                         activeField={sortField}
                         sortDir={sortDir}
@@ -1592,19 +1664,19 @@ function LibraryContents({
                       />
                     </div>
                     <div className={styles.colStatus} data-col="status">
-                      <span>状态</span>
+                      <span>{t("colStatus")}</span>
                     </div>
                     <div className={styles.colPdf} data-col="pdf">
-                      <span>PDF</span>
+                      <span>{t("colPdf")}</span>
                     </div>
                     <div className={styles.colActions} data-col="actions">
-                      <span>操作</span>
+                      <span>{t("colActions")}</span>
                     </div>
                   </div>
 
                   <ol
                     className={styles.tableBody}
-                    aria-label="我的文献列表"
+                    aria-label={t("myLibraryListAria")}
                     data-view="compact"
                   >
                     {windowedRows.map((entry) => {
@@ -1615,10 +1687,13 @@ function LibraryContents({
                         venue?.abbr ??
                         venue?.fullName ??
                         venueLabelFallbackOf(entry) ??
-                        "收录文献";
-                      const tierLabel = formatVenueTierLabel(
-                        venue?.rankValue ?? venueTierOf(entry),
-                        venue?.abbr ?? venueName,
+                        t("collectedPaperFallback");
+                      const tierLabel = localizeVenueTier(
+                        formatVenueTierLabel(
+                          venue?.rankValue ?? venueTierOf(entry),
+                          venue?.abbr ?? venueName,
+                        ),
+                        locale,
                       );
                       const yearText = paperYearOf(entry) ?? "—";
                       const assignedDirIds = matchedDirectionsOf(
@@ -1637,13 +1712,13 @@ function LibraryContents({
                       const pdfReady = entry.pdfStatus === "ready";
                       const pdfTooltip = pdfReady
                         ? pages
-                          ? `PDF 已就绪 · ${pages} 页`
-                          : "PDF 已就绪"
+                          ? t("pdfReadyPagesTooltip", { count: pages })
+                          : t("pdfReadyTooltip")
                         : entry.pdfStatus === "failed"
-                          ? "缺 PDF（自动下载失败，可在论文操作中上传）"
+                          ? t("pdfFailedTooltip")
                           : hasOa
-                            ? "缺 PDF（支持自动获取或上传）"
-                            : "缺 PDF";
+                            ? t("pdfOaTooltip")
+                            : t("pdfMissingTooltip");
 
                       return (
                         <li
@@ -1656,7 +1731,9 @@ function LibraryContents({
                             <input
                               type="checkbox"
                               className={styles.paperCheckbox}
-                              aria-label={`选择「${entry.title}」`}
+                              aria-label={t("selectPaperAria", {
+                                title: entry.title,
+                              })}
                               checked={selected.has(entry.id)}
                               onChange={(event) =>
                                 toggleSelection([entry.id], event.target.checked)
@@ -1690,7 +1767,9 @@ function LibraryContents({
                                   key={group.id}
                                   type="button"
                                   className={styles.rowGroupTag}
-                                  title={`筛选分组「${group.name}」`}
+                                  title={t("filterCollectionTitle", {
+                                    name: group.name,
+                                  })}
                                   onClick={() => setCollectionFilter(group.id)}
                                 >
                                   <Folder size={10} aria-hidden="true" />
@@ -1702,7 +1781,7 @@ function LibraryContents({
                                   className={styles.rowGroupOverflow}
                                   title={assignedGroups
                                     .map((g) => g.name)
-                                    .join("、")}
+                                    .join(locale === "en-US" ? ", " : "、")}
                                 >
                                   +{assignedGroups.length - 2}
                                 </span>
@@ -1738,7 +1817,7 @@ function LibraryContents({
                               </button>
                             ) : (
                               <span className={styles.categoryEmpty}>
-                                未分类
+                                {t("uncategorized")}
                               </span>
                             )}
                           </div>
@@ -1762,7 +1841,7 @@ function LibraryContents({
                                 {PAPER_IMPORTANCE[entry.importance].stars}
                               </ImportanceStars>
                               <span className="sr-only">
-                                {PAPER_IMPORTANCE[entry.importance].label}
+                                {importanceLabel(entry.importance)}
                               </span>
                             </ImportancePicker>
                           </div>
@@ -1772,7 +1851,9 @@ function LibraryContents({
                               size="sm"
                               wrapperClassName={styles.tableSelectWrap}
                               selectClassName={styles.tableStatusSelect}
-                              aria-label={`更新「${entry.title}」阅读状态`}
+                              aria-label={t("updateReadStatusAria", {
+                                title: entry.title,
+                              })}
                               value={entry.readStatus}
                               disabled={updating}
                               onChange={(event) =>
@@ -1783,9 +1864,9 @@ function LibraryContents({
                                 })
                               }
                             >
-                              {readStatuses.map(([value, label]) => (
+                              {READ_STATUS_KEYS.map(([value, labelKey]) => (
                                 <option key={value} value={value}>
-                                  {label}
+                                  {t(labelKey)}
                                 </option>
                               ))}
                             </Select>
@@ -1803,13 +1884,17 @@ function LibraryContents({
                                 aria-hidden="true"
                               />
                               <span className={styles.pdfLabelFull}>
-                                {pdfReady ? "已有 PDF" : "未下载"}
+                                {pdfReady
+                                  ? t("pdfBadgeReady")
+                                  : t("pdfBadgeNone")}
                               </span>
                               <span
                                 className={styles.pdfLabelCompact}
                                 aria-hidden="true"
                               >
-                                {pdfReady ? "PDF" : "未下载"}
+                                {pdfReady
+                                  ? t("pdfBadgeReadyShort")
+                                  : t("pdfBadgeNoneShort")}
                               </span>
                             </span>
                           </div>
@@ -1820,7 +1905,7 @@ function LibraryContents({
                               href={`/reader/${entry.id}`} onNavigate={() => rememberRow(entry)}
                               className={styles.readActionBtn}
                             >
-                              精读
+                              {t("deepRead")}
                             </Link>
                             <PaperActions
                               onReview={() => setReviewTarget(entry)}
@@ -1853,28 +1938,28 @@ function LibraryContents({
                                       } | null;
                                       throw new Error(
                                         payload?.error ||
-                                          "加入精读清单失败，请重试",
+                                          t("toastAddReadingListFailed"),
                                       );
                                     }
                                     window.dispatchEvent(
                                       new Event("folio:tasks-updated"),
                                     );
-                                    toast("已加入精读清单");
+                                    toast(t("toastAddedReadingList"));
                                   })
                                   .catch((err) =>
                                     toast(
                                       err instanceof Error && err.message
                                         ? err.message
-                                        : "加入精读清单失败，请重试",
+                                        : t("toastAddReadingListFailed"),
                                       true,
                                     ),
                                   );
                               }}
                               onCopy={() =>
                                 void copyBibtex(entry.id)
-                                  .then(() => toast("已复制 BibTeX"))
+                                  .then(() => toast(t("toastCopiedBibtex")))
                                   .catch(() =>
-                                    toast("复制 BibTeX 失败，请重试", true),
+                                    toast(t("toastCopyBibtexFailed"), true),
                                   )
                               }
                               onToggleGroup={(collection) =>
@@ -1902,7 +1987,10 @@ function LibraryContents({
                         className="secondary"
                         onClick={loadMoreRows}
                       >
-                        继续加载更多文献（已显示 {windowedRows.length} / {rows.length}）
+                        {t("loadMorePapers", {
+                          shown: windowedRows.length,
+                          total: rows.length,
+                        })}
                       </button>
                     </div>
                   )}
@@ -1913,7 +2001,7 @@ function LibraryContents({
             <div className={styles.scrollArea} ref={scrollArea}>
               <ol
                 className={styles.list}
-                aria-label="我的文献列表"
+                aria-label={t("myLibraryListAria")}
                 data-view="cards"
               >
                 {windowedRows.map((entry) => {
@@ -1934,11 +2022,14 @@ function LibraryContents({
                   const resolvedVenueLabel = venueBadge.abbr
                     ? venueBadge.label
                     : venueBadge.label
-                      ? `收录文献 · ${venueBadge.label}`
-                      : "收录文献";
-                  const tierLabel = formatVenueTierLabel(
-                    venue?.rankValue ?? venueTierOf(entry),
-                    venueBadge.abbr ?? venue?.abbr,
+                      ? t("collectedPaperWithYear", { year: venueBadge.label })
+                      : t("collectedPaperFallback");
+                  const tierLabel = localizeVenueTier(
+                    formatVenueTierLabel(
+                      venue?.rankValue ?? venueTierOf(entry),
+                      venueBadge.abbr ?? venue?.abbr,
+                    ),
+                    locale,
                   );
                   const assignedDirIds = matchedDirectionsOf(
                     entry,
@@ -1956,13 +2047,16 @@ function LibraryContents({
                   const pdfReady = entry.pdfStatus === "ready";
                   const pdfLabel = pdfReady
                     ? pages
-                      ? `已有 PDF · ${pages} 页`
-                      : "已有 PDF"
-                    : "缺 PDF";
+                      ? t("pdfCardReadyPages", { count: pages })
+                      : t("pdfCardReady")
+                    : t("pdfCardMissing");
 
                   const authorText =
                     entry.authors.length > 4
-                      ? `${entry.authors.slice(0, 4).join(", ")} 等 ${entry.authors.length} 人`
+                      ? t("authorsEtAl", {
+                          authors: entry.authors.slice(0, 4).join(", "),
+                          count: entry.authors.length,
+                        })
                       : entry.authors.join(", ");
 
                   return (
@@ -1977,7 +2071,9 @@ function LibraryContents({
                           <input
                             type="checkbox"
                             className={styles.paperCheckbox}
-                            aria-label={`选择「${entry.title}」`}
+                            aria-label={t("selectPaperAria", {
+                              title: entry.title,
+                            })}
                             checked={selected.has(entry.id)}
                             onChange={(event) =>
                               toggleSelection([entry.id], event.target.checked)
@@ -2033,7 +2129,7 @@ function LibraryContents({
                           <ImportanceStars>
                             {PAPER_IMPORTANCE[entry.importance].stars}
                           </ImportanceStars>
-                          <span>{PAPER_IMPORTANCE[entry.importance].label}</span>
+                          <span>{importanceLabel(entry.importance)}</span>
                         </ImportancePicker>
 
                         <PaperGroups
@@ -2064,7 +2160,8 @@ function LibraryContents({
                             >
                               {seg.label && (
                                 <strong className={styles.excerptPrefix}>
-                                  {seg.label}：
+                                  {seg.label}
+                                  {locale === "en-US" ? ": " : "："}
                                 </strong>
                               )}
                               {seg.body}
@@ -2087,7 +2184,9 @@ function LibraryContents({
                                 key={dir.id}
                                 type="button"
                                 className={styles.cardDirChip}
-                                title={`筛选「${dir.name}」类别`}
+                                title={t("filterDirectionTitle", {
+                                  name: dir.name,
+                                })}
                                 onClick={() => setDirectionFilter(dir.id)}
                               >
                                 <span>{dir.name}</span>
@@ -2120,20 +2219,24 @@ function LibraryContents({
                               ) : (
                                 <Tag size={12} />
                               )}
-                              <span>+ 归类方向</span>
+                              <span>{t("addDirectionBtn")}</span>
                             </button>
 
                             {isTagOpen && (
                               <div
                                 className={styles.tagPopover}
                                 role="region"
-                                aria-label={`为「${entry.title}」归类研究方向`}
+                                aria-label={t("tagDirectionPopoverAria", {
+                                  title: entry.title,
+                                })}
                                 data-tag-direction-popover={entry.id}
                               >
                                 <div className={styles.tagPopoverHeader}>
-                                  <span>选择研究方向（可多选）</span>
+                                  <span>{t("chooseDirectionsHint")}</span>
                                   <span className={styles.tagPopoverCount}>
-                                    已选 {assignedDirs.length}
+                                    {t("selectedCount", {
+                                      count: assignedDirs.length,
+                                    })}
                                   </span>
                                 </div>
                                 <div className={styles.tagPopoverList}>
@@ -2175,7 +2278,9 @@ function LibraryContents({
                       {entry.readProgress > 0 && (
                         <div
                           className={styles.progressTrack}
-                          title={`阅读进度 ${Math.round(entry.readProgress)}%`}
+                          title={t("readingProgressTitle", {
+                            percent: Math.round(entry.readProgress),
+                          })}
                         >
                           <div
                             className={styles.progressFill}
@@ -2189,7 +2294,7 @@ function LibraryContents({
                       <div className={styles.actionRow}>
                         <Link href={`/reader/${entry.id}`} onNavigate={() => rememberRow(entry)} className="primary">
                           <BookOpen />
-                          精读
+                          {t("deepRead")}
                         </Link>
 
                         <PutAside source={{paperId:entry.id}}/>
@@ -2200,7 +2305,7 @@ function LibraryContents({
                           onClick={() => setRelatedPaper(entry)}
                         >
                           <GitBranch />
-                          引文脉络
+                          {t("citationNetwork")}
                         </button>
 
                         {!pdfReady && hasOa && (
@@ -2215,7 +2320,7 @@ function LibraryContents({
                             ) : (
                               <Download />
                             )}
-                            获取 PDF
+                            {t("fetchPdf")}
                           </button>
                         )}
 
@@ -2234,14 +2339,16 @@ function LibraryContents({
                             ) : (
                               <FileUp />
                             )}
-                            上传 PDF
+                            {t("uploadPdf")}
                           </button>
                         )}
 
                         <div className={styles.rightActions}>
                           <Select
                             size="sm"
-                            aria-label={`更新「${entry.title}」阅读状态`}
+                            aria-label={t("updateReadStatusAria", {
+                              title: entry.title,
+                            })}
                             value={entry.readStatus}
                             disabled={updating}
                             onChange={(event) =>
@@ -2252,9 +2359,9 @@ function LibraryContents({
                               })
                             }
                           >
-                            {readStatuses.map(([value, label]) => (
+                            {READ_STATUS_KEYS.map(([value, labelKey]) => (
                               <option key={value} value={value}>
-                                {label}
+                                {t(labelKey)}
                               </option>
                             ))}
                           </Select>
@@ -2283,28 +2390,28 @@ function LibraryContents({
                                     } | null;
                                     throw new Error(
                                       payload?.error ||
-                                        "加入精读清单失败，请重试",
+                                        t("toastAddReadingListFailed"),
                                     );
                                   }
                                   window.dispatchEvent(
                                     new Event("folio:tasks-updated"),
                                   );
-                                  toast("已加入精读清单");
+                                  toast(t("toastAddedReadingList"));
                                 })
                                 .catch((err) =>
                                   toast(
                                     err instanceof Error && err.message
                                       ? err.message
-                                      : "加入精读清单失败，请重试",
+                                      : t("toastAddReadingListFailed"),
                                     true,
                                   ),
                                 );
                             }}
                             onCopy={() =>
                               void copyBibtex(entry.id)
-                                .then(() => toast("已复制 BibTeX"))
+                                .then(() => toast(t("toastCopiedBibtex")))
                                 .catch(() =>
-                                  toast("复制 BibTeX 失败，请重试", true),
+                                  toast(t("toastCopyBibtexFailed"), true),
                                 )
                             }
                             onToggleGroup={(collection) =>
@@ -2322,7 +2429,7 @@ function LibraryContents({
                               rel="noreferrer"
                               className={styles.extLink}
                             >
-                              看原文
+                              {t("viewSource")}
                               <ArrowUpRight />
                             </a>
                           )}
@@ -2344,7 +2451,10 @@ function LibraryContents({
                     className="secondary"
                     onClick={loadMoreRows}
                   >
-                    继续加载更多文献（已显示 {windowedRows.length} / {rows.length}）
+                    {t("loadMorePapers", {
+                      shown: windowedRows.length,
+                      total: rows.length,
+                    })}
                   </button>
                 </div>
               )}
@@ -2356,7 +2466,13 @@ function LibraryContents({
       {!gallery && selected.size > 0 && (
         <BatchBar
           count={selected.size}
-          warnings={allPapers.filter(entry => selected.has(entry.id) && publicationStatus(entry).text).length}
+          warnings={
+            allPapers.filter(
+              (entry) =>
+                selected.has(entry.id) &&
+                publicationStatus(entry, nowMs, locale).text,
+            ).length
+          }
           groups={collections}
           disabled={updating}
           onChange={(changes) =>
@@ -2364,7 +2480,7 @@ function LibraryContents({
           }
           onExport={(format) =>
             void downloadCitations([...selected], format).catch(() =>
-              toast("未能导出引用，请重试", true),
+              toast(t("toastExportFailed"), true),
             )
           }
           onClear={() => setSelected(new Set())}
@@ -2380,14 +2496,13 @@ function LibraryContents({
         }} />}
       {removeTarget && (
         <Dialog
-          title="移出收藏"
+          title={t("removeDialogTitle")}
           close={() => {
             if (!busyId) setRemoveTarget(null);
           }}
         >
           <p className="muted">
-            移出「{removeTarget.title}」？该论文的
-            PDF、笔记和高亮也会从文献库删除。
+            {t("removeDialogDesc", { title: removeTarget.title })}
           </p>
           <footer>
             <button
@@ -2396,7 +2511,7 @@ function LibraryContents({
               disabled={Boolean(busyId)}
               onClick={() => setRemoveTarget(null)}
             >
-              取消
+              {t("cancel")}
             </button>
             <button
               type="button"
@@ -2404,7 +2519,7 @@ function LibraryContents({
               disabled={Boolean(busyId)}
               onClick={() => void removePaper(removeTarget)}
             >
-              确认移出
+              {t("confirmRemove")}
             </button>
           </footer>
         </Dialog>

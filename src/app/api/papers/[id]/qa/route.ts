@@ -1,3 +1,4 @@
+import { outputContext } from "@/i18n/server/request";
 import { checkBrowserLibrary } from "@/server/library-session";
 import { qaStreamEventSchema, type QaStreamEvent } from "@/shared/qa-stream";
 import { endpoint } from "@/server/v7-http";
@@ -30,6 +31,7 @@ const qaInputSchema = z.strictObject({
 });
 
 export function POST(request: Request, context: Context) {
+  const output = outputContext(request);
   const denied = checkBrowserLibrary(request);
   if (denied) return denied;
   return respond(qaResultSchema, async (repo) => {
@@ -67,12 +69,14 @@ export function POST(request: Request, context: Context) {
           "附件已变更，请重新打开论文后提问",
           undefined,
           409,
+          "SOURCE_CHANGED",
         );
       }
     };
     checkAttachment();
     const start = {
       ...input,
+      output,
       paper,
       parsed: readParsedDocument(paper),
       profile: contextProfile(repo),
@@ -169,9 +173,13 @@ export function POST(request: Request, context: Context) {
                 type: "error",
                 code: "QA_FAILED",
                 message:
-                  error instanceof InvalidInput
-                    ? error.message
-                    : "回答未完成，请稍后重试。",
+                  output.locale === "en-US"
+                    ? error instanceof InvalidInput && error.status === 409
+                      ? "The attachment changed. Reopen the paper before asking again."
+                      : "The answer was interrupted. Please try again."
+                    : error instanceof InvalidInput
+                      ? error.message
+                      : "回答未完成，请稍后重试。",
               });
           } finally {
             if (!disconnect.signal.aborted) controller.close();

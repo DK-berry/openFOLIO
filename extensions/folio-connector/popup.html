@@ -12,36 +12,45 @@
       <img src="icons/folio-128.png" alt="" width="32" height="32" />
       <div class="brand-copy">
         <strong>openFOLIO Connector</strong>
-        <div id="connection" role="status">正在连接本机 openFOLIO…</div>
+        <div id="connection" role="status" data-i18n="connecting">
+          正在连接本机 openFOLIO…
+        </div>
       </div>
     </header>
     <main>
       <details id="pair-panel" open>
-        <summary>配对 openFOLIO 桌面版</summary>
+        <summary data-i18n="pairSummary">配对 openFOLIO 桌面版</summary>
         <div class="pair-controls">
           <input
             type="password"
             id="pair"
+            data-i18n-placeholder="pairPlaceholder"
             placeholder="在桌面设置中获取本次配对码"
             autocomplete="off"
           />
-          <button type="button" id="connect">连接</button>
+          <button type="button" id="connect" data-i18n="connectButton">
+            连接
+          </button>
         </div>
       </details>
-      <h1 id="title">正在识别当前页面…</h1>
+      <h1 id="title" data-i18n="detectingPage">正在识别当前页面…</h1>
       <p id="doi" hidden></p>
       <p id="pdf-state"></p>
-      <button id="send" type="button" disabled>一键发送到 openFOLIO 阅读</button>
+      <button id="send" type="button" disabled data-i18n="sendButton">
+        一键发送到 openFOLIO 阅读
+      </button>
       <p id="feedback" role="status"></p>
       <details id="diagnostic" hidden>
-        <summary>查看下载详情</summary>
+        <summary data-i18n="diagnosticSummary">查看下载详情</summary>
         <p id="diagnostic-message"></p>
       </details>
       <a id="reader" target="_blank" rel="noreferrer" hidden></a>
-      <p id="fallback" hidden>
+      <p id="fallback" hidden data-i18n="fallbackHint">
         直接点原页面的下载按钮，将 PDF 保存到 openFOLIO 监听的下载目录。
       </p>
-      <button id="prepare-download" type="button" hidden>准备从页面下载</button>
+      <button id="prepare-download" type="button" hidden data-i18n="prepareDownload">
+        准备从页面下载
+      </button>
     </main>
   </body>
 </html>

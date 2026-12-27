@@ -35,17 +35,21 @@ function current(repo: Repository, c: Claim) {
 }
 async function execute(repo: Repository, c: Claim, signal: AbortSignal): Promise<Result> {
   const { spec } = c;
+  const en = spec.output?.locale === "en-US";
   switch (c.kind) {
     case "plan":
       return {
         summary: spec.watchId
-          ? "按订阅窗口整理"
+          ? (en ? "Review the watch window" : "按订阅窗口整理")
+          : en ? `Papers: ${spec.paperIds.length} · Columns: ${spec.columns.length}`
           : "核对 " + spec.paperIds.length + " 篇文献 · " + spec.columns.length + " 列",
         digest: hash(spec),
       };
     case "retrieve":
       return {
-        summary: spec.watchId ? "已定位订阅" : "已定位文库来源",
+        summary: en
+          ? (spec.watchId ? "Watch located" : "Library sources located")
+          : (spec.watchId ? "已定位订阅" : "已定位文库来源"),
         output: current(repo, c),
       };
     case "extract": {
@@ -69,22 +73,22 @@ async function execute(repo: Repository, c: Claim, signal: AbortSignal): Promise
         digest: result.output.stamp,
         summary:
           c.uncertain || result.tokens === 0
-            ? "调用计量未知，已保留本地证据"
+            ? (en ? "Usage unknown. Local evidence retained." : "调用计量未知，已保留本地证据")
             : result.tokens
-              ? "已核对模型所选原文"
-              : "本地核对 · " + result.output.row.pdfStatus,
+              ? (en ? "Checked the model’s selected evidence" : "已核对模型所选原文")
+              : (en ? "Local check · " : "本地核对 · ") + result.output.row.pdfStatus,
       };
     }
     case "digest": {
-      const delta = readDelta(repo, spec.watchId!);
+      const delta = readDelta(repo, spec.watchId!, spec.output);
       if (!delta) throw Error("Unavailable subscription");
       return { summary: delta.summaryLines[0], output: delta, digest: hash(delta) };
     }
     case "verify": {
       if (spec.watchId) {
         const delta: DigestDeltaV1 = output(repo, c, "digest");
-        if (hash(delta) !== hash(readDelta(repo, spec.watchId))) throw Error("Window changed");
-        return { summary: "已核对增量窗口" };
+        if (hash(delta) !== hash(readDelta(repo, spec.watchId, spec.output))) throw Error("Window changed");
+        return { summary: en ? "Change window verified" : "已核对增量窗口" };
       }
       const parts = extracts(repo, c);
       for (const p of parts) {
@@ -97,10 +101,10 @@ async function execute(repo: Repository, c: Claim, signal: AbortSignal): Promise
         )
           throw Error("Source changed");
       }
-      return { summary: "已复核来源与附件", digest: hash(parts.map((p) => p.stamp)) };
+      return { summary: en ? "Sources and attachments verified" : "已复核来源与附件", digest: hash(parts.map((p) => p.stamp)) };
     }
     case "assemble":
-      return { summary: "已整理交付物" };
+      return { summary: en ? "Output assembled" : "已整理交付物" };
   }
 }
 function finish(repo: Repository, c: Claim, result: Result) {
@@ -117,7 +121,7 @@ function finish(repo: Repository, c: Claim, result: Result) {
       if (!delta && hash(parts.map((p) => p.stamp)) !== hash(current(repo, c)))
         throw Error("Source changed");
       if (delta) {
-        if (hash(delta) !== hash(readDelta(repo, delta.watchId))) throw Error("Window changed");
+        if (hash(delta) !== hash(readDelta(repo, delta.watchId, c.spec.output))) throw Error("Window changed");
         if (delta.items.length) consumeDelta(repo, delta.watchId, delta.windowEnd);
       }
       const artifact = publish(repo, c.item, c.spec, parts, delta);
@@ -128,7 +132,7 @@ function finish(repo: Repository, c: Claim, result: Result) {
       const gated = misses > 0 && !c.spec.doneCriteria.allowDeliveryWithGaps;
       if (gated) {
         state = "waiting_gate";
-        result.summary = "等待确认缺口";
+        result.summary = c.spec.output?.locale === "en-US" ? "Review gaps" : "等待确认缺口";
         requestDecision(repo, c.item, misses, artifact.fingerprint);
       }
       const outcome = gated ? "needs_you" : delta?.partial ? "partial" : "delivered";

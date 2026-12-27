@@ -1,4 +1,7 @@
 import { useRef, useState } from "react";
+import type { Locale } from "@/i18n/core/locale";
+import { useFormat, useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -212,14 +215,18 @@ export function RadarRank({
   item: RadarFeedItem;
   ordinal: number;
 }) {
+  const t = useT("triage");
+  const fmt = useFormat();
   const score = effectiveScore(item);
   return (
     <span className={styles.rank} data-radar-rank>
       <span>#{ordinal}</span>
       <span className={styles.rankScore}>
         {score === null
-          ? "待评估"
-          : `${score.toLocaleString("zh-CN", { maximumFractionDigits: 1 })} 分`}
+          ? t("rankPending")
+          : t("rankScore", {
+              score: fmt.number(Math.round(score * 10) / 10),
+            })}
       </span>
     </span>
   );
@@ -231,6 +238,7 @@ const DAY_MS = 86_400_000;
 export function formatIngestedFreshness(
   fetchedAt?: string | null,
   nowMs = Date.now(),
+  locale: Locale = "zh-CN",
 ): string | null {
   if (!fetchedAt) return null;
   const ts = Date.parse(fetchedAt);
@@ -242,9 +250,42 @@ export function formatIngestedFreshness(
   const yesterday = new Date(nowMs - DAY_MS + SHANGHAI_OFFSET_MS)
     .toISOString()
     .slice(0, 10);
+  if (locale === "en-US") {
+    if (fetchedDay === today) return "Added today";
+    if (fetchedDay === yesterday) return "Added yesterday";
+    return `Added ${fetchedDay.slice(5)}`;
+  }
   if (fetchedDay === today) return "今日入库";
   if (fetchedDay === yesterday) return "昨日入库";
   return `${fetchedDay.slice(5)} 入库`;
+}
+
+export function localizeArrivalTag(
+  tag: string | null | undefined,
+  locale: Locale = "zh-CN",
+): string | null {
+  const clean = tag?.trim();
+  if (!clean) return null;
+  if (locale !== "en-US") return clean;
+  if (clean.startsWith("新放榜")) {
+    return clean.replace(/^新放榜\s*·\s*/, "Accepted · ");
+  }
+  if (clean.startsWith("新期")) {
+    return clean.replace(/^新期\s*·\s*/, "New issue · ");
+  }
+  return clean;
+}
+
+export function localizeVenueTier(
+  tier: string | null | undefined,
+  locale: Locale = "zh-CN",
+): string | null {
+  if (!tier) return null;
+  if (locale !== "en-US") return tier;
+  if (tier === "领域顶会" || tier === "顶会") return "Top Venue";
+  if (tier === "领域顶刊" || tier === "顶刊") return "Top Journal";
+  if (tier === "未评级") return "Unrated";
+  return tier;
 }
 
 export { formatVenueTierLabel };
@@ -255,25 +296,33 @@ export function QueueEntry({
   story: providedStory,
   ordinal,
 }: Props & { ordinal?: number }) {
+  const t = useT("triage");
+  const { locale, nowMs } = useLocale();
   const venueBadge = formatVenueWithYear(
     venue?.abbr ?? item.venueAbbr ?? item.rawVenue,
     venue?.kind,
     item.publishedAt,
     item.publicationDate,
   );
-  const tier = formatVenueTierLabel(
-    item.venueTier ?? venue?.rankValue,
-    venueBadge.abbr,
+  const tier = localizeVenueTier(
+    formatVenueTierLabel(item.venueTier ?? venue?.rankValue, venueBadge.abbr),
+    locale,
   );
   const ingestedLabel =
     ordinal === undefined && item.stream === "latest"
-      ? formatIngestedFreshness(item.fetchedAt)
+      ? formatIngestedFreshness(item.fetchedAt, nowMs, locale)
       : null;
+  const arrivalTag = localizeArrivalTag(item.arrivalTag, locale);
   const sourceCaption =
-    [venueBadge.label, tier, item.classic ? "经典" : null, ingestedLabel]
+    [
+      venueBadge.label,
+      tier,
+      item.classic ? t("classicBadge") : null,
+      ingestedLabel,
+    ]
       .filter(Boolean)
-      .join(" · ") || "论文";
-  const story = providedStory ?? parsePaperStory(item);
+      .join(" · ") || t("paperFallback");
+  const story = providedStory ?? parsePaperStory(item, locale);
   const takeaway = story.oneLineZh ?? story.summary;
 
   return (
@@ -281,13 +330,13 @@ export function QueueEntry({
       <span className={styles.cardCaption}>
         <span className={styles.cardCaptionMain}>
           <span className={styles.cardSource}>{sourceCaption}</span>
-          {item.arrivalTag && (
+          {arrivalTag && (
             <span
               className={styles.arrivalBadge}
               data-arrival-tag="true"
-              title={item.arrivalTag}
+              title={arrivalTag}
             >
-              {item.arrivalTag}
+              {arrivalTag}
             </span>
           )}
         </span>
@@ -295,7 +344,7 @@ export function QueueEntry({
           <RadarRank item={item} ordinal={ordinal} />
         ) : (
           hasHighRadarMatch(item) && (
-            <span className={styles.highMatch}>高匹配</span>
+            <span className={styles.highMatch}>{t("highMatch")}</span>
           )
         )}
       </span>
@@ -334,6 +383,8 @@ export function Inspector({
   busyPdf: boolean;
   enriching: boolean;
 }) {
+  const t = useT("triage");
+  const { locale, nowMs } = useLocale();
   const [showAllAuthors, setShowAllAuthors] = useState(false);
   const [addedToReadingList, setAddedToReadingList] = useState(false);
   const [addingReadingList, setAddingReadingList] = useState(false);
@@ -359,20 +410,20 @@ export function Inspector({
       if (res.ok) {
         setAddedToReadingList(true);
         window.dispatchEvent(new Event("folio:tasks-updated"));
-        toast("已加入精读清单");
+        toast(t("toastAddedReadingList"));
       } else {
         const raw = (await res.json().catch(() => null)) as {
           error?: { message?: string };
         } | null;
         if (res.status === 409) {
           setAddedToReadingList(true);
-          toast(raw?.error?.message || "该论文已在精读清单中");
+          toast(raw?.error?.message || t("toastAlreadyReadingList"));
         } else {
-          toast(raw?.error?.message || "加入精读清单失败，请重试", true);
+          toast(raw?.error?.message || t("toastAddReadingListFailed"), true);
         }
       }
     } catch {
-      toast("加入精读清单失败，请重试", true);
+      toast(t("toastAddReadingListFailed"), true);
     } finally {
       setAddingReadingList(false);
     }
@@ -394,12 +445,15 @@ export function Inspector({
     Boolean(displayDate) &&
     !(venueBadge.yearIncluded && displayDate === venueBadge.year);
   const ingestedLabel =
-    item.stream === "latest" ? formatIngestedFreshness(item.fetchedAt) : null;
-  const tier = formatVenueTierLabel(
-    item.venueTier ?? venue?.rankValue,
-    venueBadge.abbr,
+    item.stream === "latest"
+      ? formatIngestedFreshness(item.fetchedAt, nowMs, locale)
+      : null;
+  const tier = localizeVenueTier(
+    formatVenueTierLabel(item.venueTier ?? venue?.rankValue, venueBadge.abbr),
+    locale,
   );
-  const story = parsePaperStory(item);
+  const arrivalTag = localizeArrivalTag(item.arrivalTag, locale);
+  const story = parsePaperStory(item, locale);
   const authorLayout = extractStructuredAuthors(item);
   const hasAiDigest = Boolean(story.oneLineZh || story.transfer);
 
@@ -424,13 +478,16 @@ export function Inspector({
   }
 
   const links: Array<[string, string | null | undefined]> = [
-    [venue?.fullName ?? item.venueFullName ?? "会议/期刊主页", venue?.homeUrl],
-    ["出版商页面", item.doi ? `https://doi.org/${item.doi}` : null],
     [
-      "arXiv 免费版",
+      venue?.fullName ?? item.venueFullName ?? t("venueHomeFallback"),
+      venue?.homeUrl,
+    ],
+    [t("publisherPage"), item.doi ? `https://doi.org/${item.doi}` : null],
+    [
+      t("arxivFree"),
       item.arxivId ? `https://arxiv.org/abs/${item.arxivId}` : null,
     ],
-    ["免费 PDF", item.oaPdfUrl],
+    [t("freePdf"), item.oaPdfUrl],
   ];
   const validLinks = links.filter((pair): pair is [string, string] =>
     Boolean(pair[1]),
@@ -439,7 +496,7 @@ export function Inspector({
   const disabled = pending || busyPdf;
 
   return (
-    <article aria-label="论文详情" className={styles.detail}>
+    <article aria-label={t("detailAria")} className={styles.detail}>
       {onBackToList && (
         <div className={styles.mobileBackBar}>
           <button
@@ -448,7 +505,7 @@ export function Inspector({
             onClick={onBackToList}
           >
             <ArrowLeft size={14} />
-            返回列表
+            {t("backToList")}
           </button>
         </div>
       )}
@@ -468,13 +525,13 @@ export function Inspector({
               </strong>
             )}
             {tier && <span className={styles.eyebrowTier}>{tier}</span>}
-            {item.arrivalTag && (
+            {arrivalTag && (
               <span
                 className={styles.arrivalBadge}
                 data-arrival-tag="true"
-                title={item.arrivalTag}
+                title={arrivalTag}
               >
-                {item.arrivalTag}
+                {arrivalTag}
               </span>
             )}
             {showDisplayDate && <span>{displayDate}</span>}
@@ -482,7 +539,9 @@ export function Inspector({
               <span data-ingested-freshness="true">{ingestedLabel}</span>
             )}
             {(item.citationCount ?? 0) > 0 && (
-              <span>引用 {item.citationCount}</span>
+              <span>
+                {t("citationsCount", { count: item.citationCount ?? 0 })}
+              </span>
             )}
             {directionNames.slice(0, 2).map((d) => (
               <span key={d} className={styles.eyebrowDir}>
@@ -490,7 +549,7 @@ export function Inspector({
               </span>
             ))}
             {hasHighRadarMatch(item) && (
-              <span className={styles.highMatch}>高匹配</span>
+              <span className={styles.highMatch}>{t("highMatch")}</span>
             )}
             <div className={styles.paperTools}>
               <PutAside source={{ radarId: item.id }} disabled={disabled} />
@@ -503,7 +562,7 @@ export function Inspector({
                 }
               >
                 <MessageCircle />
-                问这篇
+                {t("askPaper")}
               </button>
             </div>
           </div>
@@ -518,10 +577,10 @@ export function Inspector({
             <div
               className={styles.authorPills}
               role="group"
-              aria-label="论文作者与机构"
+              aria-label={t("authorsAria")}
             >
               {authorLayout.featured.map((author, idx) => {
-                const roleLabel = formatAuthorRoleLabel(author.role);
+                const roleLabel = formatAuthorRoleLabel(author.role, locale);
                 const isCorr =
                   author.role === "corresponding" ||
                   author.role === "first_corresponding";
@@ -586,24 +645,33 @@ export function Inspector({
                   onClick={() => setShowAllAuthors((v) => !v)}
                 >
                   {showAllAuthors
-                    ? "收起合著者"
-                    : `+${authorLayout.coauthors.length} 位合著者`}
+                    ? t("collapseCoauthors")
+                    : t("moreCoauthors", {
+                        count: authorLayout.coauthors.length,
+                      })}
                 </button>
               )}
             </div>
           )}
 
           {hasAiDigest && (
-            <section className={styles.decisionCard} aria-label="论文要点">
+            <section
+              className={styles.decisionCard}
+              aria-label={t("paperPointsAria")}
+            >
               {story.oneLineZh && (
                 <div className={styles.decisionBlock}>
-                  <span className={styles.decisionLabel}>一句话看懂</span>
+                  <span className={styles.decisionLabel}>
+                    {t("oneLineLabel")}
+                  </span>
                   <p className={styles.decisionHeadline}>{story.oneLineZh}</p>
                 </div>
               )}
               {story.transfer && (
                 <div className={styles.decisionBlock}>
-                  <span className={styles.decisionLabel}>对你的启发</span>
+                  <span className={styles.decisionLabel}>
+                    {t("transferLabel")}
+                  </span>
                   <p className={styles.decisionText}>{story.transfer}</p>
                 </div>
               )}
@@ -630,11 +698,11 @@ export function Inspector({
                   ) : (
                     <Sparkles size={12} />
                   )}
-                  {enriching ? "生成中…" : "生成 AI 速读"}
+                  {enriching ? t("generating") : t("generateAiDigest")}
                 </button>
               ) : undefined
             }
-            emptyFallback="这篇论文暂未提供摘要，可打开原文或上传 PDF 查看全文。"
+            emptyFallback={t("emptyAbstractDetail")}
             variant="detail"
           />
 
@@ -670,7 +738,7 @@ export function Inspector({
               ) : (
                 <BookOpen />
               )}
-              打开阅读器
+              {t("openReader")}
             </button>
           ) : canDownloadPdf ? (
             <button
@@ -684,7 +752,7 @@ export function Inspector({
               ) : (
                 <Download />
               )}
-              下载 PDF 并阅读
+              {t("downloadAndRead")}
             </button>
           ) : (
             <>
@@ -699,13 +767,13 @@ export function Inspector({
                 ) : (
                   <FileUp />
                 )}
-                上传 PDF 并阅读
+                {t("uploadAndRead")}
               </button>
               <input
                 ref={fileInputRef}
                 type="file"
                 accept="application/pdf,.pdf"
-                aria-label="选择本地 PDF 并阅读"
+                aria-label={t("pickLocalPdfAria")}
                 style={{ display: "none" }}
                 onChange={(e) => {
                   const picked = e.target.files?.[0];
@@ -729,7 +797,7 @@ export function Inspector({
             <Bookmark />
             {saved ? (
               <>
-                已收藏{" "}
+                {t("savedLabel")}{" "}
                 <ImportanceStars>
                   {
                     PAPER_IMPORTANCE[
@@ -739,7 +807,7 @@ export function Inspector({
                 </ImportanceStars>
               </>
             ) : (
-              "先收藏"
+              t("saveFirst")
             )}
           </ImportancePicker>
 
@@ -751,7 +819,7 @@ export function Inspector({
             onClick={() => void addToReadingList()}
           >
             <ListPlus />
-            {addedToReadingList ? "已在精读清单" : "加入精读清单"}
+            {addedToReadingList ? t("inReadingList") : t("addToReadingList")}
           </button>
 
           {item.triageStatus === "new" ? (
@@ -762,7 +830,7 @@ export function Inspector({
               onClick={() => act("dismiss")}
             >
               <X />
-              不感兴趣
+              {t("notInterested")}
             </button>
           ) : (
             !saved && (
@@ -773,7 +841,7 @@ export function Inspector({
                 onClick={() => act("restore")}
               >
                 <RotateCcw />
-                恢复待看
+                {t("restoreInbox")}
               </button>
             )
           )}
@@ -785,7 +853,7 @@ export function Inspector({
               rel="noreferrer"
               className={styles.externalAction}
             >
-              看原文
+              {t("viewSource")}
               <ArrowUpRight />
             </a>
           )}

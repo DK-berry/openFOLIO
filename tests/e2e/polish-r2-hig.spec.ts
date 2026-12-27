@@ -827,9 +827,14 @@ test.describe("Folio Round 2 Apple HIG Edge Details (PR-2C)", () => {
             .locator('[data-scholar-scrim="true"]')
             .evaluate((el) => {
               const cs = getComputedStyle(el);
-              return { zIndex: cs.zIndex, backdropFilter: cs.backdropFilter };
+              return {
+                zIndex: cs.zIndex,
+                layer: cs.getPropertyValue("--z-drawer").trim(),
+                backdropFilter: cs.backdropFilter,
+              };
             });
-          expect(scrimStyle.zIndex).toBe("43");
+          expect(scrimStyle.zIndex).toBe(scrimStyle.layer);
+          await expect(drawer).toHaveCSS("z-index", String(Number(scrimStyle.layer) + 1));
           expect(scrimStyle.backdropFilter).toContain("blur(4px)");
           await expect(drawer).toContainText(target.name);
           await expect(drawer).toContainText(target.affiliation);

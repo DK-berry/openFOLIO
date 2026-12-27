@@ -1,18 +1,22 @@
 "use client";
 
 import { useEffect, useRef, type ComponentPropsWithoutRef } from "react";
-import { libraryFetch } from "./api";
+import { libraryFetch, errors } from "./api";
 
 export const CLIP_IMAGE_LRU_LIMIT = 80;
 
 export async function readClipImage(src: string, signal?: AbortSignal) {
-  if (!/^\/api\/papers\/[\w-]+\/highlights\/[\w-]+\/image(?:\?key=[\w-]+)?$/.test(src))
-    throw new Error("剪藏图片地址无效");
+  if (
+    !/^\/api\/papers\/[\w-]+\/highlights\/[\w-]+\/image(?:\?key=[\w-]+)?$/.test(
+      src,
+    )
+  )
+    throw new Error(errors()("clipUrl"));
   const response = await libraryFetch(src, { cache: "no-store", signal });
-  if (!response.ok) throw new Error("无法读取剪藏图片，请稍后重试");
+  if (!response.ok) throw new Error(errors()("clipRead"));
   const blob = await response.blob();
   if (!blob.size || !["image/png", "image/webp"].includes(blob.type))
-    throw new Error("剪藏图片格式无效");
+    throw new Error(errors()("clipFormat"));
   return blob;
 }
 
@@ -22,7 +26,11 @@ type CacheEntry = {
 };
 
 const blobCache = new Map<string, CacheEntry>();
-type PendingClip = { controller: AbortController; blob: Promise<Blob>; users: number };
+type PendingClip = {
+  controller: AbortController;
+  blob: Promise<Blob>;
+  users: number;
+};
 const pendingLoads = new Map<string, PendingClip>();
 
 function touchCache(src: string, entry: CacheEntry) {
@@ -55,7 +63,11 @@ export async function acquireClipBlobUrl(
   let pending = pendingLoads.get(src);
   if (!pending) {
     const controller = new AbortController();
-    pending = { controller, blob: readClipImage(src, controller.signal), users: 0 };
+    pending = {
+      controller,
+      blob: readClipImage(src, controller.signal),
+      users: 0,
+    };
     pendingLoads.set(src, pending);
   }
   // A thumbnail and a lightbox can share one request. Closing either
@@ -72,7 +84,10 @@ export async function acquireClipBlobUrl(
   try {
     const blob = await load.blob;
     signal?.throwIfAborted();
-    const entry = blobCache.get(src) ?? { url: URL.createObjectURL(blob), refCount: 0 };
+    const entry = blobCache.get(src) ?? {
+      url: URL.createObjectURL(blob),
+      refCount: 0,
+    };
     // Pin before eviction. The limit applies only once an image is idle.
     entry.refCount += 1;
     touchCache(src, entry);

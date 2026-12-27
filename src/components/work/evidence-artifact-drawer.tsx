@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkT } from "./messages";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, FileSpreadsheet, FileText, LoaderCircle, X } from "lucide-react";
 import type {
@@ -9,10 +10,9 @@ import type {
   EvidenceTableArtifactV1,
 } from "@/shared/work-items-v1";
 import {
-  CELL_STATUS_META,
   fetchArtifactSource,
-  PDF_ROW_STATUS_LABELS,
   downloadWorkArtifact,
+  workLabels,
 } from "./work-api";
 import styles from "./work.module.css";
 
@@ -42,6 +42,8 @@ export function EvidenceArtifactDrawer({
   onNavigate,
   onClose,
 }: EvidenceArtifactDrawerProps) {
+  const t = useWorkT();
+  const { CELL_STATUS_META, PDF_ROW_STATUS_LABELS } = workLabels(t);
   const [selected, setSelected] = useState<SelectedCellState | null>(null);
   const [fetchedSources, setFetchedSources] = useState<{
     cell: SelectedCellState;
@@ -50,6 +52,7 @@ export function EvidenceArtifactDrawer({
 
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState(false);
+  const columnLabel = (label: string) => artifact.defaultEvidenceColumn ? t("defaultColumn") : label;
   const digest = !artifact.legacyMarkdownOnly && !artifact.columns.length;
   async function download(format: "markdown" | "csv") {
     if (exporting) return;
@@ -118,30 +121,30 @@ export function EvidenceArtifactDrawer({
       <div
         className={styles.drawerSheet}
         role="dialog"
-        aria-label={`结构化成果：${artifact.title}`}
+        aria-label={t("artifactAria", { value: artifact.title })}
         onClick={(event) => event.stopPropagation()}
       >
         <header className={styles.drawerHeader}>
           <div className={styles.drawerTitleGroup}>
             <h2>{artifact.title}</h2>
             <div className={styles.drawerSubMeta}>
-              <span>第 {artifact.edition} 版</span>
+              <span>{t("edition", { value: artifact.edition })}</span>
               {digest ? (
-                <span>· 增量跟进摘要</span>
+                <span>{t("digestEdition")}</span>
               ) : (
                 !artifact.legacyMarkdownOnly && (
-                  <span>· {artifact.rows.length} 篇文献</span>
+                  <span>· {t("paperTotal", { count: artifact.rows.length })}</span>
                 )
               )}
               {!digest &&
                 !artifact.legacyMarkdownOnly &&
                 (artifact.gapCount > 0 ? (
                   <span className={`${styles.statusPill} ${styles.toneWarning}`}>
-                    缺口 {artifact.gapCount} 处
+                    {t("gapCount", { count: artifact.gapCount })}
                   </span>
                 ) : (
                   <span className={`${styles.statusPill} ${styles.toneSuccess}`}>
-                    全部已核对
+                    {t("verifiedAll")}
                   </span>
                 ))}
             </div>
@@ -156,7 +159,7 @@ export function EvidenceArtifactDrawer({
               data-artifact-export-md="true"
             >
               <FileText aria-hidden="true" />
-              <span>导出 Markdown</span>
+              <span>{t("exportMarkdown")}</span>
             </button>
             <button
               type="button"
@@ -166,12 +169,12 @@ export function EvidenceArtifactDrawer({
               data-artifact-export-csv="true"
             >
               <FileSpreadsheet aria-hidden="true" />
-              <span>导出 CSV</span>
+              <span>{t("exportCsv")}</span>
             </button>
             <button
               type="button"
               className={styles.compactBtn}
-              aria-label="关闭成果抽屉"
+              aria-label={t("closeArtifact")}
               onClick={onClose}
             >
               <X aria-hidden="true" />
@@ -183,38 +186,38 @@ export function EvidenceArtifactDrawer({
           <div className={styles.tablePane}>
             {exportError && (
               <p role="alert" className={styles.conflictBanner}>
-                导出失败，请刷新文库后重试。
+                {t("exportFailed")}
               </p>
             )}
             {digest ? (
               <div className={styles.legacyMarkdownBox} data-artifact-digest="true">
-                {artifact.markdown || "暂无新增或变更。"}
+                {artifact.markdown || t("nothingChanged")}
               </div>
             ) : artifact.legacyMarkdownOnly ? (
               <div data-artifact-legacy-markdown="true">
                 <p className="muted mb-3">
-                  旧版纯 Markdown 成果（兼容只读展示，暂不含逐格原文页码索引）。
+                  {t("legacyReadOnly")}
                 </p>
                 <div className={styles.legacyMarkdownBox}>
-                  {artifact.markdown?.trim() || "暂无可展示的正文内容。"}
+                  {artifact.markdown?.trim() || t("noBody")}
                 </div>
               </div>
             ) : artifact.rows.length === 0 ? (
               <div className={styles.emptyState}>
-                <strong>暂未生成证据行</strong>
-                <span>当前工单尚未产出可对照的文献记录。</span>
+                <strong>{t("noEvidenceRows")}</strong>
+                <span>{t("noResults")}</span>
               </div>
             ) : (
               <table
                 className={styles.evidenceTable}
-                aria-label="跨篇可回原页证据表"
+                aria-label={t("sourceTable")}
                 data-evidence-table="true"
               >
                 <thead>
                   <tr>
-                    <th>文献</th>
+                    <th>{t("paper")}</th>
                     {artifact.columns.map((col) => (
-                      <th key={col.id}>{col.label}</th>
+                      <th key={col.id}>{columnLabel(col.label)}</th>
                     ))}
                   </tr>
                 </thead>
@@ -238,7 +241,7 @@ export function EvidenceArtifactDrawer({
                         if (!cell) {
                           return (
                             <td key={col.id}>
-                              <span className="muted">待补全</span>
+                              <span className="muted">{t("incomplete")}</span>
                             </td>
                           );
                         }
@@ -258,13 +261,13 @@ export function EvidenceArtifactDrawer({
                                 setSelected({
                                   row,
                                   columnId: col.id,
-                                  columnLabel: col.label,
+                                  columnLabel: columnLabel(col.label),
                                   cell,
                                 })
                               }
                             >
                               <span className={styles.cellValueText}>
-                                {cell.value || cell.gapReason || "暂无证据内容"}
+                                {cell.value || cell.gapReason || t("noEvidence")}
                               </span>
                               <span className={styles.cellStatusRow}>
                                 <span
@@ -273,13 +276,13 @@ export function EvidenceArtifactDrawer({
                                   {cell.sourceKind === "abstract" &&
                                   cell.status !== "stale"
                                     ? cell.status === "needs_review"
-                                      ? "仅摘要 · 待核对"
-                                      : "仅摘要"
+                                      ? t("abstractReview")
+                                      : t("abstractOnly")
                                     : meta.label}
                                 </span>
                                 {cell.evidenceOrdinals.length > 0 && (
                                   <small className="muted">
-                                    {cell.evidenceOrdinals.length} 处溯源
+                                    {t("sourceTotal", { count: cell.evidenceOrdinals.length })}
                                   </small>
                                 )}
                               </span>
@@ -297,20 +300,20 @@ export function EvidenceArtifactDrawer({
           {selected && !artifact.legacyMarkdownOnly && (
             <aside
               className={styles.sourcePane}
-              aria-label="单元格原文溯源预览"
+              aria-label={t("sourcePreview")}
               data-artifact-source-pane="true"
             >
               <div className={styles.sourcePaneHead}>
                 <div>
                   <strong style={{ fontSize: 13 }}>
-                    {selected.columnLabel} · 原文溯源
+                    {selected.columnLabel} {t("sourceHeading")}
                   </strong>
                   <small>{selected.row.paperTitle}</small>
                 </div>
                 <button
                   type="button"
                   className={styles.compactBtn}
-                  aria-label="收起溯源预览"
+                  aria-label={t("collapseSource")}
                   onClick={() => setSelected(null)}
                 >
                   <X aria-hidden="true" />
@@ -320,7 +323,7 @@ export function EvidenceArtifactDrawer({
               <div className={styles.sourcePaneBody}>
                 {selected.cell.gapReason && (
                   <div className={styles.gateImpact}>
-                    <strong>缺口说明</strong>
+                    <strong>{t("gapReason")}</strong>
                     {selected.cell.gapReason}
                   </div>
                 )}
@@ -328,7 +331,7 @@ export function EvidenceArtifactDrawer({
                 {sourcePreview.loading && (
                   <div className={styles.emptyState}>
                     <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
-                    <span>正在读取原文定位片段…</span>
+                    <span>{t("loadingSource")}</span>
                   </div>
                 )}
 
@@ -336,8 +339,8 @@ export function EvidenceArtifactDrawer({
                   <div className={styles.emptyState}>
                     <strong>
                       {selected.cell.evidenceOrdinals.length
-                        ? "无法核实来源，请重新选择单元格。"
-                        : "暂无绑定原句"}
+                        ? t("sourceUnavailable")
+                        : t("noPassage")}
                     </strong>
                     <button
                       type="button"
@@ -346,7 +349,7 @@ export function EvidenceArtifactDrawer({
                       onClick={() => openPaperPage(selected.row.paperId)}
                     >
                       <ArrowUpRight aria-hidden="true" />
-                      <span>打开论文阅读器</span>
+                      <span>{t("openReader")}</span>
                     </button>
                   </div>
                 ) : (
@@ -357,19 +360,19 @@ export function EvidenceArtifactDrawer({
                       data-source-ordinal={source.ordinal}
                     >
                       <div className={styles.itemMeta}>
-                        <span>出处 #{source.ordinal + 1}</span>
-                        {source.page != null && <span>· 第 {source.page} 页</span>}
+                        <span>{t("sourceNumber")}{source.ordinal + 1}</span>
+                        {source.page != null && <span>{t("sourcePage", { value: source.page })}</span>}
                         <span>
                           ·{" "}
                           {source.sourceKind === "pdf_quote"
-                            ? "PDF 原句"
+                            ? t("pdfQuote")
                             : source.sourceKind === "abstract"
-                              ? "摘要"
+                              ? t("abstract")
                               : source.sourceKind === "highlight"
-                                ? "高亮"
+                                ? t("highlight")
                                 : source.sourceKind === "note"
-                                  ? "笔记"
-                                  : "缺口"}
+                                  ? t("note")
+                                  : t("gap")}
                         </span>
                       </div>
 
@@ -396,8 +399,8 @@ export function EvidenceArtifactDrawer({
                           <ArrowUpRight aria-hidden="true" />
                           <span>
                             {source.page != null
-                              ? `跳回原文第 ${source.page} 页`
-                              : "打开论文阅读器"}
+                              ? t("jumpToPage", { value: source.page })
+                              : t("openReader")}
                           </span>
                         </button>
                       </div>

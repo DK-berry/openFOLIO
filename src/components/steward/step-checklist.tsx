@@ -1,5 +1,6 @@
 "use client";
 
+import { useStewardT } from "./messages";
 import { useState } from "react";
 import { Check, ChevronDown, CircleAlert, Minus } from "lucide-react";
 import type { PlanStep } from "@/shared/steward-v7";
@@ -18,31 +19,32 @@ function formatDuration(ms?: number): string {
 }
 
 function StepIcon({ status }: { status: PlanStep["status"] }) {
+  const t = useStewardT();
   if (status === "done") {
     return (
-      <span className={styles.stepDotDone} aria-label="已完成">
+      <span className={styles.stepDotDone} aria-label={t("done")}>
         <Check aria-hidden="true" />
       </span>
     );
   }
   if (status === "in_progress") {
-    return <span className={styles.pulseDot} aria-label="进行中" />;
+    return <span className={styles.pulseDot} aria-label={t("running")} />;
   }
   if (status === "failed") {
     return (
-      <span className={styles.stepDotFailed} aria-label="未完成">
+      <span className={styles.stepDotFailed} aria-label={t("incomplete")}>
         <CircleAlert aria-hidden="true" />
       </span>
     );
   }
   if (status === "skipped") {
     return (
-      <span className={styles.stepDotSkipped} aria-label="已跳过">
+      <span className={styles.stepDotSkipped} aria-label={t("skipped")}>
         <Minus aria-hidden="true" />
       </span>
     );
   }
-  return <span className={styles.stepDotPending} aria-label="待执行" />;
+  return <span className={styles.stepDotPending} aria-label={t("pending")} />;
 }
 
 export function StepChecklist({
@@ -56,6 +58,7 @@ export function StepChecklist({
   live?: boolean;
   archived?: boolean;
 }) {
+  const t = useStewardT();
   const [expanded, setExpanded] = useState(false);
 
   if (!isMultiStepPlan(steps)) return null;
@@ -64,7 +67,7 @@ export function StepChecklist({
   const doneCount = steps.filter((s) => s.status === "done").length;
   const failedStep = steps.find((s) => s.status === "failed");
   const activeStep = steps.find((s) => s.status === "in_progress");
-  const waitingStep = steps.find((s) => s.detail?.startsWith("等待确认"));
+  const waitingStep = steps.find((s) => s.awaitingApproval);
   const totalElapsed =
     elapsedMs ??
     steps.reduce((acc, s) => acc + (s.elapsedMs ?? 0), 0);
@@ -74,21 +77,21 @@ export function StepChecklist({
 
   if (waitingStep) {
     leadIcon = "failed";
-    headline = `等待确认 · ${waitingStep.title}`;
+    headline = t("waitingFor", { value: waitingStep.title });
   } else if (live || activeStep) {
     leadIcon = "progress";
     const stepIndex = activeStep
       ? Math.min(total, steps.indexOf(activeStep) + 1)
       : Math.min(total, doneCount + 1);
     headline = activeStep
-      ? `正在执行 ${stepIndex}/${total} · ${activeStep.title}`
-      : `正在执行 ${stepIndex}/${total}`;
+      ? t("progressTitle", { value: stepIndex, other: total, last: activeStep.title })
+      : t("progress", { value: stepIndex, other: total });
   } else if (failedStep) {
     leadIcon = "failed";
-    headline = `已完成 ${doneCount}/${total} 步 · 部分步骤未完成`;
+    headline = t("partialProgress", { value: doneCount, other: total });
   } else {
     leadIcon = "done";
-    headline = `已完成 ${doneCount}/${total} 步`;
+    headline = t("completeSteps", { value: doneCount, other: total });
   }
 
   return (
@@ -98,7 +101,7 @@ export function StepChecklist({
           ? `${styles.checklistWrap} ${styles.checklistArchived}`
           : styles.checklistWrap
       }
-      aria-label="实时执行步骤"
+      aria-label={t("liveSteps")}
       data-steward-checklist={archived ? "archived" : "live"}
     >
       <button
@@ -130,7 +133,7 @@ export function StepChecklist({
       </button>
 
       {expanded && (
-        <ol className={styles.checklistBody} aria-label="步骤明细">
+        <ol className={styles.checklistBody} aria-label={t("details")}>
           {steps.map((step) => (
             <li
               key={step.id}
@@ -147,7 +150,7 @@ export function StepChecklist({
               </div>
               <span className={styles.stepElapsed}>
                 {step.status === "in_progress"
-                  ? "进行中"
+                  ? t("running")
                   : step.elapsedMs
                     ? formatDuration(step.elapsedMs)
                     : ""}

@@ -1,3 +1,4 @@
+import { stewardText } from "./steward-output";
 import { radarTarget } from "@/server/papers/radar-evidence";
 import { calibrate } from "../deadlines/ccf-7th";
 import { stewardHref } from "@/shared/steward-navigation";
@@ -81,7 +82,7 @@ function defineTool<
     execute(db: ToolDatabase, input: unknown) {
       const parsed = schema.safeParse(input);
       if (parsed.success) return run(db, parsed.data);
-      return toolFailure("没能确认操作条件，请检查你的要求后再试");
+      return toolFailure(stewardText("没能确认操作条件，请检查你的要求后再试", "Check the action and its options, then try again"));
     },
   };
 }
@@ -332,27 +333,27 @@ function syncReport(db: ToolDatabase, job: Job) {
       : inserted + updated;
   const summary = [
     job.status === "failed"
-      ? "刷新未完成"
+      ? stewardText("刷新未完成", "Refresh incomplete")
       : job.status === "running"
-        ? "正在刷新新论文"
-        : "刷新完成",
-    scannedCount === undefined ? null : `扫描 ${scannedCount} 篇`,
+        ? stewardText("正在刷新新论文", "Refreshing papers")
+        : stewardText("刷新完成", "Refresh complete"),
+    scannedCount === undefined ? null : stewardText(`扫描 ${scannedCount} 篇`, `scanned ${scannedCount}`),
     kept === undefined
       ? null
-      : `保留 ${kept} 篇（新增 ${inserted} 篇，更新 ${updated} 篇）`,
-    filtered === undefined ? null : `筛掉 ${filtered} 篇`,
-    duplicates ? `合并 ${duplicates} 篇重复论文` : null,
+      : stewardText(`保留 ${kept} 篇（新增 ${inserted} 篇，更新 ${updated} 篇）`, `kept ${kept} (${inserted} new, ${updated} updated)`),
+    filtered === undefined ? null : stewardText(`筛掉 ${filtered} 篇`, `filtered out ${filtered}`),
+    duplicates ? stewardText(`合并 ${duplicates} 篇重复论文`, `duplicates merged: ${duplicates}`) : null,
     job.status === "running"
       ? null
-      : `失败来源 ${failedCount} 个${failed.length ? `（${failed.join("、")}）` : ""}`,
+      : stewardText(`失败来源 ${failedCount} 个${failed.length ? `（${failed.join("、")}）` : ""}`, `failed sources: ${failedCount}${failed.length ? ` (${failed.join(", ")})` : ""}`),
     job.status === "failed" &&
     venueIds.length === 0 &&
     job.payload.source === "connectors"
-      ? "这个范围里没有启用的来源"
+      ? stewardText("这个范围里没有启用的来源", "no sources are enabled in this scope")
       : null,
   ]
     .filter(Boolean)
-    .join("，");
+    .join(stewardText("，", ", "));
   return {
     summary,
     data: {
@@ -484,7 +485,7 @@ const tools = {
         .where(where)
         .get()!;
       return result(
-        total ? `找到 ${total} 篇符合条件的论文` : "没有找到符合条件的论文",
+        total ? stewardText(`找到 ${total} 篇符合条件的论文`, `Matching papers: ${total}`) : stewardText("没有找到符合条件的论文", "No papers matched"),
         { total, items },
       );
     },
@@ -541,7 +542,7 @@ const tools = {
             examples.push(...changed.slice(0, 5));
           }
           return result(
-            `已${triageLabel[action]} ${affected} 篇论文`,
+            stewardText(`已${triageLabel[action]} ${affected} 篇论文`, `${({ save: "Saved", dismiss: "Skipped", restore: "Restored" })[action]} ${affected} paper${affected === 1 ? "" : "s"}`),
             { affected, examples },
             affected > 0,
           );
@@ -556,7 +557,7 @@ const tools = {
       db.transaction(
         (tx) => {
           const rows = tx.select().from(venues).orderBy(venues.abbr).all();
-          if (!rows.length) return toolFailure("还没有可关注的来源");
+          if (!rows.length) return toolFailure(stewardText("还没有可关注的来源", "No sources available to follow"));
           const enabled: string[] = [];
           const paused: string[] = [];
           const enableIds: string[] = [];
@@ -582,8 +583,8 @@ const tools = {
           const changed = enableIds.length + pauseIds.length;
           const summary =
             scope === "all"
-              ? `已启用全部推荐来源（${enabled.length} 个）`
-              : `已只保留${scopeNames[scope]}（${enabled.length} 个${scope === "top_conferences" ? "会议" : "来源"}启用，${paused.length} 个来源暂停）`;
+              ? stewardText(`已启用全部推荐来源（${enabled.length} 个）`, `Enabled all ${enabled.length} recommended sources`)
+              : stewardText(`已只保留${scopeNames[scope]}（${enabled.length} 个${scope === "top_conferences" ? "会议" : "来源"}启用，${paused.length} 个来源暂停）`, `Kept only ${scope === "top_conferences" ? "top conferences" : "priority sources"} (${enabled.length} enabled, ${paused.length} paused)`);
           return result(summary, { enabled, paused, changed }, changed > 0);
         },
         { behavior: "immediate" },
@@ -631,8 +632,8 @@ const tools = {
         .get()!;
       return result(
         total
-          ? `在我的文献中找到 ${total} 篇论文`
-          : "我的文献里没有符合条件的论文",
+          ? stewardText(`在我的文献中找到 ${total} 篇论文`, `Matching papers in your library: ${total}`)
+          : stewardText("我的文献里没有符合条件的论文", "No matching papers in your library"),
         { items, total },
       );
     },
@@ -658,7 +659,7 @@ const tools = {
         )
         .orderBy(desc(jobs.createdAt), sql`rowid DESC`)
         .get();
-      if (!job) return result("还没有论文刷新记录", null);
+      if (!job) return result(stewardText("还没有论文刷新记录", "No refresh history yet"), null);
       const { summary, data } = syncReport(db, job);
       return result(summary, data);
     },
@@ -678,7 +679,7 @@ const tools = {
             (enabled === undefined || row.enabled === enabled) &&
             matchesSearch(search, row.abbr, row.fullName),
         );
-      return result(`找到 ${rows.length} 个学术源`, rows);
+      return result(stewardText(`找到 ${rows.length} 个学术源`, `Sources found: ${rows.length}`), rows);
     },
   ),
   upsert_venue: defineTool(
@@ -688,7 +689,7 @@ const tools = {
       const [current, duplicate] = findVenue(db, { abbr });
       if (duplicate)
         return toolFailure(
-          `有多个简称为 ${abbr} 的学术源，请在学术源页面选择要更新的记录`,
+          stewardText(`有多个简称为 ${abbr} 的学术源，请在学术源页面选择要更新的记录`, `Multiple sources match ${abbr}. Select the one to update in the source list.`),
         );
       const changes = { ...patch, managedBy: "agent" as const };
       if (current) {
@@ -697,14 +698,14 @@ const tools = {
           changes.rankValue = rank.ccfRank;
         const updated = changedFields(current, changes);
         if (!updated.length)
-          return result(`学术源 ${current.abbr} 已是所需配置`, current);
+          return result(stewardText(`学术源 ${current.abbr} 已是所需配置`, `${current.abbr} already has these settings`), current);
         const row = db
           .update(venues)
           .set(changes)
           .where(eq(venues.id, current.id))
           .returning()
           .get();
-        return result(`已更新学术源 ${row.abbr}`, row, true);
+        return result(stewardText(`已更新学术源 ${row.abbr}`, `Updated source ${row.abbr}`), row, true);
       }
       const preset = venuePresets.venues.find(
         (row) => row.abbr.toLowerCase() === abbr.toLowerCase(),
@@ -750,14 +751,14 @@ const tools = {
         .values({ ...input, managedBy: "agent" })
         .returning()
         .get();
-      const status = row.enabled ? "启用" : "暂停";
-      const rank = row.rankValue ? `，${row.rankValue}` : "";
+      const status = row.enabled ? stewardText("启用", "enabled") : stewardText("暂停", "paused");
+      const rank = row.rankValue ? stewardText("，", ", ") + row.rankValue : "";
       const inferred =
         !patch.connectorConfig && !usePreset && connectorType === "dblp"
-          ? "（来源地址待核实）"
+          ? stewardText("（来源地址待核实）", " (verify source URL)")
           : "";
       return result(
-        `已添加学术源 ${row.abbr}（${status}${rank}）${inferred}`,
+        stewardText(`已添加学术源 ${row.abbr}（${status}${rank}）${inferred}`, `Added source ${row.abbr} (${status}${rank})${inferred}`),
         row,
         true,
       );
@@ -770,18 +771,18 @@ const tools = {
       const [current, duplicate] = findVenue(db, ref);
       const name = ref.abbr ?? ref.id;
       if (duplicate)
-        return toolFailure(`有多个简称为 ${name} 的学术源，请在来源列表里选择`);
-      if (!current) return toolFailure(`未找到学术源 ${name}`);
-      const action = enabled ? "启用" : "暂停";
+        return toolFailure(stewardText(`有多个简称为 ${name} 的学术源，请在来源列表里选择`, `Multiple sources match ${name}. Choose one from the source list.`));
+      if (!current) return toolFailure(stewardText(`未找到学术源 ${name}`, `Source not found: ${name}`));
+      const action = enabled ? stewardText("启用", "enabled") : stewardText("暂停", "paused");
       if (current.enabled === enabled)
-        return result(`学术源 ${current.abbr} 已${action}`, current);
+        return result(stewardText(`学术源 ${current.abbr} 已${action}`, `${current.abbr} is already ${action}`), current);
       const row = db
         .update(venues)
         .set({ enabled })
         .where(eq(venues.id, current.id))
         .returning()
         .get();
-      return result(`已${action}学术源 ${row.abbr}`, row, true);
+      return result(stewardText(`已${action}学术源 ${row.abbr}`, `Source ${row.abbr} ${action}`), row, true);
     },
   ),
   delete_venue: defineTool(
@@ -791,10 +792,10 @@ const tools = {
       const [current, duplicate] = findVenue(db, ref);
       const name = ref.abbr ?? ref.id;
       if (duplicate)
-        return toolFailure(`有多个简称为 ${name} 的学术源，请在来源列表里选择`);
-      if (!current) return toolFailure(`未找到学术源 ${name}`);
+        return toolFailure(stewardText(`有多个简称为 ${name} 的学术源，请在来源列表里选择`, `Multiple sources match ${name}. Choose one from the source list.`));
+      if (!current) return toolFailure(stewardText(`未找到学术源 ${name}`, `Source not found: ${name}`));
       db.delete(venues).where(eq(venues.id, current.id)).run();
-      return result(`已删除学术源 ${current.abbr}`, current, true);
+      return result(stewardText(`已删除学术源 ${current.abbr}`, `Deleted source ${current.abbr}`), current, true);
     },
   ),
   add_venue_edition: defineTool(
@@ -807,9 +808,9 @@ const tools = {
       const [venue, duplicate] = findVenue(db, ref);
       if (duplicate)
         return toolFailure(
-          `有多个简称为 ${ref.abbr} 的学术源，请在来源列表里选择`,
+          stewardText(`有多个简称为 ${ref.abbr} 的学术源，请在来源列表里选择`, `Multiple sources match ${ref.abbr}. Choose one from the source list.`),
         );
-      if (!venue) return toolFailure(`未找到学术源 ${ref.abbr ?? ref.id}`);
+      if (!venue) return toolFailure(stewardText(`未找到学术源 ${ref.abbr ?? ref.id}`, `Source not found: ${ref.abbr ?? ref.id}`));
       const title = String(year);
       const edition = {
         venueId: venue.id,
@@ -824,18 +825,18 @@ const tools = {
         .returning()
         .get();
       if (inserted)
-        return result(`已为 ${venue.abbr} 添加 ${year} 年份`, inserted, true);
+        return result(stewardText(`已为 ${venue.abbr} 添加 ${year} 年份`, `Added ${year} to ${venue.abbr}`), inserted, true);
       const where = sql`${venueEditions.venueId} = ${venue.id} AND ${venueEditions.year} = ${year} AND ${venueEditions.label} = ${title}`;
       const current = db.select().from(venueEditions).where(where).get()!;
       if (sourceUri === undefined || current.sourceUri === sourceUri)
-        return result(`${venue.abbr} 已有 ${year} 年份`, current);
+        return result(stewardText(`${venue.abbr} 已有 ${year} 年份`, `${venue.abbr} already includes ${year}`), current);
       const row = db
         .update(venueEditions)
         .set({ sourceUri })
         .where(where)
         .returning()
         .get();
-      return result(`已更新 ${venue.abbr} ${year} 年份的目录 URL`, row, true);
+      return result(stewardText(`已更新 ${venue.abbr} ${year} 年份的目录 URL`, `Updated the proceedings URL for ${venue.abbr} ${year}`), row, true);
     },
   ),
   list_directions: defineTool(
@@ -852,7 +853,7 @@ const tools = {
             (enabled === undefined || row.enabled === enabled) &&
             matchesSearch(search, row.name, row.slug, ...row.keywords),
         );
-      return result(`找到 ${rows.length} 个追踪方向`, rows);
+      return result(stewardText(`找到 ${rows.length} 个追踪方向`, `Research interests found: ${rows.length}`), rows);
     },
   ),
   upsert_direction: defineTool(
@@ -864,29 +865,29 @@ const tools = {
         slug ? { slug } : { name },
       );
       if (duplicate)
-        return toolFailure(`有多个名为 ${name} 的方向，请在研究兴趣里选择`);
+        return toolFailure(stewardText(`有多个名为 ${name} 的方向，请在研究兴趣里选择`, `Several interests match ${name}. Select one under Research interests.`));
       const changes = { name, ...patch };
       if (current) {
         const updated = changedFields(current, changes);
         if (!updated.length)
-          return result(`方向 ${current.name} 已是所需配置`, current);
+          return result(stewardText(`方向 ${current.name} 已是所需配置`, `${current.name} already has these settings`), current);
         const row = db
           .update(directions)
           .set(changes)
           .where(eq(directions.id, current.id))
           .returning()
           .get();
-        return result(`已更新方向 ${row.name}`, row, true);
+        return result(stewardText(`已更新方向 ${row.name}`, `Updated interest ${row.name}`), row, true);
       }
       const input = directionInput.safeParse({
         ...changes,
         slug: slug ?? directionSlug(name),
       });
-      if (!input.success) return toolFailure("请为方向提供含文字或数字的名称");
+      if (!input.success) return toolFailure(stewardText("请为方向提供含文字或数字的名称", "Use a name containing letters or numbers"));
       if (findDirection(db, { slug: input.data.slug }).length)
-        return toolFailure("这个方向名称已被使用，请换个名称");
+        return toolFailure(stewardText("这个方向名称已被使用，请换个名称", "This interest name is already in use"));
       const row = db.insert(directions).values(input.data).returning().get();
-      return result(`已添加方向 ${row.name}`, row, true);
+      return result(stewardText(`已添加方向 ${row.name}`, `Added interest ${row.name}`), row, true);
     },
   ),
   toggle_direction: defineTool(
@@ -896,18 +897,18 @@ const tools = {
       const [current, duplicate] = findDirection(db, ref);
       const name = ref.name ?? ref.slug ?? ref.id;
       if (duplicate)
-        return toolFailure(`有多个名为 ${name} 的方向，请在研究兴趣里选择`);
-      if (!current) return toolFailure(`未找到方向 ${name}`);
-      const action = enabled ? "启用" : "暂停";
+        return toolFailure(stewardText(`有多个名为 ${name} 的方向，请在研究兴趣里选择`, `Several interests match ${name}. Select one under Research interests.`));
+      if (!current) return toolFailure(stewardText(`未找到方向 ${name}`, `Interest not found: ${name}`));
+      const action = enabled ? stewardText("启用", "enabled") : stewardText("暂停", "paused");
       if (current.enabled === enabled)
-        return result(`方向 ${current.name} 已${action}`, current);
+        return result(stewardText(`方向 ${current.name} 已${action}`, `${current.name} is already ${action}`), current);
       const row = db
         .update(directions)
         .set({ enabled })
         .where(eq(directions.id, current.id))
         .returning()
         .get();
-      return result(`已${action}方向 ${row.name}`, row, true);
+      return result(stewardText(`已${action}方向 ${row.name}`, `Interest ${row.name} ${action}`), row, true);
     },
   ),
   delete_direction: defineTool(
@@ -917,10 +918,10 @@ const tools = {
       const [current, duplicate] = findDirection(db, ref);
       const name = ref.name ?? ref.slug ?? ref.id;
       if (duplicate)
-        return toolFailure(`有多个名为 ${name} 的方向，请在研究兴趣里选择`);
-      if (!current) return toolFailure(`未找到方向 ${name}`);
+        return toolFailure(stewardText(`有多个名为 ${name} 的方向，请在研究兴趣里选择`, `Several interests match ${name}. Select one under Research interests.`));
+      if (!current) return toolFailure(stewardText(`未找到方向 ${name}`, `Interest not found: ${name}`));
       db.delete(directions).where(eq(directions.id, current.id)).run();
-      return result(`已删除方向 ${current.name}`, current, true);
+      return result(stewardText(`已删除方向 ${current.name}`, `Deleted interest ${current.name}`), current, true);
     },
   ),
   get_research_profile: defineTool(empty, "读取当前科研画像。", (db) => {
@@ -929,7 +930,7 @@ const tools = {
       .from(researchProfile)
       .where(eq(researchProfile.id, "local"))
       .get()!;
-    return result(`已读取科研画像。[编辑科研画像](${stewardHref("settings", undefined, "profile")})`, row);
+    return result(stewardText(`已读取科研画像。[编辑科研画像](${stewardHref("settings", undefined, "profile")})`, `Research profile loaded. [Edit profile](${stewardHref("settings", undefined, "profile")})`), row);
   }),
   update_research_profile: defineTool(
     z
@@ -952,15 +953,15 @@ const tools = {
         details: { ...current.details, ...details },
       };
       const fields = changedFields(current.details, changes.details);
-      if (changes.markdown !== current.markdown) fields.unshift("研究简介");
-      if (!fields.length) return result("科研画像已是所需内容", current);
+      if (changes.markdown !== current.markdown) fields.unshift(stewardText("研究简介", "Research bio"));
+      if (!fields.length) return result(stewardText("科研画像已是所需内容", "Your research profile is already up to date"), current);
       const row = db
         .update(researchProfile)
         .set(changes)
         .where(where)
         .returning()
         .get();
-      return result("已更新科研画像", row, true);
+      return result(stewardText("已更新科研画像", "Research profile updated"), row, true);
     },
   ),
   get_workspace_summary: defineTool(
@@ -1008,7 +1009,7 @@ const tools = {
         savedPapers: db.select({ total: count() }).from(papers).get()!.total,
       };
       return result(
-        `已关注 ${enabledByKind.conferences} 个会议、${enabledByKind.journals} 种期刊、${enabledByKind.preprints} 个预印本平台和 ${enabledByKind.feeds} 个追踪来源。还有 ${data.newTriageItems} 篇论文待看，其中 ${data.highRelevanceTriageItems} 篇相关度较高。我的文献里有 ${data.savedPapers} 篇论文`,
+        stewardText(`已关注 ${enabledByKind.conferences} 个会议、${enabledByKind.journals} 种期刊、${enabledByKind.preprints} 个预印本平台和 ${enabledByKind.feeds} 个追踪来源。还有 ${data.newTriageItems} 篇论文待看，其中 ${data.highRelevanceTriageItems} 篇相关度较高。我的文献里有 ${data.savedPapers} 篇论文`, `Following ${enabledByKind.conferences} conferences, ${enabledByKind.journals} journals, ${enabledByKind.preprints} preprint platforms and ${enabledByKind.feeds} feeds. Papers to review: ${data.newTriageItems}, including ${data.highRelevanceTriageItems} highly relevant. Saved papers: ${data.savedPapers}`),
         data,
       );
     },
@@ -1028,7 +1029,7 @@ export function executeStewardSqlTool(
   name: string,
   input: unknown,
 ): ToolResult {
-  if (!Object.hasOwn(tools, name)) return toolFailure("这个操作暂时无法完成");
+  if (!Object.hasOwn(tools, name)) return toolFailure(stewardText("这个操作暂时无法完成", "This action is unavailable"));
   return tools[name as keyof typeof tools].execute(db, input);
 }
 

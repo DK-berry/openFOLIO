@@ -1,6 +1,7 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import type { Paper } from "@/shared";
 import { currentSource } from "@/shared/reader-source";
-import { readPaperBrief } from "@/server/ai/paper-brief";
+import { briefProjection, readPaperBrief } from "@/server/ai/paper-brief";
 import { readerPages } from "@/server/ai/reader";
 import type { Repository } from "@/server/db";
 import { sourceIdentity } from "@/server/db/reading-source";
@@ -22,11 +23,12 @@ export function paperDetails(repo: Repository, paper: Paper) {
 }
 
 // A replacement attachment invalidates a generated brief's evidence.
-export function usableBrief(paper: Paper) {
-  if (!paper.briefMd) return "";
-  const { source } = readPaperBrief(paper, null);
+export function usableBrief(paper: Paper, output?: OutputContext) {
+  const brief = output ? briefProjection(paper, output) : readPaperBrief(paper, null);
+  if (!brief?.briefMd) return "";
+  const { source } = brief;
   if (source && !currentSource(paper, source)) return "";
-  return paper.briefMd;
+  return brief.briefMd;
 }
 
 export function firstSentence(text?: string | null, limit = 180) {
@@ -45,9 +47,9 @@ export function savedOneLiner(paper: Paper) {
   return [aiTldr, tldrZh].find((s): s is string => typeof s === "string" && !!s.trim());
 }
 
-export function shortRead(paper: Paper) {
-  const brief = usableBrief(paper);
-  const tldr = section(brief, /^(?:一句话结论|关键结论|主要发现|结论|速读)$/)
+export function shortRead(paper: Paper, output?: OutputContext) {
+  const brief = usableBrief(paper, output);
+  const tldr = section(brief, /^(?:Key takeaway|One-line conclusion|一句话结论|关键结论|主要发现|结论|速读)$/)
     ?? (!/^(?:#|>)/.test(brief.trim()) ? brief.trim() : "");
-  return firstSentence(tldr) ?? firstSentence(savedOneLiner(paper));
+  return firstSentence(tldr) ?? (output?.locale === "en-US" ? undefined : firstSentence(savedOneLiner(paper)));
 }

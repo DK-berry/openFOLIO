@@ -11,6 +11,8 @@ import {
   LoaderCircle,
   RefreshCw,
 } from "lucide-react";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import {
   DesktopAiPanel,
   describeProxyBanner,
@@ -20,6 +22,7 @@ import { useDesktopUpdate } from "../update/update-context";
 import { libraryFetch } from "../api";
 import {
   OPENFOLIO_BRAND_NAME,
+  OPENFOLIO_SLOGAN_EN,
   OPENFOLIO_SLOGAN_ZH,
   OpenFolioMark,
 } from "../brand/openfolio-mark";
@@ -41,9 +44,10 @@ export function useDesktop() {
 }
 
 /**
- * Group 2 (AI 模型与路由): Official CLI accounts & Keychain API credentials.
+ * Group 2 (AI Models & Routing): Official CLI accounts & Keychain API credentials.
  */
 export function DesktopAiCredentialsCard() {
+  const t = useT("settings");
   const { data, mutate } = useDesktop();
   if (!data?.desktop) return null;
 
@@ -53,10 +57,10 @@ export function DesktopAiCredentialsCard() {
         <div className={styles.cardTitleGroup}>
           <strong className={styles.cardTitle}>
             <Cpu aria-hidden="true" />
-            通道授权与凭据管理
+            {t("credentialsTitle")}
           </strong>
           <span className={styles.cardSubtitle}>
-            在此登录官方账号（Google Antigravity / OpenAI Codex / Gemini / Claude）或保存系统钥匙串托管的 API Key，上方「模型智能分工」将实时读取就绪状态。
+            {t("credentialsSubtitle")}
           </span>
         </div>
       </div>
@@ -71,9 +75,11 @@ export function DesktopAiCredentialsCard() {
 }
 
 /**
- * Group 1 (外观与语言): System / custom HTTP proxy override affecting sync, AI, and updater.
+ * Group 1 (Appearance & Language): System / custom HTTP proxy override affecting sync, AI, and updater.
  */
 export function DesktopProxyCard() {
+  const t = useT("settings");
+  const { locale } = useLocale();
   const { data, mutate } = useDesktop();
   const [proxyInput, setProxyInput] = useState<string>();
   const [proxyFeedback, setProxyFeedback] = useState<{
@@ -83,7 +89,7 @@ export function DesktopProxyCard() {
   const [saving, setSaving] = useState(false);
 
   if (!data?.desktop) return null;
-  const proxyInfo = describeProxyBanner(data.proxy);
+  const proxyInfo = describeProxyBanner(data.proxy, locale);
 
   async function saveProxy() {
     if (saving || proxyInput === undefined) return;
@@ -99,19 +105,17 @@ export function DesktopProxyCard() {
       if (!reply.ok) {
         setProxyFeedback({
           tone: "error",
-          text:
-            reply.message ||
-            "代理地址格式无效，请输入无凭据的 http(s)://host:port、direct 或留空自动继承。",
+          text: reply.message || t("proxyInvalidError"),
         });
         return;
       }
       await mutate();
       setProxyFeedback({
         tone: "ok",
-        text: "代理配置已保存，重启 openFOLIO 后生效。",
+        text: t("proxySavedNotice"),
       });
     } catch {
-      setProxyFeedback({ tone: "error", text: "保存代理失败，请重试。" });
+      setProxyFeedback({ tone: "error", text: t("proxySaveError") });
     } finally {
       setSaving(false);
     }
@@ -126,7 +130,7 @@ export function DesktopProxyCard() {
       <div className={styles.cardTitleGroup}>
         <strong className={styles.cardTitle}>
           <Globe aria-hidden="true" />
-          网络与系统代理
+          {t("proxyTitle")}
         </strong>
         <span className={styles.cardSubtitle}>
           {proxyInfo.label} · {proxyInfo.note}
@@ -135,9 +139,9 @@ export function DesktopProxyCard() {
 
       <div className={styles.proxyInputRow}>
         <input
-          aria-label="手动代理"
+          aria-label={t("proxyInputAria")}
           className={styles.input}
-          placeholder="留空继承系统代理，或填写代理 URL / direct 直连"
+          placeholder={t("proxyInputPlaceholder")}
           value={proxyInput ?? data.proxy.override}
           onChange={(e) => setProxyInput(e.target.value)}
         />
@@ -147,7 +151,7 @@ export function DesktopProxyCard() {
           disabled={saving || proxyInput === undefined}
           onClick={() => void saveProxy()}
         >
-          {saving ? "保存中…" : "保存代理"}
+          {saving ? t("saving") : t("proxySaveBtn")}
         </button>
       </div>
 
@@ -172,10 +176,11 @@ export function DesktopProxyCard() {
 }
 
 /**
- * Group 5 (备份、迁移与更新): Desktop version metadata & on-demand verified update check.
- * Connector pair code lives exclusively in PublishersAccessCard (Group 4) to avoid duplication.
+ * Group 5 (Backup, Migration & Updates): Desktop version metadata & on-demand verified update check.
  */
 export function DesktopAboutUpdateCard() {
+  const t = useT("settings");
+  const { locale } = useLocale();
   const { data } = useDesktop();
   const updater = useDesktopUpdate();
 
@@ -186,13 +191,14 @@ export function DesktopAboutUpdateCard() {
     await updater.checkUpdate(true);
   }
 
-  const versionText = data.app?.version ?? "0.13.0";
+  const versionText = data.app?.version ?? "0.14.0";
   const buildShort = (data.app?.build || "dev").slice(0, 7);
   const hasReadyUpdate =
     updater.phase === "available" ||
     updater.phase === "downloading" ||
     updater.phase === "verifying" ||
     updater.phase === "verified";
+  const slogan = locale === "en-US" ? OPENFOLIO_SLOGAN_EN : OPENFOLIO_SLOGAN_ZH;
 
   return (
     <div
@@ -205,13 +211,13 @@ export function DesktopAboutUpdateCard() {
           <OpenFolioMark size={28} />
           <div className={styles.aboutMeta}>
             <strong className={styles.cardTitle}>
-              {OPENFOLIO_BRAND_NAME} 桌面端与软件更新
+              {t("aboutTitle", { brand: OPENFOLIO_BRAND_NAME })}
             </strong>
             <span className={styles.aboutSlogan}>
-              {OPENFOLIO_SLOGAN_ZH}
+              {slogan}
               <span className={styles.aboutVersion}>
                 {" "}
-                · v{versionText} · 构建 {buildShort}
+                · {t("aboutVersionMeta", { version: versionText, build: buildShort })}
               </span>
             </span>
           </div>
@@ -226,8 +232,8 @@ export function DesktopAboutUpdateCard() {
             >
               <Download size={14} aria-hidden="true" />
               {updater.phase === "verified"
-                ? "安装新版本"
-                : `查看新版本 v${updater.info?.latest ?? ""}`}
+                ? t("installUpdateBtn")
+                : t("viewUpdateBtn", { version: updater.info?.latest ?? "" })}
             </button>
           ) : (
             <button
@@ -246,15 +252,13 @@ export function DesktopAboutUpdateCard() {
               ) : (
                 <RefreshCw size={14} aria-hidden="true" />
               )}
-              检查更新
+              {t("checkUpdateBtn")}
             </button>
           )}
         </div>
       </div>
 
-      <span className={styles.cardSubtitle}>
-        仅在你主动点击「检查更新」时匿名查询公开正式版信息；遇到共享代理限流时自动切换官方发布页直连核验，并严格执行 SHA-256 完整性校验。
-      </span>
+      <span className={styles.cardSubtitle}>{t("aboutPrivacyNote")}</span>
 
       {updater.phase === "up_to_date" && updater.info && (
         <div
@@ -265,7 +269,7 @@ export function DesktopAboutUpdateCard() {
         >
           <span className={styles.liveProgressMain}>
             <CheckCircle2 aria-hidden="true" />
-            <span>当前已是最新正式版（v{updater.info.current}）。</span>
+            <span>{t("upToDateNotice", { version: updater.info.current })}</span>
           </span>
         </div>
       )}

@@ -1,3 +1,4 @@
+import type { Locale } from "@/i18n/core/locale";
 import { z } from "zod";
 import { doiId, type Paper } from "./domain";
 import { identifiers, normalizeDoi } from "./identifiers";
@@ -280,7 +281,15 @@ export function localEvidence(paper: SourcePaper): Evidence[] {
   );
 }
 
-export function publicationStatus(paper: SourcePaper, now = Date.now()) {
+const englishKinds = {
+  retraction: "Retraction", correction: "Correction", concern: "Expression of concern",
+  reinstatement: "Reinstatement", update: "Other update", unflagged: "No retraction flag",
+  preprint: "Preprint", published: "Published version",
+} satisfies typeof kindLabel;
+
+export function publicationStatus(paper: SourcePaper, now = Date.now(), locale: Locale = "zh-CN") {
+  const en = locale === "en-US";
+  const labels = en ? englishKinds : kindLabel;
   const evidence = localEvidence(paper);
   const history = evidence.filter(
     (e) => e.role === "original" && e.source !== "OpenAlex",
@@ -314,19 +323,19 @@ export function publicationStatus(paper: SourcePaper, now = Date.now()) {
       (active === "reinstatement" ||
         (!active && evidence.some((e) => e.role === "notice"))));
   const label = conflict
-    ? "证据冲突，待核实"
+    ? en ? "Conflicting evidence, review required" : "证据冲突，待核实"
     : active
-      ? kindLabel[active]
+      ? labels[active]
       : snapshot?.kind === "retraction"
-        ? "撤稿标记"
+        ? en ? "Retraction flag" : "撤稿标记"
         : history.some((e) => e.kind === "concern")
-          ? "关注"
+          ? labels.concern
           : history.some((e) => e.kind === "correction")
-            ? "更正"
+            ? labels.correction
             : history.length
-              ? "其他更新"
+              ? labels.update
               : evidence.some((e) => e.role === "notice")
-                ? "更新通知"
+                ? en ? "Update notice" : "更新通知"
                 : "";
   const stale = evidence.some(
     (e) =>
@@ -335,6 +344,6 @@ export function publicationStatus(paper: SourcePaper, now = Date.now()) {
         Date.parse(e.seen) > now ||
         now - Date.parse(e.seen) > 30 * 86400000),
   );
-  const text = label && (stale && !conflict ? label + " · 需复核" : label);
+  const text = label && (stale && !conflict ? label + (en ? " · Review required" : " · 需复核") : label);
   return { evidence, stale, text, conflict };
 }

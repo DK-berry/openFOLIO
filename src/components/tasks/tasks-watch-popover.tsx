@@ -1,11 +1,17 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import { useEffect, useRef, useState } from "react";
 import { ListChecks, X } from "lucide-react";
 import { useResource } from "../api";
-import { TaskList, tasksPayloadSchema } from "./task-list";
-import { WatchRules, automationsListSchema } from "./watch-rules";
+import dynamic from "next/dynamic";
+import { tasksPayloadSchema, automationsListSchema } from "./contracts";
 import styles from "./tasks-watch.module.css";
+
+const TaskList = dynamic(() => import("./task-list").then((m) => m.TaskList));
+const WatchRules = dynamic(() =>
+  import("./watch-rules").then((m) => m.WatchRules),
+);
 
 export function TasksWatchPopover({
   onNavigate,
@@ -16,6 +22,7 @@ export function TasksWatchPopover({
   onAskSteward: (prompt: string) => void;
   onOpenArtifact?: (artifactId: string) => void;
 }) {
+  const t = useT("shell");
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"tasks" | "watch">("tasks");
   const [nowMs, setNowMs] = useState<number>(0);
@@ -36,10 +43,7 @@ export function TasksWatchPopover({
       const rect = wrapRef.current?.getBoundingClientRect();
       if (!rect) return;
       const top = Math.max(48, Math.round(rect.bottom + 8));
-      const right = Math.max(
-        12,
-        Math.round(window.innerWidth - rect.right),
-      );
+      const right = Math.max(12, Math.round(window.innerWidth - rect.right));
       setPopoverPos({ top, right });
     }
     updatePosition();
@@ -93,8 +97,7 @@ export function TasksWatchPopover({
   const urgentDeadline =
     nowMs > 0 &&
     upcomingDeadlines.some(
-      (d) =>
-        !d.submitted && Date.parse(d.dateIso) - nowMs <= 3 * 86_400_000,
+      (d) => !d.submitted && Date.parse(d.dateIso) - nowMs <= 3 * 86_400_000,
     );
   const showDot = openTasksCount > 0 || urgentDeadline;
 
@@ -105,8 +108,8 @@ export function TasksWatchPopover({
         className={styles.trigger}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label="科研清单与主动观察"
-        title="精读待办与主动观察规则"
+        aria-label={t("tasksTitle")}
+        title={t("tasksHint")}
         data-tasks-watch-btn="true"
         onClick={() => {
           const next = !open;
@@ -118,7 +121,7 @@ export function TasksWatchPopover({
         }}
       >
         <ListChecks aria-hidden="true" />
-        <span className={styles.triggerLabel}>清单</span>
+        <span className={styles.triggerLabel}>{t("list")}</span>
         {showDot && (
           <span
             className={styles.triggerDot}
@@ -141,18 +144,19 @@ export function TasksWatchPopover({
               : undefined
           }
           role="dialog"
-          aria-label="科研清单与主动观察"
+          aria-label={t("tasksTitle")}
           data-tasks-watch-popover="true"
         >
           <div className={styles.popoverHead}>
-            <div className="tabs" role="group" aria-label="清单与观察切换">
+            <div className="tabs" role="group" aria-label={t("tabs")}>
               <button
                 type="button"
                 aria-pressed={tab === "tasks"}
                 data-tasks-tab="tasks"
                 onClick={() => setTab("tasks")}
               >
-                精读待办{openTasksCount > 0 ? ` (${openTasksCount})` : ""}
+                {t("readingTasks")}
+                {openTasksCount > 0 ? ` (${openTasksCount})` : ""}
               </button>
               <button
                 type="button"
@@ -160,13 +164,13 @@ export function TasksWatchPopover({
                 data-tasks-tab="watch"
                 onClick={() => setTab("watch")}
               >
-                主动观察
+                {t("watch")}
               </button>
             </div>
             <button
               type="button"
               className="icon"
-              aria-label="关闭清单浮层"
+              aria-label={t("closeTasks")}
               onClick={() => setOpen(false)}
             >
               <X aria-hidden="true" />

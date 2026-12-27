@@ -1,3 +1,4 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import Database from "better-sqlite3";
 import { z } from "zod";
 import { id, type Paper } from "@/shared/domain";
@@ -48,8 +49,15 @@ type Anchor = {
 };
 type Document = Anchor & { body: string };
 
-function summary(paper: Paper) {
-  return [paper.title, savedOneLiner(paper), usableBrief(paper), paper.abstract].filter(Boolean).join(" ");
+function summary(paper: Paper, output?: OutputContext) {
+  // Index both saved briefs once. At read time prefer the requested language
+  // and always keep PDF, note and highlight excerpts verbatim.
+  const canonical = usableBrief(paper);
+  const alternate = !output && paper.metadata.briefAlternate
+    ? usableBrief(paper, { locale: paper.metadata.briefLocale === "en-US" ? "zh-CN" : "en-US", promptVersion: 1 })
+    : "";
+  return [paper.title, savedOneLiner(paper), output ? usableBrief(paper, output) || canonical : canonical,
+    alternate, paper.abstract].filter(Boolean).join(" ");
 }
 
 const annotations = `
@@ -219,7 +227,7 @@ export function scheduleReaderEcho(repo: Repository) {
   }).unref();
 }
 
-function candidates(repo: Repository, source: string, words: string[]) {
+function candidates(repo: Repository, source: string, words: string[], output?: OutputContext) {
   const index = indexFor(repo);
   const warming = index.advance();
   if (warming) scheduleReaderEcho(repo);
@@ -236,7 +244,7 @@ function candidates(repo: Repository, source: string, words: string[]) {
     let text: string | undefined;
     if (kind !== "paper_snippet")
       text = annotation.get(paperId, paperId, kind, sourceId)?.body;
-    else if (!page) text = summary(paper);
+    else if (!page) text = summary(paper, output);
     else {
       if (!pages.has(paperId)) pages.set(paperId, parsedPages(paper));
       text = pages.get(paperId)?.find((p) => p.page === page)?.text;
@@ -259,7 +267,7 @@ function candidates(repo: Repository, source: string, words: string[]) {
 }
 
 export function echo(
-  repo: Repository, { paperId, page, query }: z.infer<typeof echoRequest>,
+  repo: Repository, { paperId, page, query }: z.infer<typeof echoRequest>, output?: OutputContext,
 ): ReaderEchoResponseV1 | undefined {
   const start = performance.now();
   const source = repo.getPaper(paperId);
@@ -267,6 +275,6 @@ export function echo(
   const text = query || parsedPages(source).find((p) => p.page === page)?.text || "";
   const words = [...terms(text.slice(0, 16_384))]
     .sort((a, b) => b[1] - a[1]).slice(0, 16).map(([word]) => word);
-  const result = words.length ? candidates(repo, paperId, words) : { items: [] };
+  const result = words.length ? candidates(repo, paperId, words, output) : { items: [] };
   return { paperId, page, ...result, elapsedMs: Math.round(performance.now() - start) };
 }

@@ -1,3 +1,4 @@
+import type { Locale } from "@/i18n/core/locale";
 import type {
   ParallelCompareRequestV1,
   ParallelCompareResponseV1,
@@ -18,6 +19,16 @@ export const QUICK_EXPLAIN_MODE_LABELS: Record<
   formula: "公式拆解",
   translate: "精准译文",
   passage: "段落速解",
+};
+
+export const QUICK_EXPLAIN_MODE_LABELS_EN: Record<
+  QuickExplainResponseV1["mode"],
+  string
+> = {
+  term: "Term explain",
+  formula: "Formula breakdown",
+  translate: "Translation",
+  passage: "Passage explain",
 };
 
 export const ECHO_KIND_LABELS: Record<ReaderEchoItemV1["kind"], string> = {
@@ -69,6 +80,7 @@ export function extractCitationHintFromText(
 export function buildOfflineQuickExplainFallback(
   selectedText: string,
   mode: QuickExplainRequestV1["mode"] = "auto",
+  locale: Locale = "zh-CN",
 ): QuickExplainResponseV1 {
   const trimmed = selectedText.replace(/\s+/g, " ").trim();
   const looksFormula = /[=∑∫√λθσμ∈∀∃≤≥≈±^_]/.test(trimmed);
@@ -83,6 +95,14 @@ export function buildOfflineQuickExplainFallback(
             ? "formula"
             : "passage";
   const snippet = trimmed.length > 72 ? `${trimmed.slice(0, 72)}…` : trimmed;
+  if (locale === "en-US") {
+    return {
+      mode: resolvedMode,
+      headline: "Local offline fallback",
+      explanation: `No fast model is connected yet. Kept your selection “${snippet}” so you can save it to notes or click Ask Steward once a model is configured.`,
+      offlineFallback: true,
+    };
+  }
   return {
     mode: resolvedMode,
     headline: "当前处于本地离线兜底模式",
@@ -96,7 +116,41 @@ export function buildOfflineCompareFallback(
   rightPaperId: string,
   leftTitle: string,
   rightTitle: string,
+  locale: Locale = "zh-CN",
 ): ParallelCompareResponseV1 {
+  if (locale === "en-US") {
+    return {
+      leftPaperId,
+      rightPaperId,
+      leftTitle,
+      rightTitle,
+      rows: [
+        {
+          dimension: "problem",
+          label: "Core problem",
+          leftSummary: "No model summary yet. Compare the introduction and abstract on the left.",
+          rightSummary: "No model summary yet. Compare the introduction and abstract on the right.",
+          keyDelta: "Offline fallback view. Configure a model to summarize differences automatically.",
+        },
+        {
+          dimension: "method",
+          label: "Core method",
+          leftSummary: "Compare the method section and figures directly on the left.",
+          rightSummary: "Compare the method section and figures directly on the right.",
+          keyDelta: "Scroll each pane independently to compare method sections side by side.",
+        },
+        {
+          dimension: "findings",
+          label: "Key findings",
+          leftSummary: "Review the experiments and conclusion sections on the left.",
+          rightSummary: "Review the experiments and conclusion sections on the right.",
+          keyDelta: "Offline mode makes no external calls; side-by-side reading and notes work as usual.",
+        },
+      ],
+      offlineFallback: true,
+      cached: false,
+    };
+  }
   return {
     leftPaperId,
     rightPaperId,
@@ -134,32 +188,52 @@ export function formatQuickExplainNote(
   selectedText: string,
   page: number,
   result: QuickExplainResponseV1,
+  locale: Locale = "zh-CN",
 ): string {
   const quote = selectedText.replace(/\s+/g, " ").trim();
+  const isEn = locale === "en-US";
+  const modeLabel = isEn
+    ? QUICK_EXPLAIN_MODE_LABELS_EN[result.mode]
+    : QUICK_EXPLAIN_MODE_LABELS[result.mode];
   const lines = [
-    `> ${quote}（第 ${page} 页）`,
+    isEn ? `> ${quote} (p. ${page})` : `> ${quote}（第 ${page} 页）`,
     "",
-    `**${QUICK_EXPLAIN_MODE_LABELS[result.mode]} · ${result.headline}**`,
+    `**${modeLabel} · ${result.headline}**`,
     result.explanation,
   ];
   if (result.formulaBreakdown?.length) {
     lines.push(
       "",
-      ...result.formulaBreakdown.map((item) => `- \`${item.symbol}\`：${item.meaning}`),
+      ...result.formulaBreakdown.map((item) =>
+        isEn
+          ? `- \`${item.symbol}\`: ${item.meaning}`
+          : `- \`${item.symbol}\`：${item.meaning}`,
+      ),
     );
   }
   return lines.join("\n");
 }
 
-export function formatEchoNoteMarkdown(item: ReaderEchoItemV1): string {
-  const loc = item.page ? ` · 第 ${item.page} 页` : "";
+export function formatEchoNoteMarkdown(
+  item: ReaderEchoItemV1,
+  locale: Locale = "zh-CN",
+): string {
+  const isEn = locale === "en-US";
+  const loc = item.page
+    ? isEn
+      ? ` · p. ${item.page}`
+      : ` · 第 ${item.page} 页`
+    : "";
   const excerpt = item.excerpt.replace(/\s+/g, " ").trim();
-  return `> ${excerpt}\n>\n> —— 关联文献：《${item.paperTitle}》${loc}`;
+  return isEn
+    ? `> ${excerpt}\n>\n> — Related paper: “${item.paperTitle}”${loc}`
+    : `> ${excerpt}\n>\n> —— 关联文献：《${item.paperTitle}》${loc}`;
 }
 
 export async function fetchQuickExplain(
   payload: QuickExplainRequestV1,
   signal?: AbortSignal,
+  locale: Locale = "zh-CN",
 ): Promise<QuickExplainResponseV1> {
   try {
     const res = await libraryFetch("/api/reader/quick-explain", {
@@ -169,11 +243,19 @@ export async function fetchQuickExplain(
       signal,
     });
     if (!res.ok) {
-      return buildOfflineQuickExplainFallback(payload.selectedText, payload.mode);
+      return buildOfflineQuickExplainFallback(
+        payload.selectedText,
+        payload.mode,
+        locale,
+      );
     }
     const json = (await res.json()) as Partial<QuickExplainResponseV1>;
     if (typeof json.headline !== "string" || typeof json.explanation !== "string") {
-      return buildOfflineQuickExplainFallback(payload.selectedText, payload.mode);
+      return buildOfflineQuickExplainFallback(
+        payload.selectedText,
+        payload.mode,
+        locale,
+      );
     }
     return {
       mode: json.mode ?? "passage",
@@ -187,7 +269,11 @@ export async function fetchQuickExplain(
     };
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
-    return buildOfflineQuickExplainFallback(payload.selectedText, payload.mode);
+    return buildOfflineQuickExplainFallback(
+      payload.selectedText,
+      payload.mode,
+      locale,
+    );
   }
 }
 
@@ -245,7 +331,10 @@ export async function fetchParallelCompare(
   payload: ParallelCompareRequestV1,
   fallbackTitles?: { leftTitle: string; rightTitle: string },
   signal?: AbortSignal,
+  locale: Locale = "zh-CN",
 ): Promise<ParallelCompareResponseV1> {
+  const defaultLeft = locale === "en-US" ? "Left paper" : "左侧论文";
+  const defaultRight = locale === "en-US" ? "Right paper" : "右侧论文";
   try {
     const res = await libraryFetch("/api/reader/compare-brief", {
       method: "POST",
@@ -257,8 +346,9 @@ export async function fetchParallelCompare(
       return buildOfflineCompareFallback(
         payload.leftPaperId,
         payload.rightPaperId,
-        fallbackTitles?.leftTitle ?? "左侧论文",
-        fallbackTitles?.rightTitle ?? "右侧论文",
+        fallbackTitles?.leftTitle ?? defaultLeft,
+        fallbackTitles?.rightTitle ?? defaultRight,
+        locale,
       );
     }
     const data = (await res.json()) as ParallelCompareResponseV1;
@@ -266,8 +356,9 @@ export async function fetchParallelCompare(
       return buildOfflineCompareFallback(
         payload.leftPaperId,
         payload.rightPaperId,
-        fallbackTitles?.leftTitle ?? "左侧论文",
-        fallbackTitles?.rightTitle ?? "右侧论文",
+        fallbackTitles?.leftTitle ?? defaultLeft,
+        fallbackTitles?.rightTitle ?? defaultRight,
+        locale,
       );
     }
     return data;
@@ -276,8 +367,9 @@ export async function fetchParallelCompare(
     return buildOfflineCompareFallback(
       payload.leftPaperId,
       payload.rightPaperId,
-      fallbackTitles?.leftTitle ?? "左侧论文",
-      fallbackTitles?.rightTitle ?? "右侧论文",
+      fallbackTitles?.leftTitle ?? defaultLeft,
+      fallbackTitles?.rightTitle ?? defaultRight,
+      locale,
     );
   }
 }

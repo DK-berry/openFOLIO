@@ -1,5 +1,6 @@
 "use client";
 
+import { useStewardT } from "./messages";
 import { useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import { z } from "zod";
@@ -12,6 +13,7 @@ const INLINE_TOKEN =
   /(\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/reader\/[A-Za-z0-9_-]{1,128})\))|(\*\*([^*]+)\*\*)|(`([^`]+)`)|(~~([^~\n]+)~~)|(\*([^*\n]+)\*)|(\[(\d{1,2})\])|(https?:\/\/[^\s)<>]+)/g;
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const t = useStewardT();
   const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
@@ -31,19 +33,19 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
         <button
           type="button"
           className={styles.codeCopyBtn}
-          aria-label="复制代码"
+          aria-label={t("copyCode")}
           data-code-copy-btn="true"
           onClick={() => void handleCopy()}
         >
           {copied ? (
             <>
               <Check size={12} aria-hidden="true" />
-              <span>已复制</span>
+              <span>{t("copied")}</span>
             </>
           ) : (
             <>
               <Copy size={12} aria-hidden="true" />
-              <span>复制</span>
+              <span>{t("copy")}</span>
             </>
           )}
         </button>
@@ -85,6 +87,7 @@ function isTableSeparator(line: string): boolean {
 }
 
 function renderInline(
+  t: ReturnType<typeof useStewardT>,
   text: string,
   keyPrefix: string,
   paperIds?: readonly string[],
@@ -161,7 +164,7 @@ function renderInline(
             key={`${keyPrefix}-ref-${match.index}`}
             type="button"
             className={styles.mdCiteBtn}
-            title={`打开第 ${refNum} 篇引用文献`}
+            title={t("openCitation", { value: refNum })}
             onClick={() => onOpenPaper(targetPaperId)}
           >
             [{refNum}]
@@ -211,6 +214,7 @@ export function MarkdownTableView({
   paperIds?: readonly string[];
   onOpenPaper?: (paperId: string) => void;
 }) {
+  const t = useStewardT();
   const lines = content.replace(/\r\n?/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
@@ -263,7 +267,7 @@ export function MarkdownTableView({
             target="_blank"
             rel="noreferrer"
           >
-            看原文
+            {t("viewSource")}
           </a>
         </p>,
       );
@@ -298,7 +302,7 @@ export function MarkdownTableView({
               <tr>
                 {headers.map((header, hIdx) => (
                   <th key={`th-${start}-${hIdx}`}>
-                    {renderInline(
+                    {renderInline(t,
                       header,
                       `th-${start}-${hIdx}`,
                       paperIds,
@@ -313,7 +317,7 @@ export function MarkdownTableView({
                 <tr key={`tr-${start}-${rIdx}`}>
                   {headers.map((_, cIdx) => (
                     <td key={`td-${start}-${rIdx}-${cIdx}`}>
-                      {renderInline(
+                      {renderInline(t,
                         row[cIdx] ?? "",
                         `td-${start}-${rIdx}-${cIdx}`,
                         paperIds,
@@ -344,7 +348,7 @@ export function MarkdownTableView({
       const Tag = level === 1 ? "h2" : level === 2 ? "h3" : "h4";
       blocks.push(
         <Tag key={`h-${i}`} className={cls}>
-          {renderInline(headingMatch[2], `h-${i}`, paperIds, onOpenPaper)}
+          {renderInline(t, headingMatch[2], `h-${i}`, paperIds, onOpenPaper)}
         </Tag>,
       );
       i += 1;
@@ -362,7 +366,7 @@ export function MarkdownTableView({
         <blockquote key={`q-${start}`} className={styles.mdQuote}>
           {quoteLines.map((qLine, qIdx) => (
             <p key={`ql-${start}-${qIdx}`} className={styles.mdP}>
-              {renderInline(
+              {renderInline(t,
                 qLine,
                 `ql-${start}-${qIdx}`,
                 paperIds,
@@ -386,7 +390,7 @@ export function MarkdownTableView({
         <ul key={`ul-${start}`} className={styles.mdList}>
           {items.map((item, idx) => (
             <li key={`li-${start}-${idx}`}>
-              {renderInline(item, `li-${start}-${idx}`, paperIds, onOpenPaper)}
+              {renderInline(t, item, `li-${start}-${idx}`, paperIds, onOpenPaper)}
             </li>
           ))}
         </ul>,
@@ -405,7 +409,7 @@ export function MarkdownTableView({
         <ol key={`ol-${start}`} className={styles.mdOrdered}>
           {items.map((item, idx) => (
             <li key={`oli-${start}-${idx}`}>
-              {renderInline(item, `oli-${start}-${idx}`, paperIds, onOpenPaper)}
+              {renderInline(t, item, `oli-${start}-${idx}`, paperIds, onOpenPaper)}
             </li>
           ))}
         </ol>,
@@ -438,7 +442,7 @@ export function MarkdownTableView({
         {paraLines.map((line, lIdx) => (
           <span key={`pl-${start}-${lIdx}`}>
             {lIdx > 0 && <br />}
-            {renderInline(line, `pl-${start}-${lIdx}`, paperIds, onOpenPaper)}
+            {renderInline(t, line, `pl-${start}-${lIdx}`, paperIds, onOpenPaper)}
           </span>
         ))}
       </p>,

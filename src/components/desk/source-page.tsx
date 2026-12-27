@@ -1,7 +1,12 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import { useEffect, useRef, useState } from "react";
-import type { PDFDocumentLoadingTask, PDFPageProxy, RenderTask } from "pdfjs-dist";
+import type {
+  PDFDocumentLoadingTask,
+  PDFPageProxy,
+  RenderTask,
+} from "pdfjs-dist";
 import type { Anchor } from "@/shared/desk";
 import { rectStyle } from "../reader/types";
 import { useDesk } from "./provider";
@@ -20,6 +25,7 @@ export function SourcePage({
   projecting?: boolean;
   onUnavailable?: () => void;
 }) {
+  const t = useT("core");
   const { session } = useDesk();
   const canvas = useRef<HTMLCanvasElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
@@ -53,7 +59,13 @@ export function SourcePage({
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const targetW = projecting
           ? 1920
-          : Math.min(1920, Math.max(960, Math.round((node.parentElement?.clientWidth || 960) * dpr)));
+          : Math.min(
+              1920,
+              Math.max(
+                960,
+                Math.round((node.parentElement?.clientWidth || 960) * dpr),
+              ),
+            );
         const viewport = source.getViewport({
           scale: Math.min(targetW / base.width, 3000 / base.height),
         });
@@ -90,11 +102,11 @@ export function SourcePage({
     <div className={styles.proof} data-ready={status} data-source-page={page}>
       {!projecting && status !== "ready" && (
         <p role="status">
-          {status === "loading" ? "正在打开原文…" : "原 PDF 已更换或不可用"}
+          {status === "loading" ? t("openingSource") : t("sourceChanged")}
         </p>
       )}
       <div>
-        <canvas ref={canvas} aria-label={`原文第 ${page} 页`} />
+        <canvas ref={canvas} aria-label={t("sourcePage", { page: page })} />
         {status === "ready" &&
           anchor.selection?.rects.map((rect, i) => (
             <span

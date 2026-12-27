@@ -13,7 +13,7 @@
 | 9 个完成、1 个挂起，租约过期后接管 | 10 + 10 | 10 + 1 | 0 / 0 | 0 / 0 | 10 篇，迟到的写入无效 |
 | 10 篇分成 3、3、3、1，第 2 批断线，重开库 | 10 + 10 | 10 + 0 | 4 + 4 / 20 | 4 + 1 / 13 | 复用 7 篇模型评分，只补 3 篇。符合条件时更新本轮的规则卡片 |
 
-生产构建在本地独立进程运行，Chromium 在 1280 像素宽度发起任务，断开进度轮询，重启后重连，再于 390 像素宽度查看错误并点击补跑。另以 20 次并发 HTTP 触发同一任务，9 个来源完成后强杀服务，重开同一临时库，待原租约自然过期后只重抓第 10 个。模拟模型第 2 批断线时，重启后从新窗口的巡检卡片补回 3 篇评分，旧窗口刷新后能跟随后继任务。小屏点击「重新巡检全部」则重新访问全部 10 个来源。浏览器测试还包含一个返回空集的关注学者逻辑源，表中仅统计自定义来源。实际 OpenAlex 可把多个来源合并为一次请求，关注学者也可能分批请求。
+表中仅统计模拟的自定义来源。实际 OpenAlex 可把多个来源合并为一次请求，关注学者也可能分批请求。
 
 单测另外覆盖以下情况。
 
@@ -48,9 +48,9 @@
 | Nextflow · [Apache-2.0](https://github.com/nextflow-io/nextflow/blob/6d576f3581659ecc05f416636fcc40e7d9772bf2/COPYING) | [检查退出码、上下文和输出文件](https://github.com/nextflow-io/nextflow/blob/6d576f3581659ecc05f416636fcc40e7d9772bf2/modules/nextflow/src/main/groovy/nextflow/processor/TaskProcessor.groovy#L1010-L1084) | 命中键后还需检查结果结构、校验值和有效期。 |
 | restic · [BSD-2-Clause](https://github.com/restic/restic/blob/c1812b9fb6f13c8ca8ba9edc47af12fb32da57ca/LICENSE) | [文件属性未变时仍检查内容块是否完整](https://github.com/restic/restic/blob/c1812b9fb6f13c8ca8ba9edc47af12fb32da57ca/internal/archiver/archiver.go#L529-L561) | 对候选证据和输出分别计算摘要，缺失时只补对应项。 |
 
-## 复验
+## 开发者验证
 
-使用 Node.js 25.8.1、Next.js 16.5.1 和本机 Playwright Chromium 复验。全库 70 个单测文件共 924 项通过，含本次新增的 32 项。按锁文件安装依赖后可运行以下命令。巡检单测与浏览器脚本使用临时目录。浏览器脚本只启动本地独立服务，使用模拟上游并关闭常驻调度器，重启后由触发接口唤醒队列。
+按[贡献指南](../CONTRIBUTING.md)安装依赖，另行准备 Playwright Chromium 后，可用以下命令复现。巡检单测与浏览器脚本使用临时目录。浏览器脚本只启动本地独立服务，使用模拟上游并关闭常驻调度器，重启后由触发接口唤醒队列。
 
 ```sh
 npm test -- tests/unit/patrol-resume.test.ts

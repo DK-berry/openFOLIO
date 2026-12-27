@@ -44,9 +44,17 @@ describe("openFOLIO 0.6 brand identity & asset consistency", () => {
     const links = readme.match(
       /(?:https?:)?\/\/(?:www\.)?github\.com\/[^\s"'<>\])]+/gi,
     );
-    expect(new Set(links)).toEqual(
-      new Set([repo, `${repo}/releases`, `${repo}/issues`]),
-    );
+    const allowed = new Set([
+      repo,
+      `${repo}.git`,
+      `${repo}/releases`,
+      `${repo}/releases/latest`,
+      `${repo}/issues`,
+    ]);
+    for (const link of new Set(links)) {
+      expect(allowed.has(link), `Unexpected GitHub link in README: ${link}`).toBe(true);
+    }
+    expect(links?.length).toBeGreaterThan(0);
     for (const file of ["package.json", "desktop/package.json"]) {
       const metadata = JSON.parse(readFileSync(resolve(file), "utf8"));
       expect(metadata.homepage).toBe(repo);

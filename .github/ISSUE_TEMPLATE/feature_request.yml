@@ -1,0 +1,41 @@
+name: Feature request / 功能建议
+description: Describe a task and how openFOLIO could help. / 说明使用场景和改进建议。
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or 简体中文 · [FAQ](https://github.com/DK-berry/openFOLIO/blob/main/docs/TROUBLESHOOTING.md) · [Releases](https://github.com/DK-berry/openFOLIO/releases) · [Search all issues / 搜索全部议题](https://github.com/DK-berry/openFOLIO/issues?q=is%3Aissue)
+
+        If the idea exists, add a 👍 or a new use case there. This form is public. Use fictional examples. Keep API keys, personal details, private papers and logs out of text and images.
+
+        已有相同建议时，请点 👍 或在原帖补充新场景。此表单公开可见，请用虚构示例，文字和图片中不要包含 API 密钥、个人信息、非公开论文或日志。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Use case / 使用场景
+      description: What are you trying to do, and when? / 你在什么情况下想完成什么任务？
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Current difficulty / 目前的痛点
+      description: Where do you get stuck? What workaround have you tried? / 哪一步不方便？目前怎么解决？
+    validations:
+      required: true
+  - type: textarea
+    id: interaction
+    attributes:
+      label: Proposed interaction / 期望交互
+      description: Where would you start, what would you do and what should happen? / 希望从哪里进入，如何操作，看到什么结果？
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting / 提交前确认
+      options:
+        - label: I searched for existing requests and removed private data and secrets. / 我已搜索已有建议，移除个人信息和密钥。
+          required: true

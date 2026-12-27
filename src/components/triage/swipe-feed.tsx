@@ -27,6 +27,8 @@ import {
   Sparkles,
   ThumbsDown,
 } from "lucide-react";
+import { useFormat, useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import {
   DEFAULT_PAPER_IMPORTANCE,
   PAPER_IMPORTANCE,
@@ -49,6 +51,8 @@ import { cleanAcademicTitle, EditorialAbstract } from "./editorial-abstract";
 import {
   formatIngestedFreshness,
   formatVenueWithYear,
+  localizeArrivalTag,
+  localizeVenueTier,
   RadarRank,
 } from "./publication";
 import type { TaggedRadarFeedItem } from "./use-radar-pages";
@@ -142,7 +146,8 @@ function formatDisplayDate(item: RadarFeedItem): string | null {
 
 function deriveVenueInfo(
   item: RadarFeedItem,
-  venue?: Venue,
+  venue: Venue | undefined,
+  fallbackLabel: string,
 ): { abbr: string; fullName: string | null } {
   const fullName =
     item.venueFullName?.trim() || venue?.fullName?.trim() || null;
@@ -191,7 +196,7 @@ function deriveVenueInfo(
       // Ignore malformed external URLs
     }
   }
-  return { abbr: "学术文献", fullName: null };
+  return { abbr: fallbackLabel, fullName: null };
 }
 
 export function SwipeFeed({
@@ -218,9 +223,9 @@ export function SwipeFeed({
   busyPdf,
   enrichingId,
   focusItemId,
-  completionTitle = "待审阅队列已全部看完",
+  completionTitle,
   showCompletionSync = false,
-  refreshLabel = "继续补档",
+  refreshLabel,
   onFocusHandled,
   onChooseImportance,
   onDismiss,
@@ -232,6 +237,11 @@ export function SwipeFeed({
   onOpenLibrary,
   onSync,
 }: SwipeFeedProps) {
+  const t = useT("triage");
+  const { locale, nowMs } = useLocale();
+  const fmt = useFormat();
+  const resolvedCompletionTitle = completionTitle ?? t("completionTitleDefault");
+  const resolvedRefreshLabel = refreshLabel ?? t("refreshLabelDefault");
   const trackRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadTargetRef = useRef<RadarFeedItem | null>(null);
@@ -261,20 +271,20 @@ export function SwipeFeed({
       if (res.ok) {
         setReadingTaskIds((prev) => new Set(prev).add(item.id));
         window.dispatchEvent(new Event("folio:tasks-updated"));
-        toast("已加入精读清单");
+        toast(t("toastAddedReadingList"));
       } else {
         const raw = (await res.json().catch(() => null)) as {
           error?: { message?: string };
         } | null;
         if (res.status === 409) {
           setReadingTaskIds((prev) => new Set(prev).add(item.id));
-          toast(raw?.error?.message || "该论文已在精读清单中");
+          toast(raw?.error?.message || t("toastAlreadyReadingList"));
         } else {
-          toast(raw?.error?.message || "加入精读清单失败，请重试", true);
+          toast(raw?.error?.message || t("toastAddReadingListFailed"), true);
         }
       }
     } catch {
-      toast("加入精读清单失败，请重试", true);
+      toast(t("toastAddReadingListFailed"), true);
     } finally {
       setAddingTaskId(null);
     }
@@ -513,11 +523,11 @@ export function SwipeFeed({
 
   const counterText =
     items.length === 0
-      ? "已看完"
+      ? t("doneCounter")
       : isCompletionActive
-        ? "已看完"
+        ? t("doneCounter")
         : showRank
-          ? `#${clampedActiveIndex + 1} / ${Math.max(items.length, totalCount).toLocaleString("zh-CN")}`
+          ? `#${clampedActiveIndex + 1} / ${fmt.number(Math.max(items.length, totalCount))}`
           : `${clampedActiveIndex + 1} / ${Math.max(items.length, totalCount)}`;
 
   const actionsDisabled = pending || busyPdf;
@@ -542,7 +552,7 @@ export function SwipeFeed({
         ref={fileInputRef}
         type="file"
         accept="application/pdf,.pdf"
-        aria-label="选择本地 PDF 并阅读"
+        aria-label={t("pickLocalPdfAria")}
         style={{ display: "none" }}
         onChange={(e) => {
           const picked = e.target.files?.[0];
@@ -560,7 +570,7 @@ export function SwipeFeed({
         ref={trackRef}
         className={styles.feedTrack}
         role="region"
-        aria-label="沉浸式审阅流"
+        aria-label={t("swipeFeedAria")}
         onScroll={handleScroll}
       >
         {start > 0 && (
@@ -573,21 +583,25 @@ export function SwipeFeed({
         {items.slice(start, end).map((item, offset) => {
           const idx = start + offset;
           const venue = venueMap.get(item.venueId ?? "");
-          const venueInfo = deriveVenueInfo(item, venue);
+          const venueInfo = deriveVenueInfo(item, venue, t("venueFallback"));
           const venueBadge = formatVenueWithYear(
             venueInfo.abbr,
             venue?.kind,
             item.publishedAt,
             item.publicationDate,
           );
-          const tierBadge = getTierBadge(item, venue, venueBadge.abbr);
+          const tierBadge = localizeVenueTier(
+            getTierBadge(item, venue, venueBadge.abbr),
+            locale,
+          );
+          const arrivalTag = localizeArrivalTag(item.arrivalTag, locale);
           const displayDate = formatDisplayDate(item);
           const showDisplayDate =
             Boolean(displayDate) &&
             !(venueBadge.yearIncluded && displayDate === venueBadge.year);
           const ingestedLabel =
             !showRank && item.stream === "latest"
-              ? formatIngestedFreshness(item.fetchedAt)
+              ? formatIngestedFreshness(item.fetchedAt, nowMs, locale)
               : null;
           const matchedDirections = item.matchedDirectionIds
             .map((did) => directionMap.get(did))
@@ -603,7 +617,7 @@ export function SwipeFeed({
           const isActive = clampedActiveIndex === idx;
           const authorsOpen = expandedAuthors.has(item.id);
           const isEnriching = enrichingId === item.id;
-          const story = parsePaperStory(item);
+          const story = parsePaperStory(item, locale);
           const authorLayout = extractStructuredAuthors(item);
           const hasAiDigest = Boolean(story.oneLineZh || story.transfer);
 
@@ -614,7 +628,7 @@ export function SwipeFeed({
               data-swipe-slide={idx}
               data-active-slide={isActive ? "true" : "false"}
               data-paper-id={item.id}
-              aria-label={`第 ${idx + 1} 篇论文：${item.title}`}
+              aria-label={t("slideAria", { index: idx + 1, title: item.title })}
             >
               <div className={styles.stage}>
                 <article className={styles.storyCard} data-story-card="true">
@@ -640,20 +654,20 @@ export function SwipeFeed({
                           {tierBadge}
                         </span>
                       )}
-                      {item.arrivalTag && (
+                      {arrivalTag && (
                         <span
                           className={`${styles.pill} ${styles.arrivalPill}`}
                           data-arrival-tag="true"
-                          title={item.arrivalTag}
+                          title={arrivalTag}
                         >
-                          {item.arrivalTag}
+                          {arrivalTag}
                         </span>
                       )}
                       {item.classic && (
                         <span
                           className={`${styles.pill} ${styles.classicPill}`}
                         >
-                          高引经典
+                          {t("highClassicBadge")}
                         </span>
                       )}
                       {showDisplayDate && (
@@ -680,7 +694,9 @@ export function SwipeFeed({
                             ·
                           </span>
                           <span className={styles.metaText}>
-                            引用 {item.citationCount}
+                            {t("citationsCount", {
+                              count: item.citationCount ?? 0,
+                            })}
                           </span>
                         </>
                       )}
@@ -698,11 +714,13 @@ export function SwipeFeed({
                         </span>
                       ))}
                       {hasHighRadarMatch(item) && (
-                        <span className={styles.highMatch}>高匹配</span>
+                        <span className={styles.highMatch}>
+                          {t("highMatch")}
+                        </span>
                       )}
                       {canDownloadPdf && (
                         <span className={styles.metaText}>
-                          {hasOaPdf ? "免费全文" : "可尝试获取 PDF"}
+                          {hasOaPdf ? t("freeFullText") : t("tryFetchPdf")}
                         </span>
                       )}
                     </div>
@@ -721,7 +739,7 @@ export function SwipeFeed({
                         <div
                           className={styles.authorPillsRow}
                           role="group"
-                          aria-label="论文作者与机构"
+                          aria-label={t("authorsAria")}
                           data-author-chips="true"
                         >
                           {authorLayout.featured.map((author, aIdx) => {
@@ -732,6 +750,7 @@ export function SwipeFeed({
                             const isFollowed = Boolean(matchedScholar);
                             const roleLabel = formatAuthorRoleLabel(
                               author.role,
+                              locale,
                             );
                             const isCorr =
                               author.role === "corresponding" ||
@@ -750,14 +769,16 @@ export function SwipeFeed({
                                 title={
                                   author.affiliation
                                     ? `${displayName} · ${author.affiliation}`
-                                    : `查看 ${author.name} 的学者档案`
+                                    : t("viewScholarTitle", {
+                                        name: author.name,
+                                      })
                                 }
                                 onClick={() => openAuthorDrawer(author, item)}
                               >
                                 {isFollowed && (
                                   <span
                                     className={styles.authorFollowedDot}
-                                    aria-label="已关注学者"
+                                    aria-label={t("followedScholarAria")}
                                   />
                                 )}
                                 {roleLabel && (
@@ -796,14 +817,16 @@ export function SwipeFeed({
                                   title={
                                     author.affiliation
                                       ? `${author.name} · ${author.affiliation}`
-                                      : `查看 ${author.name} 的学者档案`
+                                      : t("viewScholarTitle", {
+                                          name: author.name,
+                                        })
                                   }
                                   onClick={() => openAuthorDrawer(author, item)}
                                 >
                                   {isFollowed && (
                                     <span
                                       className={styles.authorFollowedDot}
-                                      aria-label="已关注学者"
+                                      aria-label={t("followedScholarAria")}
                                     />
                                   )}
                                   <span>{author.name}</span>
@@ -824,13 +847,17 @@ export function SwipeFeed({
                               onClick={() => toggleAuthors(item.id)}
                             >
                               {authorsOpen
-                                ? "收起合著者"
-                                : `+${authorLayout.coauthors.length} 位合著者`}
+                                ? t("collapseCoauthors")
+                                : t("moreCoauthors", {
+                                    count: authorLayout.coauthors.length,
+                                  })}
                             </button>
                           )}
 
                           {saved && (
-                            <span className={styles.savedChip}>已收藏</span>
+                            <span className={styles.savedChip}>
+                              {t("savedChip")}
+                            </span>
                           )}
                         </div>
                       )}
@@ -840,13 +867,13 @@ export function SwipeFeed({
                     {hasAiDigest && (
                       <section
                         className={styles.aiDigestBox}
-                        aria-label="AI 速读与启发"
+                        aria-label={t("aiDigestAria")}
                         data-ai-digest="true"
                       >
                         {story.oneLineZh && (
                           <div className={styles.digestRow}>
                             <span className={styles.digestLabel}>
-                              一句话看懂
+                              {t("oneLineLabel")}
                             </span>
                             <p className={styles.digestText}>
                               {story.oneLineZh}
@@ -857,7 +884,7 @@ export function SwipeFeed({
                           <div className={styles.transferRow}>
                             <span className={styles.transferLabel}>
                               <Sparkles />
-                              对你的启发
+                              {t("transferLabel")}
                             </span>
                             <p className={styles.transferText}>
                               {story.transfer}
@@ -889,21 +916,19 @@ export function SwipeFeed({
                                   size={12}
                                   className="animate-spin"
                                 />
-                                生成中…
+                                {t("generating")}
                               </>
                             ) : (
                               <>
                                 <Sparkles size={12} />
-                                生成 AI 速读
+                                {t("generateAiDigest")}
                               </>
                             )}
                           </button>
                         ) : undefined
                       }
                       emptyFallback={
-                        !hasAiDigest
-                          ? "这篇论文暂未提供摘要，可点击「生成 AI 速读」或打开原文查看。"
-                          : undefined
+                        !hasAiDigest ? t("emptyAbstractCard") : undefined
                       }
                       variant="card"
                     />
@@ -914,13 +939,17 @@ export function SwipeFeed({
                 <div
                   className={styles.actionRail}
                   role="group"
-                  aria-label="论文快捷操作"
+                  aria-label={t("quickActionsAria")}
                 >
                   {/* 1. Save / Heart */}
                   <ImportancePicker
                     className={styles.railAction}
                     data-variant={saved ? "saved" : undefined}
-                    aria-label={saved ? `已收藏 ${stars}` : "先收藏"}
+                    aria-label={
+                      saved
+                        ? t("savedWithStarsAria", { stars })
+                        : t("saveFirst")
+                    }
                     disabled={actionsDisabled}
                     value={saved ? importance : undefined}
                     onChoose={(value) => onChooseImportance(item, value)}
@@ -932,7 +961,7 @@ export function SwipeFeed({
                       {saved ? (
                         <ImportanceStars>{stars}</ImportanceStars>
                       ) : (
-                        "收藏"
+                        t("saveShort")
                       )}
                     </span>
                   </ImportancePicker>
@@ -943,7 +972,7 @@ export function SwipeFeed({
                       type="button"
                       className={styles.railAction}
                       data-variant="primary"
-                      aria-label="打开阅读器"
+                      aria-label={t("openReader")}
                       disabled={actionsDisabled}
                       onClick={() => onOpenReader(item)}
                     >
@@ -954,14 +983,16 @@ export function SwipeFeed({
                           <BookOpen />
                         )}
                       </span>
-                      <span className={styles.railLabel}>去精读</span>
+                      <span className={styles.railLabel}>
+                        {t("openReaderShort")}
+                      </span>
                     </button>
                   ) : canDownloadPdf ? (
                     <button
                       type="button"
                       className={styles.railAction}
                       data-variant="primary"
-                      aria-label="下载 PDF 并阅读"
+                      aria-label={t("downloadAndRead")}
                       disabled={actionsDisabled}
                       onClick={() => onDownloadAndRead(item)}
                     >
@@ -972,14 +1003,16 @@ export function SwipeFeed({
                           <BookOpen />
                         )}
                       </span>
-                      <span className={styles.railLabel}>下载并读</span>
+                      <span className={styles.railLabel}>
+                        {t("downloadAndReadShort")}
+                      </span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       className={styles.railAction}
                       data-variant="primary"
-                      aria-label="上传 PDF 并阅读"
+                      aria-label={t("uploadAndRead")}
                       disabled={actionsDisabled}
                       onClick={() => triggerUploadFor(item)}
                     >
@@ -990,7 +1023,9 @@ export function SwipeFeed({
                           <FileUp />
                         )}
                       </span>
-                      <span className={styles.railLabel}>传 PDF 读</span>
+                      <span className={styles.railLabel}>
+                        {t("uploadAndReadShort")}
+                      </span>
                     </button>
                   )}
 
@@ -1005,13 +1040,15 @@ export function SwipeFeed({
                     type="button"
                     className={styles.railAction}
                     data-variant={askedId === item.id ? "pulsed" : undefined}
-                    aria-label="问这篇"
+                    aria-label={t("askPaper")}
                     onClick={() => handleAskPaper(item, venue)}
                   >
                     <span className={styles.railCircle}>
                       <MessageCircle />
                     </span>
-                    <span className={styles.railLabel}>问这篇</span>
+                    <span className={styles.railLabel}>
+                      {t("askPaperShort")}
+                    </span>
                   </button>
 
                   {/* 3b. Add to Reading List */}
@@ -1023,8 +1060,8 @@ export function SwipeFeed({
                     }
                     aria-label={
                       readingTaskIds.has(item.id)
-                        ? "已在精读清单"
-                        : "加入精读清单"
+                        ? t("inReadingList")
+                        : t("addToReadingList")
                     }
                     disabled={addingTaskId === item.id}
                     data-swipe-add-reading-list="true"
@@ -1038,7 +1075,9 @@ export function SwipeFeed({
                       )}
                     </span>
                     <span className={styles.railLabel}>
-                      {readingTaskIds.has(item.id) ? "已在清单" : "待精读"}
+                      {readingTaskIds.has(item.id)
+                        ? t("inReadingListShort")
+                        : t("readingListShort")}
                     </span>
                   </button>
 
@@ -1047,14 +1086,16 @@ export function SwipeFeed({
                     <button
                       type="button"
                       className={styles.railAction}
-                      aria-label="恢复待看"
+                      aria-label={t("restoreInbox")}
                       disabled={actionsDisabled}
                       onClick={() => onRestore(item)}
                     >
                       <span className={styles.railCircle}>
                         <RotateCcw />
                       </span>
-                      <span className={styles.railLabel}>恢复待看</span>
+                      <span className={styles.railLabel}>
+                        {t("restoreShort")}
+                      </span>
                     </button>
                   ) : (
                     status === "new" &&
@@ -1062,14 +1103,16 @@ export function SwipeFeed({
                       <button
                         type="button"
                         className={styles.railAction}
-                        aria-label="不感兴趣"
+                        aria-label={t("notInterested")}
                         disabled={actionsDisabled}
                         onClick={() => onDismiss(item)}
                       >
                         <span className={styles.railCircle}>
                           <ThumbsDown />
                         </span>
-                        <span className={styles.railLabel}>不感兴趣</span>
+                        <span className={styles.railLabel}>
+                          {t("skipShort")}
+                        </span>
                       </button>
                     )
                   )}
@@ -1081,12 +1124,14 @@ export function SwipeFeed({
                       target="_blank"
                       rel="noreferrer"
                       className={styles.railAction}
-                      aria-label="看原文"
+                      aria-label={t("viewSource")}
                     >
                       <span className={styles.railCircle}>
                         <ExternalLink />
                       </span>
-                      <span className={styles.railLabel}>看原文</span>
+                      <span className={styles.railLabel}>
+                        {t("viewSourceShort")}
+                      </span>
                     </a>
                   )}
                 </div>
@@ -1105,10 +1150,10 @@ export function SwipeFeed({
               onClick={loadMoreError ? onRetryLoadMore : onLoadMore}
             >
               {loadMoreError
-                ? "重试加载"
+                ? t("retryLoad")
                 : loadingMore
-                  ? "正在加载…"
-                  : "加载更多"}
+                  ? t("loadingMore")
+                  : t("loadMore")}
             </button>
           </section>
         )}
@@ -1118,7 +1163,7 @@ export function SwipeFeed({
             data-swipe-slide={items.length}
             data-active-slide={isCompletionActive ? "true" : "false"}
             data-completion-slide="true"
-            aria-label={completionTitle}
+            aria-label={resolvedCompletionTitle}
           >
             <div className={styles.completionCard}>
               <div className={styles.completionIcon} aria-hidden="true">
@@ -1126,20 +1171,25 @@ export function SwipeFeed({
               </div>
               <h2 className={styles.completionTitle}>
                 {items.length === 0 && lowRelevanceCount > 0
-                  ? "当前高相关精选已看完"
-                  : completionTitle}
+                  ? t("completionHighRelevanceDone")
+                  : resolvedCompletionTitle}
               </h2>
               <p className={styles.completionSummary}>
-                本次已收藏 {sessionStats.saved} 篇 · 已跳过{" "}
-                {sessionStats.dismissed} 篇
                 {items.length === 0 && lowRelevanceCount > 0
-                  ? ` · 已自动过滤 ${lowRelevanceCount} 篇低相关论文`
-                  : ""}
+                  ? t("completionSummaryFiltered", {
+                      saved: sessionStats.saved,
+                      dismissed: sessionStats.dismissed,
+                      filtered: lowRelevanceCount,
+                    })
+                  : t("completionSummary", {
+                      saved: sessionStats.saved,
+                      dismissed: sessionStats.dismissed,
+                    })}
               </p>
               {!showCompletionSync && (
                 <p className={styles.patrolCaption}>
                   <Clock size={13} />
-                  后台定时巡检 · 每日 08:00 / 20:00 自动更新已追踪刊会
+                  {t("patrolCaption")}
                 </p>
               )}
               <div className={styles.completionActions}>
@@ -1151,7 +1201,7 @@ export function SwipeFeed({
                     onClick={onSync}
                   >
                     <RefreshCw className={syncing ? "animate-spin" : ""} />
-                    {refreshLabel}
+                    {resolvedRefreshLabel}
                   </button>
                 )}
                 <button
@@ -1159,7 +1209,7 @@ export function SwipeFeed({
                   className={showCompletionSync ? "secondary" : "primary"}
                   onClick={onOpenLibrary}
                 >
-                  前往我的文献
+                  {t("goToLibrary")}
                 </button>
               </div>
               {lowRelevance}
@@ -1178,12 +1228,12 @@ export function SwipeFeed({
 
       {/* Desktop Floating Up/Down Navigation Controls */}
       {totalSlides > 1 && (
-        <div className={styles.desktopNav} role="group" aria-label="上下翻页">
+        <div className={styles.desktopNav} role="group" aria-label={t("pageNavAria")}>
           <button
             type="button"
             className={styles.navBtn}
-            aria-label="上一篇"
-            title="上一篇"
+            aria-label={t("prevPaper")}
+            title={t("prevPaper")}
             disabled={clampedActiveIndex <= 0}
             onClick={() => scrollToSlide(clampedActiveIndex - 1, "smooth")}
           >
@@ -1192,8 +1242,8 @@ export function SwipeFeed({
           <button
             type="button"
             className={styles.navBtn}
-            aria-label="下一篇"
-            title="下一篇"
+            aria-label={t("nextPaper")}
+            title={t("nextPaper")}
             disabled={clampedActiveIndex >= totalSlides - 1}
             onClick={() => scrollToSlide(clampedActiveIndex + 1, "smooth")}
           >

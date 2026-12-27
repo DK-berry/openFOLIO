@@ -5,6 +5,9 @@ import { LibraryClipImage } from "../clip-image";
 
 import { useEffect, useState } from "react";
 import { Images, LoaderCircle, Search, Sparkles, X } from "lucide-react";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import type {
   FigureClipItemV1,
   FigureClipTypeV1,
@@ -17,8 +20,8 @@ import {
   batchCaptionFigureClips,
   EMPTY_GALLERY_COUNTS,
   fetchGalleryClips,
-  FIGURE_CLIP_TYPE_LABELS,
   GALLERY_FILTER_PILLS,
+  resolveFigureCaption,
 } from "./gallery-api";
 import styles from "./gallery.module.css";
 
@@ -37,10 +40,32 @@ export interface FigureGalleryViewProps {
   onTotalChange?: (total: number) => void;
 }
 
-export function FigureGalleryView({
+const CLIP_TYPE_KEYS: Record<
+  FigureClipTypeV1 | "all",
+  "typeAll" | "typeArchitecture" | "typeChart" | "typeTable" | "typeFormula" | "typeOther"
+> = {
+  all: "typeAll",
+  architecture: "typeArchitecture",
+  chart: "typeChart",
+  table: "typeTable",
+  formula: "typeFormula",
+  other: "typeOther",
+};
+
+export function FigureGalleryView(props: FigureGalleryViewProps) {
+  return (
+    <LazyScope ns="gallery">
+      <FigureGalleryViewBody {...props} />
+    </LazyScope>
+  );
+}
+
+function FigureGalleryViewBody({
   initialData,
   onTotalChange,
 }: FigureGalleryViewProps) {
+  const t = useT("gallery");
+  const { locale } = useLocale();
   const toast = useToast();
   const [queryInput, setQueryInput] = useState(initialData?.query ?? "");
   const [debouncedQuery, setDebouncedQuery] = useState(
@@ -77,10 +102,10 @@ export function FigureGalleryView({
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
-        setLoadError(error instanceof Error ? error.message : "图鉴暂时无法读取");
+        setLoadError(error instanceof Error ? error.message : t("loadFailed"));
       });
     return () => controller.abort();
-  }, [clipType, debouncedQuery, onTotalChange, reloadNonce]);
+  }, [clipType, debouncedQuery, onTotalChange, reloadNonce, t]);
 
   async function handleBatchCaption() {
     if (batchBusy) return;
@@ -88,13 +113,20 @@ export function FigureGalleryView({
     try {
       const result = await batchCaptionFigureClips(8);
       if (result.updated > 0) {
-        toast(`已补全 ${result.updated} 张图注${result.offlineFallback ? "，含本地生成的图注" : ""}`);
+        toast(
+          result.offlineFallback
+            ? t("batchCaptionUpdatedOffline", { count: result.updated })
+            : t("batchCaptionUpdated", { count: result.updated }),
+        );
       } else {
-        toast("当前没有待补全的图注");
+        toast(t("batchCaptionNone"));
       }
       setReloadNonce((n) => n + 1);
     } catch (error) {
-      toast(error instanceof Error ? error.message : "图注补全失败，请稍后重试", true);
+      toast(
+        error instanceof Error ? error.message : t("batchCaptionFailed"),
+        true,
+      );
     } finally {
       setBatchBusy(false);
     }
@@ -123,7 +155,7 @@ export function FigureGalleryView({
   return (
     <section
       className={styles.galleryShell}
-      aria-label="全库视觉图鉴"
+      aria-label={t("galleryAria")}
       data-figure-gallery="true"
     >
       <div className={styles.toolbar}>
@@ -133,8 +165,8 @@ export function FigureGalleryView({
             <input
               type="search"
               className={styles.searchInput}
-              aria-label="按印象搜索图鉴"
-              placeholder="按图注、关键词、论文或年份搜图"
+              aria-label={t("searchAria")}
+              placeholder={t("searchPlaceholder")}
               value={queryInput}
               maxLength={256}
               onCompositionStart={() => setComposing(true)}
@@ -145,7 +177,7 @@ export function FigureGalleryView({
               <button
                 type="button"
                 className={styles.searchClear}
-                aria-label="清空图鉴搜索"
+                aria-label={t("clearSearchAria")}
                 onClick={() => {
                   setQueryInput("");
                   setDebouncedQuery("");
@@ -159,7 +191,7 @@ export function FigureGalleryView({
           <div
             className={styles.pills}
             role="group"
-            aria-label="按图表类型筛选"
+            aria-label={t("filterTypeAria")}
           >
             {GALLERY_FILTER_PILLS.map((pill) => {
               const pillCount = counts[pill.value];
@@ -172,7 +204,7 @@ export function FigureGalleryView({
                   aria-pressed={clipType === pill.value}
                   onClick={() => setClipType(pill.value)}
                 >
-                  <span>{pill.label}</span>
+                  <span>{t(CLIP_TYPE_KEYS[pill.value])}</span>
                   {pillCount > 0 && (
                     <span className={styles.pillCount}>{pillCount}</span>
                   )}
@@ -184,7 +216,9 @@ export function FigureGalleryView({
 
         <div className={styles.toolbarRight}>
           {hasFilter && !loadError && !loading && (
-            <span className={styles.matchCount} role="status">匹配 {items.length} 张</span>
+            <span className={styles.matchCount} role="status">
+              {t("matchCount", { count: items.length })}
+            </span>
           )}
           {!loadError && !hasFilter && counts.uncaptioned > 0 && (
             <button
@@ -201,8 +235,8 @@ export function FigureGalleryView({
               )}
               <span>
                 {batchBusy
-                  ? "正在补全…"
-                  : `补全图注 (${counts.uncaptioned})`}
+                  ? t("batchCaptionBusy")
+                  : t("batchCaptionButton", { count: counts.uncaptioned })}
               </span>
             </button>
           )}
@@ -217,7 +251,7 @@ export function FigureGalleryView({
             className={styles.retryBtn}
             onClick={() => setReloadNonce((n) => n + 1)}
           >
-            重新加载
+            {t("retryLoad")}
           </button>
         </div>
       )}
@@ -226,7 +260,7 @@ export function FigureGalleryView({
         {loadError ? null : loading ? (
           <div className={styles.loadingWrap} role="status">
             <LoaderCircle size={16} className="animate-spin" />
-            <span>正在整理全库图鉴…</span>
+            <span>{t("loadingGallery")}</span>
           </div>
         ) : isCompletelyEmpty ? (
           <div className={styles.emptyWrap}>
@@ -234,8 +268,8 @@ export function FigureGalleryView({
               <div className={styles.emptyIcon} aria-hidden="true">
                 <Images size={22} />
               </div>
-              <h3 className={styles.emptyTitle}>全库视觉图鉴还是空的</h3>
-              <p className={styles.emptyDesc}>{FIGURE_GALLERY_EMPTY_COPY}</p>
+              <h3 className={styles.emptyTitle}>{t("emptyTitle")}</h3>
+              <p className={styles.emptyDesc}>{t("emptyDescription")}</p>
             </div>
           </div>
         ) : items.length === 0 ? (
@@ -244,10 +278,8 @@ export function FigureGalleryView({
               <div className={styles.emptyIcon} aria-hidden="true">
                 <Search size={20} />
               </div>
-              <h3 className={styles.emptyTitle}>没有找到匹配的图表剪藏</h3>
-              <p className={styles.emptyDesc}>
-                试试换个印象关键词，或切回「全部」查看已收集的图表。
-              </p>
+              <h3 className={styles.emptyTitle}>{t("noMatchTitle")}</h3>
+              <p className={styles.emptyDesc}>{t("noMatchDescription")}</p>
               <button
                 type="button"
                 className={styles.emptyActionBtn}
@@ -257,7 +289,7 @@ export function FigureGalleryView({
                   setClipType("all");
                 }}
               >
-                重置筛选
+                {t("resetFilters")}
               </button>
             </div>
           </div>
@@ -265,8 +297,13 @@ export function FigureGalleryView({
           <>
             <div className={styles.masonry} data-gallery-masonry="true">
               {visibleClips.map((clip) => {
-                const typeLabel = FIGURE_CLIP_TYPE_LABELS[clip.clipType];
-                const hasCaption = Boolean(clip.captionZh.trim());
+                const typeLabel = t(CLIP_TYPE_KEYS[clip.clipType]);
+                const captionText = resolveFigureCaption(clip, locale);
+                const hasCaption = Boolean(captionText);
+                const paperPage = t("metaPaperPage", {
+                  title: clip.paperShortTitle,
+                  page: clip.page,
+                });
                 return (
                   <button
                     key={clip.id}
@@ -280,30 +317,26 @@ export function FigureGalleryView({
                         src={clip.imageUrl}
                         width={clip.width}
                         height={clip.height}
-                        alt={
-                          hasCaption
-                            ? clip.captionZh
-                            : `${clip.paperShortTitle} · 第 ${clip.page} 页`
-                        }
+                        alt={hasCaption ? captionText : paperPage}
                         loading="lazy"
                         className={styles.cardImage}
                       />
                       <div className={styles.cardOverlay}>
                         <div className={styles.overlayTop}>
                           <span className={styles.overlayMeta}>
-                            {clip.paperShortTitle} · 第 {clip.page} 页
+                            {paperPage}
                           </span>
                           <span className={styles.overlayType}>{typeLabel}</span>
                         </div>
                         {hasCaption && (
-                          <p className={styles.overlayCaption}>{clip.captionZh}</p>
+                          <p className={styles.overlayCaption}>{captionText}</p>
                         )}
                       </div>
                     </div>
                     {!hasCaption && (
                       <div className={styles.cardFooterQuiet}>
                         <span className={styles.cardFooterText}>
-                          {clip.paperShortTitle} · 第 {clip.page} 页
+                          {paperPage}
                         </span>
                         <span className={styles.cardFooterBadge}>
                           {typeLabel}
@@ -325,7 +358,10 @@ export function FigureGalleryView({
                   className={styles.retryBtn}
                   onClick={loadMoreClips}
                 >
-                  继续加载更多图鉴（已显示 {visibleClips.length} / {items.length}）
+                  {t("loadMore", {
+                    shown: visibleClips.length,
+                    total: items.length,
+                  })}
                 </button>
               </div>
             )}
@@ -335,7 +371,7 @@ export function FigureGalleryView({
 
       {activeClip && (
         <PanelErrorBoundary
-          panelName="图表灯箱"
+          panelName={t("lightboxPanelName")}
           resetKey={activeClip.id}
           onClose={() => setActiveClip(null)}
         >

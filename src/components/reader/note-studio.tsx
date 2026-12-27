@@ -1,17 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import type { Highlight } from "@/shared";
-import { annotationMarkdown, CLIP_LINE, QUOTE_LINE } from "./annotation-format";
+import {
+  annotationMarkdown,
+  CLIP_LINE,
+  highlightCategory,
+  QUOTE_LINE,
+} from "./annotation-format";
 import { ClipImage } from "./annotation-index";
 import { MarkdownView } from "./markdown-view";
 import type { BriefPayload } from "./types";
 import styles from "./reader.module.css";
 
-const TEMPLATES = [
-  ["精读三问", "研究背景与痛点", "核心方法与创新", "对我研究的启发"],
-  ["基金迁移笔记", "痛点对标", "可借方法与理论", "实验与评测设计"],
-  ["审稿视角", "核心贡献", "潜在漏洞与局限", "可复现性"],
+const NOTE_COMMENT_PREFIX_RE = /^(> (?:批注：|Note:\s*))/;
+
+const TEMPLATE_KEYS = [
+  ["tplThreeQuestions", "tplThreeQ1", "tplThreeQ2", "tplThreeQ3"],
+  ["tplGrantTransfer", "tplGrant1", "tplGrant2", "tplGrant3"],
+  ["tplReviewer", "tplReviewer1", "tplReviewer2", "tplReviewer3"],
 ] as const;
 
 export function appendMarkdown(existing: string, addition: string) {
@@ -203,6 +212,18 @@ export function useNoteDraft(
     return () => clearTimeout(timer);
   }, [changed, conflictVersion, draft, failure, persist, saving]);
 
+  const statusKind: "saving" | "conflict" | "failed" | "pending" | "saved" | "idle" = saving
+    ? "saving"
+    : conflictVersion
+      ? "conflict"
+      : failure === markdown
+        ? "failed"
+        : draft
+          ? "pending"
+          : base?.revision
+            ? "saved"
+            : "idle";
+
   return {
     markdown,
     dirty: draft !== null,
@@ -220,6 +241,7 @@ export function useNoteDraft(
     changed,
     legacy,
     saving,
+    statusKind,
     status: saving
       ? "正在保存…"
       : conflictVersion
@@ -251,6 +273,8 @@ function NotePreview({
   onZoomClip: (highlight: Highlight) => void;
   onChange: (markdown: string) => void;
 }) {
+  const t = useT("reader");
+  const { locale } = useLocale();
   const highlightsById = new Map(highlights.map((h) => [h.id, h]));
   const lines = markdown.split(/\r?\n/);
   const sections = [];
@@ -282,11 +306,22 @@ function NotePreview({
     const jump = () => (linked ? onJumpHighlight(linked) : onJumpPage(page));
     index++;
     const commentary: string[] = [];
-    while (index < lines.length && lines[index].startsWith("> 批注：")) {
-      commentary.push(lines[index].slice("> 批注：".length));
+    let existingPrefix: string | null = null;
+    while (index < lines.length) {
+      const commentMatch = NOTE_COMMENT_PREFIX_RE.exec(lines[index]);
+      if (!commentMatch) break;
+      existingPrefix ??= commentMatch[1];
+      commentary.push(lines[index].slice(commentMatch[1].length));
       index++;
     }
+    const commentPrefix =
+      existingPrefix ?? (locale === "en-US" ? "> Note: " : "> 批注：");
     const end = index;
+    const categoryLabel = clip
+      ? t("noteClipHeader")
+      : linked
+        ? highlightCategory(linked, locale)
+        : quote?.[2];
     sections.push(
       <article
         className={styles.noteCard}
@@ -297,7 +332,7 @@ function NotePreview({
           <button className={styles.citePill} type="button" onClick={jump}>
             [p.{page} ↗]
           </button>
-          <span>{clip ? "图表剪藏" : quote?.[2]}</span>
+          <span>{categoryLabel}</span>
         </header>
         {clip ? (
           linked?.kind === "area" && linked.imagePath ? (
@@ -305,25 +340,25 @@ function NotePreview({
               type="button"
               className={styles.clipJump}
               onClick={() => onZoomClip(linked)}
-              title={`在 PDF 中查看第 ${page} 页剪藏`}
+              title={t("noteViewClipTitle", { page })}
             >
               <ClipImage highlight={linked} />
             </button>
           ) : (
-            <p className="muted">原剪藏已删除</p>
+            <p className="muted">{t("noteClipDeleted")}</p>
           )
         ) : (
           <blockquote>{quote?.[4]}</blockquote>
         )}
         <textarea
-          aria-label={`第 ${page} 页标注的笔记批注`}
+          aria-label={t("noteCommentAria", { page })}
           rows={2}
-          placeholder="添加自己的想法"
+          placeholder={t("noteCommentPlaceholder")}
           value={commentary.join("\n")}
           onChange={(event) => {
             const value = event.target.value;
             const next = value
-              ? value.split("\n").map((part) => `> 批注：${part}`)
+              ? value.split("\n").map((part) => `${commentPrefix}${part}`)
               : [];
             onChange(
               [...lines.slice(0, start + 1), ...next, ...lines.slice(end)].join(
@@ -336,7 +371,7 @@ function NotePreview({
     );
   }
   return (
-    <div className={styles.notePreview} aria-label="笔记预览">
+    <div className={styles.notePreview} aria-label={t("notePreviewAria")}>
       {sections}
     </div>
   );
@@ -359,10 +394,25 @@ export function NoteStudio({
   onJumpHighlight: (h: Highlight) => void;
   onZoomClip: (h: Highlight) => void;
 }) {
+  const t = useT("reader");
+  const { locale } = useLocale();
   const [showPreview, setShowPreview] = useState(true);
   const [showLegacy, setShowLegacy] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const { markdown, setDraft } = studio;
+
+  const statusText =
+    studio.statusKind === "saving"
+      ? t("noteStatusSaving")
+      : studio.statusKind === "conflict"
+        ? t("noteStatusConflict")
+        : studio.statusKind === "failed"
+          ? t("noteStatusFailed")
+          : studio.statusKind === "pending"
+            ? t("noteStatusPending")
+            : studio.statusKind === "saved"
+              ? t("noteStatusSaved")
+              : "";
 
   function append(content: string, separator = "") {
     setDraft((current) =>
@@ -392,22 +442,25 @@ export function NoteStudio({
   }
 
   function consolidate() {
+    const commentPrefix = locale === "en-US" ? "\n> Note: " : "\n> 批注：";
     const sections = [];
     if (brief?.briefMd)
-      sections.push("## 汇总：AI 摘要\n\n" + brief.briefMd.trim());
+      sections.push(`${t("consolidateBriefHeading")}\n\n${brief.briefMd.trim()}`);
     if (brief?.transferMd)
-      sections.push("## 汇总：对研究的启发\n\n" + brief.transferMd.trim());
+      sections.push(
+        `${t("consolidateTransferHeading")}\n\n${brief.transferMd.trim()}`,
+      );
     if (highlights.length)
       sections.push(
-        "## 汇总：PDF 高亮与批注\n\n" +
+        `${t("consolidateHighlightsHeading")}\n\n` +
           highlights
             .map(
               (h) =>
-                annotationMarkdown(h) +
+                annotationMarkdown(h, locale) +
                 (h.annotation
                   ? h.annotation
                       .split(/\r?\n/)
-                      .map((part) => `\n> 批注：${part}`)
+                      .map((part) => `${commentPrefix}${part}`)
                       .join("")
                   : ""),
             )
@@ -419,10 +472,10 @@ export function NoteStudio({
   if (studio.changed)
     return (
       <section className={styles.inspectorBody} role="alert">
-        <p>文库已切换或版本不兼容，笔记已停止保存。请先复制未保存的内容，再刷新页面。</p>
+        <p>{t("noteLibraryChangedAlert")}</p>
         {studio.dirty && (
           <textarea
-            aria-label="未保存的笔记"
+            aria-label={t("unsavedNoteAria")}
             className={styles.noteEditor}
             value={markdown}
             readOnly
@@ -432,21 +485,24 @@ export function NoteStudio({
     );
 
   return (
-    <section className={styles.inspectorBody} aria-label="结构化笔记工作区">
+    <section className={styles.inspectorBody} aria-label={t("noteStudioAria")}>
       {studio.legacy.length > 0 && (
         <div>
-          <p>有旧草稿无法确认所属文库。请核对后手动复制，原稿会保留。</p>
+          <p>{t("noteLegacyDraftsNotice")}</p>
           <button
             className={styles.popBtn}
             type="button"
             aria-expanded={showLegacy}
             onClick={() => setShowLegacy(!showLegacy)}
           >
-            {showLegacy ? "收起旧草稿" : "查看旧草稿"}
+            {showLegacy ? t("hideLegacyDrafts") : t("showLegacyDrafts")}
           </button>
           {showLegacy && studio.legacy.map((draft, index) => (
             <label key={draft.key}>
-              旧草稿 {index + 1} · {new Date(draft.editedAt).toLocaleString()}
+              {t("legacyDraftLabel", {
+                index: index + 1,
+                time: new Date(draft.editedAt).toLocaleString(locale),
+              })}
               <textarea
                 className={styles.noteEditor}
                 value={draft.markdown}
@@ -459,27 +515,30 @@ export function NoteStudio({
       <div
         className={styles.templateStrip}
         role="group"
-        aria-label="科研笔记模板"
+        aria-label={t("noteTemplatesAria")}
       >
-        {TEMPLATES.map(([name, ...headings]) => (
-          <button
-            key={name}
-            type="button"
-            className={styles.popBtn}
-            disabled={!studio.ready}
-            onClick={() =>
-              append(
-                `## ${name}\n\n${headings.map((heading) => `### ${heading}\n`).join("\n")}`,
-                "---\n\n",
-              )
-            }
-          >
-            {name}
-          </button>
-        ))}
+        {TEMPLATE_KEYS.map(([nameKey, ...headingKeys]) => {
+          const name = t(nameKey);
+          return (
+            <button
+              key={nameKey}
+              type="button"
+              className={styles.popBtn}
+              disabled={!studio.ready}
+              onClick={() =>
+                append(
+                  `## ${name}\n\n${headingKeys.map((hk) => `### ${t(hk)}\n`).join("\n")}`,
+                  "---\n\n",
+                )
+              }
+            >
+              {name}
+            </button>
+          );
+        })}
         <div className={styles.noteStatusGroup}>
           <span className={styles.noteStatus} role="status">
-            {studio.status}
+            {statusText}
           </span>
           {studio.dirty && !studio.conflict && (
             <button
@@ -488,21 +547,25 @@ export function NoteStudio({
               disabled={studio.saving}
               onClick={() => void studio.persist()}
             >
-              立即保存
+              {t("saveNow")}
             </button>
           )}
-          {studio.status === "保存失败" && !studio.dirty && (
+          {studio.statusKind === "failed" && !studio.dirty && (
             <button
               className={styles.popBtn}
               type="button"
               onClick={() => void studio.persist()}
             >
-              重试
+              {t("retry")}
             </button>
           )}
         </div>
       </div>
-      <div className={styles.noteToolbar} role="group" aria-label="笔记排版">
+      <div
+        className={styles.noteToolbar}
+        role="group"
+        aria-label={t("noteToolbarAria")}
+      >
         <button
           type="button"
           disabled={!studio.ready}
@@ -515,26 +578,26 @@ export function NoteStudio({
           disabled={!studio.ready}
           onClick={() => format("**", "**")}
         >
-          加粗
+          {t("fmtBold")}
         </button>
         <button
           type="button"
           disabled={!studio.ready}
           onClick={() => format("- ")}
         >
-          列表
+          {t("fmtList")}
         </button>
         <button
           type="button"
           disabled={!studio.ready}
           onClick={() => format("> ")}
         >
-          引用块
+          {t("fmtQuote")}
         </button>
         <button
           type="button"
           disabled={!studio.ready}
-          aria-label="插入页码锚点"
+          aria-label={t("insertPageAnchorAria")}
           onClick={() => format(`[p.${currentPage} ↗]`)}
         >
           [p.{currentPage} ↗]
@@ -542,27 +605,27 @@ export function NoteStudio({
         <div
           className={`${styles.segmented} ${styles.noteModeSwitch}`}
           role="group"
-          aria-label="笔记显示方式"
+          aria-label={t("noteDisplayModeAria")}
         >
           <button
             type="button"
             aria-pressed={!showPreview}
             onClick={() => setShowPreview(false)}
           >
-            编辑
+            {t("noteModeEdit")}
           </button>
           <button
             type="button"
             aria-pressed={showPreview}
             onClick={() => setShowPreview(true)}
           >
-            分栏/预览
+            {t("noteModeSplit")}
           </button>
         </div>
       </div>
       {studio.conflict && (
         <div role="alert">
-          <p>服务端已有更新。本地草稿已保留，请选择要使用的版本。</p>
+          <p>{t("noteConflictNotice")}</p>
           <button
             type="button"
             className={styles.popBtn}
@@ -571,7 +634,7 @@ export function NoteStudio({
               studio.conflict && void studio.persist(studio.conflict)
             }
           >
-            用我的版本覆盖
+            {t("useMyVersion")}
           </button>
           <button
             type="button"
@@ -579,15 +642,15 @@ export function NoteStudio({
             disabled={studio.saving}
             onClick={studio.loadLatest}
           >
-            加载最新服务端版本
+            {t("loadServerVersion")}
           </button>
         </div>
       )}
       <textarea
         ref={editor}
-        aria-label="论文笔记"
+        aria-label={t("paperNoteAria")}
         className={`${styles.noteEditor} ${showPreview ? styles.splitEditor : ""}`}
-        placeholder="记录论文的问题、方法和研究启发…"
+        placeholder={t("paperNotePlaceholder")}
         value={markdown}
         disabled={!studio.ready}
         onChange={(event) => setDraft(event.target.value)}
@@ -611,7 +674,7 @@ export function NoteStudio({
           (!brief?.briefMd && !brief?.transferMd && !highlights.length)
         }
       >
-        把划线和摘要汇总到笔记
+        {t("consolidateNotesBtn")}
       </button>
     </section>
   );

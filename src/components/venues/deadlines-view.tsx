@@ -20,14 +20,16 @@ import {
   SyncResultSchema,
 } from "@/server/deadlines/schemas";
 import { RADAR_LATEST_COUNT } from "@/shared/radar-feed-contract";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import { request, useResource } from "../api";
 import { ToolbarPortal } from "../layout/toolbar-portal";
 import { Empty, Loading, LoadError, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import {
   buildTimelineNodes,
-  CATEGORY_LABELS,
   filterDeadlines,
+  formatCategoryLabel,
   formatCountdownBadge,
   formatRankBadge,
   formatReleaseWatchStatus,
@@ -41,27 +43,29 @@ import {
 } from "./deadlines-format";
 import styles from "./deadlines.module.css";
 
-const STAGE_OPTIONS: ReadonlyArray<[DeadlineStageFilter, string]> = [
-  ["all", "全部"],
-  ["upcoming", "即将截稿"],
-  ["awaiting_public_list", "等待放榜"],
-  ["synced", "已同步"],
-];
-
-const RANK_OPTIONS: ReadonlyArray<[DeadlineRankFilter, string]> = [
-  ["all", "全部等级"],
-  ["A", "CCF A"],
-  ["B", "CCF B"],
-  ["priority", "优先来源"],
-];
-
 export function DeadlinesView({
   onSwitchToCoverage,
 }: {
   onSwitchToCoverage?: () => void;
 }) {
+  const t = useT("venues");
+  const { locale } = useLocale();
   const toast = useToast();
   const { mutate: mutateGlobal } = useSWRConfig();
+
+  const stageOptions: ReadonlyArray<[DeadlineStageFilter, string]> = [
+    ["all", t("stageAll")],
+    ["upcoming", t("stageUpcoming")],
+    ["awaiting_public_list", t("stageAwaiting")],
+    ["synced", t("stageSynced")],
+  ];
+
+  const rankOptions: ReadonlyArray<[DeadlineRankFilter, string]> = [
+    ["all", t("rankAll")],
+    ["A", "CCF A"],
+    ["B", "CCF B"],
+    ["priority", t("rankPriority")],
+  ];
 
   const { data, error, mutate } = useResource(
     "/api/deadlines?scope=all",
@@ -125,19 +129,19 @@ export function DeadlinesView({
       if (result.updated > 0) {
         toast(
           result.failed.length > 0
-            ? `截稿日历已更新 ${result.updated} 届（${result.failed.length} 项上游源暂不可达）`
-            : `截稿日历已同步：更新 ${result.updated} 届会议`,
+            ? t("syncUpdatedPartialToast", {
+                updated: result.updated,
+                failed: result.failed.length,
+              })
+            : t("syncUpdatedToast", { count: result.updated }),
         );
       } else if (result.failed.length > 0) {
-        toast(`同步完成：暂无变更（${result.failed.length} 项上游源暂不可达）`);
+        toast(t("syncNoChangePartialToast", { failed: result.failed.length }));
       } else {
-        toast("截稿日历已是最新");
+        toast(t("syncUpToDateToast"));
       }
     } catch (err) {
-      toast(
-        err instanceof Error ? err.message : "同步截稿日历失败，请稍后重试",
-        true,
-      );
+      toast(err instanceof Error ? err.message : t("syncFailedToast"), true);
     } finally {
       setSyncingCalendar(false);
     }
@@ -173,26 +177,30 @@ export function DeadlinesView({
       await notifyIfImported(importedTotal);
 
       if (result.items.length === 0) {
-        toast("当前窗口内暂无需要复核的放榜会议");
+        toast(t("releaseNoneToast"));
       } else if (importedTotal > 0) {
-        toast(
-          `放榜复核完成：已严筛同步 ${importedTotal} 篇新放榜论文进待审阅`,
-        );
+        toast(t("releaseImportedToast", { count: importedTotal }));
       } else if (awaitingCount > 0) {
         toast(
-          `已复核 ${result.items.length} 项：${awaitingCount} 届仍在等待公开录用名单`,
+          t("releaseAwaitingToast", {
+            checked: result.items.length,
+            awaiting: awaitingCount,
+          }),
         );
       } else if (errorCount > 0) {
         toast(
-          `已复核 ${result.items.length} 项，其中 ${errorCount} 项探测异常可重试`,
+          t("releaseErrorToast", {
+            checked: result.items.length,
+            errors: errorCount,
+          }),
           true,
         );
       } else {
-        toast(`已复核 ${result.items.length} 项放榜监控，暂无新增录用论文`);
+        toast(t("releaseNoNewToast", { count: result.items.length }));
       }
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "检查放榜状态失败，请稍后重试",
+        err instanceof Error ? err.message : t("releaseCheckFailedToast"),
         true,
       );
     } finally {
@@ -213,26 +221,50 @@ export function DeadlinesView({
       await mutate();
       const updated = result.items[0];
       if (!updated) {
-        toast(`未找到 ${item.title} ${item.year} 的放榜记录`, true);
+        toast(
+          t("singleReleaseNotFoundToast", {
+            title: item.title,
+            year: String(item.year),
+          }),
+          true,
+        );
         return;
       }
       await notifyIfImported(updated.importedCount);
       if (updated.importedCount > 0) {
         toast(
-          `${item.title} ${item.year} 已严筛同步 ${updated.importedCount} 篇论文进待审阅`,
+          t("singleReleaseImportedToast", {
+            title: item.title,
+            year: String(item.year),
+            count: updated.importedCount,
+          }),
         );
       } else if (updated.status === "awaiting_public_list") {
         toast(
-          `${item.title} ${item.year} 公开录用名单尚未更新，系统将每日自动复查`,
+          t("singleReleaseAwaitingToast", {
+            title: item.title,
+            year: String(item.year),
+          }),
         );
       } else if (updated.status === "error") {
-        toast(`${item.title} ${item.year} 探测异常，请稍后重试`, true);
+        toast(
+          t("singleReleaseErrorToast", {
+            title: item.title,
+            year: String(item.year),
+          }),
+          true,
+        );
       } else {
-        toast(`${item.title} ${item.year} 放榜状态已刷新`);
+        toast(
+          t("singleReleaseRefreshedToast", {
+            title: item.title,
+            year: String(item.year),
+          }),
+        );
       }
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "检查该会议放榜失败，请重试",
+        err instanceof Error ? err.message : t("singleReleaseFailedToast"),
         true,
       );
     } finally {
@@ -259,12 +291,12 @@ export function DeadlinesView({
       await notifyIfImported(imported);
       toast(
         nextEnabled
-          ? `已开启 ${item.title} ${item.year} 放榜自动监控`
-          : `已暂停 ${item.title} ${item.year} 放榜自动监控`,
+          ? t("watchEnabledToast", { title: item.title, year: String(item.year) })
+          : t("watchPausedToast", { title: item.title, year: String(item.year) }),
       );
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "更新放榜监控开关失败，请重试",
+        err instanceof Error ? err.message : t("watchToggleFailedToast"),
         true,
       );
     } finally {
@@ -288,7 +320,7 @@ export function DeadlinesView({
         ) : (
           <RefreshCw aria-hidden="true" />
         )}
-        <span>{syncingCalendar ? "同步中…" : "同步日历"}</span>
+        <span>{syncingCalendar ? t("syncingBtn") : t("syncCalendarBtn")}</span>
       </button>
 
       <button
@@ -303,7 +335,7 @@ export function DeadlinesView({
         ) : (
           <Radar aria-hidden="true" />
         )}
-        <span>{checkingAll ? "检查中…" : "检查放榜"}</span>
+        <span>{checkingAll ? t("checkingBtn") : t("checkReleasesBtn")}</span>
       </button>
 
       <a
@@ -313,7 +345,7 @@ export function DeadlinesView({
         data-deadlines-ics-link="true"
       >
         <Download aria-hidden="true" />
-        <span>导出 .ics</span>
+        <span>{t("exportIcsBtn")}</span>
       </a>
     </div>
   );
@@ -344,7 +376,7 @@ export function DeadlinesView({
         <div className={styles.container}>
           <section
             className={styles.controlCard}
-            aria-label="截稿与放榜筛选控制"
+            aria-label={t("controlsAria")}
             data-deadlines-controls="true"
           >
             <div className={styles.summaryRow}>
@@ -352,7 +384,7 @@ export function DeadlinesView({
                 <div
                   className="tabs"
                   role="group"
-                  aria-label="会议范围切换"
+                  aria-label={t("scopeSwitchAria")}
                   data-deadlines-scope-tabs="true"
                 >
                   <button
@@ -361,7 +393,7 @@ export function DeadlinesView({
                     data-scope="tracked"
                     onClick={() => setScopeOverride("tracked")}
                   >
-                    我追踪的会议
+                    {t("scopeTracked")}
                     <span className={styles.scopeCount}>{summary.tracked}</span>
                   </button>
                   <button
@@ -370,7 +402,7 @@ export function DeadlinesView({
                     data-scope="all"
                     onClick={() => setScopeOverride("all")}
                   >
-                    全部顶会
+                    {t("scopeAll")}
                     <span className={styles.scopeCount}>{summary.total}</span>
                   </button>
                 </div>
@@ -379,11 +411,15 @@ export function DeadlinesView({
                   className={styles.metricsStrip}
                   data-deadlines-summary="true"
                 >
-                  <span>共 {summary.scopedTotal} 届</span>
+                  <span>
+                    {t("summaryTotalEditions", { count: summary.scopedTotal })}
+                  </span>
                   <span className={styles.metricSep} aria-hidden="true">
                     ·
                   </span>
-                  <span>已追踪会议 {summary.tracked}</span>
+                  <span>
+                    {t("summaryTrackedCount", { count: summary.tracked })}
+                  </span>
                   <span className={styles.metricSep} aria-hidden="true">
                     ·
                   </span>
@@ -397,7 +433,9 @@ export function DeadlinesView({
                       )
                     }
                   >
-                    即将截稿 {summary.upcomingSubmissions}
+                    {t("summaryUpcomingPill", {
+                      count: summary.upcomingSubmissions,
+                    })}
                   </button>
                   <button
                     type="button"
@@ -416,16 +454,15 @@ export function DeadlinesView({
                       )
                     }
                   >
-                    等待公开录用名单 {summary.awaitingPublicList}
+                    {t("summaryAwaitingPill", {
+                      count: summary.awaitingPublicList,
+                    })}
                   </button>
                 </div>
               </div>
 
-              <span
-                className={styles.tzNote}
-                title="当前内置 CCF 计算机领域顶会截稿日历；其他学科期刊与会议请在「刊会覆盖」中自由追踪。"
-              >
-                CCF 截稿 · 北京时间 (UTC+8)
+              <span className={styles.tzNote} title={t("tzTooltip")}>
+                {t("tzBadge")}
               </span>
             </div>
 
@@ -433,10 +470,10 @@ export function DeadlinesView({
               <div
                 className="tabs"
                 role="group"
-                aria-label="按截稿与放榜阶段筛选"
+                aria-label={t("stageFilterAria")}
                 data-deadlines-stage-tabs="true"
               >
-                {STAGE_OPTIONS.map(([key, label]) => (
+                {stageOptions.map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
@@ -452,12 +489,12 @@ export function DeadlinesView({
               <Select
                 size="md"
                 active={rank !== "all"}
-                aria-label="按会议等级筛选"
+                aria-label={t("rankFilterAria")}
                 value={rank}
                 data-deadlines-rank-select="true"
                 onChange={(e) => setRank(e.target.value as DeadlineRankFilter)}
               >
-                {RANK_OPTIONS.map(([key, label]) => (
+                {rankOptions.map(([key, label]) => (
                   <option key={key} value={key}>
                     {label}
                   </option>
@@ -467,17 +504,17 @@ export function DeadlinesView({
               <Select
                 size="md"
                 active={category !== "all"}
-                aria-label="按学科分类筛选"
+                aria-label={t("categoryFilterAria")}
                 value={category}
                 data-deadlines-category-select="true"
                 onChange={(e) =>
                   setCategory(e.target.value as DeadlineCategoryFilter)
                 }
               >
-                <option value="all">全部学科</option>
+                <option value="all">{t("allCategoriesOption")}</option>
                 {CategorySchema.options.map((cat) => (
                   <option key={cat} value={cat}>
-                    {CATEGORY_LABELS[cat]}
+                    {formatCategoryLabel(cat, locale)}
                   </option>
                 ))}
               </Select>
@@ -486,8 +523,8 @@ export function DeadlinesView({
                 <Search aria-hidden="true" />
                 <input
                   type="search"
-                  aria-label="搜索会议名称或地点"
-                  placeholder="搜索会议…"
+                  aria-label={t("searchAria")}
+                  placeholder={t("searchPlaceholder")}
                   value={query}
                   data-deadlines-search="true"
                   onChange={(e) => setQuery(e.target.value)}
@@ -500,7 +537,7 @@ export function DeadlinesView({
                   className={styles.resetBtn}
                   onClick={resetFilters}
                 >
-                  重置
+                  {t("reset")}
                 </button>
               )}
             </div>
@@ -510,8 +547,8 @@ export function DeadlinesView({
             scope === "tracked" && summary.tracked === 0 && !hasActiveFilter ? (
               <Empty
                 icon={<CalendarDays size={36} className="accent" />}
-                title="已追踪刊会中还没有启用的会议"
-                description="可先查看全部顶会截稿日历，或前往刊会覆盖启用你关注的会议。"
+                title={t("emptyTrackedTitle")}
+                description={t("emptyTrackedDesc")}
               >
                 <div className="flex flex-wrap justify-center gap-2">
                   <button
@@ -519,7 +556,7 @@ export function DeadlinesView({
                     className="primary"
                     onClick={() => setScopeOverride("all")}
                   >
-                    查看全部顶会
+                    {t("viewAllConfsBtn")}
                   </button>
                   {onSwitchToCoverage && (
                     <button
@@ -527,7 +564,7 @@ export function DeadlinesView({
                       className="secondary"
                       onClick={onSwitchToCoverage}
                     >
-                      前往刊会覆盖
+                      {t("goToCoverageBtn")}
                     </button>
                   )}
                 </div>
@@ -535,25 +572,37 @@ export function DeadlinesView({
             ) : (
               <Empty
                 icon={<Calendar size={34} className="accent" />}
-                title="没有匹配的会议截稿"
-                description="试试调整阶段、等级、学科筛选或清空搜索关键词。"
+                title={t("emptyMatchTitle")}
+                description={t("emptyMatchDesc")}
               >
                 <button
                   type="button"
                   className="secondary"
                   onClick={resetFilters}
                 >
-                  重置筛选
+                  {t("resetFiltersBtn")}
                 </button>
               </Empty>
             )
           ) : (
             <div className={styles.list} data-deadlines-list="true">
               {visibleItems.map((item) => {
-                const rankBadge = formatRankBadge(item);
-                const countdown = formatCountdownBadge(item);
-                const releaseStatus = formatReleaseWatchStatus(item);
-                const nodes = buildTimelineNodes(item.milestones);
+                const rankBadge = formatRankBadge(item, locale);
+                const countdown = formatCountdownBadge(
+                  item,
+                  undefined,
+                  locale,
+                );
+                const releaseStatus = formatReleaseWatchStatus(
+                  item,
+                  undefined,
+                  locale,
+                );
+                const nodes = buildTimelineNodes(
+                  item.milestones,
+                  undefined,
+                  locale,
+                );
                 const isCheckingThis = checkingId === item.id;
                 const isTogglingThis = togglingId === item.id;
 
@@ -591,7 +640,7 @@ export function DeadlinesView({
                               className={styles.trackedDot}
                               aria-hidden="true"
                             />
-                            已追踪
+                            {t("trackedTag")}
                           </span>
                         )}
 
@@ -643,7 +692,7 @@ export function DeadlinesView({
                             <span
                               className={styles.deferredHint}
                               data-release-deferred={item.id}
-                              title="受每日控量保护，剩余高相关论文将在下一轮自动送入待审阅"
+                              title={t("deferredTooltip")}
                             >
                               {releaseStatus.deferredHint}
                             </span>
@@ -651,11 +700,14 @@ export function DeadlinesView({
                         </div>
 
                         <span className={styles.switchLabel}>
-                          <span>放榜监控</span>
+                          <span>{t("releaseWatchLabel")}</span>
                           <button
                             type="button"
                             role="switch"
-                            aria-label={`放榜监控 ${item.title} ${item.year}`}
+                            aria-label={t("releaseWatchAria", {
+                              title: item.title,
+                              year: String(item.year),
+                            })}
                             aria-checked={item.releaseWatch.enabled}
                             disabled={isTogglingThis || checkingAll}
                             className="switch"
@@ -690,7 +742,9 @@ export function DeadlinesView({
                             ·
                           </span>
                           <span className={styles.acceptRate}>
-                            录用率 {item.acceptRateSummary}
+                            {t("acceptRatePrefix", {
+                              rate: item.acceptRateSummary,
+                            })}
                           </span>
                         </>
                       )}
@@ -731,7 +785,7 @@ export function DeadlinesView({
                         </div>
                       ) : (
                         <span className={styles.timelineEmpty}>
-                          官方关键截稿时间待公布 · 可点击右上角「同步日历」刷新
+                          {t("timelinePendingNote")}
                         </span>
                       )}
                     </div>
@@ -764,7 +818,11 @@ export function DeadlinesView({
                           ) : (
                             <Radar aria-hidden="true" />
                           )}
-                          <span>{isCheckingThis ? "检查中…" : "检查放榜"}</span>
+                          <span>
+                            {isCheckingThis
+                              ? t("checkingBtn")
+                              : t("checkReleasesBtn")}
+                          </span>
                         </button>
 
                         {item.websiteUrl && (
@@ -774,7 +832,7 @@ export function DeadlinesView({
                             rel="noreferrer"
                             className={styles.extLink}
                           >
-                            <span>官网</span>
+                            <span>{t("websiteLink")}</span>
                             <ArrowUpRight aria-hidden="true" />
                           </a>
                         )}

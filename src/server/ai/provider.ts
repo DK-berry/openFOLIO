@@ -1,3 +1,4 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import { type ModelEndpointRef, tier } from "@/shared/model-routing";
 import { webRouting } from "./models";
 import {
@@ -96,18 +97,20 @@ export class AiUpstreamError extends Error {
   }
 }
 
-export function aiFailureReason(error: unknown, signal: AbortSignal) {
+export function aiFailureReason(error: unknown, signal: AbortSignal, output?: OutputContext) {
+  const en = output?.locale === "en-US";
+  const timeout = en ? "Request timed out" : "请求超时";
   if (signal.aborted)
-    return signal.reason?.name === "TimeoutError" ? "请求超时" : "已手动停止";
-  if (error instanceof Error && error.name === "TimeoutError") return "请求超时";
+    return signal.reason?.name === "TimeoutError" ? timeout : (en ? "Stopped" : "已手动停止");
+  if (error instanceof Error && error.name === "TimeoutError") return timeout;
   if (error instanceof AiUpstreamError) {
-    if (error.status === 401) return "API Key 无效 (401)";
-    if (error.status === 403) return "上游拒绝访问 (403)";
-    if (error.status === 429) return "上游限流 (429)";
-    if (error.status === 408 || error.status === 504) return "请求超时";
-    return `上游请求失败 (${error.status})`;
+    if (error.status === 401) return en ? "Invalid API key (401)" : "API Key 无效 (401)";
+    if (error.status === 403) return en ? "Access denied (403)" : "上游拒绝访问 (403)";
+    if (error.status === 429) return en ? "Rate limit reached (429)" : "上游限流 (429)";
+    if (error.status === 408 || error.status === 504) return timeout;
+    return en ? `Provider request failed (${error.status})` : `上游请求失败 (${error.status})`;
   }
-  return "上游连接中断或返回异常";
+  return en ? "Connection interrupted or invalid response" : "上游连接中断或返回异常";
 }
 
 // Decode incrementally so multibyte characters and SSE lines may span chunks.

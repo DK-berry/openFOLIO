@@ -1,3 +1,4 @@
+import { outputContext } from "@/i18n/server/request";
 import { z } from "zod";
 import {
   memoryInput,
@@ -162,20 +163,25 @@ export const decide = (r: Request, c: Context) =>
       })
       .immediate();
   });
-export const exportMemory = (r?: Request) =>
-  libraryEndpoint(
+export const exportMemory = (r?: Request) => {
+  const output = outputContext(r);
+  const labels: Record<ResearchMemory["category"], string> = output.locale === "en-US"
+    ? { direction: "Research direction", method: "Method", dislike: "Avoid", venue: "Venue", reading_style: "Reading style" }
+    : { direction: "研究方向", method: "方法", dislike: "不感兴趣", venue: "刊会", reading_style: "阅读偏好" };
+  return libraryEndpoint(
     r,
     (repo) =>
       new Response(
-        "# 科研记忆\n\n" +
+        (output.locale === "en-US" ? "# Research memory\n\n" : "# 科研记忆\n\n") +
           memories(repo)
             .map(
               (m) =>
-                "- [" + (m.enabled ? "x" : " ") + "] " + m.category + " · " + m.content,
+                "- [" + (m.enabled ? "x" : " ") + "] " + labels[m.category] + " · " + m.content,
             )
             .join("\n"),
         {
           headers: {
+            "Content-Language": output.locale,
             "Content-Type": "text/markdown; charset=utf-8",
             "Content-Disposition": 'attachment; filename="research-memory.md"',
             "Cache-Control": "no-store",
@@ -183,3 +189,4 @@ export const exportMemory = (r?: Request) =>
         },
       ),
   );
+};

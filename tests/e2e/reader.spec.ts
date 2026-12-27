@@ -394,7 +394,7 @@ test("read a three-zone PDF, navigate bookmarks and search, save crops and notes
       /复现测量一致性指标/,
     );
     await expect(page.getByLabel("论文笔记")).toHaveValue(/精读三问/);
-    await page.getByRole("button", { name: "导出", exact: true }).click();
+    await page.locator("[data-reader-more-btn]").click();
     const downloading = page.waitForEvent("download");
     await page.getByRole("link", { name: "导出 Obsidian .md" }).click();
     expect((await downloading).suggestedFilename()).toMatch(/\.md$/);
@@ -423,7 +423,7 @@ test("read a three-zone PDF, navigate bookmarks and search, save crops and notes
     expect(bibText).toContain("Measurement Reliability in an Example Benchmark");
     expect(bibText).toContain("Sample Author One and Sample Author Two");
 
-    await page.getByRole("button", { name: "导出", exact: true }).click();
+    await page.locator("[data-reader-more-btn]").click();
     await page
       .getByRole("button", { name: "复制 BibTeX", exact: true })
       .click();

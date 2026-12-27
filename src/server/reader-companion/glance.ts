@@ -1,3 +1,4 @@
+import type { OutputContext } from "@/i18n/core/locale";
 import { z } from "zod";
 import { id, type Paper } from "@/shared/domain";
 import { normalizeDoi } from "@/shared/identifiers";
@@ -58,7 +59,7 @@ function match(repo: Repository, source: Paper, citation: string, doi?: string) 
     return repo.getPaper(matches[0].id);
 }
 
-export function glance(repo: Repository, q: ReaderGlanceRequestV1): ReaderGlanceResponseV1 | undefined {
+export function glance(repo: Repository, q: ReaderGlanceRequestV1, output?: OutputContext): ReaderGlanceResponseV1 | undefined {
   const source = repo.getPaper(q.sourcePaperId);
   if (!source) return;
   let target = q.targetPaperId ? repo.getPaper(q.targetPaperId) : undefined;
@@ -67,7 +68,7 @@ export function glance(repo: Repository, q: ReaderGlanceRequestV1): ReaderGlance
     const doi = normalizeDoi(q.doi ?? citation.match(/10\.\d{4,9}\/[^\s"<>\]]+/i)?.[0]);
     target = match(repo, source, citation, doi);
     if (!target) {
-      const searchQuery = doi || citation || "请输入题名或 DOI";
+      const searchQuery = doi || citation || (output?.locale === "en-US" ? "Enter a title or DOI" : "请输入题名或 DOI");
       return {
         found: false, inLibrary: false,
         externalHint: { citationText: q.citationText || searchQuery, searchQuery },
@@ -76,12 +77,17 @@ export function glance(repo: Repository, q: ReaderGlanceRequestV1): ReaderGlance
   }
   const radar = target.radarItemId ? repo.getRadar(target.radarItemId) : undefined;
   const details = paperDetails(repo, target);
+  const saved = shortRead(target, { locale: "zh-CN", promptVersion: 1 }) ?? firstSentence(radar?.aiTldr);
+  const abstract = firstSentence(target.abstract);
   return {
     found: true, inLibrary: true,
     paper: {
       id: target.id, title: target.title, authors: target.authors,
       ...details, venue: details.venue ?? radar?.venueFullName ?? undefined,
-      tldrZh: shortRead(target) ?? firstSentence(radar?.aiTldr)
+      ...(output?.locale === "en-US" && {
+        tldrEn: shortRead(target, output) ?? (abstract && !/\p{Script=Han}/u.test(abstract) ? abstract : undefined),
+      }),
+      tldrZh: saved
         ?? (/\p{Script=Han}/u.test(target.abstract ?? "") ? firstSentence(target.abstract) : undefined),
       abstractSnippet: target.abstract?.trim().slice(0, 300) || undefined,
       starRating: target.importance, readStatus: target.readStatus,

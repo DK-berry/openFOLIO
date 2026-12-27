@@ -98,6 +98,8 @@ function project(name: "main" | (typeof dedicated)[number]) {
 export default defineConfig({
   testDir: "./tests/e2e",
   workers: 1,
-  use: { trace: "retain-on-failure", screenshot: "only-on-failure" },
+  // Existing end-to-end fixtures assert Chinese UI copy. The bilingual
+  // suite explicitly selects browser languages and real preference writes.
+  use: { locale: "zh-CN", trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [project("main"), ...dedicated.map(project)],
 });

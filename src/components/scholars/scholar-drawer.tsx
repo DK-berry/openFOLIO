@@ -30,6 +30,8 @@ import {
   type Scholar,
   type ScholarSearchCandidate,
 } from "@/shared";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useT } from "@/i18n/client/use-t";
 import { useToast } from "../ui/feedback";
 import {
   normalizeOpenAlexId,
@@ -54,7 +56,6 @@ const recentWorkSchema = z.object({
 });
 
 type RecentWork = z.infer<typeof recentWorkSchema>;
-
 type CompatibleScholar = z.infer<typeof scholarSchema>;
 
 const scholarDetailSchema = z.object({
@@ -116,6 +117,7 @@ function ScholarDrawerContent({
   closeScholar: () => void;
   recordFollowState: (scholar: Scholar) => void;
 }) {
+  const t = useT("scholars");
   const router = useRouter();
   const { mutate } = useSWRConfig();
   const toast = useToast();
@@ -150,7 +152,6 @@ function ScholarDrawerContent({
     dblpUrl: "",
   });
 
-  // V6 full profile edit & delete states
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -194,9 +195,7 @@ function ScholarDrawerContent({
         if (seq !== loadSeqRef.current) return;
         if (!res.ok) {
           setErrorText(
-            res.status === 404
-              ? "暂未找到该学者的公开档案，稍后再试。"
-              : "加载学者档案失败，请重试。",
+            res.status === 404 ? t("drawerNotFound") : t("drawerLoadFailed"),
           );
           setDetail(null);
           return;
@@ -213,7 +212,7 @@ function ScholarDrawerContent({
           return;
         }
         if (seq !== loadSeqRef.current) return;
-        setErrorText("暂时无法加载该学者的档案。");
+        setErrorText(t("drawerUnavailable"));
         setDetail(null);
       } finally {
         if (seq === loadSeqRef.current) {
@@ -222,7 +221,7 @@ function ScholarDrawerContent({
         }
       }
     },
-    [recordFollowState],
+    [recordFollowState, t],
   );
 
   useEffect(() => {
@@ -244,8 +243,8 @@ function ScholarDrawerContent({
             if (!hasInitial) {
               setErrorText(
                 res.status === 404
-                  ? "暂未找到该学者的公开档案，稍后再试。"
-                  : "加载学者档案失败，请重试。",
+                  ? t("drawerNotFound")
+                  : t("drawerLoadFailed"),
               );
             }
             return;
@@ -256,7 +255,7 @@ function ScholarDrawerContent({
           recordFollowState(parsed.scholar);
         } catch {
           if (!cancelled && !controller.signal.aborted && !hasInitial) {
-            setErrorText("暂时无法加载该学者的档案。");
+            setErrorText(t("drawerUnavailable"));
           }
         } finally {
           if (!cancelled && !controller.signal.aborted) {
@@ -271,19 +270,20 @@ function ScholarDrawerContent({
         const params = new URLSearchParams({ q: request.name });
         if (request.doi) params.set("doi", request.doi);
         if (request.workKey) params.set("workKey", request.workKey);
-        const res = await libraryFetch(`/api/scholars/search?${params.toString()}`, {
-          signal: controller.signal,
-        });
+        const res = await libraryFetch(
+          `/api/scholars/search?${params.toString()}`,
+          { signal: controller.signal },
+        );
         if (cancelled || controller.signal.aborted) return;
         if (!res.ok) {
-          setErrorText("暂未检索到学者信息，可前往「关注学者」手动搜索。");
+          setErrorText(t("drawerSearchFailed"));
           return;
         }
         const list = searchResponseSchema.parse(await res.json());
         if (cancelled || controller.signal.aborted) return;
 
         if (list.length === 0) {
-          setErrorText(`未在学者库中匹配到「${request.name}」。`);
+          setErrorText(t("drawerNoMatch", { name: request.name }));
           return;
         }
 
@@ -304,7 +304,7 @@ function ScholarDrawerContent({
           );
           if (cancelled || controller.signal.aborted) return;
           if (!detailRes.ok) {
-            setErrorText("暂未找到该学者的公开档案，稍后再试。");
+            setErrorText(t("drawerNotFound"));
             return;
           }
           const parsed = scholarDetailSchema.parse(await detailRes.json());
@@ -317,7 +317,7 @@ function ScholarDrawerContent({
         setCandidates(list);
       } catch {
         if (!cancelled && !controller.signal.aborted) {
-          setErrorText("学者检索暂时不可用，请稍后重试。");
+          setErrorText(t("drawerSearchUnavailable"));
         }
       } finally {
         if (!cancelled && !controller.signal.aborted) {
@@ -332,7 +332,7 @@ function ScholarDrawerContent({
       cancelled = true;
       controller.abort();
     };
-  }, [recordFollowState, request]);
+  }, [recordFollowState, request, t]);
 
   async function toggleFollow() {
     if (!detail || followBusy) return;
@@ -368,9 +368,13 @@ function ScholarDrawerContent({
       void mutate(
         (key) => typeof key === "string" && key.startsWith("/api/scholars"),
       );
-      toast(updated.followedAt ? `已关注 ${updated.displayName}` : "已取消关注");
+      toast(
+        updated.followedAt
+          ? t("followedToast", { name: updated.displayName })
+          : t("unfollowedSimpleToast"),
+      );
     } catch {
-      toast("更新关注状态失败，请重试", true);
+      toast(t("followUpdateFailedToast"), true);
     } finally {
       setFollowBusy(false);
     }
@@ -421,9 +425,9 @@ function ScholarDrawerContent({
             key.startsWith("/api/papers?") ||
             key === PAPER_COUNT_URL),
       );
-      toast("已收藏到「我的文献」");
+      toast(t("savedPaperToast"));
     } catch {
-      toast("收藏论文失败，请重试", true);
+      toast(t("savePaperFailedToast"), true);
     } finally {
       setSavingWorkUrl(null);
     }
@@ -454,7 +458,7 @@ function ScholarDrawerContent({
     const cleanId = normalizeOpenAlexId(current.openAlexId);
     const trimmedName = profileDraft.name.trim();
     if (!trimmedName) {
-      setProfileError("姓名不能为空");
+      setProfileError(t("nameEmptyError"));
       return;
     }
 
@@ -496,18 +500,21 @@ function ScholarDrawerContent({
 
     if (Object.keys(payload).length === 0) {
       setEditingProfile(false);
-      toast("学者信息未发生变更");
+      toast(t("noChangesToast"));
       return;
     }
 
     setProfileError(null);
     setSavingProfile(true);
     try {
-      const res = await libraryFetch(`/api/scholars/${encodeURIComponent(cleanId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const res = await libraryFetch(
+        `/api/scholars/${encodeURIComponent(cleanId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
       const json: unknown = await res.json();
       if (!res.ok) {
         const msg =
@@ -519,7 +526,7 @@ function ScholarDrawerContent({
           "message" in json.error &&
           typeof json.error.message === "string"
             ? json.error.message
-            : "更新学者信息失败，请检查字段格式";
+            : t("updateFailedError");
         setProfileError(msg);
         return;
       }
@@ -531,9 +538,9 @@ function ScholarDrawerContent({
       void mutate(
         (key) => typeof key === "string" && key.startsWith("/api/scholars"),
       );
-      toast(`已更新 ${updated.displayName} 的学者信息`);
+      toast(t("updatedProfileToast", { name: updated.displayName }));
     } catch {
-      setProfileError("更新学者信息失败，请检查链接或 ORCID 格式后重试");
+      setProfileError(t("updateFormatError"));
     } finally {
       setSavingProfile(false);
     }
@@ -545,9 +552,10 @@ function ScholarDrawerContent({
     const cleanId = normalizeOpenAlexId(s.openAlexId);
     setDeleting(true);
     try {
-      const res = await libraryFetch(`/api/scholars/${encodeURIComponent(cleanId)}`, {
-        method: "DELETE",
-      });
+      const res = await libraryFetch(
+        `/api/scholars/${encodeURIComponent(cleanId)}`,
+        { method: "DELETE" },
+      );
       if (!res.ok) throw new Error("delete failed");
       deleteScholarSchema.parse(await res.json());
       window.dispatchEvent(new Event("folio:scholars-updated"));
@@ -555,9 +563,9 @@ function ScholarDrawerContent({
         (key) => typeof key === "string" && key.startsWith("/api/scholars"),
       );
       closeScholar();
-      toast(`已删除学者 ${s.displayName}`);
+      toast(t("deletedScholarToast", { name: s.displayName }));
     } catch {
-      toast("删除学者失败，请稍后重试", true);
+      toast(t("deleteFailedToast"), true);
     } finally {
       setDeleting(false);
     }
@@ -594,7 +602,7 @@ function ScholarDrawerContent({
         },
       );
       if (res.status === 404) {
-        toast("外链编辑接口尚未就绪", true);
+        toast(t("linksApiUnavailableToast"), true);
         return;
       }
       if (!res.ok) throw new Error("save links failed");
@@ -606,9 +614,9 @@ function ScholarDrawerContent({
       void mutate(
         (key) => typeof key === "string" && key.startsWith("/api/scholars"),
       );
-      toast("学者外链已保存");
+      toast(t("linksSavedToast"));
     } catch {
-      toast("保存外链失败，请检查链接格式后重试", true);
+      toast(t("linksSaveFailedToast"), true);
     } finally {
       setSavingLinks(false);
     }
@@ -628,7 +636,7 @@ function ScholarDrawerContent({
         },
       );
       if (res.status === 404) {
-        toast("自动探测外链接口尚未就绪", true);
+        toast(t("enrichApiUnavailableToast"), true);
         return;
       }
       if (!res.ok) throw new Error("enrich failed");
@@ -639,9 +647,9 @@ function ScholarDrawerContent({
       void mutate(
         (key) => typeof key === "string" && key.startsWith("/api/scholars"),
       );
-      toast("已自动探测并更新学者外链");
+      toast(t("enrichSingleDoneToast"));
     } catch {
-      toast("自动探测外链失败，请稍后重试", true);
+      toast(t("enrichSingleFailedToast"), true);
     } finally {
       setEnrichingLinks(false);
     }
@@ -653,756 +661,793 @@ function ScholarDrawerContent({
   );
   const headerName =
     detail?.scholar.displayName ??
-    ("name" in request && request.name ? request.name : "学者档案");
+    ("name" in request && request.name ? request.name : t("drawerTitleFallback"));
 
   return (
     <>
       <button
         type="button"
         className={styles.scrim}
-        aria-label="收起学者档案"
+        aria-label={t("dismissDrawerAria")}
         data-scholar-scrim="true"
         onClick={closeScholar}
       />
       <aside
         className={styles.drawer}
-        aria-label="学者档案"
+        aria-label={t("drawerAria")}
         data-scholar-drawer="true"
       >
-      <header className={styles.header}>
-        {canReturnToCandidates && (
-          <button
-            type="button"
-            className={styles.backBtn}
-            onClick={() => setDetail(null)}
-          >
-            <ArrowLeft size={14} />
-            切换同名学者
-          </button>
-        )}
-        <strong className={styles.headerTitle}>
-          {canReturnToCandidates ? "" : headerName}
-        </strong>
-        <button
-          type="button"
-          className="icon ml-auto"
-          aria-label="关闭学者档案"
-          onClick={closeScholar}
-        >
-          <X />
-        </button>
-      </header>
-
-      <div className={styles.body}>
-        {loading ? (
-          <div className={styles.centerState} role="status">
-            <LoaderCircle className="animate-spin" size={22} />
-            <span>正在加载学者档案与近期代表作…</span>
-          </div>
-        ) : errorText ? (
-          <div className={styles.centerState}>
-            <User size={28} />
-            <p>{errorText}</p>
+        <header className={styles.header}>
+          {canReturnToCandidates && (
             <button
               type="button"
-              className="secondary"
-              onClick={() => {
-                closeScholar();
-                router.push("/scholars");
-              }}
+              className={styles.backBtn}
+              onClick={() => setDetail(null)}
             >
-              前往关注学者库
+              <ArrowLeft size={14} />
+              {t("switchHomonymBtn")}
             </button>
-          </div>
-        ) : detail ? (
-          <>
-            <div className={styles.profileHero}>
-              <div className={styles.monogram} aria-hidden="true">
-                {getMonogram(detail.scholar.displayName)}
-              </div>
-              <div className={styles.heroInfo}>
-                <div className={styles.nameRow}>
-                  <h2 className={styles.displayName}>
-                    {detail.scholar.displayName}
-                  </h2>
-                  {detail.scholar.displayNameZh && (
-                    <span className={styles.nameZh}>
-                      {detail.scholar.displayNameZh}
-                    </span>
-                  )}
+          )}
+          <strong className={styles.headerTitle}>
+            {canReturnToCandidates ? "" : headerName}
+          </strong>
+          <button
+            type="button"
+            className="icon ml-auto"
+            aria-label={t("closeDrawerAria")}
+            onClick={closeScholar}
+          >
+            <X />
+          </button>
+        </header>
+
+        <div className={styles.body}>
+          {loading ? (
+            <div className={styles.centerState} role="status">
+              <LoaderCircle className="animate-spin" size={22} />
+              <span>{t("loadingProfile")}</span>
+            </div>
+          ) : errorText ? (
+            <div className={styles.centerState}>
+              <User size={28} />
+              <p>{errorText}</p>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  closeScholar();
+                  router.push("/scholars");
+                }}
+              >
+                {t("goToScholarsBtn")}
+              </button>
+            </div>
+          ) : detail ? (
+            <>
+              <div className={styles.profileHero}>
+                <div className={styles.monogram} aria-hidden="true">
+                  {getMonogram(detail.scholar.displayName)}
                 </div>
-                {detail.scholar.affiliation && (
-                  <div className={styles.affiliationLine}>
-                    <p className={styles.affiliation}>
-                      {detail.scholar.affiliation}
-                    </p>
-                    {detail.scholar.manualFields?.includes("institution") && (
-                      <span
-                        className={styles.verifiedBadge}
-                        data-scholar-verified-affiliation="true"
-                        title="所属机构已人工校准，自动同步不会覆盖"
-                      >
-                        <CheckCircle2 size={11} aria-hidden="true" />
-                        已校准
+                <div className={styles.heroInfo}>
+                  <div className={styles.nameRow}>
+                    <h2 className={styles.displayName}>
+                      {detail.scholar.displayName}
+                    </h2>
+                    {detail.scholar.displayNameZh && (
+                      <span className={styles.nameZh}>
+                        {detail.scholar.displayNameZh}
                       </span>
                     )}
                   </div>
-                )}
-              </div>
-              <button
-                type="button"
-                className={styles.followBtn}
-                data-followed={Boolean(detail.scholar.followedAt)}
-                aria-pressed={Boolean(detail.scholar.followedAt)}
-                disabled={followBusy}
-                onClick={() => void toggleFollow()}
-              >
-                {detail.scholar.followedAt ? (
-                  <>
-                    <Check size={14} />
-                    已关注
-                  </>
-                ) : (
-                  <>
-                    <Plus size={14} />
-                    关注
-                  </>
-                )}
-              </button>
-            </div>
-
-            <div className={styles.profileActionBar}>
-              <button
-                type="button"
-                className={styles.miniBtn}
-                data-edit-scholar-btn="true"
-                onClick={() =>
-                  editingProfile
-                    ? setEditingProfile(false)
-                    : openProfileEditor(detail.scholar)
-                }
-              >
-                <Pencil size={12} aria-hidden="true" />
-                {editingProfile ? "收起信息编辑" : "编辑学者信息"}
-              </button>
-              <button
-                type="button"
-                className={styles.dangerMiniBtn}
-                data-delete-scholar-btn="true"
-                disabled={deleting}
-                onClick={() => {
-                  setEditingProfile(false);
-                  setConfirmDelete((v) => !v);
-                }}
-              >
-                <Trash2 size={12} aria-hidden="true" />
-                删除学者
-              </button>
-            </div>
-
-            {confirmDelete && (
-              <div
-                className={styles.deleteConfirmBox}
-                role="alertdialog"
-                aria-label="确认删除学者"
-                data-delete-scholar-confirm="true"
-              >
-                <span className={styles.deleteConfirmText}>
-                  确认删除「{detail.scholar.displayName}」？此操作不可撤销
-                </span>
-                <div className={styles.deleteConfirmActions}>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={deleting}
-                    onClick={() => setConfirmDelete(false)}
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={deleting}
-                    data-confirm-delete-scholar="true"
-                    onClick={() => void handleDeleteScholar()}
-                  >
-                    {deleting ? (
-                      <LoaderCircle size={13} className="animate-spin" />
-                    ) : (
-                      <Trash2 size={13} />
-                    )}
-                    {deleting ? "删除中…" : "确认删除"}
-                  </button>
+                  {detail.scholar.affiliation && (
+                    <div className={styles.affiliationLine}>
+                      <p className={styles.affiliation}>
+                        {detail.scholar.affiliation}
+                      </p>
+                      {detail.scholar.manualFields?.includes("institution") && (
+                        <span
+                          className={styles.verifiedBadge}
+                          data-scholar-verified-affiliation="true"
+                          title={t("verifiedAffiliationTitle")}
+                        >
+                          <CheckCircle2 size={11} aria-hidden="true" />
+                          {t("verifiedBadge")}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
+                <button
+                  type="button"
+                  className={styles.followBtn}
+                  data-followed={Boolean(detail.scholar.followedAt)}
+                  aria-pressed={Boolean(detail.scholar.followedAt)}
+                  disabled={followBusy}
+                  onClick={() => void toggleFollow()}
+                >
+                  {detail.scholar.followedAt ? (
+                    <>
+                      <Check size={14} />
+                      {t("followed")}
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={14} />
+                      {t("follow")}
+                    </>
+                  )}
+                </button>
               </div>
-            )}
 
-            {editingProfile && (
-              <form
-                className={styles.profileEditorCard}
-                data-scholar-profile-editor="true"
-                onSubmit={(e) => void handleSaveProfile(e)}
-              >
-                <div className={styles.profileEditorTitle}>编辑学者档案</div>
-                {profileError && (
-                  <p className={styles.profileEditorError} role="alert">
-                    {profileError}
-                  </p>
-                )}
+              <div className={styles.profileActionBar}>
+                <button
+                  type="button"
+                  className={styles.miniBtn}
+                  data-edit-scholar-btn="true"
+                  onClick={() =>
+                    editingProfile
+                      ? setEditingProfile(false)
+                      : openProfileEditor(detail.scholar)
+                  }
+                >
+                  <Pencil size={12} aria-hidden="true" />
+                  {editingProfile
+                    ? t("collapseProfileEdit")
+                    : t("editProfileBtn")}
+                </button>
+                <button
+                  type="button"
+                  className={styles.dangerMiniBtn}
+                  data-delete-scholar-btn="true"
+                  disabled={deleting}
+                  onClick={() => {
+                    setEditingProfile(false);
+                    setConfirmDelete((v) => !v);
+                  }}
+                >
+                  <Trash2 size={12} aria-hidden="true" />
+                  {t("deleteScholarBtn")}
+                </button>
+              </div>
 
-                <label className={styles.linkField}>
-                  <span>姓名</span>
-                  <input
-                    type="text"
-                    required
-                    aria-label="编辑学者姓名"
-                    value={profileDraft.name}
-                    onChange={(e) =>
-                      setProfileDraft((d) => ({ ...d, name: e.target.value }))
-                    }
-                  />
-                </label>
-
-                <label className={styles.linkField}>
-                  <span>所属高校 / 机构</span>
-                  <input
-                    type="text"
-                    aria-label="编辑所属高校或机构"
-                    placeholder="例如：Example Institute"
-                    value={profileDraft.institution}
-                    onChange={(e) =>
-                      setProfileDraft((d) => ({
-                        ...d,
-                        institution: e.target.value,
-                      }))
-                    }
-                  />
-                </label>
-
-                <div className={styles.linkField}>
-                  <span>研究领域分类</span>
-                  <div className={styles.catSegRow} role="group">
-                    {(
-                      [
-                        { id: "primary", label: "重点关注" },
-                        { id: "general", label: "一般关注" },
-                        { id: "other", label: "跨学科/其他" },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        className={styles.catSegBtn}
-                        aria-pressed={profileDraft.category === opt.id}
-                        onClick={() =>
-                          setProfileDraft((d) => ({ ...d, category: opt.id }))
-                        }
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+              {confirmDelete && (
+                <div
+                  className={styles.deleteConfirmBox}
+                  role="alertdialog"
+                  aria-label={t("confirmDeleteAria")}
+                  data-delete-scholar-confirm="true"
+                >
+                  <span className={styles.deleteConfirmText}>
+                    {t("confirmDeletePrompt", {
+                      name: detail.scholar.displayName,
+                    })}
+                  </span>
+                  <div className={styles.deleteConfirmActions}>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={deleting}
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      {t("cancel")}
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={deleting}
+                      data-confirm-delete-scholar="true"
+                      onClick={() => void handleDeleteScholar()}
+                    >
+                      {deleting ? (
+                        <LoaderCircle size={13} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={13} />
+                      )}
+                      {deleting ? t("deletingBtn") : t("confirmDeleteBtn")}
+                    </button>
                   </div>
                 </div>
+              )}
 
-                <label className={styles.linkField}>
-                  <span>研究简介 / 备注</span>
-                  <textarea
-                    rows={3}
-                    aria-label="编辑研究简介与备注"
-                    placeholder="记录学者的核心研究方向、代表工作与关注备注…"
-                    value={profileDraft.bio}
-                    onChange={(e) =>
-                      setProfileDraft((d) => ({ ...d, bio: e.target.value }))
-                    }
-                  />
-                </label>
-
-                <label className={styles.linkField}>
-                  <span>个人主页 URL</span>
-                  <input
-                    type="url"
-                    aria-label="编辑个人主页 URL"
-                    placeholder="https://…"
-                    value={profileDraft.homepageUrl}
-                    onChange={(e) =>
-                      setProfileDraft((d) => ({
-                        ...d,
-                        homepageUrl: e.target.value,
-                      }))
-                    }
-                  />
-                </label>
-
-                <label className={styles.linkField}>
-                  <span>Google Scholar URL</span>
-                  <input
-                    type="url"
-                    aria-label="编辑 Google Scholar URL"
-                    placeholder="https://scholar.google.com/citations?user=…"
-                    value={profileDraft.googleScholarUrl}
-                    onChange={(e) =>
-                      setProfileDraft((d) => ({
-                        ...d,
-                        googleScholarUrl: e.target.value,
-                      }))
-                    }
-                  />
-                </label>
-
-                <label className={styles.linkField}>
-                  <span>ORCID</span>
-                  <input
-                    type="text"
-                    aria-label="编辑 ORCID"
-                    placeholder="0000-0002-1234-5678"
-                    value={profileDraft.orcid}
-                    onChange={(e) =>
-                      setProfileDraft((d) => ({ ...d, orcid: e.target.value }))
-                    }
-                  />
-                </label>
-
-                <label className={styles.linkField}>
-                  <span>GitHub URL</span>
-                  <input
-                    type="url"
-                    aria-label="编辑 GitHub URL"
-                    placeholder="https://github.com/…"
-                    value={profileDraft.githubUrl}
-                    onChange={(e) =>
-                      setProfileDraft((d) => ({
-                        ...d,
-                        githubUrl: e.target.value,
-                      }))
-                    }
-                  />
-                </label>
-
-                <label className={styles.linkField}>
-                  <span>DBLP URL</span>
-                  <input
-                    type="url"
-                    aria-label="编辑 DBLP URL"
-                    placeholder="https://dblp.org/pid/…"
-                    value={profileDraft.dblpUrl}
-                    onChange={(e) =>
-                      setProfileDraft((d) => ({
-                        ...d,
-                        dblpUrl: e.target.value,
-                      }))
-                    }
-                  />
-                </label>
-
-                <div className={styles.linkEditorFooter}>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={savingProfile}
-                    onClick={() => setEditingProfile(false)}
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="submit"
-                    className="primary"
-                    disabled={savingProfile}
-                    data-save-scholar-profile="true"
-                  >
-                    {savingProfile ? "保存中…" : "保存修改"}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {detail.scholar.bio?.trim() && (
-              <section
-                className={styles.bioSection}
-                aria-label="研究简介与备注"
-                data-scholar-bio="true"
-              >
-                <div className={styles.sectionTitle} style={{ marginBottom: 4 }}>
-                  研究简介与备注
-                </div>
-                <p className={styles.bioText}>{detail.scholar.bio}</p>
-              </section>
-            )}
-
-            <div className={styles.metricsStrip} aria-label="学术指标">
-              <div className={styles.metricCell}>
-                <span className={styles.metricValue}>
-                  {formatNumber(detail.scholar.worksCount)}
-                </span>
-                <span className={styles.metricLabel}>论文数</span>
-              </div>
-              <div className={styles.metricCell}>
-                <span className={styles.metricValue}>
-                  {formatNumber(detail.scholar.citedByCount)}
-                </span>
-                <span className={styles.metricLabel}>总引用</span>
-              </div>
-              <div className={styles.metricCell}>
-                <span className={styles.metricValue}>
-                  {formatNumber(detail.scholar.hIndex)}
-                </span>
-                <span className={styles.metricLabel}>h-index</span>
-              </div>
-            </div>
-
-            {/* External Academic Profile Links & Inline Editor */}
-            <section className={styles.linksSection} aria-label="学者外链">
-              <div className={styles.linksHeader}>
-                <span className={styles.sectionTitle} style={{ marginBottom: 0 }}>
-                  主页与学术外链
-                </span>
-                <div className={styles.linksHeaderActions}>
-                  <button
-                    type="button"
-                    className={styles.miniBtn}
-                    disabled={enrichingLinks}
-                    onClick={() => void handleEnrichScholarLinks()}
-                  >
-                    {enrichingLinks ? (
-                      <LoaderCircle size={12} className="animate-spin" />
-                    ) : (
-                      <Sparkles size={12} />
-                    )}
-                    自动探测外链
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.miniBtn}
-                    onClick={() =>
-                      editingLinks
-                        ? setEditingLinks(false)
-                        : openLinkEditor(detail.scholar)
-                    }
-                  >
-                    <Pencil size={12} />
-                    {editingLinks ? "收起编辑" : "编辑/补充外链"}
-                  </button>
-                </div>
-              </div>
-
-              <div className={styles.profileLinksRow}>
-                {detail.scholar.homepageUrl ? (
-                  <a
-                    href={detail.scholar.homepageUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={styles.profileLinkPill}
-                  >
-                    <Globe size={12} />
-                    个人主页
-                    <ExternalLink size={11} />
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.missingLinkPill}
-                    onClick={() => openLinkEditor(detail.scholar)}
-                  >
-                    待补充主页
-                  </button>
-                )}
-
-                {detail.scholar.googleScholarUrl ? (
-                  <a
-                    href={detail.scholar.googleScholarUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={styles.profileLinkPill}
-                  >
-                    Google Scholar
-                    <ExternalLink size={11} />
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.missingLinkPill}
-                    onClick={() => openLinkEditor(detail.scholar)}
-                  >
-                    待补充 Scholar
-                  </button>
-                )}
-
-                {orcidUrl ? (
-                  <a
-                    href={orcidUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={styles.profileLinkPill}
-                  >
-                    ORCID
-                    <ExternalLink size={11} />
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.missingLinkPill}
-                    onClick={() => openLinkEditor(detail.scholar)}
-                  >
-                    待补充 ORCID
-                  </button>
-                )}
-
-                {detail.scholar.githubUrl && (
-                  <a
-                    href={detail.scholar.githubUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={styles.profileLinkPill}
-                  >
-                    GitHub
-                    <ExternalLink size={11} />
-                  </a>
-                )}
-
-                {detail.scholar.dblpUrl && (
-                  <a
-                    href={detail.scholar.dblpUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={styles.profileLinkPill}
-                  >
-                    DBLP
-                    <ExternalLink size={11} />
-                  </a>
-                )}
-              </div>
-
-              {editingLinks && (
+              {editingProfile && (
                 <form
-                  className={styles.linkEditorForm}
-                  data-scholar-link-editor="true"
-                  onSubmit={(e) => void handleSaveLinks(e)}
+                  className={styles.profileEditorCard}
+                  data-scholar-profile-editor="true"
+                  onSubmit={(e) => void handleSaveProfile(e)}
                 >
+                  <div className={styles.profileEditorTitle}>
+                    {t("profileEditorTitle")}
+                  </div>
+                  {profileError && (
+                    <p className={styles.profileEditorError} role="alert">
+                      {profileError}
+                    </p>
+                  )}
+
                   <label className={styles.linkField}>
-                    <span>个人主页 URL</span>
+                    <span>{t("fieldName")}</span>
+                    <input
+                      type="text"
+                      required
+                      aria-label={t("editNameAria")}
+                      value={profileDraft.name}
+                      onChange={(e) =>
+                        setProfileDraft((d) => ({ ...d, name: e.target.value }))
+                      }
+                    />
+                  </label>
+
+                  <label className={styles.linkField}>
+                    <span>{t("fieldInstitution")}</span>
+                    <input
+                      type="text"
+                      aria-label={t("editInstitutionAria")}
+                      placeholder={t("fieldInstitutionPlaceholder")}
+                      value={profileDraft.institution}
+                      onChange={(e) =>
+                        setProfileDraft((d) => ({
+                          ...d,
+                          institution: e.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+
+                  <div className={styles.linkField}>
+                    <span>{t("fieldCategory")}</span>
+                    <div className={styles.catSegRow} role="group">
+                      {(
+                        [
+                          { id: "primary", label: t("catPrimary") },
+                          { id: "general", label: t("catGeneral") },
+                          { id: "other", label: t("catOther") },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={styles.catSegBtn}
+                          aria-pressed={profileDraft.category === opt.id}
+                          onClick={() =>
+                            setProfileDraft((d) => ({ ...d, category: opt.id }))
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className={styles.linkField}>
+                    <span>{t("fieldBioLabel")}</span>
+                    <textarea
+                      rows={3}
+                      aria-label={t("editBioAria")}
+                      placeholder={t("fieldBioPlaceholder")}
+                      value={profileDraft.bio}
+                      onChange={(e) =>
+                        setProfileDraft((d) => ({ ...d, bio: e.target.value }))
+                      }
+                    />
+                  </label>
+
+                  <label className={styles.linkField}>
+                    <span>{t("fieldHomepageUrl")}</span>
                     <input
                       type="url"
+                      aria-label={t("editHomepageAria")}
                       placeholder="https://…"
-                      value={linkDraft.homepageUrl}
+                      value={profileDraft.homepageUrl}
                       onChange={(e) =>
-                        setLinkDraft((d) => ({
+                        setProfileDraft((d) => ({
                           ...d,
                           homepageUrl: e.target.value,
                         }))
                       }
                     />
                   </label>
+
                   <label className={styles.linkField}>
                     <span>Google Scholar URL</span>
                     <input
                       type="url"
+                      aria-label={t("editScholarUrlAria")}
                       placeholder="https://scholar.google.com/citations?user=…"
-                      value={linkDraft.googleScholarUrl}
+                      value={profileDraft.googleScholarUrl}
                       onChange={(e) =>
-                        setLinkDraft((d) => ({
+                        setProfileDraft((d) => ({
                           ...d,
                           googleScholarUrl: e.target.value,
                         }))
                       }
                     />
                   </label>
+
                   <label className={styles.linkField}>
                     <span>ORCID</span>
                     <input
                       type="text"
+                      aria-label={t("editOrcidAria")}
                       placeholder="0000-0002-1234-5678"
-                      value={linkDraft.orcid}
+                      value={profileDraft.orcid}
                       onChange={(e) =>
-                        setLinkDraft((d) => ({ ...d, orcid: e.target.value }))
+                        setProfileDraft((d) => ({ ...d, orcid: e.target.value }))
                       }
                     />
                   </label>
+
+                  <label className={styles.linkField}>
+                    <span>GitHub URL</span>
+                    <input
+                      type="url"
+                      aria-label={t("editGithubAria")}
+                      placeholder="https://github.com/…"
+                      value={profileDraft.githubUrl}
+                      onChange={(e) =>
+                        setProfileDraft((d) => ({
+                          ...d,
+                          githubUrl: e.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+
                   <label className={styles.linkField}>
                     <span>DBLP URL</span>
                     <input
                       type="url"
+                      aria-label={t("editDblpAria")}
                       placeholder="https://dblp.org/pid/…"
-                      value={linkDraft.dblpUrl}
+                      value={profileDraft.dblpUrl}
                       onChange={(e) =>
-                        setLinkDraft((d) => ({ ...d, dblpUrl: e.target.value }))
+                        setProfileDraft((d) => ({
+                          ...d,
+                          dblpUrl: e.target.value,
+                        }))
                       }
                     />
                   </label>
+
                   <div className={styles.linkEditorFooter}>
                     <button
                       type="button"
                       className="secondary"
-                      onClick={() => setEditingLinks(false)}
+                      disabled={savingProfile}
+                      onClick={() => setEditingProfile(false)}
                     >
-                      取消
+                      {t("cancel")}
                     </button>
                     <button
                       type="submit"
                       className="primary"
-                      disabled={savingLinks}
+                      disabled={savingProfile}
+                      data-save-scholar-profile="true"
                     >
-                      {savingLinks ? "保存中…" : "保存外链"}
+                      {savingProfile ? t("savingBtn") : t("saveChangesBtn")}
                     </button>
                   </div>
                 </form>
               )}
-            </section>
 
-            {detail.scholar.topics.length > 0 && (
-              <section>
-                <div className={styles.sectionTitle}>研究主题</div>
-                <div className={styles.topics}>
-                  {detail.scholar.topics.slice(0, 6).map((topic) => (
-                    <span key={topic} className={styles.topicChip}>
-                      {topic}
-                    </span>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            <section aria-label="近期代表作">
-              <div className={styles.sectionTitle}>
-                近期代表作{worksLoading ? "" : `（${detail.works.length}）`}
-              </div>
-              {worksLoading ? (
-                <div
-                  className={styles.worksSkeleton}
-                  role="status"
-                  aria-label="正在加载近期代表作"
-                  data-scholar-works-skeleton="true"
+              {detail.scholar.bio?.trim() && (
+                <section
+                  className={styles.bioSection}
+                  aria-label={t("bioSectionTitle")}
+                  data-scholar-bio="true"
                 >
-                  <div className={styles.skeletonCard}>
-                    <div className={styles.skeletonLineWide} />
-                    <div className={styles.skeletonLineMid} />
+                  <div
+                    className={styles.sectionTitle}
+                    style={{ marginBottom: 4 }}
+                  >
+                    {t("bioSectionTitle")}
                   </div>
-                  <div className={styles.skeletonCard}>
-                    <div className={styles.skeletonLineWide} />
-                    <div className={styles.skeletonLineShort} />
+                  <p className={styles.bioText}>{detail.scholar.bio}</p>
+                </section>
+              )}
+
+              <div
+                className={styles.metricsStrip}
+                aria-label={t("metricsStripAria")}
+              >
+                <div className={styles.metricCell}>
+                  <span className={styles.metricValue}>
+                    {formatNumber(detail.scholar.worksCount)}
+                  </span>
+                  <span className={styles.metricLabel}>
+                    {t("metricTotalPapers")}
+                  </span>
+                </div>
+                <div className={styles.metricCell}>
+                  <span className={styles.metricValue}>
+                    {formatNumber(detail.scholar.citedByCount)}
+                  </span>
+                  <span className={styles.metricLabel}>
+                    {t("metricTotalCitations")}
+                  </span>
+                </div>
+                <div className={styles.metricCell}>
+                  <span className={styles.metricValue}>
+                    {formatNumber(detail.scholar.hIndex)}
+                  </span>
+                  <span className={styles.metricLabel}>h-index</span>
+                </div>
+              </div>
+
+              <section
+                className={styles.linksSection}
+                aria-label={t("linksSectionAria")}
+              >
+                <div className={styles.linksHeader}>
+                  <span
+                    className={styles.sectionTitle}
+                    style={{ marginBottom: 0 }}
+                  >
+                    {t("linksSectionTitle")}
+                  </span>
+                  <div className={styles.linksHeaderActions}>
+                    <button
+                      type="button"
+                      className={styles.miniBtn}
+                      disabled={enrichingLinks}
+                      onClick={() => void handleEnrichScholarLinks()}
+                    >
+                      {enrichingLinks ? (
+                        <LoaderCircle size={12} className="animate-spin" />
+                      ) : (
+                        <Sparkles size={12} />
+                      )}
+                      {t("autoDetectLinksBtn")}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.miniBtn}
+                      onClick={() =>
+                        editingLinks
+                          ? setEditingLinks(false)
+                          : openLinkEditor(detail.scholar)
+                      }
+                    >
+                      <Pencil size={12} />
+                      {editingLinks
+                        ? t("collapseLinksEdit")
+                        : t("editLinksBtn")}
+                    </button>
                   </div>
                 </div>
-              ) : detail.works.length === 0 ? (
-                <p className="muted">暂未获取到该学者的近期论文记录。</p>
-              ) : (
-                <div className={styles.worksList}>
-                  {detail.works.map((work, idx) => {
-                    const workKey = work.url ?? `${work.title}-${idx}`;
-                    const isSaving = savingWorkUrl === workKey;
-                    const displayDate =
-                      work.publishedAt?.slice(0, 10) ??
-                      (work.year ? String(work.year) : null);
 
-                    return (
-                      <article key={workKey} className={styles.workCard}>
-                        <h3 className={styles.workTitle}>{work.title}</h3>
-                        <div className={styles.workMeta}>
-                          {work.venue && <span>{work.venue}</span>}
-                          {displayDate && <span>{displayDate}</span>}
-                          {typeof work.citedByCount === "number" && (
-                            <span>引用 {work.citedByCount}</span>
-                          )}
-                        </div>
-                        <div className={styles.workActions}>
-                          {work.inLibrary && work.paperId ? (
-                            <>
-                              <span className={styles.inLibraryBadge}>
-                                <Check size={12} />
-                                已在文献库
+                <div className={styles.profileLinksRow}>
+                  {detail.scholar.homepageUrl ? (
+                    <a
+                      href={detail.scholar.homepageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.profileLinkPill}
+                    >
+                      <Globe size={12} />
+                      {t("personalHomepage")}
+                      <ExternalLink size={11} />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className={styles.missingLinkPill}
+                      onClick={() => openLinkEditor(detail.scholar)}
+                    >
+                      {t("badgeMissingHomepage")}
+                    </button>
+                  )}
+
+                  {detail.scholar.googleScholarUrl ? (
+                    <a
+                      href={detail.scholar.googleScholarUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.profileLinkPill}
+                    >
+                      Google Scholar
+                      <ExternalLink size={11} />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className={styles.missingLinkPill}
+                      onClick={() => openLinkEditor(detail.scholar)}
+                    >
+                      {t("badgeMissingScholar")}
+                    </button>
+                  )}
+
+                  {orcidUrl ? (
+                    <a
+                      href={orcidUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.profileLinkPill}
+                    >
+                      ORCID
+                      <ExternalLink size={11} />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className={styles.missingLinkPill}
+                      onClick={() => openLinkEditor(detail.scholar)}
+                    >
+                      {t("missingOrcidPill")}
+                    </button>
+                  )}
+
+                  {detail.scholar.githubUrl && (
+                    <a
+                      href={detail.scholar.githubUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.profileLinkPill}
+                    >
+                      GitHub
+                      <ExternalLink size={11} />
+                    </a>
+                  )}
+
+                  {detail.scholar.dblpUrl && (
+                    <a
+                      href={detail.scholar.dblpUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.profileLinkPill}
+                    >
+                      DBLP
+                      <ExternalLink size={11} />
+                    </a>
+                  )}
+                </div>
+
+                {editingLinks && (
+                  <form
+                    className={styles.linkEditorForm}
+                    data-scholar-link-editor="true"
+                    onSubmit={(e) => void handleSaveLinks(e)}
+                  >
+                    <label className={styles.linkField}>
+                      <span>{t("fieldHomepageUrl")}</span>
+                      <input
+                        type="url"
+                        placeholder="https://…"
+                        value={linkDraft.homepageUrl}
+                        onChange={(e) =>
+                          setLinkDraft((d) => ({
+                            ...d,
+                            homepageUrl: e.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className={styles.linkField}>
+                      <span>Google Scholar URL</span>
+                      <input
+                        type="url"
+                        placeholder="https://scholar.google.com/citations?user=…"
+                        value={linkDraft.googleScholarUrl}
+                        onChange={(e) =>
+                          setLinkDraft((d) => ({
+                            ...d,
+                            googleScholarUrl: e.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className={styles.linkField}>
+                      <span>ORCID</span>
+                      <input
+                        type="text"
+                        placeholder="0000-0002-1234-5678"
+                        value={linkDraft.orcid}
+                        onChange={(e) =>
+                          setLinkDraft((d) => ({ ...d, orcid: e.target.value }))
+                        }
+                      />
+                    </label>
+                    <label className={styles.linkField}>
+                      <span>DBLP URL</span>
+                      <input
+                        type="url"
+                        placeholder="https://dblp.org/pid/…"
+                        value={linkDraft.dblpUrl}
+                        onChange={(e) =>
+                          setLinkDraft((d) => ({
+                            ...d,
+                            dblpUrl: e.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <div className={styles.linkEditorFooter}>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setEditingLinks(false)}
+                      >
+                        {t("cancel")}
+                      </button>
+                      <button
+                        type="submit"
+                        className="primary"
+                        disabled={savingLinks}
+                      >
+                        {savingLinks ? t("savingBtn") : t("saveLinksBtn")}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </section>
+
+              {detail.scholar.topics.length > 0 && (
+                <section>
+                  <div className={styles.sectionTitle}>
+                    {t("topicsSectionTitle")}
+                  </div>
+                  <div className={styles.topics}>
+                    {detail.scholar.topics.slice(0, 6).map((topic) => (
+                      <span key={topic} className={styles.topicChip}>
+                        {topic}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <section aria-label={t("recentWorksTitle")}>
+                <div className={styles.sectionTitle}>
+                  {t("recentWorksTitle")}
+                  {worksLoading ? "" : ` (${detail.works.length})`}
+                </div>
+                {worksLoading ? (
+                  <div
+                    className={styles.worksSkeleton}
+                    role="status"
+                    aria-label={t("loadingWorksAria")}
+                    data-scholar-works-skeleton="true"
+                  >
+                    <div className={styles.skeletonCard}>
+                      <div className={styles.skeletonLineWide} />
+                      <div className={styles.skeletonLineMid} />
+                    </div>
+                    <div className={styles.skeletonCard}>
+                      <div className={styles.skeletonLineWide} />
+                      <div className={styles.skeletonLineShort} />
+                    </div>
+                  </div>
+                ) : detail.works.length === 0 ? (
+                  <p className="muted">{t("noRecentWorks")}</p>
+                ) : (
+                  <div className={styles.worksList}>
+                    {detail.works.map((work, idx) => {
+                      const workKey = work.url ?? `${work.title}-${idx}`;
+                      const isSaving = savingWorkUrl === workKey;
+                      const displayDate =
+                        work.publishedAt?.slice(0, 10) ??
+                        (work.year ? String(work.year) : null);
+
+                      return (
+                        <article key={workKey} className={styles.workCard}>
+                          <h3 className={styles.workTitle}>{work.title}</h3>
+                          <div className={styles.workMeta}>
+                            {work.venue && <span>{work.venue}</span>}
+                            {displayDate && <span>{displayDate}</span>}
+                            {typeof work.citedByCount === "number" && (
+                              <span>
+                                {t("citationsCount", {
+                                  count: work.citedByCount,
+                                })}
                               </span>
+                            )}
+                          </div>
+                          <div className={styles.workActions}>
+                            {work.inLibrary && work.paperId ? (
+                              <>
+                                <span className={styles.inLibraryBadge}>
+                                  <Check size={12} />
+                                  {t("inLibraryBadge")}
+                                </span>
+                                <button
+                                  type="button"
+                                  className={`${styles.smallAction} ${styles.smallActionPrimary}`}
+                                  onClick={() => {
+                                    closeScholar();
+                                    router.push(`/reader/${work.paperId}`);
+                                  }}
+                                >
+                                  <BookOpen size={13} />
+                                  {t("openReaderBtn")}
+                                </button>
+                              </>
+                            ) : (
                               <button
                                 type="button"
-                                className={`${styles.smallAction} ${styles.smallActionPrimary}`}
-                                onClick={() => {
-                                  closeScholar();
-                                  router.push(`/reader/${work.paperId}`);
-                                }}
+                                className={styles.smallAction}
+                                disabled={isSaving}
+                                onClick={() => void handleSaveWork(work, idx)}
                               >
-                                <BookOpen size={13} />
-                                打开精读
+                                {isSaving ? (
+                                  <LoaderCircle
+                                    size={13}
+                                    className="animate-spin"
+                                  />
+                                ) : (
+                                  <Bookmark size={13} />
+                                )}
+                                {t("saveBtn")}
                               </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              className={styles.smallAction}
-                              disabled={isSaving}
-                              onClick={() => void handleSaveWork(work, idx)}
-                            >
-                              {isSaving ? (
-                                <LoaderCircle
-                                  size={13}
-                                  className="animate-spin"
-                                />
-                              ) : (
-                                <Bookmark size={13} />
-                              )}
-                              收藏
-                            </button>
-                          )}
-                          {work.url && (
-                            <a
-                              href={work.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className={styles.smallAction}
-                            >
-                              原文
-                              <ArrowUpRight size={13} />
-                            </a>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </>
-        ) : candidates && candidates.length > 0 ? (
-          <>
-            <div className={styles.disambigHeader}>
-              <h3>匹配到多位同名学者</h3>
-              <p className="muted">
-                请根据机构与代表作确认要查看的学者，避免误关注同名作者。
-              </p>
-            </div>
-            <div className={styles.candidateList}>
-              {candidates.map((cand) => (
-                <button
-                  key={cand.openAlexId}
-                  type="button"
-                  className={styles.candidateCard}
-                  onClick={() => void loadByOpenAlexId(cand.openAlexId)}
-                >
-                  <div className={styles.candidateTop}>
-                    <strong>
-                      {cand.displayName}
-                      {cand.displayNameZh ? ` · ${cand.displayNameZh}` : ""}
-                    </strong>
-                    {cand.followedAt && (
-                      <span className={styles.inLibraryBadge}>已关注</span>
-                    )}
+                            )}
+                            {work.url && (
+                              <a
+                                href={work.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={styles.smallAction}
+                              >
+                                {t("originalLink")}
+                                <ArrowUpRight size={13} />
+                              </a>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
                   </div>
-                  {cand.affiliation && (
-                    <span className={styles.affiliation}>
-                      {cand.affiliation}
+                )}
+              </section>
+            </>
+          ) : candidates && candidates.length > 0 ? (
+            <>
+              <div className={styles.disambigHeader}>
+                <h3>{t("disambigTitle")}</h3>
+                <p className="muted">{t("disambigDesc")}</p>
+              </div>
+              <div className={styles.candidateList}>
+                {candidates.map((cand) => (
+                  <button
+                    key={cand.openAlexId}
+                    type="button"
+                    className={styles.candidateCard}
+                    onClick={() => void loadByOpenAlexId(cand.openAlexId)}
+                  >
+                    <div className={styles.candidateTop}>
+                      <strong>
+                        {cand.displayName}
+                        {cand.displayNameZh ? ` · ${cand.displayNameZh}` : ""}
+                      </strong>
+                      {cand.followedAt && (
+                        <span className={styles.inLibraryBadge}>
+                          {t("followed")}
+                        </span>
+                      )}
+                    </div>
+                    {cand.affiliation && (
+                      <span className={styles.affiliation}>
+                        {cand.affiliation}
+                      </span>
+                    )}
+                    <span className={styles.candidateStats}>
+                      {t("candidateMetrics", {
+                        works: formatNumber(cand.worksCount),
+                        cites: formatNumber(cand.citedByCount),
+                        hIndex: formatNumber(cand.hIndex),
+                      })}
                     </span>
-                  )}
-                  <span className={styles.candidateStats}>
-                    论文 {formatNumber(cand.worksCount)} · 引用{" "}
-                    {formatNumber(cand.citedByCount)} · h-index{" "}
-                    {formatNumber(cand.hIndex)}
-                  </span>
-                  {cand.representativeWorks?.[0] && (
-                    <span className={styles.repWork}>
-                      代表作：{cand.representativeWorks[0].title}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : null}
-      </div>
+                    {cand.representativeWorks?.[0] && (
+                      <span className={styles.repWork}>
+                        {t("representativeWorkPrefix", {
+                          title: cand.representativeWorks[0].title,
+                        })}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </div>
       </aside>
     </>
   );
@@ -1423,12 +1468,14 @@ export function ScholarProfileDrawer() {
     "openAlexId" in request ? getCachedScholar(request.openAlexId) : null;
 
   return (
-    <ScholarDrawerContent
-      key={requestKey}
-      request={request}
-      cachedScholar={cachedScholar}
-      closeScholar={closeScholar}
-      recordFollowState={recordFollowState}
-    />
+    <LazyScope ns="scholars">
+      <ScholarDrawerContent
+        key={requestKey}
+        request={request}
+        cachedScholar={cachedScholar}
+        closeScholar={closeScholar}
+        recordFollowState={recordFollowState}
+      />
+    </LazyScope>
   );
 }

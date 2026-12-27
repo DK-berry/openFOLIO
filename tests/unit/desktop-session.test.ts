@@ -53,6 +53,15 @@ async function fakeShell() {
         console.log(globalThis.openfolio.keys.backup);
         console.error(globalThis.openfolio.keys.backup);
         require("node:http").createServer((req, res) => {
+          if (req.url === "/locale") return res.end(JSON.stringify(globalThis.openfolio.uiLocale));
+          if (req.url === "/locale/save") {
+            return globalThis.openfolio.native("set_ui_locale", {preference:"zh-CN"})
+              .then(state => res.end(JSON.stringify(state)), () => res.writeHead(500).end());
+          }
+          if (req.url === "/locale/read") {
+            return globalThis.openfolio.native("get_ui_locale")
+              .then(state => res.end(JSON.stringify(state)), () => res.writeHead(500).end());
+          }
           if (req.url === "/timings") return res.end(JSON.stringify(diagnosticSnapshot()));
           if (req.url === "/hold") {
             track(barrier("task"));
@@ -88,6 +97,7 @@ async function fakeShell() {
   try {
     send({
       OPENFOLIO_SESSION_TOKEN: token, keys: { backup: secret },
+      uiLocale: { preference: "system", locale: "en-US" },
       timing: { event: "native-spawn", bucket: 1, path: secret },
     });
     await vi.waitFor(() => expect(logs).toContain("listening"), { timeout: 3000 });
@@ -101,6 +111,7 @@ async function fakeShell() {
       { v: 2, kind: "timing", timing: { event: "native-ready", bucket: 99 } },
     );
     await vi.waitFor(() => expect(logs).toContain("activated"));
+    expect(await (await fetch(base + "/_launch")).text()).toContain('lang="en"');
     const exchange = await fetch(base + "/_session", { headers, method: "POST" });
     expect(exchange.status).toBe(204);
     expect((await fetch(base + "/api/health", { headers })).status).toBe(401);
@@ -116,6 +127,28 @@ async function fakeShell() {
     throw error;
   }
 }
+
+it("uses the native locale from startup and only switches after validated v2 acknowledgements", async () => {
+  const shell = await fakeShell();
+  try {
+    const initial = { preference: "system", locale: "en-US" };
+    const chosen = { preference: "zh-CN", locale: "zh-CN" };
+    expect(await (await shell.get("/locale")).json()).toEqual(initial);
+    const write = shell.get("/locale/save");
+    await vi.waitFor(() => expect(shell.logs()).toContain('"op":"set_ui_locale"'));
+    expect(await (await shell.get("/locale")).json()).toEqual(initial);
+    shell.send({ v: 2, seq: 1, kind: "result", payload: chosen });
+    expect(await (await write).json()).toEqual(chosen);
+    expect(await (await shell.get("/locale")).json()).toEqual(chosen);
+    const read = shell.get("/locale/read");
+    await vi.waitFor(() => expect(shell.logs()).toContain('"op":"get_ui_locale"'));
+    shell.send({ v: 2, seq: 2, kind: "result", payload: { preference: "en-US", locale: "zh-CN" } });
+    expect((await read).status).toBe(500);
+    expect(await (await shell.get("/locale")).json()).toEqual(chosen);
+  } finally {
+    await shell.close();
+  }
+});
 
 it("limits the bootstrap bearer, varies CSP nonces and isolates control output and native timings", async () => {
   const shell = await fakeShell();

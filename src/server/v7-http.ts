@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { repository, type Repository } from "./db";
-import { isBusy, InvalidInput, getId, body, type Context } from "./http";
+import {
+  reasonHeaders,
+  isBusy,
+  InvalidInput,
+  getId,
+  body,
+  type Context,
+} from "./http";
 import { checkBrowserLibrary } from "./library-session";
 import { recordDiagnostic } from "./diagnostics";
 export { body, InvalidInput, getId, type Context };
@@ -25,14 +32,25 @@ export function endpoint(
       const value = await work(repository());
       if (value instanceof Response) return value;
       if (value === undefined)
-        return Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 });
-      return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+        return Response.json(
+          { error: { code: "NOT_FOUND" } },
+          { status: 404, headers: reasonHeaders("NOT_FOUND") },
+        );
+      return Response.json(value, {
+        status,
+        headers: { "Cache-Control": "no-store" },
+      });
     } catch (error) {
       if (isBusy(error)) {
         recordDiagnostic("database-busy", performance.now() - started);
         return Response.json(
-          { error: { code: "DATABASE_BUSY", message: "数据库繁忙，请稍后重试" } },
-          { status: 503, headers: { "Retry-After": "1" } },
+          {
+            error: { code: "DATABASE_BUSY", message: "数据库繁忙，请稍后重试" },
+          },
+          {
+            status: 503,
+            headers: { ...reasonHeaders("DATABASE_BUSY"), "Retry-After": "1" },
+          },
         );
       }
       const conflict =
@@ -47,18 +65,20 @@ export function endpoint(
             : conflict
               ? 409
               : 500;
-      if (code === 500) recordDiagnostic("api-failure", performance.now() - started);
+      if (code === 500)
+        recordDiagnostic("api-failure", performance.now() - started);
+      const baseCode =
+        code === 502
+          ? "UPDATE_UNAVAILABLE"
+          : code === 409
+            ? "CONFLICT"
+            : code === 500
+              ? "INTERNAL_ERROR"
+              : "INVALID_INPUT";
       return Response.json(
         {
           error: {
-            code:
-              code === 502
-                ? "UPDATE_UNAVAILABLE"
-                : code === 409
-                  ? "CONFLICT"
-                  : code === 500
-                    ? "INTERNAL_ERROR"
-                    : "INVALID_INPUT",
+            code: baseCode,
             message:
               error instanceof InvalidInput
                 ? error.message
@@ -69,7 +89,12 @@ export function endpoint(
                     : "请求参数无效",
           },
         },
-        { status: code },
+        {
+          status: code,
+          headers: reasonHeaders(
+            (error instanceof InvalidInput && error.reason) || baseCode,
+          ),
+        },
       );
     }
   })();

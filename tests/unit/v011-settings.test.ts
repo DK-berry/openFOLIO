@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { ZodType } from "zod";
 import {
   importActions,
   LegacyImportCard,
 } from "@/components/settings/legacy-import-card";
+import { renderLocalized as renderToStaticMarkup } from "./i18n-render";
 
 const status = vi.hoisted(() => ({ response: {} }));
 vi.mock("@/components/settings/desktop", () => ({
@@ -77,7 +77,7 @@ it("does not suggest a previous library before the first import", () => {
 });
 
 it("keeps the profile chip editor click-based with no keyboard hint or implicit save", () => {
-  const page = readFileSync("src/app/(workspace)/settings/page.tsx", "utf8");
+  const page = readFileSync("src/components/settings/settings-client.tsx", "utf8");
   expect(page).not.toMatch(/按回车|onKeyDown|type="submit"/);
   expect(page).toContain("onClick={onAdd}");
 });

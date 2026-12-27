@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import Link from "next/link";
 import { AlertTriangle, Home, RotateCcw } from "lucide-react";
@@ -10,6 +11,7 @@ type PresentErrorProps = {
 };
 
 export default function PresentError({ reset }: PresentErrorProps) {
+  const t = useT("core");
   return (
     <main
       className={styles.fullPageStage}
@@ -21,11 +23,9 @@ export default function PresentError({ reset }: PresentErrorProps) {
         <div className={styles.iconBadge} data-tone="danger" aria-hidden="true">
           <AlertTriangle />
         </div>
-        <span className={styles.eyebrow}>openFOLIO · 演示恢复</span>
-        <h1 className={styles.title}>演示界面遇到意外中断</h1>
-        <p className={styles.description}>
-          你可以重试当前演示。返回工作台前，请先停止屏幕共享。
-        </p>
+        <span className={styles.eyebrow}>{t("presentRecovery")}</span>
+        <h1 className={styles.title}>{t("presentFailed")}</h1>
+        <p className={styles.description}>{t("presentHelp")}</p>
 
         <div className={styles.actions}>
           <button
@@ -34,11 +34,11 @@ export default function PresentError({ reset }: PresentErrorProps) {
             onClick={() => reset()}
           >
             <RotateCcw aria-hidden="true" />
-            重试演示
+            {t("retryPresent")}
           </button>
           <Link href="/triage" className={`secondary ${styles.actionBtn}`}>
             <Home aria-hidden="true" />
-            退回工作台
+            {t("backWorkspace")}
           </Link>
         </div>
       </div>

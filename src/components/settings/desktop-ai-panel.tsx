@@ -20,6 +20,12 @@ import {
 import { z } from "zod";
 import type { Account, Selection } from "@/server/desktop/runtime";
 import type { AiModelProviderId } from "@/shared";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
+import type { Locale } from "@/i18n/core/locale";
+import type { Translator } from "@/i18n/core/types";
+import type { Spec as SettingsSpec } from "@/i18n/messages/settings/spec";
 import { libraryFetch, request, useResource } from "../api";
 import {
   modelDisplayName,
@@ -85,17 +91,6 @@ export const ORDERED_ACCOUNTS: readonly AccountMeta[] = [
 
 type ApiPresetId = AiModelProviderId | "ollama";
 
-const API_PRESETS: ReadonlyArray<{
-  id: ApiPresetId;
-  label: string;
-  sub: string;
-}> = [
-  { id: "deepseek", label: "DeepSeek", sub: "性价比首选" },
-  { id: "gemini", label: "Google Gemini API", sub: "Gemini 2.5" },
-  { id: "openai", label: "OpenAI 兼容", sub: "官方及中转接口" },
-  { id: "ollama", label: "本地 Ollama", sub: "本机免费离线" },
-];
-
 const modelTestResultSchema = z.object({
   ok: z.boolean(),
   latencyMs: z.number(),
@@ -108,16 +103,22 @@ export function formatProxyHost(raw: string | null | undefined): string {
   return raw.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
 }
 
-export function describeProxyBanner(proxy: DesktopSnapshot["proxy"]): {
+export function describeProxyBanner(
+  proxy: DesktopSnapshot["proxy"],
+  locale: Locale = "zh-CN",
+): {
   active: boolean;
   label: string;
   note: string;
 } {
+  const en = locale === "en-US";
   if (proxy.override === "direct") {
     return {
       active: false,
-      label: "当前网络：直连（已手动覆盖系统代理）",
-      note: "本机回环始终直连",
+      label: en
+        ? "Network: Direct (system proxy overridden)"
+        : "当前网络：直连（已手动覆盖系统代理）",
+      note: en ? "Local loopback always direct" : "本机回环始终直连",
     };
   }
   if (proxy.effective) {
@@ -126,49 +127,65 @@ export function describeProxyBanner(proxy: DesktopSnapshot["proxy"]): {
     return {
       active: true,
       label: inherited
-        ? `已自动继承系统代理 ${host}`
-        : `已启用手动代理 ${host}`,
-      note: "本机回环始终直连",
+        ? en
+          ? `Inherited system proxy ${host}`
+          : `已自动继承系统代理 ${host}`
+        : en
+          ? `Using manual proxy ${host}`
+          : `已启用手动代理 ${host}`,
+      note: en ? "Local loopback always direct" : "本机回环始终直连",
     };
   }
   return {
     active: false,
-    label: "当前网络：直连（未检测到系统代理）",
-    note: "可在网络代理区手动指定 HTTP(S) 代理",
+    label: en
+      ? "Network: Direct (no system proxy detected)"
+      : "当前网络：直连（未检测到系统代理）",
+    note: en
+      ? "Set a manual HTTP(S) proxy in Network settings if needed"
+      : "可在网络代理区手动指定 HTTP(S) 代理",
   };
 }
 
-function accountStatusDisplay(account: DesktopAccount, agyModelsCount: number): {
+function accountStatusDisplay(
+  account: DesktopAccount,
+  agyModelsCount: number,
+  t: Translator<SettingsSpec>,
+): {
   text: string;
   tone: "ready" | "warn" | "idle";
 } {
-  if (!account.installed) return { text: "未安装", tone: "idle" };
-  if (account.authorized === true) return { text: "已授权", tone: "ready" };
+  if (!account.installed) return { text: t("statusNotInstalled"), tone: "idle" };
+  if (account.authorized === true) return { text: t("statusAuthorized"), tone: "ready" };
   if (account.id === "agy" && agyModelsCount > 0) {
-    return { text: "已授权", tone: "ready" };
+    return { text: t("statusAuthorized"), tone: "ready" };
   }
-  if (account.authorized === false) return { text: "待登录", tone: "warn" };
-  return { text: "已检测", tone: "ready" };
+  if (account.authorized === false) return { text: t("statusNeedsLogin"), tone: "warn" };
+  return { text: t("statusDetected"), tone: "ready" };
 }
 
-function liveTestStageText(target: "account" | "ollama" | "api", elapsedMs: number): string {
+function liveTestStageText(
+  target: "account" | "ollama" | "api",
+  elapsedMs: number,
+  t: Translator<SettingsSpec>,
+): string {
   const sec = (elapsedMs / 1000).toFixed(1);
   if (target === "ollama") {
-    return `正在连接本机 127.0.0.1:11434 → 读取本地模型列表 (${sec}s)…`;
+    return t("testOllamaStage", { sec });
   }
   if (target === "api") {
     if (elapsedMs < 500) {
-      return `正在校验系统钥匙串凭据与接口地址 (${sec}s)…`;
+      return t("testApiKeychainStage", { sec });
     }
-    return `正在校验密钥 → 发送轻量探测 (${sec}s)…`;
+    return t("testApiProbeStage", { sec });
   }
   if (elapsedMs < 600) {
-    return `正在检测本机 CLI 与代理 → 验证官方授权 (${sec}s)…`;
+    return t("testAccountCliStage", { sec });
   }
   if (elapsedMs < 4000) {
-    return `正在验证授权 → 发送轻量探测 (${sec}s)…`;
+    return t("testAccountProbeStage", { sec });
   }
-  return `正在验证授权 → 等待模型返回首字响应 (${sec}s)…`;
+  return t("testAccountWaitStage", { sec });
 }
 
 export type DesktopAiSelectionDraft = {
@@ -185,21 +202,78 @@ export type DesktopAiSelectionDraft = {
   apiDirty: boolean;
 };
 
-export function DesktopAiPanel({
-  desktop,
-  mutateDesktop,
-  variant = "settings",
-  onDraftChange,
-  onApplied,
-}: {
+export type DesktopAiPanelProps = {
   desktop: DesktopSnapshot;
   mutateDesktop: () => Promise<unknown>;
   variant?: "settings" | "onboarding";
   onDraftChange?: (draft: DesktopAiSelectionDraft) => void;
   onApplied?: (selection: Selection) => void;
-}) {
+};
+
+export function DesktopAiPanel(props: DesktopAiPanelProps) {
+  return (
+    <LazyScope ns="settings">
+      <DesktopAiPanelBody {...props} />
+    </LazyScope>
+  );
+}
+
+function DesktopAiPanelBody({
+  desktop,
+  mutateDesktop,
+  variant = "settings",
+  onDraftChange,
+  onApplied,
+}: DesktopAiPanelProps) {
+  const t = useT("settings");
+  const { locale } = useLocale();
   const { mutate: mutateGlobal } = useSWRConfig();
   const modelsRes = useResource("/api/models", stewardModelsResponse);
+
+  const orderedAccounts: readonly AccountMeta[] = [
+    {
+      id: "agy",
+      title: "Google Antigravity",
+      subtitle: t("accountAgySub"),
+      featured: true,
+    },
+    {
+      id: "codex",
+      title: t("accountCodexTitle"),
+      subtitle: t("accountCodexSub"),
+      featured: true,
+    },
+    {
+      id: "gemini",
+      title: "Google Gemini CLI",
+      subtitle: t("accountGeminiSub"),
+    },
+    {
+      id: "claude",
+      title: "Anthropic Claude CLI",
+      subtitle: t("accountClaudeSub"),
+    },
+  ];
+
+  const apiPresets: ReadonlyArray<{
+    id: ApiPresetId;
+    label: string;
+    sub: string;
+  }> = [
+    { id: "deepseek", label: "DeepSeek", sub: t("presetDeepseekSub") },
+    { id: "gemini", label: "Google Gemini API", sub: t("presetGeminiSub") },
+    {
+      id: "openai",
+      label: t("presetOpenaiLabel"),
+      sub: t("presetOpenaiSub"),
+    },
+    {
+      id: "ollama",
+      label: t("presetOllamaLabel"),
+      sub: t("presetOllamaSub"),
+    },
+  ];
+
   const initialIsAccount = (
     ["agy", "codex", "gemini", "claude"] as readonly string[]
   ).includes(desktop.selection.mode);
@@ -260,7 +334,6 @@ export function DesktopAiPanel({
   const [saving, setSaving] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Sync draft state upwards for Onboarding Step 2
   useEffect(() => {
     const providerObj =
       apiPreset !== "ollama"
@@ -303,7 +376,6 @@ export function DesktopAiPanel({
     onDraftChange,
   ]);
 
-  // Smooth live stopwatch while testing connectivity
   useEffect(() => {
     if (!testingTarget) return;
     const started = Date.now();
@@ -313,7 +385,6 @@ export function DesktopAiPanel({
     return () => window.clearInterval(id);
   }, [testingTarget]);
 
-  // Auto-load Antigravity models once in background when agy is installed
   const agyAccount = desktop.accounts.find((a) => a.id === "agy");
   useEffect(() => {
     if (
@@ -341,7 +412,7 @@ export function DesktopAiPanel({
     return () => ctrl.abort();
   }, [agyAccount?.installed, agyModels.length]);
 
-  const proxyInfo = describeProxyBanner(desktop.proxy);
+  const proxyInfo = describeProxyBanner(desktop.proxy, locale);
   const accountMap = new Map(desktop.accounts.map((a) => [a.id, a]));
   const selectedAccount = accountMap.get(accountMode) ?? {
     id: accountMode,
@@ -396,7 +467,7 @@ export function DesktopAiPanel({
       if (!reply.ok || !Array.isArray(reply.models)) {
         setFeedback({
           tone: "error",
-          text: reply.message || "无法获取 Antigravity 模型列表，请先完成官方登录",
+          text: reply.message || t("agyModelsFetchFailed"),
         });
         return;
       }
@@ -404,12 +475,15 @@ export function DesktopAiPanel({
       await mutateDesktop();
       setFeedback({
         tone: "ok",
-        text: `已刷新 Antigravity 模型列表：共 ${reply.models.length} 个可用模型 · ${((reply.elapsedMs ?? 0) / 1000).toFixed(1)}s`,
+        text: t("agyModelsRefreshed", {
+          count: reply.models.length,
+          sec: ((reply.elapsedMs ?? 0) / 1000).toFixed(1),
+        }),
       });
     } catch {
       setFeedback({
         tone: "error",
-        text: "刷新模型失败，请检查 Antigravity 登录与代理设置",
+        text: t("agyModelsRefreshError"),
       });
     } finally {
       setLoadingAgyModels(false);
@@ -429,12 +503,12 @@ export function DesktopAiPanel({
       setFeedback({
         tone: reply.ok ? "info" : "error",
         text: reply.ok
-          ? "已打开官方登录终端，完成授权后点击「测试连通」即可验证。"
-          : reply.message || "无法启动官方登录终端，请确认本机已安装对应 CLI。",
+          ? t("loginTerminalOpened")
+          : reply.message || t("loginTerminalFailed"),
       });
       await mutateDesktop();
     } catch {
-      setFeedback({ tone: "error", text: "拉起官方登录终端失败，请重试。" });
+      setFeedback({ tone: "error", text: t("loginTerminalError") });
     } finally {
       setSaving(false);
     }
@@ -448,7 +522,11 @@ export function DesktopAiPanel({
     setFeedback(null);
     const selectionPayload: Selection =
       target === "ollama"
-        ? { mode: "ollama", model: ollamaModel.trim() || "llama3.2", effort: "low" }
+        ? {
+            mode: "ollama",
+            model: ollamaModel.trim() || "llama3.2",
+            effort: "low",
+          }
         : {
             mode: accountMode,
             model: accountModel.trim(),
@@ -474,8 +552,8 @@ export function DesktopAiPanel({
           text:
             reply.message ||
             (target === "ollama"
-              ? "未检测到本机 Ollama 服务（127.0.0.1:11434），请先启动 Ollama。"
-              : "连通性未通过，请检查官方 CLI 授权与系统代理设置。"),
+              ? t("ollamaNotDetected")
+              : t("accountTestFailed")),
         });
         return;
       }
@@ -489,17 +567,20 @@ export function DesktopAiPanel({
       const totalSec = (reply.elapsedMs / 1000).toFixed(1);
       const detail =
         target === "ollama"
-          ? `本机 Ollama 已连通 · 检测到 ${reply.models?.length ?? 0} 个本地模型 · ${totalSec}s`
+          ? t("ollamaConnected", {
+              count: reply.models?.length ?? 0,
+              sec: totalSec,
+            })
           : reply.authMs !== undefined
-            ? `连通成功 · 鉴权 ${reply.authMs} ms · 总耗时 ${totalSec}s`
-            : `连通成功 · 响应耗时 ${totalSec}s`;
+            ? t("accountConnectedAuth", { authMs: reply.authMs, sec: totalSec })
+            : t("accountConnected", { sec: totalSec });
       setFeedback({ tone: "ok", text: detail });
     } catch {
       setFeedback({
         tone: "error",
         text: controller.signal.aborted
-          ? "已取消连通测试"
-          : "连通测试未完成，请检查网络或稍后重试。",
+          ? t("testCancelled")
+          : t("testIncomplete"),
       });
     } finally {
       setTestingTarget(null);
@@ -530,15 +611,18 @@ export function DesktopAiPanel({
       setFeedback({
         tone: json.ok ? "ok" : "error",
         text: json.ok
-          ? `连通成功 · ${json.message}（${(json.latencyMs / 1000).toFixed(2)}s）`
+          ? t("apiConnected", {
+              message: json.message,
+              sec: (json.latencyMs / 1000).toFixed(2),
+            })
           : json.message,
       });
     } catch {
       setFeedback({
         tone: "error",
         text: controller.signal.aborted
-          ? "已取消连通测试"
-          : "API 连通性测试失败，请检查密钥与 Base URL。",
+          ? t("testCancelled")
+          : t("apiTestFailed"),
       });
     } finally {
       setTestingTarget(null);
@@ -568,7 +652,7 @@ export function DesktopAiPanel({
       if (!reply.ok) {
         setFeedback({
           tone: "error",
-          text: reply.message || "保存模型模式失败，请重试。",
+          text: reply.message || t("saveModeFailed"),
         });
         return;
       }
@@ -579,11 +663,11 @@ export function DesktopAiPanel({
       ]);
       setFeedback({
         tone: "ok",
-        text: "已应用到全部 AI 功能（精读、评分、中文看点、热点与 openFOLIO 助手）。",
+        text: t("appliedAllAiNotice"),
       });
       onApplied?.(nextSelection);
     } catch {
-      setFeedback({ tone: "error", text: "保存失败，请重试。" });
+      setFeedback({ tone: "error", text: t("saveRetryFailed") });
     } finally {
       setSaving(false);
     }
@@ -608,7 +692,7 @@ export function DesktopAiPanel({
         if (!reply.ok) {
           setFeedback({
             tone: "error",
-            text: reply.message || "保存 Ollama 配置失败。",
+            text: reply.message || t("ollamaSaveFailed"),
           });
           return;
         }
@@ -618,7 +702,7 @@ export function DesktopAiPanel({
         ]);
         setFeedback({
           tone: "ok",
-          text: `已切换到本地 Ollama（${nextSelection.model}）。`,
+          text: t("ollamaSwitchedNotice", { model: nextSelection.model }),
         });
         onApplied?.(nextSelection);
         return;
@@ -658,14 +742,14 @@ export function DesktopAiPanel({
       setFeedback({
         tone: "ok",
         text: updated.plaintextDevWarning
-          ? "API 配置已保存并启用（当前非桌面开发模式，密钥存于本地开发配置目录）。"
-          : "API 配置已加密写入系统钥匙串，并同步更新当前默认模型。",
+          ? t("apiSavedPlaintextNotice")
+          : t("apiSavedKeychainNotice"),
       });
       onApplied?.(nextSelection);
     } catch (err) {
       setFeedback({
         tone: "error",
-        text: err instanceof Error ? err.message : "保存 API 配置失败，请重试。",
+        text: err instanceof Error ? err.message : t("apiSaveFailed"),
       });
     } finally {
       setSaving(false);
@@ -686,7 +770,7 @@ export function DesktopAiPanel({
     >
       <span className={styles.liveProgressMain}>
         <LoaderCircle className="animate-spin" aria-hidden="true" />
-        <span>{liveTestStageText(testingTarget, testElapsedMs)}</span>
+        <span>{liveTestStageText(testingTarget, testElapsedMs, t)}</span>
       </span>
       <span className={styles.liveTimer}>
         {(testElapsedMs / 1000).toFixed(1)}s
@@ -719,7 +803,6 @@ export function DesktopAiPanel({
 
   return (
     <div className={styles.panel} data-desktop-ai-panel="true">
-      {/* System Proxy Reassurance Banner */}
       <div
         className={styles.proxyBanner}
         data-active={proxyInfo.active ? "true" : "false"}
@@ -733,11 +816,10 @@ export function DesktopAiPanel({
         <span className={styles.proxyNote}>{proxyInfo.note}</span>
       </div>
 
-      {/* Dual-Mode Segmented Control */}
       <div
         className={styles.modeSegmented}
         role="group"
-        aria-label="模型接入方式"
+        aria-label={t("modeSwitcherAria")}
         data-desktop-mode-switcher="true"
       >
         <button
@@ -751,7 +833,7 @@ export function DesktopAiPanel({
           }}
         >
           <UserCheck aria-hidden="true" />
-          <span>官方账号登录</span>
+          <span>{t("modeAccountTab")}</span>
         </button>
         <button
           type="button"
@@ -764,7 +846,7 @@ export function DesktopAiPanel({
           }}
         >
           <KeyRound aria-hidden="true" />
-          <span>API 密钥 / 本地</span>
+          <span>{t("modeApiLocalTab")}</span>
         </button>
       </div>
 
@@ -777,20 +859,17 @@ export function DesktopAiPanel({
               data-no-cli-hint="true"
             >
               <CircleAlert aria-hidden="true" />
-              <span>
-                未检测到本机 CLI 工具，普通用户推荐切换到「API 密钥 / 本地」填入密钥，或暂不配置直接离线使用。
-              </span>
+              <span>{t("noCliHint")}</span>
             </div>
           )}
 
-          {/* Ordered Account Cards: Antigravity & OpenAI Codex first */}
           <div
             className={styles.accountGrid}
             role="radiogroup"
-            aria-label="官方账号渠道"
+            aria-label={t("accountListAria")}
             data-desktop-account-list="true"
           >
-            {ORDERED_ACCOUNTS.map((meta) => {
+            {orderedAccounts.map((meta) => {
               const info = accountMap.get(meta.id) ?? {
                 id: meta.id,
                 installed: false,
@@ -799,7 +878,7 @@ export function DesktopAiPanel({
                 meta.id === "agy"
                   ? agyModels.length || info.modelCount || 0
                   : (info.modelCount ?? 0);
-              const badge = accountStatusDisplay(info, agyModels.length);
+              const badge = accountStatusDisplay(info, agyModels.length, t);
               const isSelected = accountMode === meta.id;
 
               return (
@@ -844,23 +923,27 @@ export function DesktopAiPanel({
                       <span className={styles.metaPill}>v{info.version}</span>
                     ) : (
                       <span className={styles.metaPill}>
-                        {info.installed ? "CLI 已就绪" : "需本机安装 CLI"}
+                        {info.installed ? t("cliReady") : t("cliInstallNeeded")}
                       </span>
                     )}
                     {meta.id === "agy" &&
                       (loadingAgyModels && modelCount === 0 ? (
-                        <span className={styles.metaPill}>读取模型中…</span>
+                        <span className={styles.metaPill}>
+                          {t("loadingModels")}
+                        </span>
                       ) : modelCount > 0 ? (
                         <span
                           className={`${styles.metaPill} ${styles.metaPillAccent}`}
                           data-agy-model-count={modelCount}
                         >
-                          {modelCount} 个可用模型
+                          {t("availableModelsCount", { count: modelCount })}
                         </span>
                       ) : null)}
                     {desktop.selection.mode === meta.id && (
-                      <span className={`${styles.metaPill} ${styles.metaPillAccent}`}>
-                        当前启用
+                      <span
+                        className={`${styles.metaPill} ${styles.metaPillAccent}`}
+                      >
+                        {t("currentlyActive")}
                       </span>
                     )}
                   </div>
@@ -869,25 +952,24 @@ export function DesktopAiPanel({
             })}
           </div>
 
-          {/* Selected Account Detail Controls */}
           <div className={styles.configBox}>
             <div className={styles.configGrid}>
               <label className={styles.field}>
                 <span>
-                  选择模型
+                  {t("selectModelLabel")}
                   {accountMode === "agy" && agyModels.length > 0
-                    ? `（共 ${agyModels.length} 个）`
+                    ? t("selectModelCountSuffix", { count: agyModels.length })
                     : ""}
                 </span>
                 {accountMode === "agy" && agyModels.length > 0 ? (
                   <Select
                     size="lg"
                     fullWidth
-                    aria-label="模型 ID"
+                    aria-label={t("modelIdAria")}
                     value={accountModel}
                     onChange={(e) => setAccountModel(e.target.value)}
                   >
-                    <option value="">默认推荐模型（由官方 CLI 自动选择）</option>
+                    <option value="">{t("defaultRecommendedModel")}</option>
                     {agyModels.map((id) => (
                       <option key={id} value={id}>
                         {id}
@@ -896,9 +978,9 @@ export function DesktopAiPanel({
                   </Select>
                 ) : (
                   <input
-                    aria-label="模型 ID"
+                    aria-label={t("modelIdAria")}
                     className={styles.input}
-                    placeholder="留空使用官方默认模型"
+                    placeholder={t("leaveEmptyDefaultModel")}
                     value={accountModel}
                     onChange={(e) => setAccountModel(e.target.value.trim())}
                   />
@@ -907,26 +989,29 @@ export function DesktopAiPanel({
 
               {accountMode === "agy" || accountMode === "codex" ? (
                 <label className={styles.field}>
-                  <span>推理强度</span>
+                  <span>{t("reasoningEffortLabel")}</span>
                   <Select
                     size="lg"
                     fullWidth
-                    aria-label="推理强度"
+                    aria-label={t("reasoningEffortLabel")}
                     value={accountEffort}
                     onChange={(e) =>
                       setAccountEffort(e.target.value as Selection["effort"])
                     }
                   >
-                    <option value="low">低推理（响应最快）</option>
-                    <option value="medium">中推理（均衡）</option>
-                    <option value="high">高推理（深度分析）</option>
+                    <option value="low">{t("effortLowDesc")}</option>
+                    <option value="medium">{t("effortMediumDesc")}</option>
+                    <option value="high">{t("effortHighDesc")}</option>
                   </Select>
                 </label>
               ) : (
                 <div className={styles.field}>
-                  <span>授权说明</span>
-                  <span className="muted" style={{ fontSize: 12, paddingTop: 6 }}>
-                    由本机官方 CLI 保管登录态，凭据不进入 openFOLIO 配置。
+                  <span>{t("authInfoLabel")}</span>
+                  <span
+                    className="muted"
+                    style={{ fontSize: 12, paddingTop: 6 }}
+                  >
+                    {t("authInfoDesc")}
                   </span>
                 </div>
               )}
@@ -937,17 +1022,23 @@ export function DesktopAiPanel({
                 <button
                   type="button"
                   className="secondary"
-                  disabled={saving || Boolean(testingTarget) || !selectedAccount.installed}
+                  disabled={
+                    saving || Boolean(testingTarget) || !selectedAccount.installed
+                  }
                   onClick={() => void launchLogin(accountMode)}
                 >
                   <Terminal size={14} aria-hidden="true" />
-                  官方登录
+                  {t("officialLoginBtn")}
                 </button>
                 {accountMode === "agy" && (
                   <button
                     type="button"
                     className="secondary"
-                    disabled={loadingAgyModels || Boolean(testingTarget) || !selectedAccount.installed}
+                    disabled={
+                      loadingAgyModels ||
+                      Boolean(testingTarget) ||
+                      !selectedAccount.installed
+                    }
                     onClick={() => void refreshAgyModels()}
                   >
                     <RefreshCw
@@ -955,22 +1046,30 @@ export function DesktopAiPanel({
                       className={loadingAgyModels ? "animate-spin" : undefined}
                       aria-hidden="true"
                     />
-                    {loadingAgyModels ? "获取模型中…" : "刷新模型"}
+                    {loadingAgyModels
+                      ? t("fetchingModelsBtn")
+                      : t("refreshModelsBtn")}
                   </button>
                 )}
                 <button
                   type="button"
                   className="secondary"
-                  disabled={saving || Boolean(testingTarget) || !selectedAccount.installed}
+                  disabled={
+                    saving || Boolean(testingTarget) || !selectedAccount.installed
+                  }
                   data-desktop-test-btn="account"
                   onClick={() => void testAccountOrOllama("account")}
                 >
                   {testingTarget === "account" ? (
-                    <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                    <LoaderCircle
+                      size={14}
+                      className="animate-spin"
+                      aria-hidden="true"
+                    />
                   ) : (
                     <PlugZap size={14} aria-hidden="true" />
                   )}
-                  测试连通
+                  {t("testConnectionBtn")}
                 </button>
                 {testingTarget === "account" && (
                   <button
@@ -979,7 +1078,7 @@ export function DesktopAiPanel({
                     onClick={() => abortRef.current?.abort()}
                   >
                     <X size={14} aria-hidden="true" />
-                    取消
+                    {t("cancel")}
                   </button>
                 )}
               </div>
@@ -988,11 +1087,13 @@ export function DesktopAiPanel({
                 <button
                   type="button"
                   className="primary"
-                  disabled={saving || Boolean(testingTarget) || !selectedAccount.installed}
+                  disabled={
+                    saving || Boolean(testingTarget) || !selectedAccount.installed
+                  }
                   data-desktop-apply-btn="account"
                   onClick={() => void applyAccountSelection()}
                 >
-                  {saving ? "应用中…" : "应用此账号"}
+                  {saving ? t("applying") : t("applyAccountBtn")}
                 </button>
               )}
             </div>
@@ -1001,22 +1102,18 @@ export function DesktopAiPanel({
         </>
       ) : (
         <>
-          {/* Keychain Trust Banner */}
           <div className={styles.keychainStrip} data-keychain-badge="true">
             <ShieldCheck aria-hidden="true" />
-            <span>
-              系统钥匙串安全托管：API Key 仅保存在操作系统凭据库（Keychain / Credential Manager），绝不写入明文文件。
-            </span>
+            <span>{t("keychainBanner")}</span>
           </div>
 
-          {/* 4 API / Local Presets */}
           <div
             className={styles.presetGrid}
             role="group"
-            aria-label="API 与本地模型预设"
+            aria-label={t("apiPresetsAria")}
             data-desktop-api-presets="true"
           >
-            {API_PRESETS.map((preset) => {
+            {apiPresets.map((preset) => {
               const configured =
                 preset.id === "ollama"
                   ? desktop.selection.mode === "ollama"
@@ -1038,7 +1135,7 @@ export function DesktopAiPanel({
                     {configured && (
                       <span
                         className={styles.presetSavedDot}
-                        title="已配置"
+                        title={t("configuredTitle")}
                         aria-hidden="true"
                       />
                     )}
@@ -1054,21 +1151,21 @@ export function DesktopAiPanel({
               <>
                 <div className={styles.configGrid}>
                   <label className={styles.field}>
-                    <span>本机服务地址</span>
+                    <span>{t("localServiceUrlLabel")}</span>
                     <input
-                      aria-label="Ollama 本机地址"
+                      aria-label={t("ollamaUrlAria")}
                       className={styles.input}
                       readOnly
                       value="http://127.0.0.1:11434/v1"
                     />
                   </label>
                   <label className={styles.field}>
-                    <span>本地模型名称</span>
+                    <span>{t("localModelNameLabel")}</span>
                     {ollamaModels.length > 0 ? (
                       <Select
                         size="lg"
                         fullWidth
-                        aria-label="模型 ID"
+                        aria-label={t("modelIdAria")}
                         value={ollamaModel}
                         onChange={(e) => setOllamaModel(e.target.value)}
                       >
@@ -1080,7 +1177,7 @@ export function DesktopAiPanel({
                       </Select>
                     ) : (
                       <input
-                        aria-label="模型 ID"
+                        aria-label={t("modelIdAria")}
                         className={styles.input}
                         placeholder="llama3.2"
                         value={ollamaModel}
@@ -1099,11 +1196,15 @@ export function DesktopAiPanel({
                       onClick={() => void testAccountOrOllama("ollama")}
                     >
                       {testingTarget === "ollama" ? (
-                        <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                        <LoaderCircle
+                          size={14}
+                          className="animate-spin"
+                          aria-hidden="true"
+                        />
                       ) : (
                         <PlugZap size={14} aria-hidden="true" />
                       )}
-                      测试连通
+                      {t("testConnectionBtn")}
                     </button>
                     {testingTarget === "ollama" && (
                       <button
@@ -1112,7 +1213,7 @@ export function DesktopAiPanel({
                         onClick={() => abortRef.current?.abort()}
                       >
                         <X size={14} aria-hidden="true" />
-                        取消
+                        {t("cancel")}
                       </button>
                     )}
                   </div>
@@ -1124,7 +1225,7 @@ export function DesktopAiPanel({
                       data-desktop-apply-btn="ollama"
                       onClick={() => void applyApiOrOllama()}
                     >
-                      {saving ? "应用中…" : "应用本地 Ollama"}
+                      {saving ? t("applying") : t("applyOllamaBtn")}
                     </button>
                   )}
                 </div>
@@ -1135,17 +1236,23 @@ export function DesktopAiPanel({
                   <label className={styles.field}>
                     <span>
                       API Key
-                      {activeApiProvider.hasKey ? "（已安全存于系统钥匙串）" : ""}
+                      {activeApiProvider.hasKey
+                        ? t("apiKeyInKeychainSuffix")
+                        : ""}
                     </span>
                     <div className={styles.inputRow}>
                       <input
                         type={activeApiDraft.showKey ? "text" : "password"}
-                        aria-label={`${activeApiProvider.label} 密钥`}
+                        aria-label={t("providerKeyAria", {
+                          provider: activeApiProvider.label,
+                        })}
                         className={styles.input}
                         placeholder={
                           activeApiProvider.hasKey
-                            ? "已保存于系统钥匙串，留空保持不变"
-                            : `输入 ${activeApiProvider.label} API Key…`
+                            ? t("keySavedPlaceholder")
+                            : t("enterKeyPlaceholder", {
+                                provider: activeApiProvider.label,
+                              })
                         }
                         value={activeApiDraft.apiKey}
                         onChange={(e) =>
@@ -1155,7 +1262,11 @@ export function DesktopAiPanel({
                       <button
                         type="button"
                         className="icon"
-                        aria-label={activeApiDraft.showKey ? "隐藏密钥" : "显示密钥"}
+                        aria-label={
+                          activeApiDraft.showKey
+                            ? t("hideKeyAria")
+                            : t("showKeyAria")
+                        }
                         onClick={() =>
                           patchApiDraft(apiPreset, {
                             showKey: !activeApiDraft.showKey,
@@ -1168,11 +1279,13 @@ export function DesktopAiPanel({
                   </label>
 
                   <label className={styles.field}>
-                    <span>默认模型</span>
+                    <span>{t("defaultModelLabel")}</span>
                     <Select
                       size="lg"
                       fullWidth
-                      aria-label={`${activeApiProvider.label} 模型`}
+                      aria-label={t("providerModelAria", {
+                        provider: activeApiProvider.label,
+                      })}
                       value={activeApiDraft.model}
                       onChange={(e) =>
                         patchApiDraft(apiPreset, { model: e.target.value })
@@ -1200,13 +1313,15 @@ export function DesktopAiPanel({
                           userSelect: "none",
                         }}
                       >
-                        高级设置（自定义接口地址）
+                        {t("advancedBaseUrlSummary")}
                       </summary>
                       <label className={styles.field} style={{ marginTop: 8 }}>
-                        <span>Base URL（支持官方及兼容中转地址）</span>
+                        <span>{t("baseUrlLabel")}</span>
                         <input
                           type="url"
-                          aria-label={`${activeApiProvider.label} 接口地址`}
+                          aria-label={t("providerBaseUrlAria", {
+                            provider: activeApiProvider.label,
+                          })}
                           className={styles.input}
                           value={activeApiDraft.baseUrl}
                           onChange={(e) =>
@@ -1219,10 +1334,12 @@ export function DesktopAiPanel({
                     </details>
                   ) : (
                     <label className={`${styles.field} ${styles.fieldFull}`}>
-                      <span>Base URL（支持官方及兼容中转地址）</span>
+                      <span>{t("baseUrlLabel")}</span>
                       <input
                         type="url"
-                        aria-label={`${activeApiProvider.label} 接口地址`}
+                        aria-label={t("providerBaseUrlAria", {
+                          provider: activeApiProvider.label,
+                        })}
                         className={styles.input}
                         value={activeApiDraft.baseUrl}
                         onChange={(e) =>
@@ -1243,11 +1360,15 @@ export function DesktopAiPanel({
                       onClick={() => void testApiPreset(apiPreset)}
                     >
                       {testingTarget === "api" ? (
-                        <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                        <LoaderCircle
+                          size={14}
+                          className="animate-spin"
+                          aria-hidden="true"
+                        />
                       ) : (
                         <PlugZap size={14} aria-hidden="true" />
                       )}
-                      测试连通
+                      {t("testConnectionBtn")}
                     </button>
                     {testingTarget === "api" && (
                       <button
@@ -1256,7 +1377,7 @@ export function DesktopAiPanel({
                         onClick={() => abortRef.current?.abort()}
                       >
                         <X size={14} aria-hidden="true" />
-                        取消
+                        {t("cancel")}
                       </button>
                     )}
                   </div>
@@ -1268,13 +1389,13 @@ export function DesktopAiPanel({
                       data-desktop-apply-btn="api"
                       onClick={() => void applyApiOrOllama()}
                     >
-                      {saving ? "保存中…" : "保存并启用 API 模式"}
+                      {saving ? t("saving") : t("saveEnableApiBtn")}
                     </button>
                   )}
                 </div>
               </>
             ) : (
-              <p className="muted">正在读取模型预设…</p>
+              <p className="muted">{t("loadingPresets")}</p>
             )}
             {statusBlock}
           </div>

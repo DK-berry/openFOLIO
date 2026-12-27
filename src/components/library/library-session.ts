@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { paperCollectionList } from "@/shared";
 import { libraryCriteria } from "@/shared/library-views";
-import { libraryFetch, probeLibrarySession, request } from "../api";
+import { errors, libraryFetch, probeLibrarySession, request } from "../api";
 
 const LIBRARY_STATE_KEY = "openfolio:library-state";
 // Every mount, reconnect or library change checks collections again. A HEAD
@@ -59,9 +59,8 @@ export async function privateLookup(
     do {
       generation = collectionsGeneration;
       const probe = await probeLibrarySession();
-      if (!probe.ok || probe.session !== scope) {
-        throw new Error("文库已切换，请刷新后重试");
-      }
+      if (!probe.ok || probe.session !== scope)
+        throw new Error(errors()("LIBRARY_CHANGED"));
     } while (generation !== collectionsGeneration);
   }
   const headers: Record<string, string> = { "X-Library-Session": scope };

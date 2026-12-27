@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Locale } from "@/i18n/core/locale";
 import type {
   BatchCaptionResponseV1,
   FigureClipItemV1,
@@ -39,7 +40,7 @@ const clip = z.object({
   venue: z.string().optional(), year: z.int().optional(), page: z.int().positive(),
   imageUrl: z.string(), mimeType: z.enum(["image/png", "image/webp"]),
   width: count.optional(), height: count.optional(), byteSize: count.optional(),
-  clipType, captionZh: z.string(), tags: z.array(z.string()).max(5),
+  clipType, captionEn: z.string().optional(), captionZh: z.string(), tags: z.array(z.string()).max(5),
   captionStatus: z.enum(["pending", "ready", "manual", "failed"]),
   noteExcerpt: z.string().optional(), createdAt: z.string(), updatedAt: z.string(),
 }).refine((item) => {
@@ -160,12 +161,25 @@ export async function copyFigureImageToClipboard(
   return "downloaded";
 }
 
+export function resolveFigureCaption(
+  clip: Pick<FigureClipItemV1, "captionEn" | "captionZh" | "captionStatus">,
+  locale: Locale = "zh-CN",
+): string {
+  if (locale === "en-US") {
+    const en = clip.captionEn?.trim();
+    if (en) return en;
+    return clip.captionZh.trim();
+  }
+  return clip.captionZh.trim();
+}
+
 export function formatFigureMetaLine(
   clip: Pick<FigureClipItemV1, "paperShortTitle" | "venue" | "year" | "page">,
+  locale: Locale = "zh-CN",
 ): string {
   const parts = [clip.paperShortTitle];
   const venueYear = [clip.venue, clip.year].filter(Boolean).join(" ");
   if (venueYear) parts.push(venueYear);
-  parts.push(`第 ${clip.page} 页`);
+  parts.push(locale === "en-US" ? `p. ${clip.page}` : `第 ${clip.page} 页`);
   return parts.join(" · ");
 }

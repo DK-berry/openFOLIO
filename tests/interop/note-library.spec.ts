@@ -98,7 +98,15 @@ test("switching after a successful preflight still rejects the in-flight write",
   await expect(editor(page)).toHaveValue("Granite");
   const held = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
+  let rejectedBody: unknown;
   await page.route(url, async (route) => {
+    if (route.request().method() === "PUT") {
+      // The reader rejects a changed library from the status alone. Capture
+      // the real body before Chromium can discard the unread response.
+      const response = await route.fetch({ maxRedirects: 0 });
+      rejectedBody = await response.json();
+      return route.fulfill({ response });
+    }
     if (route.request().method() !== "HEAD") return route.continue();
     const response = await route.fetch();
     expect(response.status()).toBe(200);
@@ -118,7 +126,8 @@ test("switching after a successful preflight still rejects the in-flight write",
   const response = await rejected;
   expect(response.status()).toBe(412);
   expect(response.request().postDataJSON().libraryScope).not.toBe(current.headers()["x-note-library"]);
-  expect(await response.json()).not.toHaveProperty("note");
+  expect(rejectedBody).toMatchObject({ error: { code: "CONFLICT" } });
+  expect(rejectedBody).not.toHaveProperty("note");
   await expect(page.getByLabel("未保存的笔记")).toHaveValue("Granite in transit");
   expect((await (await context.request.get(url)).json()).note).toMatchObject({
     markdown: "Basalt", revision: 1,

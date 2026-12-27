@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import {
   createContext,
@@ -51,8 +52,6 @@ export function useDesk() {
   return value;
 }
 
-const switched = "文库已切换，请刷新后重试";
-
 export function DeskProvider({
   session,
   children,
@@ -60,6 +59,8 @@ export function DeskProvider({
   session: string;
   children: ReactNode;
 }) {
+  const t = useT("core");
+  const switched = t("switched");
   const path = usePathname();
   const [data, setData] = useState<DeskSnapshot>();
   const [error, setError] = useState("");
@@ -92,9 +93,10 @@ export function DeskProvider({
       const next = deskSnapshot.parse(await response.json());
       if (ticket === generation.current) publish(next);
     } catch {
-      if (ticket === generation.current) publish(undefined, "手边暂时不可用");
+      if (ticket === generation.current)
+        publish(undefined, t("deskUnavailable"));
     }
-  }, [session, publish]);
+  }, [session, publish, switched, t]);
 
   useEffect(() => {
     if (path === "/present" || document.documentElement.dataset.audienceCover)
@@ -155,7 +157,7 @@ export function DeskProvider({
   const edit = useCallback(
     async (change: DeskChange) => {
       const current = published.current;
-      if (!current || writing.current) throw new Error("请稍后再试");
+      if (!current || writing.current) throw new Error(t("tryLater"));
       writing.current = true;
       setBusy(true);
       generation.current++;
@@ -180,7 +182,9 @@ export function DeskProvider({
         });
         const json: unknown = await response.json();
         if (!response.ok)
-          throw new Error(formatHttpErrorMessage(response.status, json));
+          throw new Error(
+            formatHttpErrorMessage(response.status, json, response.headers),
+          );
         const result = deskSnapshot.parse(json);
         publish(result);
         broadcast.current?.postMessage("changed");
@@ -194,7 +198,7 @@ export function DeskProvider({
         setBusy(false);
       }
     },
-    [publish, refresh, session],
+    [publish, refresh, session, switched, t],
   );
   const syncPage = useCallback((paperId: string, page: Anchor | undefined) => {
     readerPage.current = { paperId, page };
@@ -229,7 +233,11 @@ export function DeskProvider({
     <Context.Provider value={contextValue}>
       {children}
       {sheet && (
-        <PanelErrorBoundary panelName="手边桌面" onClose={close}>
+        <PanelErrorBoundary
+          panelId="desk"
+          panelName={t("deskPanel")}
+          onClose={close}
+        >
           <DeskSheet here={sheet.here} restore={sheet.restore} />
         </PanelErrorBoundary>
       )}

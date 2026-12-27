@@ -367,16 +367,16 @@ test("legacy upgrade, local authorization, restart and deletion preserve papers 
   original.seed((db) => {
     if (!prior) db.exec("DROP TABLE library_views");
     const hasViews = db.prepare("SELECT 1 FROM sqlite_master WHERE name='library_views'").get();
-    expect(Boolean(hasViews)).toBe(Boolean(prior && /^0\.1[012]\./.test(original.version)));
+    expect(Boolean(hasViews)).toBe(Boolean(prior && /^0\.1[0123]\./.test(original.version)));
   });
   const upgraded = await original.restart();
   // The only permitted difference is the versioned root. Check both copies,
   // the precise new attachment addresses and every other API field.
   const expected = { ...before, rows: structuredClone(before.rows) };
   if (prior) {
-    const originalRoot = /^0\.1[012]\./.test(original.version)
+    const originalRoot = /^0\.1[0123]\./.test(original.version)
       ? dirname(dirname(original.directory)) : original.directory;
-    expect(upgraded.directory).toBe(join(originalRoot, "v0.13", basename(upgraded.directory)));
+    expect(upgraded.directory).toBe(join(originalRoot, "v0.14", basename(upgraded.directory)));
     expect(basename(upgraded.directory)).toMatch(/^[a-f0-9]{32}$/);
     for (const paper of expected.rows) {
       for (const [field, dir] of [["pdfPath", "pdfs"], ["parsedMdPath", "parsed"]]) {

@@ -1,5 +1,7 @@
 "use client";
 
+import { presentGate } from "@/i18n/messages/work/presentation";
+import { useWorkT } from "./messages";
 import { useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, LoaderCircle, ShieldAlert } from "lucide-react";
 import type { GateViewV1, WorkItemSnapshotV1 } from "@/shared/work-items-v1";
@@ -13,10 +15,12 @@ export type NeedsYouGateCardProps = {
 };
 
 export function NeedsYouGateCard({
-  gate,
+  gate: original,
   onResolved,
   onRefreshRequested,
 }: NeedsYouGateCardProps) {
+  const t = useWorkT();
+  const gate = useMemo(() => presentGate(original, t), [original, t]);
   const defaultChoice = useMemo(
     () =>
       gate.options.find((opt) => opt.recommended)?.id ??
@@ -114,7 +118,7 @@ export function NeedsYouGateCard({
         // Explicit 409 handling: notify user and refresh latest gate revision, NEVER silently retry.
         setConflictMessage(
           result.error ||
-            "决策提案已有更新，已为你刷新最新方案，请重新核对后再确认。",
+            t("outdatedGate"),
         );
         await onRefreshRequested();
         return;
@@ -123,7 +127,7 @@ export function NeedsYouGateCard({
       onResolved(result.item, result.gate);
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "提交决策失败，请重试",
+        error instanceof Error ? error.message : t("decisionFailed"),
       );
     } finally {
       setSubmitting(false);
@@ -133,7 +137,7 @@ export function NeedsYouGateCard({
   return (
     <section
       className={styles.gateCard}
-      aria-label={`待你拍板：${gate.title}`}
+      aria-label={t("decisionAria", { value: gate.title })}
       data-needs-you-gate={gate.gateId}
       data-gate-revision={gate.revision}
       data-gate-plan-rev={gate.planRev}
@@ -141,10 +145,10 @@ export function NeedsYouGateCard({
       <div className={styles.gateHeader}>
         <span className={styles.gateEyebrow}>
           <ShieldAlert size={13} aria-hidden="true" />
-          待你拍板
+          {t("decisionNeeded")}
         </span>
         <span className={styles.gateRevTag}>
-          方案 v{gate.planRev} · 修订 #{gate.revision}
+          {t("planVersion")}{gate.planRev} {t("revision")}{gate.revision}
         </span>
       </div>
 
@@ -153,7 +157,7 @@ export function NeedsYouGateCard({
 
       {gate.impactSummary && (
         <div className={styles.gateImpact}>
-          <strong>影响范围</strong>
+          <strong>{t("impact")}</strong>
           {gate.impactSummary}
         </div>
       )}
@@ -203,7 +207,7 @@ export function NeedsYouGateCard({
                     className={styles.recommendedPill}
                     data-gate-recommended="true"
                   >
-                    推荐
+                    {t("recommended")}
                   </span>
                 )}
               </div>
@@ -219,7 +223,7 @@ export function NeedsYouGateCard({
 
       {gate.selectablePaperIds && gate.selectablePaperIds.length > 0 && (
         <div className={styles.wizardField}>
-          <span className={styles.wizardFieldTitle}>涉及论文范围</span>
+          <span className={styles.wizardFieldTitle}>{t("affectedPapers")}</span>
           <div className={styles.selectableChips}>
             {gate.selectablePaperIds.map((pid) => {
               const active = selectedPaperIds.includes(pid);
@@ -253,7 +257,7 @@ export function NeedsYouGateCard({
           ) : (
             <CheckCircle2 aria-hidden="true" />
           )}
-          <span>{submitting ? "正在提交决策…" : "确认并继续执行"}</span>
+          <span>{submitting ? t("deciding") : t("confirmDecision")}</span>
         </button>
       </div>
     </section>

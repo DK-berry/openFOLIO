@@ -5,7 +5,7 @@ import { getAiConfig, resolveAiConfig } from "../ai/provider";
 import { digest, discardCheckpoints, patrolCheckpoints } from "./patrol-checkpoints";
 import { and, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import {
-  isIncompletePatrol,
+  isIncompletePatrol, jobFailureReason,
   jobProgress,
   type Job,
   type JobProgress,
@@ -522,7 +522,7 @@ export function backfillJobs(repo: Repository) {
   return { activeJob: latest(true), lastJob: latest(false) };
 }
 
-function fail(repo: Repository, tx: Transaction, row: Job, message: string) {
+function fail(repo: Repository, tx: Transaction, row: Job, message: string, failureReason: JobProgress["failureReason"] = "other") {
   const progress = projectJob(row);
   const updated = tx
     .update(jobs)
@@ -538,6 +538,7 @@ function fail(repo: Repository, tx: Transaction, row: Job, message: string) {
               status: "failed",
               phase: "failed",
               lastError: message,
+              failureReason,
               currentVenue: null,
             },
           }
@@ -556,13 +557,13 @@ export function cancelJob(repo: Repository, id: string) {
       if (!row || !projectJob(row)) return;
       if (row.status === "pending" || row.status === "running") {
         discardCheckpoints(repo, (row.payload as Payload).runId);
-        return projectJob(fail(repo, tx, row, "已取消"));
+        return projectJob(fail(repo, tx, row, "已取消","cancelled"));
       }
       return projectJob(row);
     },
     { behavior: "immediate" },
   );
-  if (result?.lastError === "已取消") pumps.get(repo)?.controllers.get(id)?.abort();
+  if (result && jobFailureReason(result) === "cancelled") pumps.get(repo)?.controllers.get(id)?.abort();
   return result;
 }
 
@@ -592,7 +593,7 @@ function claim(repo: Repository, stream: Stream) {
         return;
       for (const row of rows) {
         if (row.attempts >= 3 || !projectJob(row)) {
-          fail(repo, tx, row, "任务恢复失败，请重新启动。");
+          fail(repo, tx, row, "任务恢复失败，请重新启动。","recovery");
           continue;
         }
         let data = row.payload as Payload;

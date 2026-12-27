@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocale } from "@/i18n/client/provider";
+import { getStewardT, useStewardT } from "./messages";
 import { useDesktop } from "../settings/desktop";
 import {
   ArrowDown,
@@ -53,17 +55,15 @@ import {
 import { directionReview } from "@/shared/steward-directions";
 import { DirectionPicker, DirectionReceipt } from "./direction-review";
 import type { MemorySuggestion } from "@/shared/research-memory";
-import { libraryChangedMessage, request, useResource } from "../api";
+import { decodeFault, formatFault, request, useResource } from "../api";
 import { useStewardResource, type StewardClient } from "./session";
 import { MemoryManager } from "../memory/memory-manager";
 import { MemorySuggestionBar } from "../memory/memory-suggestion-bar";
 import {
   CHANNEL_META,
-  EFFORT_LABELS,
   ORDERED_CHANNELS,
   defaultModelForChannel,
   effectiveRoleEndpoint,
-  formatEndpointLabel,
   modelsForChannel,
   type ChannelId,
   type EffortLevel,
@@ -213,6 +213,7 @@ async function readChatV7(
     onEvent: (event: ChatEventV7) => void;
   },
 ): Promise<ChatTurnV7> {
+  const t = getStewardT();
   const response = await client.fetch(endpoint, {
     method: "POST",
     headers: {
@@ -223,7 +224,10 @@ async function readChatV7(
     body: JSON.stringify({ ...input, version: 7 }),
     signal,
   });
-  if (!response.ok) throw new Error("消息没能发送，请重试");
+  if (!response.ok) {
+    const fault = decodeFault(response.status, await response.json().catch(() => null), response.headers);
+    throw new Error(fault.reason || fault.code ? formatFault(fault) : t("sendFailed"));
+  }
 
   const runId = response.headers.get("x-folio-run-id");
   if (runId) callbacks.onRunStarted(runId);
@@ -234,7 +238,7 @@ async function readChatV7(
   if (!isSse && !isNdjson) {
     return chatTurnV7.parse(await response.json());
   }
-  if (!response.body) throw new Error("连接已中断，请重试");
+  if (!response.body) throw new Error(t("disconnected"));
 
   let result = await consumeStreamBody(response.body, isSse, (ev) =>
     callbacks.onEvent(ev),
@@ -266,21 +270,23 @@ async function readChatV7(
     if (result.terminalError) throw new Error(result.terminalError);
   }
 
-  throw new Error("连接已中断，请重试");
+  throw new Error(t("disconnected"));
 }
 
-const ROUTE_LABELS: Record<string, string> = {
-  "/triage": "待审阅",
-  "/library": "我的文献",
-  "/pulse": "学术热点",
-  "/scholars": "学术洞察",
-  "/venues": "会议与期刊",
-  "/directions": "研究兴趣",
-  "/backfill": "历史补档",
-  "/settings": "偏好与设置",
-};
-
 function formatRouteLabel(path: string): string {
+  const t = getStewardT();
+  const ROUTE_LABELS: Record<string, string> = {
+    "/triage": t("triage"),
+    "/library": t("papersPage"),
+    "/pulse": t("pulse"),
+    "/scholars": t("scholars"),
+    "/venues": t("venues"),
+    "/directions": t("directions"),
+    "/backfill": t("backfill"),
+    "/settings": t("settings"),
+  };
+
+
   const base = path.split("?")[0] ?? path;
   for (const [prefix, label] of Object.entries(ROUTE_LABELS)) {
     if (base === prefix || base.startsWith(`${prefix}/`)) return label;
@@ -316,93 +322,46 @@ function buildNavigateTarget(payload: Record<string, unknown>): string | null {
   return rawPath.includes("?") ? `${rawPath}&${qs}` : `${rawPath}?${qs}`;
 }
 
-export function getRouteStarters(pathname: string): string[] {
+export function getRouteStarters(pathname: string, t = getStewardT()): string[] {
+  const readerStarters = [
+    t("promptMethod"),
+    t("promptDesign"),
+  ];
+
   if (pathname.startsWith("/reader/")) return readerStarters;
   if (pathname.startsWith("/pulse")) {
-    return ["总结今日最值得关注的 3 条动态", "总结今日热点与锐评"];
+    return [t("promptTopNews"), t("promptNews")];
   }
   if (pathname.startsWith("/library")) {
     return [
-      "补齐文献研究方向",
-      "梳理收藏核心文献的联系与空白",
-      "按方法分类整理我的收藏文献",
+      t("promptTopics"),
+      t("promptConnections"),
+      t("promptClassify"),
     ];
   }
   if (pathname.startsWith("/venues")) {
-    return ["查看最新刊会覆盖状态", "只保留顶会来源", "查看最近一次巡检报告"];
+    return [t("promptCoverage"), t("promptTopVenues"), t("promptReport")];
   }
   if (pathname.startsWith("/scholars")) {
-    return ["列出我当前关注的核心学者", "总结学者高产方向与合作脉络"];
+    return [t("promptScholars"), t("promptNetwork")];
   }
   if (pathname.startsWith("/settings")) {
     return [
-      "查看当前科研画像与研究主线",
-      "查看最新刊会覆盖状态",
-      "总结今日热点与锐评",
+      t("promptProfile"),
+      t("promptCoverage"),
+      t("promptNews"),
     ];
   }
   if (!/^\/(triage|backfill)(\/|$)/.test(pathname)) {
-    return ["总结今日热点与锐评", "看看今天最值得读的新论文"];
+    return [t("promptNews"), t("promptNew")];
   }
   return [
-    "挑 3 篇最值得精读的待看论文",
-    "按方法聚类当前待审阅论文",
-    "查看当前研究方向与巡检配置",
-    "看看今天最值得读的新论文",
+    t("promptPriority"),
+    t("promptCluster"),
+    t("promptTracking"),
+    t("promptNew"),
   ];
 }
-
-const readerStarters = [
-  "拆解这篇论文的核心方法与启发",
-  "这篇论文的实验设计与局限是什么？",
-];
-const paperStarters = [
-  "这篇的核心方法和最大局限是什么？",
-  "它能怎么用到我的研究里？",
-  "挑一挑这篇的实验漏洞",
-];
-
-const capabilities = [
-  {
-    icon: FileText,
-    title: "挑文献与归纳方向",
-    description: "筛选待审阅与补档文献，归纳方法演进。",
-    prompt: "看看今天最值得读的新论文",
-  },
-  {
-    icon: Users,
-    title: "关注学者与科研雷达",
-    description: "查找关注学者，调整研究方向与刊会。",
-    prompt: "列出我关注的学者",
-  },
-  {
-    icon: Library,
-    title: "精读库对比与产物简报",
-    description: "对比多篇收藏论文，生成独立研究产物画布。",
-    prompt: "对比我收藏的论文",
-  },
-  {
-    icon: Radar,
-    title: "后台巡检与补档调度",
-    description: "查看巡检报告，发起增量巡检或补档。",
-    prompt: "查看最近一次巡检报告",
-  },
-];
-
-const viewLinks: Record<string, { label: string; path: string }> = {
-  list_venues: { label: "查看关注来源", path: "/venues" },
-  list_directions: { label: "查看研究兴趣", path: "/directions" },
-  get_research_profile: { label: "编辑科研画像", path: "/settings?tab=profile" },
-  set_tracking_scope: { label: "查看关注来源", path: "/venues" },
-  search_library_papers: { label: "打开我的文献", path: "/library" },
-  list_scholars: { label: "打开学术洞察", path: "/scholars" },
-  follow_scholar: { label: "打开学术洞察", path: "/scholars" },
-  unfollow_scholar: { label: "打开学术洞察", path: "/scholars" },
-  get_academic_pulse: { label: "查看学术热点", path: "/pulse" },
-  start_backfill: { label: "查看历史补档", path: "/backfill" },
-  check_venue_coverage: { label: "查看刊会覆盖率", path: "/venues" },
-  compare_library_matrix: { label: "打开我的文献", path: "/library" },
-};
 
 const REFRESH_SCOPE_PREFIXES: Record<string, readonly string[]> = {
   venues: ["/api/venues"],
@@ -497,12 +456,28 @@ export function formatModelDisplayName(
   model: string,
   fallbackLabel?: string,
 ): string {
+  const t = getStewardT();
   const providerLabel =
-    provider === "ollama" ? "本地 Ollama" : providerDisplayNames[provider];
+    provider === "ollama" ? t("ollama") : providerDisplayNames[provider];
   return modelDisplayName(
     model,
     fallbackLabel?.trim() || `${providerLabel} · ${model}`,
   );
+}
+
+function channelLabel(channel: ChannelId, t: ReturnType<typeof useStewardT>) {
+  if (channel === "codex") return t("accountOpenAI");
+  if (channel === "openai_api") return t("compatibleOpenAI");
+  if (channel === "ollama") return t("ollama");
+  return CHANNEL_META[channel].label;
+}
+
+function endpointLabel(ref: ModelEndpointRef, t: ReturnType<typeof useStewardT>) {
+  const model = ref.model.trim();
+  if (CHANNEL_META[ref.channel].group === "api")
+    return model ? modelDisplayName(model) : ref.channel === "ollama" ? "llama3.2" : t("defaultEndpoint");
+  const label = channelLabel(ref.channel, t);
+  return model ? label + " · " + modelDisplayName(model) : label;
 }
 
 export type ResolvedActiveModel = {
@@ -591,6 +566,7 @@ export function ModelPillSwitcher({
   menuTitle?: string;
   menuAriaLabel?: string;
 }) {
+  const t = useStewardT();
   const router = useRouter();
   const toast = useToast();
   const modelsRes = useResource("/api/models", stewardModelsResponse);
@@ -683,10 +659,10 @@ export function ModelPillSwitcher({
       );
       await routingRes.mutate(updated, false);
       setMenuOpen(false);
-      toast(`已切换深度推理模型为 ${formatEndpointLabel(endpointRef)}`);
+      toast(t("switchedDeep", { value: endpointLabel(endpointRef, t) }));
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : "切换模型失败，请重试",
+        error instanceof Error ? error.message : t("switchFailed"),
         true,
       );
     } finally {
@@ -698,7 +674,7 @@ export function ModelPillSwitcher({
     if (switching || discovering) return;
     const checked = modelId.safeParse(model);
     if (!checked.success) {
-      setCatalogFeedback("请输入有效的模型 ID（最多 120 个字符）");
+      setCatalogFeedback(t("invalidId"));
       return;
     }
     model = checked.data;
@@ -740,12 +716,12 @@ export function ModelPillSwitcher({
       setMenuOpen(false);
       toast(
         role === "reader"
-          ? `已切换精读模型为 ${label}`
-          : `已切换助手模型为 ${label}`,
+          ? t("switchedReader", { value: label })
+          : t("switchedChat", { value: label }),
       );
     } catch {
       toast(
-        role === "chat" ? "助手模型保存失败，请重试" : "精读模型保存失败，请重试",
+        role === "chat" ? t("saveChatFailed") : t("saveReaderFailed"),
         true,
       );
     } finally {
@@ -767,7 +743,7 @@ export function ModelPillSwitcher({
       setCatalogFeedback(result.message);
     } catch (error) {
       setCatalogFeedback(
-        error instanceof Error ? error.message : "拉取模型失败，请重试",
+        error instanceof Error ? error.message : t("fetchFailed"),
       );
     } finally {
       setDiscovering(false);
@@ -786,11 +762,12 @@ export function ModelPillSwitcher({
 
   const pillDisplayLabel = useMemo(() => {
     if (override) return activeModel.label;
-    if (routingMissingDeep) return "未配置 AI · 去设置";
-    if (activeEndpoint) return formatEndpointLabel(activeEndpoint);
-    if (modelsRes.data && !activeModel.configured) return "未配置 AI · 去设置";
+    if (routingMissingDeep) return t("setupModel");
+    if (activeEndpoint) return endpointLabel(activeEndpoint, t);
+    if (modelsRes.data && !activeModel.configured) return t("setupModel");
     return activeModel.label;
   }, [
+    t,
     activeEndpoint,
     activeModel.configured,
     activeModel.label,
@@ -800,12 +777,12 @@ export function ModelPillSwitcher({
   ]);
 
   const resolvedTitlePrefix =
-    titlePrefix ?? (role === "reader" ? "当前精读模型" : "当前深度推理模型");
+    titlePrefix ?? (role === "reader" ? t("currentReader") : t("currentDeep"));
   const resolvedMenuTitle =
-    menuTitle ?? (role === "reader" ? "切换精读模型" : "切换深度推理模型");
+    menuTitle ?? (role === "reader" ? t("switchReader") : t("switchDeep"));
   const resolvedMenuAria =
     menuAriaLabel ??
-    (role === "reader" ? "切换精读 AI 模型" : "切换助手 AI 模型");
+    (role === "reader" ? t("switchReaderAi") : t("switchAssistant"));
 
   const accountChannels = ORDERED_CHANNELS.filter(
     (ch) => CHANNEL_META[ch].group === "account",
@@ -856,7 +833,7 @@ export function ModelPillSwitcher({
               onClick={openSettings}
             >
               <Settings2 size={12} />
-              智能分工
+              {t("routing")}
             </button>
           </div>
 
@@ -865,7 +842,7 @@ export function ModelPillSwitcher({
             {isDesktop && desktop?.desktop && (
               <div className={styles.modelGroup}>
                 <div className={styles.modelGroupHead}>
-                  <span className={styles.modelGroupName}>官方账号（免密钥）</span>
+                  <span className={styles.modelGroupName}>{t("accounts")}</span>
                 </div>
                 <div className={styles.modelOptions}>
                   {accountChannels.map((ch) => {
@@ -897,8 +874,8 @@ export function ModelPillSwitcher({
                           }
                         >
                           <span className="truncate">
-                            {meta.label}
-                            {!info?.installed ? "（未安装）" : ""}
+                            {channelLabel(ch, t)}
+                            {!info?.installed ? t("unavailable") : ""}
                           </span>
                           {isCurrent && <Check size={13} />}
                         </button>
@@ -920,7 +897,7 @@ export function ModelPillSwitcher({
                                     })
                                   }
                                 >
-                                  {EFFORT_LABELS[lvl]}
+                                  {t(lvl === "low" ? "effortLow" : lvl === "medium" ? "effortMedium" : "effortHigh")}
                                 </button>
                               ),
                             )}
@@ -936,7 +913,7 @@ export function ModelPillSwitcher({
             {/* Local Ollama */}
             <div className={styles.modelGroup}>
               <div className={styles.modelGroupHead}>
-                <span className={styles.modelGroupName}>本机离线模型</span>
+                <span className={styles.modelGroupName}>{t("localModel")}</span>
                 {ollamaRes.data && (
                   <span
                     className={
@@ -945,7 +922,7 @@ export function ModelPillSwitcher({
                         : "muted text-[11px]"
                     }
                   >
-                    {ollamaRes.data.reachable ? "已连接" : "未启动"}
+                    {ollamaRes.data.reachable ? t("connected") : t("offline")}
                   </span>
                 )}
               </div>
@@ -983,7 +960,7 @@ export function ModelPillSwitcher({
                         }
                       >
                         <span className="truncate">
-                          本地 Ollama · {ollamaModel}
+                          {t("ollamaLabel")} {ollamaModel}
                         </span>
                         {isCurrent && <Check size={13} />}
                       </button>
@@ -995,7 +972,7 @@ export function ModelPillSwitcher({
             {/* API Providers */}
             {providers.length === 0 ? (
               <p className={styles.modelMenuEmpty}>
-                {modelsRes.error ? "模型列表暂时不可用" : "正在加载模型列表…"}
+                {modelsRes.error ? t("modelsUnavailable") : t("loadingModels")}
               </p>
             ) : (
               providers.map((provider) => (
@@ -1005,7 +982,7 @@ export function ModelPillSwitcher({
                       {provider.label}
                     </span>
                     {provider.configured ? (
-                      <span className={styles.modelStatusReady}>已就绪</span>
+                      <span className={styles.modelStatusReady}>{t("ready")}</span>
                     ) : (
                       <button
                         type="button"
@@ -1013,7 +990,7 @@ export function ModelPillSwitcher({
                         data-setup-provider={provider.id}
                         onClick={openSettings}
                       >
-                        去设置填 Key →
+                        {t("configureKey")}
                       </button>
                     )}
                   </div>
@@ -1060,7 +1037,7 @@ export function ModelPillSwitcher({
                 <Select
                   size="sm"
                   fullWidth
-                  aria-label="模型供应商"
+                  aria-label={t("provider")}
                   value={selectedProvider}
                   disabled={switching || discovering}
                   onChange={(event) => {
@@ -1081,13 +1058,13 @@ export function ModelPillSwitcher({
                   disabled={switching || discovering}
                   onClick={() => void discoverModels()}
                 >
-                  {discovering ? "正在拉取…" : "拉取 API 最新模型"}
+                  {discovering ? t("fetching") : t("discover")}
                 </button>
               </div>
               <div className={styles.catalogRow}>
                 <input
-                  aria-label="自定义模型 ID"
-                  placeholder="自定义模型 ID"
+                  aria-label={t("customModel")}
+                  placeholder={t("customModel")}
                   maxLength={modelIdMaxLength}
                   value={customModel}
                   onChange={(event) => setCustomModel(event.target.value)}
@@ -1099,7 +1076,7 @@ export function ModelPillSwitcher({
                     void selectModel(selectedProvider, customModel)
                   }
                 >
-                  添加并切换
+                  {t("addAndSwitch")}
                 </button>
               </div>
               {catalogFeedback && <p role="status">{catalogFeedback}</p>}
@@ -1117,6 +1094,7 @@ type ExecutedUiActionBadge = {
 };
 
 function TurnBadge({ info }: { info: ModelInfo }) {
+  const t = useStewardT();
   const mode = info.executionMode;
   const model = formatModelDisplayName(
     info.provider,
@@ -1128,24 +1106,24 @@ function TurnBadge({ info }: { info: ModelInfo }) {
     : model;
   const text =
     mode === "local_fallback"
-      ? `本地降级 · 请求 ${requested}`
+      ? t("localFallback", { value: requested })
       : mode === "error"
         ? [
-            info.actualModel ? model : `请求 ${requested}`,
-            "失败",
+            info.actualModel ? model : t("requested", { value: requested }),
+            t("failed"),
             info.errorReason,
           ]
             .filter(Boolean)
             .join(" · ")
         : mode === "online"
-          ? `${model} · 在线`
+          ? t("online", { value: model })
           : model;
   return (
     <span
       className={styles.modelTurnTag}
       data-assistant-model-label="true"
       data-execution-mode={mode}
-      title={[info.providerLabel, `请求模型 ${requested}`]
+      title={[info.providerLabel, t("requestedModel", { value: requested })]
         .filter(Boolean)
         .join(" · ")}
     >
@@ -1186,17 +1164,19 @@ type StewardProps = {
 };
 
 export function Steward({ client, ...props }: StewardProps & { client: StewardClient | null }) {
+  const t = useStewardT();
+  const { locale } = useLocale();
   // Unmount the entire conversation, including portals, pending grants and drafts.
   if (client) return <Conversation client={client} {...props} />;
   return (
-    <div className={`steward ${styles.stewardRoot}`} aria-label="openFOLIO 助手" data-steward-panel="true">
+    <div className={`steward ${styles.stewardRoot}`} aria-label={t("assistant")} data-steward-panel="true">
       <header className={styles.header}>
-        <strong className={styles.headerTitle}>openFOLIO 助手</strong>
-        <button type="button" className="icon" aria-label="关闭助手" onClick={props.close}>
+        <strong className={styles.headerTitle}>{t("assistant")}</strong>
+        <button type="button" className="icon" aria-label={t("closeAssistant")} onClick={props.close}>
           <X />
         </button>
       </header>
-      <p className="p-4" role="alert">{libraryChangedMessage}</p>
+      <p className="p-4" role="alert">{formatFault({status:403,reason:"LIBRARY_CHANGED"},locale)}</p>
     </div>
   );
 }
@@ -1212,6 +1192,7 @@ function Conversation({
   onPrefillConsumed,
   dockWidth = 380,
 }: StewardProps & { client: StewardClient }) {
+  const t = useStewardT();
   const pathname = usePathname() ?? "/triage";
   const router = useRouter();
   const [subview, setSubview] = useState<StewardSubview>("chat");
@@ -1314,7 +1295,59 @@ function Conversation({
   const readerPaperId = /^\/reader\/([^/]+)$/.exec(pathname)?.[1];
   const paperForTurn =
     !readerPaperId || readerPaperId === focusedPaper?.id ? focusedPaper : null;
-  const starters = paperForTurn ? readerStarters : getRouteStarters(pathname);
+  const readerStarters = [
+    t("promptMethod"),
+    t("promptDesign"),
+  ];
+  const paperStarters = [
+    t("promptLimit"),
+    t("promptUse"),
+    t("promptCritique"),
+  ];
+
+  const capabilities = [
+    {
+      icon: FileText,
+      title: t("discovery"),
+      description: t("discoveryHint"),
+      prompt: t("promptNew"),
+    },
+    {
+      icon: Users,
+      title: t("tracking"),
+      description: t("trackingHint"),
+      prompt: t("promptFollowing"),
+    },
+    {
+      icon: Library,
+      title: t("comparison"),
+      description: t("comparisonHint"),
+      prompt: t("promptCompare"),
+    },
+    {
+      icon: Radar,
+      title: t("scheduling"),
+      description: t("schedulingHint"),
+      prompt: t("promptReport"),
+    },
+  ];
+
+  const viewLinks: Record<string, { label: string; path: string }> = {
+    list_venues: { label: t("sources"), path: "/venues" },
+    list_directions: { label: t("interests"), path: "/directions" },
+    get_research_profile: { label: t("editProfile"), path: "/settings?tab=profile" },
+    set_tracking_scope: { label: t("sources"), path: "/venues" },
+    search_library_papers: { label: t("openLibrary"), path: "/library" },
+    list_scholars: { label: t("insights"), path: "/scholars" },
+    follow_scholar: { label: t("insights"), path: "/scholars" },
+    unfollow_scholar: { label: t("insights"), path: "/scholars" },
+    get_academic_pulse: { label: t("openPulse"), path: "/pulse" },
+    start_backfill: { label: t("openBackfill"), path: "/backfill" },
+    check_venue_coverage: { label: t("coverage"), path: "/venues" },
+    compare_library_matrix: { label: t("openLibrary"), path: "/library" },
+  };
+
+  const starters = paperForTurn ? readerStarters : getRouteStarters(pathname, t);
 
   const activeModel = useMemo(
     () => resolveActiveModel("chat", modelsRes.data),
@@ -1331,7 +1364,7 @@ function Conversation({
         : history?.llmConfigured === false),
   );
 
-  // Allow external widgets (e.g. Tasks popover "让助手处理") to prefill composer
+  // Allow external widgets (e.g. Tasks popover) to prefill composer
   useEffect(() => {
     if (!initial) return;
     const frame = requestAnimationFrame(() => {
@@ -1410,7 +1443,7 @@ function Conversation({
 
   // Poll run status when a step enters confirmation waiting state
   const hasWaitingStep = useMemo(
-    () => liveSteps.some((step) => step.detail?.startsWith("等待确认")),
+    () => liveSteps.some((step) => step.awaitingApproval),
     [liveSteps],
   );
   const visiblePendingGrant =
@@ -1502,10 +1535,10 @@ function Conversation({
           );
           const label =
             theme === "light"
-              ? "已切换浅色主题"
+              ? t("light")
               : theme === "dark"
-                ? "已切换深色主题"
-                : "已切换跟随系统主题";
+                ? t("dark")
+                : t("system");
           badges.push({ type: "set_theme", label });
         }
       } else if (action.type === "switch_model") {
@@ -1528,7 +1561,7 @@ function Conversation({
           void routingRes.mutate();
           badges.push({
             type: "switch_model",
-            label: `已切换模型 · ${displayLabel}`,
+            label: t("switchedModel", { value: displayLabel }),
           });
         }
       } else if (action.type === "navigate") {
@@ -1537,7 +1570,7 @@ function Conversation({
           router.push(target);
           badges.push({
             type: "navigate",
-            label: `已跳转至${formatRouteLabel(target)}`,
+            label: t("navigated", { value: formatRouteLabel(target) }),
           });
         }
       } else if (action.type === "refresh_views") {
@@ -1547,7 +1580,7 @@ function Conversation({
         );
         revalidateViews(payloadScopes);
         refreshed = true;
-        badges.push({ type: "refresh_views", label: "已同步刷新视图" });
+        badges.push({ type: "refresh_views", label: t("refreshed") });
       } else if (action.type === "open_url") {
         const rawUrl =
           typeof action.payload.url === "string"
@@ -1556,7 +1589,7 @@ function Conversation({
         const checked = httpUrl.safeParse(rawUrl);
         if (checked.success) {
           window.open(checked.data, "_blank", "noopener,noreferrer");
-          badges.push({ type: "open_url", label: "已打开外部链接" });
+          badges.push({ type: "open_url", label: t("external") });
         }
       }
     }
@@ -1591,13 +1624,13 @@ function Conversation({
         },
       );
       if (!response.ok) {
-        toast(response.status === 409 ? "授权已过期或已处理" : "提交确认失败，请重试", true);
+        toast(response.status === 409 ? t("expiredGrant") : t("submitFailed"), true);
         return;
       }
       setPendingGrant((current) => current?.grantId === grantId ? null : current);
-      if (!review) toast(decision === "approve" ? "已授权继续执行" : "已拒绝该操作");
+      if (!review) toast(decision === "approve" ? t("granted") : t("denied"));
     } catch {
-      if (!client.signal.aborted) toast("提交确认失败，请重试", true);
+      if (!client.signal.aborted) toast(t("submitFailed"), true);
     } finally {
       setGrantBusy(false);
     }
@@ -1607,7 +1640,7 @@ function Conversation({
     const rawMessage = value.trim();
     if (!rawMessage || busy.current) return;
     const message = focusedArtifact
-      ? `基于研究产物《${focusedArtifact.title}》：${rawMessage}`.slice(0, 1000)
+      ? t("aboutOutput", { value: focusedArtifact.title, other: rawMessage }).slice(0, 1000)
       : rawMessage;
 
     busy.current = true;
@@ -1765,12 +1798,12 @@ function Conversation({
       if (controller.signal.aborted) {
         if (controller.signal.reason !== "stop") return;
         retry.current = null;
-        toast("已手动停止");
+        toast(t("stopped"));
         await updateHistory().catch(() => {});
         if (!client.signal.aborted) revalidateViews([]);
       } else {
         retry.current = input;
-        toast("消息没能发送，请重试", true);
+        toast(t("sendFailed"), true);
         setDraft((current) => current || rawMessage);
         void updateHistory();
       }
@@ -1818,7 +1851,7 @@ function Conversation({
       setConfirmClear(false);
       requestAnimationFrame(() => composer.current?.focus());
     } catch {
-      if (!client.signal.aborted) toast("清空聊天记录失败，请重试", true);
+      if (!client.signal.aborted) toast(t("clearFailed"), true);
     } finally {
       busy.current = false;
       setClearing(false);
@@ -1869,26 +1902,26 @@ function Conversation({
   return (
     <div
       className={`steward ${styles.stewardRoot}`}
-      aria-label="openFOLIO 助手"
+      aria-label={t("assistant")}
       data-steward-panel="true"
     >
       <header className={styles.header}>
         <Sparkles className="accent" aria-hidden="true" />
-        <strong className={styles.headerTitle}>openFOLIO 助手</strong>
+        <strong className={styles.headerTitle}>{t("assistant")}</strong>
 
         <button
           type="button"
           className={`ml-auto ${styles.headerAction}`}
           aria-expanded={subview === "artifacts"}
-          aria-label="研究产物"
-          title="研究产物历史"
+          aria-label={t("artifacts")}
+          title={t("history")}
           data-steward-artifacts-btn="true"
           onClick={() =>
             setSubview((prev) => (prev === "artifacts" ? "chat" : "artifacts"))
           }
         >
           <FileStack aria-hidden="true" />
-          <span>产物</span>
+          <span>{t("results")}</span>
           {artifacts.length > 0 && (
             <span className={v7Styles.subviewBadge}>{artifacts.length}</span>
           )}
@@ -1898,15 +1931,15 @@ function Conversation({
           type="button"
           className={styles.headerAction}
           aria-expanded={subview === "memory"}
-          aria-label="科研记忆"
-          title="透明科研记忆"
+          aria-label={t("researchMemory")}
+          title={t("memoryDetails")}
           data-steward-memory-btn="true"
           onClick={() =>
             setSubview((prev) => (prev === "memory" ? "chat" : "memory"))
           }
         >
           <Brain aria-hidden="true" />
-          <span>记忆</span>
+          <span>{t("memory")}</span>
         </button>
 
         <button
@@ -1915,8 +1948,8 @@ function Conversation({
           aria-expanded={Boolean(
             subview === "chat" && showGuide && history && !pending,
           )}
-          aria-label="能做什么"
-          title="能做什么"
+          aria-label={t("help")}
+          title={t("help")}
           disabled={!history || Boolean(pending)}
           onClick={() => {
             setSubview("chat");
@@ -1924,19 +1957,19 @@ function Conversation({
           }}
         >
           <CircleHelp aria-hidden="true" />
-          <span>能做什么</span>
+          <span>{t("help")}</span>
         </button>
 
         <button
           type="button"
           className={styles.headerAction}
-          aria-label="清空聊天记录"
-          title="新对话 · 清空聊天记录（已保存产物不受影响）"
+          aria-label={t("clear")}
+          title={t("clearHint")}
           disabled={!messages?.length || Boolean(pending) || clearing}
           onClick={() => setConfirmClear(true)}
         >
           <MessageSquarePlus aria-hidden="true" />
-          <span>新对话</span>
+          <span>{t("newChat")}</span>
         </button>
 
         <span className={styles.headerDivider} aria-hidden="true" />
@@ -1944,7 +1977,7 @@ function Conversation({
         <button
           type="button"
           className="icon"
-          aria-label="关闭助手"
+          aria-label={t("closeAssistant")}
           onClick={close}
         >
           <X />
@@ -1955,7 +1988,7 @@ function Conversation({
         <div
           className={workStyles.stewardModeTrack}
           role="tablist"
-          aria-label="管家工作模式"
+          aria-label={t("mode")}
         >
           <button
             type="button"
@@ -1969,7 +2002,7 @@ function Conversation({
             data-steward-tab="chat"
             onClick={() => setSubview("chat")}
           >
-            <span>对话</span>
+            <span>{t("chat")}</span>
           </button>
           <button
             type="button"
@@ -1979,12 +2012,12 @@ function Conversation({
             data-steward-tab="work"
             onClick={() => setSubview("work")}
           >
-            <span>工单</span>
+            <span>{t("tasks")}</span>
             {openGateCount > 0 && (
               <span
                 className={workStyles.gateDotBadge}
                 data-steward-gate-badge={openGateCount}
-                aria-label={`${openGateCount} 项待你拍板`}
+                aria-label={t("decisions", { count: openGateCount })}
               >
                 {openGateCount}
               </span>
@@ -1998,7 +2031,7 @@ function Conversation({
             data-steward-tab="watches"
             onClick={() => setSubview("watches")}
           >
-            <span>订阅</span>
+            <span>{t("watches")}</span>
           </button>
         </div>
       </div>
@@ -2030,19 +2063,19 @@ function Conversation({
               role="status"
             >
               <span className={styles.unconfiguredText}>
-                尚未配置可用 AI 模型，回答将使用本地回退。
+                {t("noAi")}
               </span>
               <button
                 type="button"
                 className={styles.unconfiguredAction}
                 onClick={() => go("/settings#models")}
               >
-                去配置模型
+                {t("setup")}
               </button>
               <button
                 type="button"
                 className={styles.paperClear}
-                aria-label="收起未配置提示"
+                aria-label={t("dismiss")}
                 onClick={() => setSetupHintDismissed(true)}
               >
                 <X aria-hidden="true" />
@@ -2053,13 +2086,13 @@ function Conversation({
           {paperForTurn && (
             <section
               className={styles.paperBanner}
-              aria-label="正在讨论这篇论文"
+              aria-label={t("discussing")}
               data-focused-paper-id={paperForTurn.id}
             >
               <div className={styles.paperBannerTop}>
                 <span className={styles.paperEyebrow}>
                   <FileText aria-hidden="true" />
-                  正在讨论这篇论文
+                  {t("discussing")}
                 </span>
                 {(paperForTurn.venue || paperForTurn.year != null) && (
                   <span className={styles.paperMeta}>
@@ -2077,8 +2110,8 @@ function Conversation({
                   <button
                     type="button"
                     className={styles.paperClear}
-                    aria-label="清除当前论文上下文"
-                    title="清除当前论文上下文"
+                    aria-label={t("clearPaper")}
+                    title={t("clearPaper")}
                     onClick={onClearFocusedPaper}
                   >
                     <X aria-hidden="true" />
@@ -2091,7 +2124,7 @@ function Conversation({
               <div
                 className={styles.paperStarters}
                 role="group"
-                aria-label="论文快捷提问"
+                aria-label={t("quickQuestions")}
               >
                 {paperStarters.map((promptText) => (
                   <button
@@ -2116,13 +2149,13 @@ function Conversation({
               <span className={v7Styles.artifactBannerMain}>
                 <FileStack size={13} className="accent shrink-0" />
                 <span className={v7Styles.artifactBannerTitle}>
-                  围绕产物追问：{focusedArtifact.title}
+                  {t("about")}{focusedArtifact.title}
                 </span>
               </span>
               <button
                 type="button"
                 className={styles.paperClear}
-                aria-label="清除产物追问上下文"
+                aria-label={t("clearOutput")}
                 onClick={() => setFocusedArtifact(null)}
               >
                 <X aria-hidden="true" />
@@ -2144,7 +2177,7 @@ function Conversation({
               ref={log}
               className={styles.stream}
               role="log"
-              aria-label="助手对话"
+              aria-label={t("conversation")}
               onWheel={(event) => {
                 if (event.deltaY < 0) disengageAutoFollow();
               }}
@@ -2177,13 +2210,13 @@ function Conversation({
             >
             {error && !history && (
               <div className={styles.loading} role="alert">
-                无法载入对话
+                {t("chatFailed")}
                 <button
                   type="button"
                   className="secondary"
                   onClick={() => void updateHistory()}
                 >
-                  重试
+                  {t("retry")}
                 </button>
               </div>
             )}
@@ -2193,7 +2226,7 @@ function Conversation({
                   className="size-4 animate-spin motion-reduce:animate-none"
                   aria-hidden="true"
                 />
-                正在载入对话…
+                {t("loadingChat")}
               </div>
             )}
 
@@ -2264,7 +2297,7 @@ function Conversation({
                     <div
                       className={styles.traceStrip}
                       role="group"
-                      aria-label="界面联动操作"
+                      aria-label={t("viewActions")}
                     >
                       {turnMeta.uiActions.map((act, aIdx) => (
                         <span
@@ -2339,9 +2372,9 @@ function Conversation({
               <section
                 ref={guide}
                 className={styles.guide}
-                aria-label="助手能力"
+                aria-label={t("capabilities")}
               >
-                <h2>openFOLIO 助手能做什么</h2>
+                <h2>{t("whatCanIDo")}</h2>
                 <div className={styles.capabilities}>
                   {capabilities.map(
                     ({ icon: Icon, title, description, prompt }) => (
@@ -2358,11 +2391,11 @@ function Conversation({
                     ),
                   )}
                 </div>
-                <h3>在当前页面试试</h3>
+                <h3>{t("tryHere")}</h3>
                 <div
                   className={styles.starters}
                   role="group"
-                  aria-label="当前页面快捷提问"
+                  aria-label={t("shortcuts")}
                   data-route-starters={pathname}
                 >
                   {starters.map((value) => (
@@ -2418,12 +2451,12 @@ function Conversation({
                       aria-hidden="true"
                     />
                     {stopping
-                      ? "正在停止…"
+                      ? t("stopping")
                       : visiblePendingGrant
-                        ? "等待你确认下一步操作…"
+                        ? t("waiting")
                         : runningToolLabel
-                          ? `正在${runningToolLabel}…`
-                          : "正在处理…"}
+                          ? t("working", { value: runningToolLabel })
+                          : t("processing")}
                   </div>
                 )}
               </>
@@ -2438,7 +2471,7 @@ function Conversation({
                 onClick={jumpToLatestReply}
               >
                 <ArrowDown size={13} aria-hidden="true" />
-                <span>{pending ? "正在生成 · 回到最新回复" : "回到最新回复"}</span>
+                <span>{pending ? t("generating") : t("latest")}</span>
               </button>
             )}
           </div>
@@ -2455,12 +2488,12 @@ function Conversation({
             <div
               className={v7Styles.grantCard}
               role="alertdialog"
-              aria-label="确认执行操作"
+              aria-label={t("confirm")}
               data-steward-grant-card="true"
             >
               <div className={v7Styles.grantHead}>
                 <ShieldAlert aria-hidden="true" />
-                <span>需要你的确认后才会修改本地文库</span>
+                <span>{t("confirmHint")}</span>
               </div>
               <p className={v7Styles.grantPreview}>
                 {visiblePendingGrant.previewZh}
@@ -2473,7 +2506,7 @@ function Conversation({
                   data-grant-deny="true"
                   onClick={() => void decideGrant("deny")}
                 >
-                  拒绝
+                  {t("deny")}
                 </button>
                 <button
                   type="button"
@@ -2482,7 +2515,7 @@ function Conversation({
                   data-grant-approve="true"
                   onClick={() => void decideGrant("approve")}
                 >
-                  允许执行
+                  {t("allow")}
                 </button>
               </div>
             </div>
@@ -2499,13 +2532,13 @@ function Conversation({
               ref={composer}
               rows={2}
               maxLength={1000}
-              aria-label="发消息给助手"
+              aria-label={t("compose")}
               placeholder={
                 focusedArtifact
-                  ? `继续追问《${focusedArtifact.title}》…`
+                  ? t("followUp", { value: focusedArtifact.title })
                   : focusedPaper
-                    ? "围绕这篇论文提问…"
-                    : "向 openFOLIO 提问文献、学者、多篇对比或巡检任务…"
+                    ? t("askPaper")
+                    : t("ask")
               }
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
@@ -2527,12 +2560,12 @@ function Conversation({
                   data-steward-stop-btn="true"
                   onClick={stop}
                 >
-                  <Square size={12} aria-hidden="true" /> 停止生成
+                  <Square size={12} aria-hidden="true" /> {t("stop")}
                 </button>
               ) : (
                 <button
                   type="submit"
-                  aria-label="发送消息"
+                  aria-label={t("send")}
                   disabled={!draft.trim() || clearing}
                   className="send"
                 >
@@ -2546,13 +2579,13 @@ function Conversation({
 
       {confirmClear && (
         <Dialog
-          title="清空聊天记录"
+          title={t("clear")}
           close={() => {
             setConfirmClear(false);
           }}
         >
           <p className="muted">
-            清空聊天记录？已做的修改与已保存的研究产物不会撤销。清空后将无法从对话撤销文献方向修改。
+            {t("clearConfirm")}
           </p>
           <footer>
             <button
@@ -2561,7 +2594,7 @@ function Conversation({
               disabled={clearing}
               onClick={() => setConfirmClear(false)}
             >
-              取消
+              {t("cancel")}
             </button>
             <button
               type="button"
@@ -2569,7 +2602,7 @@ function Conversation({
               disabled={clearing}
               onClick={() => void clearHistory()}
             >
-              清空聊天记录
+              {t("clear")}
             </button>
           </footer>
         </Dialog>

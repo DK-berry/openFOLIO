@@ -1,3 +1,4 @@
+import { outputContext } from "@/i18n/server/request";
 import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { highlights } from "@/server/db/schema";
@@ -70,6 +71,7 @@ async function readForm(request: Request) {
 }
 
 export function POST(request: Request, context: Context) {
+  const output = outputContext(request);
   const denied = checkBrowserLibrary(request);
   if (denied) return denied;
   return respond(
@@ -130,7 +132,7 @@ export function POST(request: Request, context: Context) {
       }
       // Pre-session native clients can still save a local crop, but cannot
       // cause a model request. The reader sends the current library binding.
-      if (authorizeClipReader(request, paperId)) scheduleCaption(repo, created.id);
+      if (authorizeClipReader(request, paperId)) scheduleCaption(repo, created.id, output);
       return created;
     },
     201,

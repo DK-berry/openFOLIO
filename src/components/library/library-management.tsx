@@ -10,6 +10,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+import { useT } from "@/i18n/client/use-t";
 import {
   PAPER_IMPORTANCE_OPTIONS,
   paperCitation,
@@ -17,6 +18,7 @@ import {
   type Paper,
   type PaperBatchInput,
   type PaperCollection,
+  type PaperImportance,
 } from "@/shared";
 import { request } from "../api";
 import { Dialog } from "../ui/feedback";
@@ -28,6 +30,13 @@ export const readStatuses = [
   ["reading", "精读中"],
   ["read", "已读"],
   ["archived", "归档"],
+] as const;
+
+export const READ_STATUS_KEYS = [
+  ["unread", "statusUnread"],
+  ["reading", "statusReading"],
+  ["read", "statusRead"],
+  ["archived", "statusArchived"],
 ] as const;
 
 type CollectionEdit =
@@ -46,6 +55,7 @@ function CollectionDialog({
   close: () => void;
   onSaved: (id: string, action: CollectionEdit["action"]) => Promise<void>;
 }) {
+  const t = useT("library");
   const [name, setName] = useState(
     edit.action === "create" ? "" : edit.group.name,
   );
@@ -53,9 +63,9 @@ function CollectionDialog({
   const [error, setError] = useState("");
   const deleting = edit.action === "delete";
   const title = {
-    create: "新建分组",
-    rename: "重命名分组",
-    delete: "删除分组",
+    create: t("collectionCreateTitle"),
+    rename: t("collectionRenameTitle"),
+    delete: t("collectionDeleteTitle"),
   }[edit.action];
 
   async function submit() {
@@ -75,7 +85,9 @@ function CollectionDialog({
       await onSaved(result.id, edit.action);
       close();
     } catch (error) {
-      setError(error instanceof Error ? error.message : "操作失败，请重试");
+      setError(
+        error instanceof Error ? error.message : t("actionFailedRetry"),
+      );
     } finally {
       setSaving(false);
     }
@@ -97,11 +109,11 @@ function CollectionDialog({
       >
         {deleting ? (
           <p className="muted">
-            删除「{name}」分组？组内论文仍保留在全部文献中。
+            {t("collectionDeleteConfirm", { name })}
           </p>
         ) : (
           <label>
-            分组名称
+            {t("collectionNameLabel")}
             <input
               required
               maxLength={60}
@@ -118,14 +130,14 @@ function CollectionDialog({
             disabled={saving}
             onClick={close}
           >
-            取消
+            {t("cancel")}
           </button>
           <button
             type="submit"
             className={deleting ? "danger" : "primary"}
             disabled={saving || !name.trim()}
           >
-            {deleting ? "删除分组" : "保存"}
+            {deleting ? t("collectionDeleteAction") : t("save")}
           </button>
         </footer>
       </form>
@@ -146,6 +158,7 @@ export function CollectionMenu({
   onChange: (id: string) => void;
   refresh: () => Promise<unknown>;
 }) {
+  const t = useT("library");
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<CollectionEdit | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -178,13 +191,17 @@ export function CollectionMenu({
         data-filter-control="collection"
         aria-haspopup="true"
         aria-expanded={open}
-        aria-label="按分组筛选"
-        title={selected ? `分组：${selected.name}` : "全部分组"}
+        aria-label={t("filterByCollectionAria")}
+        title={
+          selected
+            ? t("collectionTooltip", { name: selected.name })
+            : t("allCollections")
+        }
         onClick={() => setOpen((value) => !value)}
       >
         <Folder size={13} aria-hidden="true" className={styles.triggerIcon} />
         <span className={styles.triggerLabel}>
-          {selected ? selected.name : "全部分组"}
+          {selected ? selected.name : t("allCollections")}
         </span>
         {selected && (
           <span className={styles.triggerCount}>
@@ -202,7 +219,7 @@ export function CollectionMenu({
         <div
           className={styles.menuPopover}
           role="region"
-          aria-label="文献分组"
+          aria-label={t("collectionsRegionAria")}
           data-collection-menu="true"
         >
           <div className={styles.menuList}>
@@ -216,7 +233,7 @@ export function CollectionMenu({
               }}
             >
               <span className={styles.menuItemMain}>
-                <span className="truncate">全部分组</span>
+                <span className="truncate">{t("allCollections")}</span>
                 {total !== undefined && (
                   <span className={styles.menuItemCount}>{total}</span>
                 )}
@@ -255,8 +272,10 @@ export function CollectionMenu({
                     <button
                       type="button"
                       className={styles.menuIconBtn}
-                      aria-label={`重命名「${group.name}」`}
-                      title="重命名分组"
+                      aria-label={t("renameCollectionAria", {
+                        name: group.name,
+                      })}
+                      title={t("collectionRenameTitle")}
                       onClick={() => {
                         setOpen(false);
                         setEdit({ action: "rename", group });
@@ -268,8 +287,10 @@ export function CollectionMenu({
                       type="button"
                       className={styles.menuIconBtn}
                       data-danger="true"
-                      aria-label={`删除「${group.name}」`}
-                      title="删除分组"
+                      aria-label={t("deleteCollectionAria", {
+                        name: group.name,
+                      })}
+                      title={t("collectionDeleteTitle")}
                       onClick={() => {
                         setOpen(false);
                         setEdit({ action: "delete", group });
@@ -293,7 +314,7 @@ export function CollectionMenu({
               }}
             >
               <Plus size={14} aria-hidden="true" />
-              <span>新建分组</span>
+              <span>{t("newCollection")}</span>
             </button>
           </div>
         </div>
@@ -355,6 +376,7 @@ export function PaperGroups({
   onFilter: (id: string) => void;
   onChange: (change: BatchChange["collection"]) => void;
 }) {
+  const t = useT("library");
   if (!groups.length) return null;
   const ids = new Set(assigned.map(({ id }) => id));
   return (
@@ -365,14 +387,14 @@ export function PaperGroups({
           type="button"
           className={styles.cardGroupChip}
           onClick={() => onFilter(id)}
-          title={`按分组「${name}」筛选`}
+          title={t("filterCollectionTitle", { name })}
         >
           <Folder size={11} aria-hidden="true" />
           <span className="truncate">{name}</span>
         </button>
       ))}
       <ActionSelect
-        label="分组"
+        label={t("groupActionLabel")}
         disabled={disabled}
         onChange={(id) =>
           onChange({ id, action: ids.has(id) ? "remove" : "add" })
@@ -380,7 +402,9 @@ export function PaperGroups({
       >
         {groups.map(({ id, name }) => (
           <option key={id} value={id}>
-            {ids.has(id) ? "移出" : "移入"}「{name}」
+            {ids.has(id)
+              ? t("removeFromItem", { name })
+              : t("addToItem", { name })}
           </option>
         ))}
       </ActionSelect>
@@ -405,56 +429,66 @@ export function BatchBar({
   onExport: (format: CitationFormat) => void;
   onClear: () => void;
 }) {
+  const t = useT("library");
+  const tCore = useT("core");
+  const importanceLabel = (value: PaperImportance) =>
+    tCore((["reference", "important", "mustRead"] as const)[value - 1]);
   return (
-    <div className={styles.batchBar} role="group" aria-label="批量管理">
+    <div
+      className={styles.batchBar}
+      role="group"
+      aria-label={t("batchManageAria")}
+    >
       <span className={styles.batchCount} role="status">
-        已选 <strong>{count}</strong> 篇
+        {t("batchSelected", { count })}
         {warnings > 0 && (
-          <span style={{ color: "var(--orange)" }}> · {warnings} 篇有更新</span>
+          <span style={{ color: "var(--orange)" }}>
+            {t("batchWarnings", { count: warnings })}
+          </span>
         )}
       </span>
       <ActionSelect
-        label="改星级"
+        label={t("batchImportance")}
         disabled={disabled}
         onChange={(value) =>
           onChange({ importance: Number(value) as Paper["importance"] })
         }
       >
-        {PAPER_IMPORTANCE_OPTIONS.map(({ value, stars, label }) => (
+        {PAPER_IMPORTANCE_OPTIONS.map(({ value, stars }) => (
           <option key={value} value={value}>
-            {stars} {label}
+            {stars} {importanceLabel(value)}
           </option>
         ))}
       </ActionSelect>
       <ActionSelect
-        label="改阅读状态"
+        label={t("batchReadStatus")}
         disabled={disabled}
         onChange={(value) =>
           onChange({ readStatus: value as Paper["readStatus"] })
         }
       >
-        {readStatuses.map(([value, label]) => (
+        {READ_STATUS_KEYS.map(([value, labelKey]) => (
           <option key={value} value={value}>
-            {label}
+            {t(labelKey)}
           </option>
         ))}
       </ActionSelect>
       <ActionSelect
-        label="调整分组"
+        label={t("batchCollection")}
         disabled={disabled || !groups.length}
         onChange={(value) => {
           const action = value.startsWith("+") ? "add" : "remove";
           onChange({ collection: { id: value.slice(1), action } });
         }}
       >
-        <optgroup label="移入分组">
+        <optgroup label={t("batchAddToGroup")}>
           {groups.map(({ id, name }) => (
             <option key={id} value={`+${id}`}>
               {name}
             </option>
           ))}
         </optgroup>
-        <optgroup label="移出分组">
+        <optgroup label={t("batchRemoveFromGroup")}>
           {groups.map(({ id, name }) => (
             <option key={id} value={`-${id}`}>
               {name}
@@ -463,15 +497,15 @@ export function BatchBar({
         </optgroup>
       </ActionSelect>
       <ActionSelect
-        label="导出引用"
+        label={t("batchExport")}
         disabled={disabled}
         onChange={(format) => onExport(format as CitationFormat)}
       >
-        <option value="bibtex">下载 BibTeX</option>
-        <option value="markdown">下载 Markdown</option>
+        <option value="bibtex">{t("exportBibtex")}</option>
+        <option value="markdown">{t("exportMarkdown")}</option>
       </ActionSelect>
       <button type="button" className={styles.batchClearBtn} onClick={onClear}>
-        取消选择
+        {t("clearSelection")}
       </button>
     </div>
   );
@@ -510,11 +544,12 @@ export function PaperActions({
   onToggleGroup?: (change: BatchChange["collection"]) => void;
   onRemove: () => void;
 }) {
+  const t = useT("library");
   return (
-    <label className={styles.iconSelect} title="更多操作">
+    <label className={styles.iconSelect} title={t("moreActionsTitle")}>
       <Ellipsis aria-hidden="true" />
       <select
-        aria-label="论文操作"
+        aria-label={t("paperActionsAria")}
         value=""
         disabled={disabled}
         onChange={(event) => {
@@ -538,34 +573,42 @@ export function PaperActions({
         }}
       >
         <option disabled value="">
-          论文操作
+          {t("paperActionsAria")}
         </option>
-        {onReview && <option value="review">版本与修订</option>}
-        {onAsk && <option value="ask">问这篇</option>}
-        {onDownload && <option value="download">获取 PDF</option>}
-        {onUpload && <option value="upload">上传 PDF</option>}
-        {onOpenRelated && <option value="related">引文脉络</option>}
-        {onAddReadingList && <option value="reading_list">加入精读清单</option>}
-        <option value="copy">复制 BibTeX</option>
+        {onReview && <option value="review">{t("actionReview")}</option>}
+        {onAsk && <option value="ask">{t("actionAsk")}</option>}
+        {onDownload && <option value="download">{t("fetchPdf")}</option>}
+        {onUpload && <option value="upload">{t("uploadPdf")}</option>}
+        {onOpenRelated && (
+          <option value="related">{t("citationNetwork")}</option>
+        )}
+        {onAddReadingList && (
+          <option value="reading_list">{t("actionAddReadingList")}</option>
+        )}
+        <option value="copy">{t("actionCopyBibtex")}</option>
         {directions && directions.length > 0 && (
-          <optgroup label="归类方向">
+          <optgroup label={t("actionDirectionsGroup")}>
             {directions.map(({ id, name }) => (
               <option key={id} value={"direction:" + id}>
-                {assignedDirections?.includes(id) ? "移出" : "加入"}「{name}」
+                {assignedDirections?.includes(id)
+                  ? t("removeFromItem", { name })
+                  : t("addToItem", { name })}
               </option>
             ))}
           </optgroup>
         )}
         {groups && groups.length > 0 && onToggleGroup && (
-          <optgroup label="分组管理">
+          <optgroup label={t("actionCollectionsGroup")}>
             {groups.map(({ id, name }) => (
               <option key={id} value={`group:${id}`}>
-                {assignedIds?.has(id) ? "移出" : "移入"}「{name}」
+                {assignedIds?.has(id)
+                  ? t("removeFromItem", { name })
+                  : t("addToItem", { name })}
               </option>
             ))}
           </optgroup>
         )}
-        <option value="remove">移出收藏</option>
+        <option value="remove">{t("actionRemove")}</option>
       </select>
     </label>
   );

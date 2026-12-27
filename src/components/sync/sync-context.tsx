@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/client/use-t";
 
 import {
   createContext,
@@ -12,8 +13,13 @@ import {
 } from "react";
 import { useSWRConfig } from "swr";
 import { z } from "zod";
-import { apiError, isIncompletePatrol, jobProgress, jobTicket, type JobProgress } from "@/shared";
-import { libraryFetch } from "../api";
+import {
+  isIncompletePatrol,
+  jobProgress,
+  jobTicket,
+  type JobProgress,
+} from "@/shared";
+import { libraryFetch, formatHttpErrorMessage } from "../api";
 import { useToast } from "../ui/feedback";
 
 const SESSION_JOB_KEY = "folio:active-sync-job-id";
@@ -50,7 +56,10 @@ type SyncContextValue = {
   isSyncingBackfill: boolean;
   setCollapsed: (collapsed: boolean) => void;
   startLatestSync: () => Promise<boolean>;
-  triggerPatrol: (options?: { retryId?: string; fresh?: boolean }) => Promise<boolean>;
+  triggerPatrol: (options?: {
+    retryId?: string;
+    fresh?: boolean;
+  }) => Promise<boolean>;
   startBackfill: (options?: BackfillStartOptions) => Promise<boolean>;
   startVenueBackfill: (venueId: string, venueAbbr?: string) => Promise<boolean>;
   cancelActiveJob: () => Promise<void>;
@@ -111,6 +120,7 @@ function makeInitialProgress(
 }
 
 export function SyncJobProvider({ children }: { children: ReactNode }) {
+  const t = useT("shell");
   const { mutate } = useSWRConfig();
   const toast = useToast();
 
@@ -163,9 +173,12 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       if (currentJobIdRef.current !== jobId) return;
 
       try {
-        const res = await libraryFetch(`/api/jobs/${encodeURIComponent(jobId)}`, {
-          cache: "no-store",
-        });
+        const res = await libraryFetch(
+          `/api/jobs/${encodeURIComponent(jobId)}`,
+          {
+            cache: "no-store",
+          },
+        );
         if (res.status === 404 && currentJobIdRef.current === jobId) {
           writeSavedJobId(null);
           currentJobIdRef.current = null;
@@ -271,13 +284,16 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     async function resume() {
       try {
-        const res = await libraryFetch("/api/jobs?active=1", { cache: "no-store" });
+        const res = await libraryFetch("/api/jobs?active=1", {
+          cache: "no-store",
+        });
         if (res.ok && !cancelled) {
           const json = await res.json();
           const parsed = activeJobsSchema.safeParse(json);
           if (parsed.success && parsed.data.length > 0) {
             const preferred =
-              parsed.data.find((j) => isRunningStatus(j.status)) ?? parsed.data[0];
+              parsed.data.find((j) => isRunningStatus(j.status)) ??
+              parsed.data[0];
             if (preferred && !cancelled && !currentJobIdRef.current) {
               attachJob(preferred);
               return;
@@ -334,8 +350,10 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       });
       const json: unknown = await response.json().catch(() => null);
       if (!response.ok) {
-        const err = apiError.safeParse(json);
-        toast(err.success ? err.data.error.message : "刷新失败，请稍后重试", true);
+        toast(
+          formatHttpErrorMessage(response.status, json, response.headers),
+          true,
+        );
         return false;
       }
       const ticket = jobTicket.safeParse(json);
@@ -345,15 +363,15 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       }
       // Graceful fallback if synchronous result returned
       await revalidateStreams();
-      toast("已完成最新前沿刷新");
+      toast(t("refreshed"));
       return true;
     } catch {
-      toast("刷新失败，请检查网络后重试", true);
+      toast(t("refreshNetwork"), true);
       return false;
     } finally {
       startingJobsRef.current.delete("latest");
     }
-  }, [attachJob, revalidateStreams, toast]);
+  }, [attachJob, revalidateStreams, toast, t]);
 
   const startBackfill = useCallback(
     async (options?: BackfillStartOptions) => {
@@ -367,9 +385,8 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
         });
         const json: unknown = await response.json().catch(() => null);
         if (!response.ok) {
-          const err = apiError.safeParse(json);
           toast(
-            err.success ? err.data.error.message : "启动历史补档失败，请重试",
+            formatHttpErrorMessage(response.status, json, response.headers),
             true,
           );
           return false;
@@ -378,44 +395,49 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
         attachJob(makeInitialProgress(ticket.jobId, ticket.stream));
         return true;
       } catch {
-        toast("启动历史补档失败，请稍后重试", true);
+        toast(t("backfillLater"), true);
         return false;
       } finally {
         startingJobsRef.current.delete("backfill");
       }
     },
-    [attachJob, toast],
+    [attachJob, toast, t],
   );
 
-  const triggerPatrol = useCallback(async (options?: { retryId?: string; fresh?: boolean }) => {
-    if (startingJobsRef.current.has("patrol")) return false;
-    startingJobsRef.current.add("patrol");
-    try {
-      const path = options?.retryId
-        ? `/api/jobs/${encodeURIComponent(options.retryId)}/retry`
-        : "/api/patrol/trigger" + (options?.fresh ? "?fresh=1" : "");
-      const response = await libraryFetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      const json: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        const err = apiError.safeParse(json);
-        toast(err.success ? err.data.error.message : "启动巡检失败，请稍后重试", true);
+  const triggerPatrol = useCallback(
+    async (options?: { retryId?: string; fresh?: boolean }) => {
+      if (startingJobsRef.current.has("patrol")) return false;
+      startingJobsRef.current.add("patrol");
+      try {
+        const path = options?.retryId
+          ? `/api/jobs/${encodeURIComponent(options.retryId)}/retry`
+          : "/api/patrol/trigger" + (options?.fresh ? "?fresh=1" : "");
+        const response = await libraryFetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        const json: unknown = await response.json().catch(() => null);
+        if (!response.ok) {
+          toast(
+            formatHttpErrorMessage(response.status, json, response.headers),
+            true,
+          );
+          return false;
+        }
+        const ticket = jobTicket.parse(json);
+        attachJob(makeInitialProgress(ticket.jobId, ticket.stream));
+        toast(options?.retryId ? t("retryConnected") : t("patrolStarted"));
+        return true;
+      } catch {
+        toast(t("patrolNetwork"), true);
         return false;
+      } finally {
+        startingJobsRef.current.delete("patrol");
       }
-      const ticket = jobTicket.parse(json);
-      attachJob(makeInitialProgress(ticket.jobId, ticket.stream));
-      toast(options?.retryId ? "已连接补跑任务" : "已启动一次后台巡检");
-      return true;
-    } catch {
-      toast("启动巡检失败，请检查网络后重试", true);
-      return false;
-    } finally {
-      startingJobsRef.current.delete("patrol");
-    }
-  }, [attachJob, toast]);
+    },
+    [attachJob, toast, t],
+  );
 
   const startVenueBackfill = useCallback(
     async (venueId: string, venueAbbr?: string) => {
@@ -438,9 +460,8 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
         );
         const json: unknown = await response.json().catch(() => null);
         if (!response.ok) {
-          const err = apiError.safeParse(json);
           toast(
-            err.success ? err.data.error.message : "启动单刊补档失败，请重试",
+            formatHttpErrorMessage(response.status, json, response.headers),
             true,
           );
           return false;
@@ -449,18 +470,25 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
         attachJob(makeInitialProgress(ticket.jobId, ticket.stream));
         toast(
           venueAbbr
-            ? `已启动「${venueAbbr}」${minYear}–${maxYear()} 补档`
-            : `已启动本刊 ${minYear}–${maxYear()} 补档`,
+            ? t("venueStarted", {
+                venue: venueAbbr,
+                start: String(minYear),
+                end: String(maxYear()),
+              })
+            : t("venueYears", {
+                start: String(minYear),
+                end: String(maxYear()),
+              }),
         );
         return true;
       } catch {
-        toast("启动单刊补档失败，请稍后重试", true);
+        toast(t("venueLater"), true);
         return false;
       } finally {
         startingJobsRef.current.delete(lockKey);
       }
     },
-    [attachJob, toast],
+    [attachJob, toast, t],
   );
 
   const cancelActiveJob = useCallback(async () => {
@@ -480,16 +508,16 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
           setActiveJob(parsed.data);
         }
         await revalidateStreams();
-        toast("已取消当前同步任务");
+        toast(t("cancelled"));
       } else {
-        toast("取消任务失败，请重试", true);
+        toast(t("cancelFailed"), true);
       }
     } catch {
-      toast("取消任务失败，请重试", true);
+      toast(t("cancelFailed"), true);
     } finally {
       setCancelling(false);
     }
-  }, [activeJob, cancelling, clearPollTimer, revalidateStreams, toast]);
+  }, [activeJob, cancelling, clearPollTimer, revalidateStreams, toast, t]);
 
   const reconnectJob = useCallback(() => {
     if (!activeJob) return;

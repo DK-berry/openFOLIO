@@ -1,3 +1,4 @@
+import { outputContext } from "@/i18n/server/request";
 import { z } from "zod";
 import { id } from "@/shared/domain";
 import { failure } from "@/server/http";
@@ -10,6 +11,7 @@ const query = z.strictObject({
 });
 
 export function GET(request: Request) {
+  const output = outputContext(request);
   const parsed = query.safeParse(
     Object.fromEntries(new URL(request.url).searchParams),
   );
@@ -29,10 +31,13 @@ export function GET(request: Request) {
       repository(),
       format,
       parsed.data.directionId,
+      output,
     );
     return new Response(text, {
       status: 200,
       headers: {
+        "Content-Language": output.locale,
+        "Cache-Control": "private, no-store",
         "content-type":
           format === "latex"
             ? "application/x-latex; charset=utf-8"

@@ -1,5 +1,9 @@
 import type { z } from "zod";
-import { apiError } from "@/shared";
+import { documentLocale, type Locale } from "@/i18n/core/locale";
+import { createT } from "@/i18n/core/translate";
+import en from "@/i18n/messages/errors/en-US";
+import zh from "@/i18n/messages/errors/zh-CN";
+import type { Spec } from "@/i18n/messages/errors/spec";
 import useSWR from "swr";
 
 export type LibraryFetchInit = RequestInit & {
@@ -49,7 +53,11 @@ function composeSignal(
     typeof AbortSignal !== "undefined" &&
     typeof AbortSignal.timeout === "function";
   if (callerSignal) {
-    if (explicitTimeout && canTimeout && typeof AbortSignal.any === "function") {
+    if (
+      explicitTimeout &&
+      canTimeout &&
+      typeof AbortSignal.any === "function"
+    ) {
       return AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]);
     }
     return callerSignal;
@@ -98,42 +106,78 @@ export async function readResponseJson(
   }
 }
 
-export function formatHttpErrorMessage(status: number, json?: unknown): string {
-  if (json !== undefined) {
-    const parsed = apiError.safeParse(json);
-    if (parsed.success) return parsed.data.error.message;
-    if (json && typeof json === "object" && "error" in json) {
-      if (typeof json.error === "string" && json.error.trim()) {
-        return json.error.trim();
-      }
-      if (
-        json.error &&
-        typeof json.error === "object" &&
-        "message" in json.error &&
-        typeof json.error.message === "string" &&
-        json.error.message.trim()
-      ) {
-        return json.error.message.trim();
-      }
-    }
-  }
-  if (status >= 500) {
-    return `服务暂时不可用（HTTP ${status}），请稍后重试`;
-  }
-  if (status === 404) {
-    return "请求的资源不存在或已被移除";
-  }
-  if (status === 401 || status === 403) {
-    return `无权访问该资源（HTTP ${status}）`;
-  }
-  return `请求失败（HTTP ${status}），请重试`;
+export type UiFault = Readonly<{
+  status: number;
+  reason?: string;
+  code?: string;
+}>;
+
+export function decodeFault(
+  status: number,
+  json?: unknown,
+  headers?: Headers,
+): UiFault {
+  const error =
+    json && typeof json === "object" && "error" in json ? json.error : null;
+  const code =
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof error.code === "string"
+      ? error.code
+      : undefined;
+  // Only recognized legacy conflicts can become UI copy. Never echo arbitrary
+  // server diagnostics, model output, paths or request data from older builds.
+  const detail =
+    typeof error === "string"
+      ? error
+      : error && typeof error === "object" && "message" in error
+        ? error.message
+        : undefined;
+  const legacy =
+    status !== 409
+      ? undefined
+      : detail === zh.ALREADY_QUEUED
+        ? "ALREADY_QUEUED"
+        : detail === zh.MEMORY_CHANGED
+          ? "MEMORY_CHANGED"
+          : undefined;
+  return { status, code, reason: headers?.get("X-OpenFOLIO-Reason") ?? legacy };
 }
 
-export const libraryChangedMessage = "文库已切换，请刷新后重试";
+export const errors = (locale: Locale = documentLocale()) =>
+  createT<Spec>(locale, locale === "en-US" ? en : zh);
+export function formatFault(
+  { status, reason, code }: UiFault,
+  locale = documentLocale(),
+): string {
+  const messages = locale === "en-US" ? en : zh;
+  for (const item of [reason, code]) {
+    if (item && /^[A-Z_]+$/.test(item) && Object.hasOwn(messages, item))
+      return messages[item as keyof Spec];
+  }
+  const t = errors(locale);
+  if (status >= 500) return t("unavailable", { status });
+  if (status === 404) return t("NOT_FOUND");
+  if (status === 401 || status === 403) return t("denied", { status });
+  return t("failed", { status });
+}
+export function formatHttpErrorMessage(
+  status: number,
+  json?: unknown,
+  headers?: Headers,
+): string {
+  return formatFault(decodeFault(status, json, headers));
+}
 
+export class ApiFault extends Error {
+  constructor(readonly fault: UiFault) {
+    super(formatFault(fault));
+  }
+}
 export class LibraryChanged extends Error {
   constructor() {
-    super(libraryChangedMessage);
+    super(errors(documentLocale())("LIBRARY_CHANGED"));
   }
 }
 
@@ -156,7 +200,13 @@ export async function libraryFetch(path: string, init?: LibraryFetchInit) {
     timeoutMs !== undefined,
   );
 
-  if (!LIBRARY_PROTECTED_PATH_RE.test(path)) {
+  if (
+    !LIBRARY_PROTECTED_PATH_RE.test(path) &&
+    !(
+      /^\/api\/ui-locale(?:[/?#]|$)/.test(path) &&
+      rest.method?.toUpperCase() === "PUT"
+    )
+  ) {
     return fetch(
       path,
       effectiveSignal ? { ...rest, signal: effectiveSignal } : rest,
@@ -196,7 +246,7 @@ export async function libraryFetch(path: string, init?: LibraryFetchInit) {
 // response from this library, without putting its session in a URL.
 export async function downloadLibraryFile(path: string, filename: string) {
   const response = await libraryFetch(path, { cache: "no-store" });
-  if (!response.ok) throw new Error("导出失败，请刷新文库后重试");
+  if (!response.ok) throw new Error(errors(documentLocale())("download"));
   const link = document.createElement("a");
   const url = URL.createObjectURL(await response.blob());
   try {
@@ -229,13 +279,17 @@ export async function request<T>(
   });
   const body = await readResponseJson(response);
   if (!response.ok) {
-    throw new Error(
-      formatHttpErrorMessage(response.status, body.ok ? body.value : undefined),
+    throw new ApiFault(
+      decodeFault(
+        response.status,
+        body.ok ? body.value : undefined,
+        response.headers,
+      ),
     );
   }
   if (!body.ok) {
     throw new Error(
-      `服务端返回了无效响应（HTTP ${response.status}），请稍后重试`,
+      errors(documentLocale())("invalid", { status: response.status }),
     );
   }
   return schema.parse(body.value);

@@ -1,3 +1,4 @@
+import { stewardText } from "./steward-output";
 import { createHash, randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { and, eq, gt, sql } from "drizzle-orm";
@@ -182,7 +183,7 @@ export function presentDirections(
   results?: Result[],
 ): DirectionReview {
   const names = new Map(repo.listDirections().map((d) => [d.id, d.name]));
-  const labels = (ids: string[]) => ids.map((id) => names.get(id) ?? "已删除的方向");
+  const labels = (ids: string[]) => ids.map((id) => names.get(id) ?? stewardText("已删除的方向", "Deleted research interest"));
   const title = repo.client.prepare("SELECT title FROM papers WHERE id=?").pluck();
   const { runId, callId, grantId, planId, conversationId, more } = plan;
   return {
@@ -195,7 +196,7 @@ export function presentDirections(
     more,
     rows: plan.rows.map((row, i) => ({
       id: row.id,
-      title: String(title.get(row.paperId) ?? "文献已移除"),
+      title: String(title.get(row.paperId) ?? stewardText("文献已移除", "Paper removed")),
       from: labels(row.before),
       to: labels(row.after),
       source: row.source,

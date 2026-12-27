@@ -1,15 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Check,
-  CheckCircle2,
-  CircleAlert,
-  LoaderCircle,
-} from "lucide-react";
+import { Check, CheckCircle2, CircleAlert, LoaderCircle } from "lucide-react";
 import { z } from "zod";
 import { type Venue, venue } from "@/shared";
 import { validIssn } from "@/shared/issn";
+import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useLocale } from "@/i18n/client/provider";
+import { useT } from "@/i18n/client/use-t";
 import { libraryFetch, request } from "../api";
 import styles from "./recommend.module.css";
 
@@ -50,10 +48,15 @@ export const TOPIC_EXAMPLES: ReadonlyArray<{ label: string; topic: string }> = [
   { label: "气候建模", topic: "气候建模 / Climate modeling" },
   { label: "宏观经济", topic: "宏观经济 / Macroeconomics" },
   { label: "医学影像 AI", topic: "人工智能医学影像分析 / Medical Imaging AI" },
-  { label: "能源与双碳政策", topic: "能源转型与碳排放政策 / Energy Transition Policy" },
+  {
+    label: "能源与双碳政策",
+    topic: "能源转型与碳排放政策 / Energy Transition Policy",
+  },
 ];
 
 export function useVenueRecommend() {
+  const { locale } = useLocale();
+  const en = locale === "en-US";
   const [rows, setRows] = useState<RecommendRow[]>([]);
   const [progress, setProgress] = useState<RecommendProgress | null>(null);
   const [liveElapsedMs, setLiveElapsedMs] = useState(0);
@@ -86,90 +89,104 @@ export function useVenueRecommend() {
     setStatus(null);
   }, []);
 
-  const start = useCallback(async (rawTopic: string) => {
-    const trimmed = rawTopic.trim();
-    if (trimmed.length < 2) {
-      setStatus({ tone: "error", text: "请输入至少 2 个字符的研究方向。" });
-      return false;
-    }
-    controllerRef.current?.abort();
-    const stop = new AbortController();
-    controllerRef.current = stop;
-    setBusy(true);
-    setLiveElapsedMs(0);
-    setRows([]);
-    setStatus(null);
-    setProgress({ step: 1, elapsedMs: 0 });
-    try {
-      const res = await libraryFetch("/api/desktop/recommend", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic: trimmed }),
-        signal: stop.signal,
-      });
-      if (!res.ok || !res.body) throw Error("request_failed");
-      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-      let buffer = "";
-      let done = false;
-      while (!done) {
-        const part = await reader.read();
-        if (part.done) break;
-        buffer += part.value;
-        const chunks = buffer.split("\n\n");
-        buffer = chunks.pop() ?? "";
-        for (const chunk of chunks) {
-          const dataLine = chunk
-            .split("\n")
-            .find((l) => l.startsWith("data: "));
-          if (!dataLine) continue;
-          const ev = JSON.parse(dataLine.slice(6)) as Partial<RecommendProgress> & {
-            message?: string;
-            item?: { title?: string; evidence?: string };
-          };
-          if (ev.message) throw Error(ev.message);
-          if (typeof ev.elapsedMs === "number") {
-            setLiveElapsedMs((prev) => Math.max(prev, ev.elapsedMs!));
-          }
-          setProgress((last) => ({
-            step: ev.step ?? last?.step ?? 1,
-            elapsedMs: ev.elapsedMs ?? last?.elapsedMs ?? 0,
-            proxy: ev.proxy ?? last?.proxy,
-            mode: ev.mode ?? last?.mode,
-            checked: ev.checked ?? last?.checked,
-            verified: ev.verified ?? last?.verified,
-            total: ev.total ?? last?.total,
-            generated: ev.generated ?? last?.generated,
-            verificationMs: ev.verificationMs ?? last?.verificationMs,
-            latestTitle: ev.item?.title ?? last?.latestTitle,
-            latestEvidence: ev.item?.evidence ?? last?.latestEvidence,
-            rows: ev.rows ?? last?.rows,
-          }));
-          if (ev.rows) {
-            done = true;
-            setRows(ev.rows.map((r) => ({ ...r, enabled: r.verified })));
-            if (!ev.generated) {
-              setStatus({
-                tone: "info",
-                text: "本次使用内置核心目录匹配。配置大模型后可进一步拓展候选刊会范围。",
-              });
+  const start = useCallback(
+    async (rawTopic: string) => {
+      const trimmed = rawTopic.trim();
+      if (trimmed.length < 2) {
+        setStatus({
+          tone: "error",
+          text: en
+            ? "Enter at least 2 characters for your research topic."
+            : "请输入至少 2 个字符的研究方向。",
+        });
+        return false;
+      }
+      controllerRef.current?.abort();
+      const stop = new AbortController();
+      controllerRef.current = stop;
+      setBusy(true);
+      setLiveElapsedMs(0);
+      setRows([]);
+      setStatus(null);
+      setProgress({ step: 1, elapsedMs: 0 });
+      try {
+        const res = await libraryFetch("/api/desktop/recommend", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ topic: trimmed }),
+          signal: stop.signal,
+        });
+        if (!res.ok || !res.body) throw Error("request_failed");
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = "";
+        let done = false;
+        while (!done) {
+          const part = await reader.read();
+          if (part.done) break;
+          buffer += part.value;
+          const chunks = buffer.split("\n\n");
+          buffer = chunks.pop() ?? "";
+          for (const chunk of chunks) {
+            const dataLine = chunk
+              .split("\n")
+              .find((l) => l.startsWith("data: "));
+            if (!dataLine) continue;
+            const ev = JSON.parse(dataLine.slice(6)) as Partial<RecommendProgress> & {
+              message?: string;
+              item?: { title?: string; evidence?: string };
+            };
+            if (ev.message) throw Error(ev.message);
+            if (typeof ev.elapsedMs === "number") {
+              setLiveElapsedMs((prev) => Math.max(prev, ev.elapsedMs!));
+            }
+            setProgress((last) => ({
+              step: ev.step ?? last?.step ?? 1,
+              elapsedMs: ev.elapsedMs ?? last?.elapsedMs ?? 0,
+              proxy: ev.proxy ?? last?.proxy,
+              mode: ev.mode ?? last?.mode,
+              checked: ev.checked ?? last?.checked,
+              verified: ev.verified ?? last?.verified,
+              total: ev.total ?? last?.total,
+              generated: ev.generated ?? last?.generated,
+              verificationMs: ev.verificationMs ?? last?.verificationMs,
+              latestTitle: ev.item?.title ?? last?.latestTitle,
+              latestEvidence: ev.item?.evidence ?? last?.latestEvidence,
+              rows: ev.rows ?? last?.rows,
+            }));
+            if (ev.rows) {
+              done = true;
+              setRows(ev.rows.map((r) => ({ ...r, enabled: r.verified })));
+              if (!ev.generated) {
+                setStatus({
+                  tone: "info",
+                  text: en
+                    ? "Matched against the built-in core catalog. Configure an AI model to expand candidates."
+                    : "本次使用内置核心目录匹配。配置大模型后可进一步拓展候选刊会范围。",
+                });
+              }
             }
           }
         }
+        if (!done) throw Error("stream_incomplete");
+        return true;
+      } catch {
+        setStatus({
+          tone: stop.signal.aborted ? "info" : "error",
+          text: stop.signal.aborted
+            ? en
+              ? "Venue recommendation cancelled."
+              : "已取消刊会推荐与核验。"
+            : en
+              ? "Recommendation did not finish. Check network or proxy settings and retry."
+              : "刊会推荐未完成，请检查网络或代理设置后重试。",
+        });
+        return false;
+      } finally {
+        setBusy(false);
       }
-      if (!done) throw Error("stream_incomplete");
-      return true;
-    } catch {
-      setStatus({
-        tone: stop.signal.aborted ? "info" : "error",
-        text: stop.signal.aborted
-          ? "已取消刊会推荐与核验。"
-          : "刊会推荐未完成，请检查网络或代理设置后重试。",
-      });
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+    },
+    [en],
+  );
 
   const patchRow = useCallback((index: number, patch: Partial<RecommendRow>) => {
     setRows((list) =>
@@ -270,17 +287,28 @@ export async function saveTrackedVenues(
   return { count: venueIds.length };
 }
 
-export function RecommendProgressCard({
-  progress,
-  elapsedMs,
-  busy,
-  failed = false,
-}: {
+type RecommendProgressCardProps = {
   progress: RecommendProgress;
   elapsedMs: number;
   busy: boolean;
   failed?: boolean;
-}) {
+};
+
+export function RecommendProgressCard(props: RecommendProgressCardProps) {
+  return (
+    <LazyScope ns="venues">
+      <RecommendProgressCardBody {...props} />
+    </LazyScope>
+  );
+}
+
+function RecommendProgressCardBody({
+  progress,
+  elapsedMs,
+  busy,
+  failed = false,
+}: RecommendProgressCardProps) {
+  const t = useT("venues");
   const currentStep = progress.step;
   const total = progress.total ?? 0;
   const checked = progress.checked ?? 0;
@@ -312,34 +340,37 @@ export function RecommendProgressCard({
 
   const step1Detail =
     step1State === "error"
-      ? "网络或代理检测中断，请检查连接后重试"
+      ? t("step1Error")
       : progress.proxy === undefined
-        ? "正在读取本机网络与系统代理配置…"
+        ? t("step1Reading")
         : progress.proxy
-          ? "已自动继承系统代理，准备连接数据源"
-          : "直连网络就绪";
+          ? t("step1Proxy")
+          : t("step1Direct");
 
   const step2Detail =
     step2State === "error"
-      ? "研究方向分析中断，请检查模型或网络设置"
+      ? t("step2Error")
       : step2State === "pending"
-        ? "等待网络就绪后分析研究方向"
+        ? t("step2Pending")
         : step2State === "active"
           ? progress.mode && progress.mode !== "catalog"
-            ? `正在通过 ${progress.mode} 分析研究方向，生成 15–25 个候选刊会…`
-            : "正在匹配内置核心刊会目录与公开索引…"
+            ? t("step2Analyzing", { mode: progress.mode })
+            : t("step2MatchingCatalog")
           : progress.generated
-            ? `已生成 ${progress.generated} 个候选，合并去重后共 ${total || progress.generated} 个`
-            : `已从内置核心目录匹配 ${total} 个候选刊会`;
+            ? t("step2Generated", {
+                generated: progress.generated,
+                total: total || progress.generated,
+              })
+            : t("step2MatchedCatalog", { count: total });
 
   const step3Detail =
     step3State === "error"
-      ? "公开索引并发核验未完成，请重试"
+      ? t("step3Error")
       : step3State === "pending"
-        ? "等待候选列表生成后并发核验 OpenAlex / Crossref"
+        ? t("step3Pending")
         : total > 0
-          ? `并发核验刊会：已核验 ${verified} / ${total}（已检查 ${checked} / ${total}）`
-          : "正在并发核验刊会元数据…";
+          ? t("step3Progress", { verified, total, checked })
+          : t("step3VerifyingMeta");
 
   return (
     <div
@@ -355,25 +386,35 @@ export function RecommendProgressCard({
           {busy ? (
             <LoaderCircle className="animate-spin" aria-hidden="true" />
           ) : isFailed ? (
-            <CircleAlert style={{ color: "var(--amber)" }} aria-hidden="true" />
+            <CircleAlert
+              style={{ color: "var(--amber)" }}
+              aria-hidden="true"
+            />
           ) : (
-            <CheckCircle2 style={{ color: "var(--emerald)" }} aria-hidden="true" />
+            <CheckCircle2
+              style={{ color: "var(--emerald)" }}
+              aria-hidden="true"
+            />
           )}
           <span>
             {busy
-              ? "正在智能推荐并并发核验追踪刊会…"
+              ? t("progressHeadingBusy")
               : isFailed
-                ? "核验中断"
-                : "刊会推荐与并发核验已完成"}
+                ? t("progressHeadingFailed")
+                : t("progressHeadingDone")}
           </span>
         </span>
         <span className={styles.stopwatch} data-recommend-stopwatch="true">
-          耗时 {sec}s
+          {t("elapsedLabel", { sec })}
         </span>
       </div>
 
-      <ol className={styles.stepsList} aria-label="刊会推荐实时步骤">
-        <li className={styles.stepItem} data-state={step1State} data-progress-step="1">
+      <ol className={styles.stepsList} aria-label={t("stepsListAria")}>
+        <li
+          className={styles.stepItem}
+          data-state={step1State}
+          data-progress-step="1"
+        >
           <span className={styles.stepIcon} aria-hidden="true">
             {step1State === "done" ? (
               <Check size={14} />
@@ -384,12 +425,16 @@ export function RecommendProgressCard({
             )}
           </span>
           <div className={styles.stepContent}>
-            <span className={styles.stepTitle}>第 1 步：读取网络与代理</span>
+            <span className={styles.stepTitle}>{t("step1Title")}</span>
             <span className={styles.stepDetail}>{step1Detail}</span>
           </div>
         </li>
 
-        <li className={styles.stepItem} data-state={step2State} data-progress-step="2">
+        <li
+          className={styles.stepItem}
+          data-state={step2State}
+          data-progress-step="2"
+        >
           <span className={styles.stepIcon} aria-hidden="true">
             {step2State === "done" ? (
               <Check size={14} />
@@ -402,12 +447,16 @@ export function RecommendProgressCard({
             )}
           </span>
           <div className={styles.stepContent}>
-            <span className={styles.stepTitle}>第 2 步：大模型分析研究方向</span>
+            <span className={styles.stepTitle}>{t("step2Title")}</span>
             <span className={styles.stepDetail}>{step2Detail}</span>
           </div>
         </li>
 
-        <li className={styles.stepItem} data-state={step3State} data-progress-step="3">
+        <li
+          className={styles.stepItem}
+          data-state={step3State}
+          data-progress-step="3"
+        >
           <span className={styles.stepIcon} aria-hidden="true">
             {step3State === "done" ? (
               <Check size={14} />
@@ -421,8 +470,8 @@ export function RecommendProgressCard({
           </span>
           <div className={styles.stepContent}>
             <span className={styles.stepTitle}>
-              第 3 步：并发核验刊会
-              {total > 0 ? `（已核验 ${verified}/${total}）` : ""}
+              {t("step3Title")}
+              {total > 0 ? t("step3TitleCount", { verified, total }) : ""}
             </span>
             <span className={styles.stepDetail}>{step3Detail}</span>
             {step3State !== "pending" && total > 0 && (
@@ -435,8 +484,10 @@ export function RecommendProgressCard({
                 </div>
                 {busy && progress.latestTitle && (
                   <span className={styles.latestItemLine}>
-                    最新核验：{progress.latestTitle}
-                    {progress.latestEvidence ? ` · ${progress.latestEvidence}` : ""}
+                    {t("latestVerifiedPrefix", { title: progress.latestTitle })}
+                    {progress.latestEvidence
+                      ? ` · ${progress.latestEvidence}`
+                      : ""}
                   </span>
                 )}
               </div>
@@ -448,19 +499,30 @@ export function RecommendProgressCard({
   );
 }
 
-export function VenueCandidateList({
-  rows,
-  onPatch,
-  onBulkSelect,
-  variant = "inline",
-  verificationMs,
-}: {
+type VenueCandidateListProps = {
   rows: RecommendRow[];
   onPatch: (index: number, patch: Partial<RecommendRow>) => void;
   onBulkSelect: (mode: "verified" | "all" | "none") => void;
   variant?: "inline" | "modal";
   verificationMs?: number;
-}) {
+};
+
+export function VenueCandidateList(props: VenueCandidateListProps) {
+  return (
+    <LazyScope ns="venues">
+      <VenueCandidateListBody {...props} />
+    </LazyScope>
+  );
+}
+
+function VenueCandidateListBody({
+  rows,
+  onPatch,
+  onBulkSelect,
+  variant = "inline",
+  verificationMs,
+}: VenueCandidateListProps) {
+  const t = useT("venues");
   const [filter, setFilter] = useState<VenueRowFilter>("all");
 
   const stats = useMemo(() => {
@@ -495,24 +557,27 @@ export function VenueCandidateList({
       <div className={styles.summaryBar} data-venue-summary="true">
         <div>
           <span className={styles.summaryText}>
-            找到 {stats.total} 个相关刊会 · 已选中 {stats.selected} 个
+            {t("candidatesSummary", {
+              total: stats.total,
+              selected: stats.selected,
+            })}
           </span>
           {verificationMs !== undefined && verificationMs > 0 && (
             <span className={styles.summarySub}>
-              并发核验 {(verificationMs / 1000).toFixed(1)}s
+              {t("concurrentVerifySec", {
+                sec: (verificationMs / 1000).toFixed(1),
+              })}
             </span>
           )}
         </div>
-        <span className={styles.privacyNote}>
-          仅追踪公开论文标题与摘要目录，绝不自动付费下载 PDF
-        </span>
+        <span className={styles.privacyNote}>{t("privacyNote")}</span>
       </div>
 
       <div className={styles.controlsRow}>
         <div
           className={styles.filterGroup}
           role="group"
-          aria-label="筛选推荐刊会"
+          aria-label={t("filterCandidatesAria")}
         >
           <button
             type="button"
@@ -520,7 +585,7 @@ export function VenueCandidateList({
             aria-pressed={filter === "all"}
             onClick={() => setFilter("all")}
           >
-            全部 ({stats.total})
+            {t("filterAll", { count: stats.total })}
           </button>
           <button
             type="button"
@@ -528,7 +593,7 @@ export function VenueCandidateList({
             aria-pressed={filter === "verified"}
             onClick={() => setFilter("verified")}
           >
-            已核验 ({stats.verified})
+            {t("filterVerified", { count: stats.verified })}
           </button>
           <button
             type="button"
@@ -536,7 +601,7 @@ export function VenueCandidateList({
             aria-pressed={filter === "unverified"}
             onClick={() => setFilter("unverified")}
           >
-            待核对 ({stats.unverified})
+            {t("filterUnverified", { count: stats.unverified })}
           </button>
         </div>
 
@@ -546,21 +611,21 @@ export function VenueCandidateList({
             className={styles.bulkLink}
             onClick={() => onBulkSelect("verified")}
           >
-            全选已核验
+            {t("selectAllVerified")}
           </button>
           <button
             type="button"
             className={styles.bulkLink}
             onClick={() => onBulkSelect("all")}
           >
-            全选全部
+            {t("selectAll")}
           </button>
           <button
             type="button"
             className={styles.bulkLink}
             onClick={() => onBulkSelect("none")}
           >
-            清空
+            {t("clearAll")}
           </button>
         </div>
       </div>
@@ -585,7 +650,7 @@ export function VenueCandidateList({
                 type="button"
                 role="switch"
                 className="switch"
-                aria-label={`追踪刊会：${r.title}`}
+                aria-label={t("trackCandidateAria", { title: r.title })}
                 aria-checked={r.enabled}
                 onClick={() => onPatch(index, { enabled: !r.enabled })}
               />
@@ -597,20 +662,24 @@ export function VenueCandidateList({
                     <span className={styles.kindTag}>{r.abbr}</span>
                   )}
                   <span className={styles.kindTag}>
-                    {r.kind === "conference" ? "会议" : "期刊"}
+                    {r.kind === "conference"
+                      ? t("kindConference")
+                      : t("kindJournal")}
                   </span>
                 </div>
                 <div className={styles.venueMetaLine}>
                   {isManual ? (
-                    <span className={styles.manualPill}>手动填写 ISSN</span>
+                    <span className={styles.manualPill}>
+                      {t("manualIssnPill")}
+                    </span>
                   ) : r.verified ? (
                     <span className={styles.verifiedPill} title={r.evidence}>
                       <Check size={11} aria-hidden="true" />
-                      已核验 · {r.evidence}
+                      {t("verifiedEvidencePill", { evidence: r.evidence })}
                     </span>
                   ) : (
                     <span className={styles.unverifiedHint}>
-                      暂未自动查到 ISSN，仍可手动开启追踪
+                      {t("unverifiedHint")}
                     </span>
                   )}
                   {(r.manual ?? r.issn) && (
@@ -625,7 +694,7 @@ export function VenueCandidateList({
                 <input
                   aria-label={`${r.title} ISSN`}
                   className={styles.issnInput}
-                  placeholder="补填 ISSN"
+                  placeholder={t("issnPlaceholder")}
                   maxLength={9}
                   value={r.manual ?? r.issn ?? ""}
                   onChange={(e) => {
@@ -650,11 +719,7 @@ export function RecommendStatusNotice({
   status: { tone: "info" | "ok" | "error"; text: string };
 }) {
   return (
-    <div
-      role="status"
-      className={styles.statusNotice}
-      data-tone={status.tone}
-    >
+    <div role="status" className={styles.statusNotice} data-tone={status.tone}>
       {status.tone === "ok" ? (
         <CheckCircle2 size={15} aria-hidden="true" />
       ) : (

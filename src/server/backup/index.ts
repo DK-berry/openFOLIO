@@ -860,7 +860,12 @@ async function readBackupPreferences() {
 const restore = `# 恢复 openFOLIO 文库
 
 桌面版请在「偏好与设置 → 数据备份」选择包含 Folio-Backups 的目录，选中加密快照并确认恢复。需要原系统凭据库中的备份密钥。换机前请先通过系统的安全迁移工具迁移凭据并验证可恢复性，保留旧设备与文库。
-校验通过后完全退出并重新打开应用。默认目录为 macOS ~/Library/Application Support/openFOLIO 或 Windows %APPDATA%/openFOLIO。新版文库位于其下的 ${currentGeneration} 目录，包含独立的 app.db、pdfs、parsed 和 clips。旧版仍打开原库，两边的新增内容独立保存，不会自动合并。请勿手动移动入口文件。请重新确认下载监听、备份和模型设置。
+校验通过后完全退出并重新打开应用。默认目录为 macOS ~/Library/Application Support/openFOLIO 或 Windows %APPDATA%/openFOLIO。新版文库位于其下的 ${currentGeneration} 目录，包含独立的 app.db、pdfs、parsed 和 clips。旧版仍打开原库，两边的新增内容独立保存，不会自动合并。请勿手动移动入口文件。请重新确认下载监听、备份和模型设置。恢复文库不会更改本机界面语言。
+
+# Restore an openFOLIO library
+
+In the desktop app, open settings and select data backup. Choose the folder containing Folio-Backups, select an encrypted snapshot and confirm the restore. You need the backup key from the original system credential store. Before switching computers, migrate your credentials securely and verify recovery while keeping the old device and library.
+After verification, quit the app completely and reopen it. The default root is ~/Library/Application Support/openFOLIO on macOS or %APPDATA%/openFOLIO on Windows. The ${currentGeneration} directory holds an independent app.db, pdfs, parsed and clips. Earlier versions still use their original libraries. Changes do not merge automatically. Leave the entry files in place and review download monitoring, backup and model settings. Restoring a library keeps the device’s interface language.
 `;
 
 function snapshotName(date: Date) {

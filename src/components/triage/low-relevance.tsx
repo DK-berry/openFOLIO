@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { useT } from "@/i18n/client/use-t";
 import type { PaperImportance } from "@/shared";
 import { ImportancePicker } from "../ui/importance-picker";
 import { cleanAcademicTitle, EditorialAbstract } from "./editorial-abstract";
@@ -32,6 +33,7 @@ export function LowRelevance({
   onSave: (item: TaggedRadarFeedItem, importance: PaperImportance) => void;
   onDismiss: (item: TaggedRadarFeedItem) => void;
 }) {
+  const t = useT("triage");
   const [visibility, setVisibility] = useState<"unopened" | "open" | "closed">(
     "unopened",
   );
@@ -80,18 +82,18 @@ export function LowRelevance({
       >
         {open ? <ChevronUp /> : <ChevronDown />}
         {open
-          ? "收起低相关论文"
-          : `已自动过滤 ${remaining} 篇低相关论文 · 展开查看`}
+          ? t("lowCollapse")
+          : t("lowExpand", { count: remaining })}
       </button>
       {open && (
         <section
           ref={panel}
           id={id}
-          aria-label="低相关已过滤"
+          aria-label={t("lowSectionTitle")}
           className={styles.lowPanel}
           aria-busy={loading}
         >
-          <h3 className={styles.sectionHeader}>低相关已过滤</h3>
+          <h3 className={styles.sectionHeader}>{t("lowSectionTitle")}</h3>
           {rows.length > 0 && (
             <ul className={styles.lowList}>
               {rows.map((item, index) => {
@@ -125,7 +127,7 @@ export function LowRelevance({
                         disabled={pending}
                         onChoose={(value) => onSave(item, value)}
                       >
-                        收藏
+                        {t("saveShort")}
                       </ImportancePicker>
                       <button
                         type="button"
@@ -133,7 +135,7 @@ export function LowRelevance({
                         disabled={pending}
                         onClick={() => onDismiss(item)}
                       >
-                        跳过
+                        {t("skipShort")}
                       </button>
                       {showRank && <RadarRank item={item} ordinal={index + 1} />}
                     </div>
@@ -144,7 +146,7 @@ export function LowRelevance({
           )}
           {loading && (
             <p role="status" className="muted">
-              正在加载低相关论文…
+              {t("lowLoading")}
             </p>
           )}
           {pages.error ? (
@@ -153,7 +155,7 @@ export function LowRelevance({
               className="secondary"
               onClick={() => void pages.mutate()}
             >
-              重试加载低相关论文
+              {t("lowRetry")}
             </button>
           ) : hasMore ? (
             <button
@@ -162,10 +164,10 @@ export function LowRelevance({
               disabled={loading}
               onClick={() => void pages.setSize(pages.size + 1).catch(() => {})}
             >
-              加载更多低相关论文
+              {t("lowLoadMore")}
             </button>
           ) : pages.data && rows.length === 0 ? (
-            <p className="muted">没有待看的低相关论文</p>
+            <p className="muted">{t("lowEmpty")}</p>
           ) : null}
         </section>
       )}

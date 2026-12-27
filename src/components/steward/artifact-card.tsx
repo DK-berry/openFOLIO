@@ -1,5 +1,9 @@
 "use client";
 
+import { formatFor } from "@/i18n/core/format";
+import type { Locale } from "@/i18n/core/locale";
+import { useLocale } from "@/i18n/client/provider";
+import { useStewardT } from "./messages";
 import { useState } from "react";
 import {
   BookOpenText,
@@ -14,21 +18,23 @@ import {
 import type { ResearchArtifact } from "@/shared/steward-v7";
 import styles from "./steward-v7.module.css";
 
-export const ARTIFACT_KIND_META: Record<
+export function artifactKindMeta(t: ReturnType<typeof useStewardT>): Record<
   ResearchArtifact["kind"],
   { label: string; icon: typeof FileText }
-> = {
-  comparison_matrix: { label: "对比矩阵", icon: FileSpreadsheet },
-  literature_brief: { label: "研究综述", icon: BookOpenText },
-  gap_analysis: { label: "选题空白", icon: Lightbulb },
-  submission_advice: { label: "投稿建议", icon: Send },
-  weekly_digest: { label: "研究周报", icon: Newspaper },
-};
+> {
+  return {
+    comparison_matrix: { label: t("matrix"), icon: FileSpreadsheet },
+    literature_brief: { label: t("review"), icon: BookOpenText },
+    gap_analysis: { label: t("gap"), icon: Lightbulb },
+    submission_advice: { label: t("submission"), icon: Send },
+    weekly_digest: { label: t("digest"), icon: Newspaper },
+  };
+}
 
-function formatShortTime(iso: string): string {
+function formatShortTime(iso: string, locale: Locale): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("zh-CN", {
+  return formatFor(locale).date(date, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -44,8 +50,10 @@ export function ArtifactCard({
   artifact: ResearchArtifact;
   onOpen: (artifact: ResearchArtifact) => void;
 }) {
+  const { locale } = useLocale();
+  const t = useStewardT();
   const [copied, setCopied] = useState(false);
-  const meta = ARTIFACT_KIND_META[artifact.kind];
+  const meta = artifactKindMeta(t)[artifact.kind];
   const Icon = meta.icon;
 
   async function handleCopy() {
@@ -64,7 +72,7 @@ export function ArtifactCard({
     <article
       className={styles.artifactCard}
       data-artifact-card={artifact.id}
-      aria-label={`研究产物：${artifact.title}`}
+      aria-label={t("artifactAria", { value: artifact.title })}
     >
       <div className={styles.artifactCardTop}>
         <span className={styles.artifactKindBadge}>
@@ -72,8 +80,8 @@ export function ArtifactCard({
           {meta.label}
         </span>
         <span className={styles.artifactCardMeta}>
-          {artifact.paperIds.length > 0 ? `涉及 ${artifact.paperIds.length} 篇 · ` : ""}
-          {formatShortTime(artifact.createdAt)}
+          {artifact.paperIds.length > 0 ? t("relatedTotal", { count: artifact.paperIds.length }) : ""}
+          {formatShortTime(artifact.createdAt, locale)}
         </span>
       </div>
 
@@ -89,7 +97,7 @@ export function ArtifactCard({
           data-open-artifact={artifact.id}
           onClick={() => onOpen(artifact)}
         >
-          打开画布阅读
+          {t("openCanvas")}
         </button>
         <button
           type="button"
@@ -97,7 +105,7 @@ export function ArtifactCard({
           onClick={() => void handleCopy()}
         >
           {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-          {copied ? "已复制" : "复制 Markdown"}
+          {copied ? t("copied") : t("copyMarkdown")}
         </button>
       </div>
     </article>
