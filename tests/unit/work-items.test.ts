@@ -20,6 +20,8 @@ import { revision } from "@/server/research/work/evidence";
 import { GET as getSource } from "@/app/api/work-artifacts/[id]/sources/[ordinal]/route";
 import { GET as getArtifact } from "@/app/api/work-artifacts/[id]/route";
 import { createArtifact, toolSources } from "@/server/synthesis/artifacts";
+import * as steward from "@/server/synthesis/artifacts";
+import { mainNote } from "@/server/db/note-write";
 import * as provider from "@/server/ai/provider";
 
 let repo: db.Repository, root: string;
@@ -532,3 +534,71 @@ it.each([
   },
   20000,
 );
+async function publishedTable() {
+  const { item } = await result(create(req(input)), 201);
+  await drainWork(repo);
+  return (await result(read(req(), ctx(item.id)))).artifact.artifactId as string;
+}
+it("rechecks every public projection and refuses a stale note after restart", async () => {
+  const { pdfPath } = attachment();
+  const id = await publishedTable(),
+    c = ctx(id);
+  const phrase = "Materials maintain stability";
+  const readAll = () => [
+    () => steward.get(req(), c),
+    () => steward.list(req()),
+    () => steward.download(req(undefined, "?format=csv"), c),
+    () => steward.download(req(undefined, "?format=md"), c),
+    () => steward.patch(req({ pinned: true }), c),
+    () => getArtifact(req(), c),
+    () => download(req(undefined, "?format=markdown"), c),
+  ];
+  for (const readOne of readAll()) {
+    const response = await readOne();
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(phrase);
+  }
+  // A snapshot from an old release is not a fallback.
+  repo.client.prepare("UPDATE research_artifacts SET markdown=? WHERE id=?").run(phrase, id);
+  writeFileSync(pdfPath, buildFixturePdf(["A study of material stability", "Another result."]));
+  reopen();
+  for (const readOne of readAll()) {
+    const response = await readOne();
+    expect(response.status).toBe(200);
+    expect.soft(await response.text()).not.toContain(phrase);
+  }
+  await result(steward.saveNote(req({ paperId: "doc", expectedRevision: 0 }), c), 409);
+  expect(mainNote(repo.db, "doc")).toBeFalsy();
+}, 45000);
+it("does not rebind page, link or unbound evidence after delivery", async () => {
+  attachment();
+  const id = await publishedTable();
+  const locate = async () =>
+    (await result(getSource(req(), { params: Promise.resolve({ id, ordinal: "0" }) }))).source;
+  expect((await locate()).status).toBe("verified");
+  repo.client.prepare("update research_artifact_sources set page=1 where artifact_id=?").run(id);
+  expect.soft((await locate()).status).toBe("stale");
+  repo.client.prepare("update research_artifact_sources set page=2 where artifact_id=?").run(id);
+  repo.client
+    .prepare("update artifact_evidence set input_digest='legacy' where artifact_id=?")
+    .run(id);
+  expect((await locate()).quote).toBeUndefined();
+});
+
+it("checks both the note and live evidence inside the write transaction", async () => {
+  attachment();
+  const id = await publishedTable(),
+    c = ctx(id);
+  const save = (expectedRevision: number) =>
+    steward.saveNote(req({ paperId: "doc", expectedRevision }), c);
+  await result(save(2), 409);
+  repo.client.exec(
+    "CREATE TEMP TRIGGER change_source AFTER INSERT ON artifact_note_receipts BEGIN UPDATE research_artifact_sources SET page=1; END",
+  );
+  await result(save(0), 409);
+  expect(mainNote(repo.db, "doc")).toBeFalsy();
+  repo.client.exec("DROP TRIGGER change_source");
+  const receipt = await result(save(0));
+  expect(await result(save(0))).toEqual(receipt);
+  expect(mainNote(repo.db, "doc")?.markdown).toContain("Materials maintain stability");
+});

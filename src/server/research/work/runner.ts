@@ -97,7 +97,8 @@ async function execute(repo: Repository, c: Claim, signal: AbortSignal): Promise
         if (source.stamp !== p.stamp || source.digest !== p.digest) throw Error("Source changed");
         for (const s of p.sources) {
           signal.throwIfAborted();
-          if (!(await matches(s, source))) throw Error("Source changed");
+          if (!(await matches(s, source)) || source.proof(s) !== p.proofs?.[s.ordinal])
+            throw Error("Source changed");
         }
         if (source.stamp !== revision(repo.getPaper(p.row.paperId))) throw Error("Source changed");
       }
