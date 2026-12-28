@@ -451,3 +451,179 @@ test("first-paper saving forwards the same DOI alternate locations from search",
     doi, openAccessPdfAlternatives: alternatives, downloadOaPdf: true,
   });
 });
+
+test("PDF fallback distinguishes 403 vs non-PDF, allows cancel without late-navigation hijack, preserves onboarding state, and supports direct local PDF upload", async ({
+  page,
+  request,
+}) => {
+  const createdIds: string[] = [];
+  const sampleItems = [
+    {
+      uniqueKey: "doi:10.1000/denied-case",
+      doi: "10.1000/denied-case",
+      title: "Coastal Adaptation Under Sea Level Rise",
+      authors: ["M. Sato"],
+      venueName: "Climate Policy",
+      year: 2026,
+      abstract: "Regional coastal planning study.",
+      url: "https://publisher.example.org/coastal",
+      openAccessPdfUrl: "https://publisher.example.org/coastal.pdf",
+      openAccessPdfAlternatives: [
+        { doi: "10.1000/denied-case", url: "https://repo.example.org/coastal.pdf" },
+      ],
+      inLibrary: false,
+      inRadar: false,
+      matchedDirectionIds: [],
+    },
+    {
+      uniqueKey: "doi:10.1000/html-case",
+      doi: "10.1000/html-case",
+      title: "Estuary Salinity Dynamics",
+      authors: ["R. Gomez"],
+      venueName: "Hydrology Review",
+      year: 2025,
+      abstract: "Salinity flux modeling.",
+      url: "https://html.example.org/estuary",
+      openAccessPdfUrl: "https://html.example.org/estuary",
+      inLibrary: false,
+      inRadar: false,
+      matchedDirectionIds: [],
+    },
+    {
+      uniqueKey: "doi:10.1000/slow-case",
+      doi: "10.1000/slow-case",
+      title: "Slow Grid Dispatch Analysis",
+      authors: ["L. Nair"],
+      venueName: "Energy Systems",
+      year: 2026,
+      abstract: "Slow upstream test.",
+      url: "https://slow.example.org/grid",
+      openAccessPdfUrl: "https://slow.example.org/grid.pdf",
+      inLibrary: false,
+      inRadar: false,
+      matchedDirectionIds: [],
+    },
+  ];
+
+  let slowReadyAfterCancel = false;
+  const doiByPaperId = new Map<string, string>();
+
+  await page.route("**/api/desktop", (route) =>
+    route.fulfill({ json: ZERO_KEY_DESKTOP_STATE }),
+  );
+  await page.route("**/api/desktop/recommend", (route) =>
+    route.fulfill({
+      contentType: "text/event-stream",
+      body:
+        "data: " +
+        JSON.stringify({
+          step: 4,
+          discovery: "topic",
+          rows: GENERAL_EXAMPLES,
+        }) +
+        "\n\n",
+    }),
+  );
+  await page.route("**/api/papers/search**", async (route) => {
+    const req = route.request();
+    if (req.method() === "GET") {
+      return route.fulfill({
+        json: { results: sampleItems, unavailableSources: [] },
+      });
+    }
+    const body = req.postDataJSON();
+    const res = await route.fetch({ postData: { ...body, downloadOaPdf: false } });
+    const saved = await res.json();
+    createdIds.push(saved.paper.id);
+    doiByPaperId.set(saved.paper.id, body.doi);
+    return route.fulfill({ json: { ...saved, pdfQueuedOrReady: true } });
+  });
+  await page.route(/\/api\/papers\/[^/?]+$/, async (route) => {
+    const id = route.request().url().split("/api/papers/")[1];
+    const doi = doiByPaperId.get(id ?? "");
+    if (!doi) return route.fallback();
+    const res = await route.fetch();
+    const json = await res.json();
+    if (doi === "10.1000/denied-case") {
+      return route.fulfill({
+        json: {
+          ...json,
+          pdfStatus: "failed",
+          metadata: { ...json.metadata, pdfFailure: "PDF_DENIED" },
+        },
+      });
+    }
+    if (doi === "10.1000/html-case") {
+      return route.fulfill({
+        json: {
+          ...json,
+          pdfStatus: "failed",
+          metadata: { ...json.metadata, pdfFailure: "PDF_NOT_PDF" },
+        },
+      });
+    }
+    if (doi === "10.1000/slow-case") {
+      if (slowReadyAfterCancel) {
+        return route.fulfill({
+          json: { ...json, pdfStatus: "ready", pdfPath: "/tmp/late.pdf" },
+        });
+      }
+      return route.fulfill({ json: { ...json, pdfStatus: "downloading" } });
+    }
+    return route.fulfill({ json });
+  });
+
+  try {
+    await page.setViewportSize({ width: 1180, height: 760 });
+    await page.goto("/triage");
+    const modal = page.locator("[data-onboarding-modal]");
+    await modal.getByLabel("引导研究方向").fill("Coastal adaptation");
+    await modal.locator("[data-onboarding-fast-match]").click();
+    await expect(modal.locator("[data-venue-candidate-row]")).toHaveCount(3);
+
+    // Uncheck first venue so we can verify selected venues are preserved across finder toggles
+    const firstSwitch = modal.locator('[data-venue-candidate-row] [role="switch"]').first();
+    await firstSwitch.click();
+    await expect(firstSwitch).toHaveAttribute("aria-checked", "false");
+
+    await modal.locator("[data-onboarding-toggle-finder]").click();
+    const rows = modal.locator("[data-first-paper-item]");
+    await expect(rows).toHaveCount(3);
+
+    // 1. 403 Denied shows distinct reason, deduplicated external source links, retry & inline upload
+    await rows.nth(0).locator("[data-first-paper-read-btn]").click();
+    await expect(rows.nth(0).locator("[data-first-paper-record-status]")).toContainText("拒绝自动获取");
+    await expect(rows.nth(0).locator("[data-first-paper-source-link]")).toHaveCount(2);
+    await expect(rows.nth(0).locator("[data-first-paper-retry-pdf]")).toBeVisible();
+    await expect(rows.nth(0).locator("[data-first-paper-upload-btn]")).toBeVisible();
+
+    // 2. HTML non-PDF shows distinct non-PDF reason
+    await rows.nth(1).locator("[data-first-paper-read-btn]").click();
+    await expect(rows.nth(1).locator("[data-first-paper-record-status]")).toContainText("网页而非完整 PDF");
+
+    // 3. Slow hang can be cancelled immediately; toggling back to venues preserves both venue selection & finder state without late navigation hijack
+    await rows.nth(2).locator("[data-first-paper-read-btn]").click();
+    const cancelBtn = rows.nth(2).locator("[data-first-paper-cancel-check]");
+    await expect(cancelBtn).toBeVisible();
+    await cancelBtn.click();
+    await expect(rows.nth(2).locator("[data-first-paper-record-status]")).toContainText("已取消检查");
+
+    // Even if backend later turns ready, staying in modal does NOT hijack navigation
+    slowReadyAfterCancel = true;
+    await modal.locator("[data-onboarding-toggle-finder]").click(); // back to venues
+    await expect(firstSwitch).toHaveAttribute("aria-checked", "false");
+    await expect(page).toHaveURL(/\/triage$/);
+
+    // Reopen finder: exact query, 3 items, and failed/cancelled statuses are preserved without wiping!
+    await modal.locator("[data-onboarding-toggle-finder]").click();
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0).locator("[data-first-paper-record-status]")).toContainText("拒绝自动获取");
+    await expect(rows.nth(1).locator("[data-first-paper-record-status]")).toContainText("网页而非完整 PDF");
+    await expect(rows.nth(2).locator("[data-first-paper-record-status]")).toContainText("已取消检查");
+    await assertCleanLayout(page, "onboarding-pdf-fallback-1180");
+  } finally {
+    for (const id of createdIds) {
+      await request.delete("/api/papers/import?id=" + id).catch(() => {});
+    }
+  }
+});

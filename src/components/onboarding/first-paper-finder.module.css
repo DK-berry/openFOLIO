@@ -18,7 +18,28 @@
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 8px 12px;
+}
+
+.headerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.localUploadBtn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.hiddenFileInput {
+  display: none;
 }
 
 .titleWrap {
@@ -109,9 +130,13 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
-  max-height: min(260px, 34dvh);
+  max-height: min(340px, 44dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.compactCard .resultsList {
+  max-height: min(300px, 40dvh);
 }
 
 .resultItem {
@@ -166,8 +191,57 @@
 .resultAction {
   flex-shrink: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
+}
+
+.actionBtn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.recordStatus {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--amber);
+}
+
+.recordStatus[data-state="ready"] {
+  color: var(--emerald);
+}
+
+.sourceLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.sourcesLabel {
+  color: var(--muted);
+}
+
+.sourceLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.sourceLink:hover {
+  text-decoration: underline;
 }
 
 .emptyHint {

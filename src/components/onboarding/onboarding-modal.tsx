@@ -103,6 +103,7 @@ function OnboardingModalBody({
   const [createDirectionAndSync, setCreateDirectionAndSync] = useState(true);
   const [directionKeywordsText, setDirectionKeywordsText] = useState("");
   const [showFirstPaperFinder, setShowFirstPaperFinder] = useState(false);
+  const [finderMounted, setFinderMounted] = useState(false);
   const draftRef = useRef<DesktopAiSelectionDraft | null>(null);
   const rec = useVenueRecommend();
 
@@ -147,6 +148,7 @@ function OnboardingModalBody({
     const derived = deriveDirectionDraft(rawTopic);
     setDirectionKeywordsText(derived.keywords.join(", "));
     setShowFirstPaperFinder(false);
+    setFinderMounted(false);
     setStep(3);
     void rec.start(rawTopic, catalogOnly);
   }
@@ -520,7 +522,13 @@ function OnboardingModalBody({
                   disabled={savingStep3}
                   aria-expanded={showFirstPaperFinder}
                   data-onboarding-toggle-finder="true"
-                  onClick={() => setShowFirstPaperFinder((prev) => !prev)}
+                  onClick={() => {
+                    setShowFirstPaperFinder((prev) => {
+                      const next = !prev;
+                      if (next) setFinderMounted(true);
+                      return next;
+                    });
+                  }}
                 >
                   <BookOpen size={14} aria-hidden="true" />
                   {showFirstPaperFinder
@@ -530,75 +538,84 @@ function OnboardingModalBody({
               </div>
             )}
 
-            {showFirstPaperFinder ? (
-              <FirstPaperFinder
-                initialQuery={topic}
-                autoSearch
-                compact
-                onBeforeNavigate={dismissOnboarding}
-              />
-            ) : (
-              rec.rows.length > 0 && (
-                <>
-                  <VenueCandidateList
-                    rows={rec.rows}
-                    general={rec.isFallback}
-                    onPatch={rec.patchRow}
-                    onBulkSelect={rec.bulkSelect}
-                    variant="modal"
-                    verificationMs={rec.progress?.verificationMs}
-                  />
-                  <div
-                    className={styles.directionSetupBox}
-                    data-onboarding-direction-card="true"
-                  >
-                    <label className={styles.directionSetupRow}>
+            {finderMounted && (
+              <div
+                className={styles.step3Pane}
+                hidden={!showFirstPaperFinder}
+              >
+                <FirstPaperFinder
+                  initialQuery={topic}
+                  autoSearch
+                  compact
+                  active={showFirstPaperFinder}
+                  onBeforeNavigate={dismissOnboarding}
+                />
+              </div>
+            )}
+
+            {rec.rows.length > 0 && (
+              <div
+                className={styles.step3Pane}
+                hidden={showFirstPaperFinder}
+              >
+                <VenueCandidateList
+                  rows={rec.rows}
+                  general={rec.isFallback}
+                  onPatch={rec.patchRow}
+                  onBulkSelect={rec.bulkSelect}
+                  variant="modal"
+                  verificationMs={rec.progress?.verificationMs}
+                />
+                <div
+                  className={styles.directionSetupBox}
+                  data-onboarding-direction-card="true"
+                >
+                  <label className={styles.directionSetupRow}>
+                    <input
+                      type="checkbox"
+                      checked={createDirectionAndSync}
+                      data-onboarding-create-direction="true"
+                      onChange={(e) =>
+                        setCreateDirectionAndSync(e.target.checked)
+                      }
+                    />
+                    <span>{t("directionSyncToggle")}</span>
+                  </label>
+                  {createDirectionAndSync && (
+                    <div className={styles.directionKeywordsRow}>
+                      <span className={styles.directionKeywordsLabel}>
+                        {t("directionKeywordsLabel")}
+                      </span>
                       <input
-                        type="checkbox"
-                        checked={createDirectionAndSync}
-                        data-onboarding-create-direction="true"
+                        aria-label={t("directionKeywordsLabel")}
+                        data-onboarding-direction-keywords="true"
+                        className={styles.directionKeywordsInput}
+                        placeholder={t("directionKeywordsPlaceholder")}
+                        value={directionKeywordsText}
                         onChange={(e) =>
-                          setCreateDirectionAndSync(e.target.checked)
+                          setDirectionKeywordsText(e.target.value)
                         }
                       />
-                      <span>{t("directionSyncToggle")}</span>
-                    </label>
-                    {createDirectionAndSync && (
-                      <div className={styles.directionKeywordsRow}>
-                        <span className={styles.directionKeywordsLabel}>
-                          {t("directionKeywordsLabel")}
-                        </span>
-                        <input
-                          aria-label={t("directionKeywordsLabel")}
-                          data-onboarding-direction-keywords="true"
-                          className={styles.directionKeywordsInput}
-                          placeholder={t("directionKeywordsPlaceholder")}
-                          value={directionKeywordsText}
-                          onChange={(e) =>
-                            setDirectionKeywordsText(e.target.value)
-                          }
-                        />
-                      </div>
-                    )}
-                  </div>
-                  {isColdStart && (
-                    <label
-                      className={styles.replaceStarterOption}
-                      data-replace-starter-wrap="true"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={replaceStarterVenues}
-                        data-replace-starter-venues="true"
-                        onChange={(e) =>
-                          setReplaceStarterVenues(e.target.checked)
-                        }
-                      />
-                      <span>{t("only")}</span>
-                    </label>
+                    </div>
                   )}
-                </>
-              )
+                </div>
+                {isColdStart && (
+                  <label
+                    className={styles.replaceStarterOption}
+                    data-replace-starter-wrap="true"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={replaceStarterVenues}
+                      data-replace-starter-venues="true"
+                      onChange={(e) =>
+                        setReplaceStarterVenues(e.target.checked)
+                      }
+                    />
+                    <span>{t("only")}</span>
+                  </label>
+                )}
+              </div>
             )}
           </div>
         )}

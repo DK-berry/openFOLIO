@@ -1,9 +1,26 @@
 export type Spec = {
   finderSaveRecord: Record<never, never>;
   finderRecord: Record<never, never>;
+  finderReady: Record<never, never>;
+  finderOpenReader: Record<never, never>;
   finderWaiting: Record<never, never>;
+  finderCancelledCheck: Record<never, never>;
+  finderDenied: Record<never, never>;
+  finderNotPdf: Record<never, never>;
+  finderUnavailablePdf: Record<never, never>;
+  finderTooLarge: Record<never, never>;
+  finderIdentityMismatch: Record<never, never>;
   finderAbstract: Record<never, never>;
   finderMissing: Record<never, never>;
+  finderCancelCheck: Record<never, never>;
+  finderRetryPdf: Record<never, never>;
+  finderRetryingPdf: Record<never, never>;
+  finderUploadPdf: Record<never, never>;
+  finderUploadingPdf: Record<never, never>;
+  finderSourcesLabel: Record<never, never>;
+  finderLocalPdfBtn: Record<never, never>;
+  finderLocalPdfUploading: Record<never, never>;
+  finderLocalPdfFailed: Record<never, never>;
   completionFailed: Record<never, never>;
   interests: Record<never, never>;
   model: Record<never, never>;

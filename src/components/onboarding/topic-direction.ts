@@ -247,3 +247,94 @@ export function sortFirstPaperCandidates<
     Boolean(item.openAccessPdfUrl && /^https:\/\//i.test(item.openAccessPdfUrl));
   return [...items].sort((a, b) => Number(hasHttpsPdf(b)) - Number(hasHttpsPdf(a)));
 }
+
+export type FirstPaperRecordState =
+  | "finderReady"
+  | "finderWaiting"
+  | "finderCancelledCheck"
+  | "finderDenied"
+  | "finderNotPdf"
+  | "finderUnavailablePdf"
+  | "finderTooLarge"
+  | "finderIdentityMismatch"
+  | "finderAbstract"
+  | "finderMissing";
+
+/**
+ * Maps a saved paper's backend PDF status and localized failure reason code
+ * to an honest, actionable onboarding message key. Never marks unverified text as ready.
+ */
+export function resolveFirstPaperRecordState(
+  savedPaper: {
+    pdfStatus: string;
+    pdfPath?: string | null;
+    abstract?: string | null;
+    metadata?: Record<string, unknown>;
+  },
+  pdfQueuedOrReady: boolean,
+): FirstPaperRecordState {
+  if (savedPaper.pdfStatus === "ready" && savedPaper.pdfPath) {
+    return "finderReady";
+  }
+  const reason =
+    typeof savedPaper.metadata?.pdfFailure === "string"
+      ? savedPaper.metadata.pdfFailure
+      : undefined;
+  if (reason === "PDF_DENIED") return "finderDenied";
+  if (reason === "PDF_NOT_PDF") return "finderNotPdf";
+  if (reason === "PDF_UNAVAILABLE") return "finderUnavailablePdf";
+  if (reason === "PDF_TOO_LARGE") return "finderTooLarge";
+  if (reason === "PDF_UNVERIFIED" || reason === "PDF_DOI_MISMATCH") {
+    return "finderIdentityMismatch";
+  }
+  if (pdfQueuedOrReady && savedPaper.pdfStatus !== "failed") {
+    return "finderWaiting";
+  }
+  return savedPaper.abstract ? "finderAbstract" : "finderMissing";
+}
+
+export type CandidateSourceLink = {
+  url: string;
+  label: string;
+};
+
+/**
+ * Extracts up to 3 deduplicated safe HTTP(S) external source links for a candidate
+ * so users can inspect upstream pages or open mirrors when automatic download fails.
+ */
+export function collectCandidateSourceLinks(item: {
+  url?: string;
+  openAccessPdfUrl?: string;
+  openAccessPdfAlternatives?: ReadonlyArray<{ url: string }>;
+}): CandidateSourceLink[] {
+  const rawUrls = [
+    item.url,
+    item.openAccessPdfUrl,
+    ...(item.openAccessPdfAlternatives?.map((alt) => alt.url) ?? []),
+  ];
+  const seenUrls = new Set<string>();
+  const seenLabels = new Set<string>();
+  const out: CandidateSourceLink[] = [];
+  for (const raw of rawUrls) {
+    if (!raw) continue;
+    const trimmed = raw.trim();
+    if (!/^https?:\/\//i.test(trimmed)) continue;
+    try {
+      const parsed = new URL(trimmed);
+      const key = parsed.href;
+      if (seenUrls.has(key)) continue;
+      seenUrls.add(key);
+      const host = parsed.hostname.replace(/^www\./i, "");
+      if (seenLabels.has(host)) continue;
+      seenLabels.add(host);
+      out.push({
+        url: key,
+        label: host,
+      });
+      if (out.length >= 3) break;
+    } catch {
+      // Ignore malformed URLs
+    }
+  }
+  return out;
+}
