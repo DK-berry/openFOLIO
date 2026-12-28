@@ -103,15 +103,18 @@ function recall(raw: string, declared: Set<string>) {
   if (/[;；:“‘「『>"'\x60]/u.test(lead)) return;
   const split = Math.max(lead.lastIndexOf(","), lead.lastIndexOf("，"));
   const tail = part.slice(label.index + label[0].length);
-  for (const boundary of tail.matchAll(/[,，:：]\s*|$/gu)) {
-    if (boundary.index > 304) break;
-    let premise = value(tail.slice(0, boundary.index));
-    if (label[0] === "你对") {
-      if (!premise.endsWith("的偏好")) continue;
-      premise = premise.slice(0, -3).trim();
-    }
-    if (!premise || !declared.has(premise)) continue;
-    const rest = tail.slice(boundary.index + boundary[0].length);
+  // Match the entire declaration first. Its own punctuation (e.g. a DOI
+  // or comma) is part of the value, never a guessed clause boundary.
+  for (const entry of [...declared].sort((a, b) => b.length - a.length)) {
+    const premise = label[0] === "你对" ? entry + "的偏好" : entry;
+    if (!entry || !tail.startsWith(premise)) continue;
+    const suffix = tail.slice(premise.length);
+    // Require a punctuation boundary, not a longer identifier or noun
+    // phrase. Unicode dashes may be adjacent to text in Chinese.
+    if (/^[-./_]\p{L}|^[./-]\d/u.test(suffix)) continue;
+    const boundary = /^\s*[\p{Pd}\p{Po}]+\s*/u.exec(suffix);
+    if (suffix.trim() && !boundary) continue;
+    const rest = suffix.slice(boundary?.[0].length ?? 0);
     const prefix = split < 0 ? "" : lead.slice(0, rest ? split + 1 : split);
     return indent + prefix + (prefix && rest ? " " : "") + rest;
   }

@@ -165,3 +165,20 @@ it("keeps multi-clause citations, protects adjacent facts and matches the whole 
     "Next",
   ]);
 });
+
+it.each([
+  ["Your preference for Route-B, dataset 2.5 — ", "the trial used seed 53."],
+  ["结合你对Route-B, dataset 2.5的偏好——", "实验记录了 41 人。"],
+  ["Given your preference for Route-B, dataset 2.5 – ", "observed reduction was 0.25%."],
+])("matches the complete declared span before the next clause: %s", (lead, fact) => {
+  const declaration = "Remember that I prefer Route-B, dataset 2.5; 41 participants.";
+  const echo = lead + fact;
+  expect(project(declaration, echo, echo)).toEqual(["41 participants.", fact, echo]);
+  for (const other of [
+    echo.replace("2.5", "2.55"),
+    echo.replace("2.5", "2.5-alpha"),
+    "“" + echo + "”",
+  ]) {
+    expect(project(declaration, other)).toContain(other);
+  }
+});
