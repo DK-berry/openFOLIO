@@ -40,6 +40,7 @@ import { fields, id, label, type StewardMessage } from "@/shared";
 import type { Repository } from "@/server/db";
 import { getNews } from "../news";
 import { researchContext } from "./research-context";
+import { memories } from "./memory";
 import { stewardHistory } from "./steward-history";
 import { getNewsPreferences } from "../news/personalization";
 import { venueReport } from "../pipeline/coverage";
@@ -991,6 +992,7 @@ async function runModel(
   runTool: RunTool,
   signal: AbortSignal,
   onModel: (model: string | undefined) => void,
+  checkMemory: () => void,
   preview?: { text: (text: string) => void; reset: () => void },
 ) {
   const endpoint = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
@@ -1002,6 +1004,7 @@ async function runModel(
       : undefined;
   let remaining = maxCalls;
   while (true) {
+    checkMemory();
     const response = baseUrl.startsWith("https://cli.invalid/")
       ? await accountTurn(selection??selected(),messages, remaining, model, signal, preview?.text)
       : await abortable(signal, () =>
@@ -1049,6 +1052,7 @@ async function runModel(
       onModel(result.model);
       message = result.choices[0].message;
     }
+    checkMemory();
     const calls = message.tool_calls ?? [];
     if (!calls.length) return message.content?.trim() ?? "";
     preview?.reset();
@@ -1960,6 +1964,10 @@ export function createSteward(
             const activeSystemPrompt = focusedPaper
               ? `${systemPrompt}\n\n${buildPaperContextPrompt(focusedPaper)}`
               : systemPrompt;
+            // Stop before reusing a stale prompt or derived tool arguments.
+            const memoryRevision = () => repo && JSON.stringify(memories(repo)
+              .filter(m => m.enabled).map(m => [m.id, m.revision]));
+            const initialMemory = memoryRevision();
             const preferences = repo ? researchContext(repo) : null;
             const research = preferences && (preferences.research_profile?.markdown ||
               preferences.directions.length || Object.values(preferences.research_profile?.details ?? {}).some(values => values.length))
@@ -1980,6 +1988,9 @@ export function createSteward(
                       ? reported
                       : (actualModel ?? model.model),
                   );
+                },
+                () => {
+                  if (initialMemory !== memoryRevision()) throw Error("MEMORY_CHANGED");
                 },
                 emit && { text: pushText, reset: resetPreview },
               ),

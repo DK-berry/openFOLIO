@@ -1,0 +1,66 @@
+import { expect, it } from "vitest";
+import { requestedMemory, stewardHistory } from "@/server/ai/steward-history";
+
+function project(user: string, assistant = "", current = "Next") {
+  return stewardHistory(
+    [
+      { id: "u", role: "user", content: user },
+      { id: "a", role: "assistant", content: assistant },
+      { id: "c", role: "user", content: current },
+    ],
+    "c",
+  ).map((r) => r.content.trim());
+}
+
+it.each([
+  [
+    "Remember that I prefer Coastal; include NORTHFLAG only.",
+    "I prefer Coastal; include NORTHFLAG only.",
+    "Noted: I prefer Coastal.",
+  ],
+  [
+    "请记住夜间模式；也要禁用 DYNAMICFLAG。",
+    "夜间模式；也要禁用 DYNAMICFLAG。",
+    "已记住夜间模式。",
+  ],
+])("uses the same declaration for proposal and history: %s", (user, expected, reply) => {
+  expect(requestedMemory(user)).toBe(expected);
+  expect(project(user, reply)).toEqual(["Next"]);
+});
+
+it.each([
+  "For later reference, the ablation used seed 41.",
+  "Remember to compare Table 3 with Table 4.",
+  "记住定理 2 的假设，随后计算样本数。",
+  "I prefer the first derivation because it does not assume independence. What changes in Theorem 2?",
+  "For later reference, see Table 3.",
+  "> Remember that I prefer Coastal.",
+])("keeps observed facts, local choices, references and one-off tasks: %s", (user) => {
+  expect(requestedMemory(user)).toBeUndefined();
+  expect(project(user)).toEqual([user, "Next"]);
+});
+
+it("keeps a neighbouring instruction outside the proposal and keeps this turn verbatim", () => {
+  const user = "Remember that I prefer Coastal. Compare the two trials.";
+  expect(requestedMemory(user)).toBe("I prefer Coastal.");
+  expect(project(user, "Noted: Coastal.", user)).toEqual(["Compare the two trials.", user]);
+});
+
+it("preserves independent paper facts and quoted text, even after a recollection cue", () => {
+  const reply = "I will remember that the authors use batch size 32.";
+  expect(project("Please keep the experimental result.", reply)).toContain(reply);
+  const other =
+    "The trial ended. Based on your preference, the treatment arm includes 50 subjects.";
+  expect(project("Remember that I prefer Coastal.", other).join(" ")).toContain(
+    "the treatment arm includes 50 subjects.",
+  );
+  const citation = "The paper says “I prefer Coastal.”";
+  expect(project("Remember that I prefer Coastal.", citation)).toContain(citation);
+});
+
+it("removes labelled echoes without a visible declaration but does not suppress unrelated sentences", () => {
+  expect(project("", "Noted: I prefer Coastal.")).toEqual(["Next"]);
+  expect(
+    project("Remember that I prefer Coastal.", "I prefer Coastal. This is a separate observation."),
+  ).toEqual(["This is a separate observation.", "Next"]);
+});

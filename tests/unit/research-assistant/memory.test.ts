@@ -279,3 +279,67 @@ it("keeps ordinary reference cues and neighbouring citations without replaying a
   expect(old).not.toContain("User preference:");
   expect(old).not.toContain("我偏好");
 });
+
+it("does not replay either part of a disabled or forgotten preference in the actual next request", async () => {
+  const instruction = "Remember that I prefer Coastal; include NORTHFLAG only.";
+  const suggestion = suggestMemory(
+    repo,
+    { ...item, content: "I prefer Coastal; include NORTHFLAG only.", reason: "fixture" },
+    "steward_chat",
+  );
+  const response = await api.decide(
+    request("POST", { decision: "accept", content: "Use Coastal" }),
+    context(suggestion.id),
+  );
+  const { memory } = await response.json();
+  await sent("span", instruction, "Noted: I prefer Coastal.");
+  expect(
+    (
+      await api.patchMemory(
+        request("PATCH", { enabled: false, expectedRevision: memory.revision }),
+        context(memory.id),
+      )
+    ).status,
+  ).toBe(200);
+  expect(JSON.stringify((await sent("span")).messages)).not.toMatch(/NORTHFLAG|Coastal/);
+  await api.forgetMemory(request("DELETE"), context(memory.id));
+  const { messages, history } = await sent("span");
+  expect(JSON.stringify(messages)).not.toMatch(/NORTHFLAG|Coastal/);
+  expect(history.some((m) => m.content === instruction)).toBe(true);
+});
+
+it("stops a model loop when memory changes after the first request", async () => {
+  const id = await create();
+  const capture = vi
+    .fn<typeof fetch>()
+    .mockImplementationOnce(async () => {
+      await api.forgetMemory(request("DELETE"), context(id));
+      return Response.json({
+        choices: [
+          {
+            message: {
+              role: "assistant",
+              content: null,
+              tool_calls: [
+                {
+                  id: "call1",
+                  type: "function",
+                  function: { name: "list_directions", arguments: "{}" },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    })
+    .mockResolvedValue(new Response(null, { status: 503 }));
+  vi.spyOn(provider, "resolveAiConfig").mockReturnValue(config);
+  const steward = createSteward(repo, {
+    conversationId: "between",
+    model: config,
+    request: capture,
+  });
+  await steward.turn("Describe the reading modes.");
+  expect(String(capture.mock.calls[0][1]?.body)).toContain(marker);
+  expect(capture).toHaveBeenCalledOnce();
+});
