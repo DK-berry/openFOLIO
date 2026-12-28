@@ -11,6 +11,7 @@ const messages = {
   pulse: "Research pulse",
   scholars: "Research insights",
   library: "My library",
+  readingPlans: "Reading Plans",
   backfill: "Backfill",
   venues: "Conferences & journals",
   directions: "Research interests",

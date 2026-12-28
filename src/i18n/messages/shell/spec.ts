@@ -8,6 +8,7 @@ export type Spec = {
   pulse: Record<never, never>;
   scholars: Record<never, never>;
   library: Record<never, never>;
+  readingPlans: Record<never, never>;
   backfill: Record<never, never>;
   venues: Record<never, never>;
   directions: Record<never, never>;

@@ -11,6 +11,7 @@ const messages = {
   pulse: "学术热点",
   scholars: "学术洞察",
   library: "我的文献",
+  readingPlans: "阅读计划",
   backfill: "历史补档",
   venues: "会议与期刊",
   directions: "研究兴趣",

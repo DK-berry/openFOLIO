@@ -262,11 +262,16 @@ describe("EvolutionTimeline lightweight endpoint with 404 fallback", () => {
 });
 
 describe("Frontend hardening invariants & navigation consistency", () => {
-  it("unifies /scholars navigation label to 学术洞察", () => {
+  it("unifies /scholars navigation label to 学术洞察 and exposes bilingual /reading-plans sidebar entry", () => {
     const scholarsNav = primaryPages.find((item) => item.path === "/scholars");
     expect(scholarsNav?.name).toBe("scholars");
     expect(shellZh[scholarsNav!.name]).toBe("学术洞察");
     expect(shellEn[scholarsNav!.name]).toBe("Research insights");
+
+    const plansNav = primaryPages.find((item) => item.path === "/reading-plans");
+    expect(plansNav?.name).toBe("readingPlans");
+    expect(shellZh[plansNav!.name]).toBe("阅读计划");
+    expect(shellEn[plansNav!.name]).toBe("Reading Plans");
   });
 
   it("keys ReaderShell by paperId and provides reader route error boundary", () => {

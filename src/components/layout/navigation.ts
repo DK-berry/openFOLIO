@@ -6,6 +6,7 @@ import {
   Flame,
   Inbox,
   LibraryBig,
+  ListChecks,
   Network,
   Settings2,
   type LucideIcon,
@@ -18,6 +19,7 @@ export type NavItem = {
     | "pulse"
     | "scholars"
     | "library"
+    | "readingPlans"
     | "backfill"
     | "venues"
     | "directions"
@@ -31,6 +33,7 @@ export const primaryPages: NavItem[] = [
   { path: "/pulse", name: "pulse", icon: Flame },
   { path: "/scholars", name: "scholars", icon: Network },
   { path: "/library", name: "library", icon: BookOpen },
+  { path: "/reading-plans", name: "readingPlans", icon: ListChecks },
   {
     path: "/backfill",
     name: "backfill",

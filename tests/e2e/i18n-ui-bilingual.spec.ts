@@ -186,6 +186,7 @@ test.describe("v0.14.0 bilingual UI end-to-end across all routes", () => {
       for (const route of [
         "/triage",
         "/library",
+        "/reading-plans",
         "/pulse",
         "/scholars",
         "/venues",
@@ -206,6 +207,7 @@ test.describe("v0.14.0 bilingual UI end-to-end across all routes", () => {
 
       const workspaceRoutes = [
         "/triage",
+        "/reading-plans",
         "/pulse",
         "/scholars",
         "/venues",
