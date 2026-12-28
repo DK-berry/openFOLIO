@@ -81,6 +81,7 @@ export function watchCalendar(spec: FieldWatchSpec, startsAt: number) {
     localTime: spec.localTime,
     startsAt: iso(startsAt),
     endsAtExclusive: end === null ? null : iso(end),
+    firstDay: first.day,
     firstSlot: iso(first.at),
     lastSlot: end === null ? null : iso(latest(end - 1).at),
   };
