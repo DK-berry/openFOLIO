@@ -76,6 +76,7 @@ export type Spec = {
   finderError: Record<never, never>;
   finderRetry: Record<never, never>;
   finderLocalPdfLink: Record<never, never>;
+  finderUnavailable: { sources: string };
   finderPartialSources: { sources: string };
   finderNoResults: Record<never, never>;
   finderResultsAria: Record<never, never>;

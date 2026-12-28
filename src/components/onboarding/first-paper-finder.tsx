@@ -144,6 +144,10 @@ function FirstPaperFinderBody({
       if (!parsedJson.ok) throw new Error(t("finderError"));
       const parsed = paperSearchResponse.parse(parsedJson.value);
       if (controller.signal.aborted || seq !== seqRef.current) return;
+      if (!parsed.results.length && parsed.unavailableSources.length) {
+        setError(t("finderUnavailable", { sources: fmt.list(parsed.unavailableSources) }));
+        return;
+      }
       setCandidates(sortFirstPaperCandidates(parsed.results));
       setUnavailable(parsed.unavailableSources);
     } catch (err) {

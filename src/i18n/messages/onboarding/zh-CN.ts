@@ -82,6 +82,7 @@ const messages = {
   finderError: "检索暂未完成，请检查网络或代理后重试。",
   finderRetry: "重试检索",
   finderLocalPdfLink: "导入本地 PDF",
+  finderUnavailable: "{sources} 暂时不可达，未获得结果。请稍后重试。",
   finderPartialSources: "{sources} 暂时不可达，已展示其他公开源结果。",
   finderNoResults: "未找到匹配论文。可尝试更简短的英文核心词，或直接导入本地 PDF。",
   finderResultsAria: "首篇论文候选列表",

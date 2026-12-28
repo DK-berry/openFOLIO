@@ -85,6 +85,7 @@ const messages = {
   finderError: "Search could not finish. Check your network or proxy settings and retry.",
   finderRetry: "Retry search",
   finderLocalPdfLink: "Import local PDF",
+  finderUnavailable: "{sources} unavailable. No results returned. Try again later.",
   finderPartialSources: "{sources} temporarily unreachable; showing results from available public indices.",
   finderNoResults: "No matching papers found. Try shorter core terms or import a local PDF.",
   finderResultsAria: "First paper candidates",

@@ -354,7 +354,7 @@ test("a failed PDF keeps the same results and saves only explicit choices", asyn
     return route.fulfill({ json: { ...saved, pdfQueuedOrReady: choices.length === 1 } });
   });
   await page.route(/\/api\/papers\/[^/?]+$/, async (route) => {
-    if (!ids.some((id) => route.request().url().endsWith(id))) return route.continue();
+    if (!ids.some((id) => route.request().url().endsWith(id))) return route.fallback();
     const response = await route.fetch();
     return route.fulfill({ json: { ...await response.json(), pdfStatus: "failed" } });
   });
@@ -375,4 +375,16 @@ test("a failed PDF keeps the same results and saves only explicit choices", asyn
   } finally {
     for (const id of ids) await request.delete("/api/papers/import?id=" + id);
   }
+});
+
+test("an unavailable index with no results offers a retry without claiming a match", async ({ page }) => {
+  await page.route("**/api/papers/search**", (route) => route.fulfill({
+    json: { results: [], unavailableSources: ["OpenAlex", "Semantic Scholar", "Crossref"] },
+  }));
+  await page.goto("/directions");
+  await page.locator("[data-first-paper-input]").fill("coastal ecology");
+  await page.locator("[data-first-paper-search-btn]").click();
+  await expect(page.locator("[data-first-paper-error]")).toContainText("OpenAlex");
+  await expect(page.locator("[data-first-paper-empty]")).toHaveCount(0);
+  await expect(page.locator("[data-first-paper-error] button")).toBeVisible();
 });
