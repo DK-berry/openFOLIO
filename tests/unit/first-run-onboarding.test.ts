@@ -157,6 +157,7 @@ describe("v0.15.0 bilingual first-run component contracts", () => {
   it("localizes built-in catalog evidence in VenueCandidateList for en-US with zero Han", () => {
     const html = renderLocalized(
       createElement(VenueCandidateList, {
+        general: true,
         rows: [
           {
             abbr: "ES&T",
@@ -173,6 +174,7 @@ describe("v0.15.0 bilingual first-run component contracts", () => {
       }),
       "en-US",
     );
+    expect(html).toContain("General examples (1)");
     expect(html).toContain("Built-in catalog");
     expect(html).not.toContain("内置目录");
     expect(HAN_RE.test(html)).toBe(false);

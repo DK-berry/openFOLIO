@@ -164,7 +164,7 @@ const messages = {
   step3Title: "Step 3: Verify venues concurrently",
   step3TitleCount: " ({verified}/{total} verified)",
   latestVerifiedPrefix: "Latest: {title}",
-  generalSummary: "{total} general examples · {selected} selected",
+  generalSummary: "General examples ({total}) · {selected} selected",
   candidatesSummary: "Found {total} venues · {selected} selected",
   concurrentVerifySec: "Verified in {sec}s",
   privacyNote: "Tracks public metadata only — never auto-downloads paid PDFs",
