@@ -31,12 +31,14 @@ const goals = [
     "解释",
   ],
 ] as const;
-type Goal = (typeof goals)[number];
+const effectGoal = [/\b(?:effect|influence|impact)s?\b/iu, "effect", "影响"] as const;
+type Goal = (typeof goals)[number] | typeof effectGoal;
 const aim =
-  /\b(?:we|our|aims?|our objective|this (?:work|paper|study)|research question|to address|whether)\b|本文|我们|研究目的|旨在|如何|[?？]/iu;
+  /\b(?:we|our|aims?|this (?:work|paper|study|article|research)|(?:primary |main )?(?:purpose|objective|goal) (?:is|of|was)|research question|to address|whether|designed to|intended to|focuses on|(?:is|are|was|were) (?:proposed|presented|introduced|developed|designed))\b|本文|本研究|我们|研究目的|旨在|如何|[?？]/iu;
 const noise = new Set(
   `
   and are been can for from has have how into its more not our that the their these this
+  along near under between per throughout over despite due beyond beneath
   through than during after before while among against around above below within across based using use used via was were what which with without when where whether why
   about new different existing proposed show shows results paper papers work study research
   goal task tasks problem challenge method methods approach approaches technique framework
@@ -44,6 +46,9 @@ const noise = new Set(
   training train machine large language artificial intelligence transformer transformers
   effective effectiveness analysis experiments case novel various present propose introduce
   provide demonstrate augmented guided driven aware unified general recent survey previous
+  each any both also toward towards main primary purpose objective objectives specific
+  accurate robust developed designed intended better makes made further
+  many well most aim aims introducing systems techniques
   能够 方法 模型 数据 研究 学习 本文 我们 通过 发现 采用 一种 基于 进行 以及 目的 如何 结果 问题 技术 系统 任务 算法
 `
     .trim()
@@ -69,7 +74,7 @@ function content(text: string) {
       /\b[\p{L}\p{N}]+[-‐‑](?:assisted|based|augmented|guided|powered|driven|aware|oriented|enabled)\b/giu,
       " ",
     )
-    .replace(/\b(?:via|using|by means of)\b[^,.;!?]*/giu, " ")
+    .replace(/\b(?:via|using|by means of)\b[^,.;!?]*?(?=\bto\b|[,.;!?]|$)/giu, " ")
     .replace(/(?<=\p{L})[-‐‑](?=\p{L})/gu, " ");
 }
 
@@ -105,9 +110,64 @@ function concepts(text: string) {
   return phrases;
 }
 
+// Prefer the stated end over a supporting measurement or instrument. Use
+// the original contiguous sentence as evidence even if only one clause
+// supplies the objective. Never stitch content across sentence boundaries.
+function purpose(text: string) {
+  for (const match of text.matchAll(/\b(?:to|for) (?:\w+ly )?(\w+)\b/giu)) {
+    if (goals.some(([pattern]) => pattern.test(match[1])))
+      return text.slice(match.index + match[0].length - match[1].length);
+  }
+  return text;
+}
+
+function objectives(text: string) {
+  return goals
+    .filter(([pattern]) => pattern.test(text))
+    .sort((a, b) => text.search(a[0]) - text.search(b[0]));
+}
+
+function targetClauses(text: string) {
+  // Split coordinated actions only. "Wind and rain" stays one phrase.
+  const parts = [""];
+  for (const part of text.split(/\s+and\s+/iu)) {
+    const first = part.match(/^(?:to )?(\w+)/iu)?.[1];
+    if (parts[0] && first && objectives(first).length) parts.push(part);
+    else parts[parts.length - 1] += (parts.at(-1) ? " and " : "") + part;
+  }
+  return parts.map(purpose);
+}
+
+type Relation = { factor: string; outcome: string };
+// Direction is part of the question. If only one side of a relational
+// claim is supported, do not fall back to a shared outcome or cause.
+function relationship(text: string, title: Map<string, string>): Relation | null | undefined {
+  const match =
+    /\b(?:how (?:does|do|can|will)|whether)\s+([^,.;!?]{1,60}?)\s+(?:affects?|influences?|impacts?)\s+([^,.;!?]{1,75})/iu.exec(
+      text,
+    ) ?? /\b(?:effect|impact|influence)s? of ([^,.;!?]{1,60}?) on ([^,.;!?]{1,75})/iu.exec(text);
+  if (!match) return undefined;
+  const term = (part: string) => {
+    const phrase = part
+      .split(/\s+(?:in|during|using|with|by|across|under|through|for|among|at|is|are)\s+/iu)[0]
+      .replace(/^(?:an?|the)\s+/iu, "")
+      .trim();
+    const item = [...concepts(phrase)].find(
+      ([key, label]) => label === phrase && title.has(key) && !fragment.has(key),
+    );
+    return item?.[1];
+  };
+  const factor = term(match[1]),
+    outcome = term(match[2]);
+  return factor && outcome ? { factor, outcome } : null;
+}
+
 function nearGoal(text: string, goal: Goal, label: string) {
   const at = text.indexOf(label);
   if (at < 0) return false;
+  // An adjective or a compound's first noun alone is not the target.
+  const next = /^\s+(\p{L}+)/u.exec(text.slice(at + label.length))?.[1];
+  if (next && normalize(next)) return false;
   for (const match of text.matchAll(new RegExp(goal[0].source, "giu"))) {
     const between =
       match.index < at
@@ -115,15 +175,18 @@ function nearGoal(text: string, goal: Goal, label: string) {
         : text.slice(at + label.length, match.index);
     if (
       between.length < 50 &&
+      !goals.some(([pattern]) => pattern.test(between)) &&
       !(match.index > at && /\b(?:that|which|who)\b/iu.test(between)) &&
-      !/[,;:]|\b(?:on|with|via|among|for|from|during|by|in|through)\b/iu.test(between)
+      !/[,;:，；]|\b(?:on|with|via|among|for|from|during|by|in|through|to|using|whereas|but|and)\b/iu.test(
+        between,
+      )
     )
       return true;
   }
   return false;
 }
 
-type Clue = { source: EvidenceRef; score: number; goal: Goal; label: string };
+type Clue = { source: EvidenceRef; score: number; goal: Goal; label: string; relation?: Relation };
 type Paper = RecentSelection["papers"][number];
 const sentenceBoundary = /(?<=[.!?])\s+|(?<=[。！？])/u;
 
@@ -136,7 +199,8 @@ function clues(snapshot: RecentSelection, paper: Paper, doc?: LocalMaterial) {
     return { matches, fallback };
   const subject = content(paper.title);
   const title = concepts(subject);
-  const titleGoal = goals.find(([pattern]) => pattern.test(subject));
+  const titleGoals = objectives(subject);
+  const titleGoal = titleGoals[0];
   const candidates: EvidenceRef[] = [];
   function collect(text: string, page?: number) {
     // pdftotext -layout can join two columns on a single line. Never
@@ -153,7 +217,7 @@ function clues(snapshot: RecentSelection, paper: Paper, doc?: LocalMaterial) {
       const quote = sentence.trim();
       if (quote.length < 16 || quote.length > 300 || !aim.test(quote)) continue;
       if (
-        /\b(?:cannot|not|never|no evidence|prior work|previous work|(?:other|some|existing) (?:approaches|methods) aim)\b|不(?:能|会|是)|并非/iu.test(
+        /\b(?:cannot|not|never|no evidence|(?:earlier|prior|previous|other) (?:work|studies|research|authors)|(?:other|some|existing) (?:approaches|methods) aim)\b|不(?:能|会|是)|并非/iu.test(
           quote,
         )
       )
@@ -182,31 +246,54 @@ function clues(snapshot: RecentSelection, paper: Paper, doc?: LocalMaterial) {
     if (page > 0 && page <= 3) collect(text, page);
   for (const candidate of candidates.slice(0, 48)) {
     const { quote } = candidate;
-    const claim = content(quote);
-    const goal =
-      titleGoal && titleGoal[0].test(claim)
-        ? titleGoal
-        : goals.find(([pattern]) => pattern.test(claim));
     const source = verifyEvidence(snapshot, doc, candidate);
     if (!source) continue;
     fallback ??= source;
-    if (!goal) continue;
-    for (const [phrase, label] of concepts(claim)) {
-      const length = phrase.split(" ").length;
-      if (
-        length === 1 &&
-        (fragment.has(phrase) || !title.has(phrase) || (titleGoal && titleGoal !== goal))
-      )
-        continue;
-      if (!nearGoal(claim, goal, label)) continue;
-      if (!title.has(phrase) && !phrase.split(" ").some((term) => title.has(term))) continue;
-      const score =
-        (title.has(phrase) ? 2 : 0) +
-        length * 4 +
-        Number(candidate.sourceKind === "abstract") +
-        Number(goal === titleGoal);
-      const key = goal[1] + "|" + phrase;
-      if ((matches.get(key)?.score ?? -1) < score) matches.set(key, { source, score, goal, label });
+    // A reported effect in a nonrestrictive relative clause is not
+    // itself an objective. Prefer the stated aim over later possibilities.
+    const main = quote.split(/,\s+(?:which|who|whereas)\b/iu, 1)[0];
+    const stated = /\b(?:aims?|objective|goal|purpose)\s+(?:(?:is|was)\s+)?to\s+[^,;.!?]+/iu.exec(
+      main,
+    );
+    const statement = content(stated?.[0] ?? main);
+    const relation = relationship(statement, title);
+    if (relation !== undefined) {
+      if (relation) {
+        const { factor, outcome } = relation;
+        const key = ["effect", factor.toLowerCase(), outcome.toLowerCase()].join("|");
+        matches.set(key, {
+          source,
+          score: 18,
+          goal: effectGoal,
+          label: factor + " → " + outcome,
+          relation,
+        });
+      }
+      continue;
+    }
+    for (const [position, claim] of targetClauses(statement).entries()) {
+      const available = objectives(claim);
+      const goal = available.find((op) => titleGoals.includes(op)) ?? available[0];
+      if (!goal) continue;
+      for (const [phrase, label] of concepts(claim)) {
+        const length = phrase.split(" ").length;
+        if (
+          length === 1 &&
+          (fragment.has(phrase) || !title.has(phrase) || (titleGoal && !titleGoals.includes(goal)))
+        )
+          continue;
+        if (!nearGoal(claim, goal, label)) continue;
+        if (!title.has(phrase) && !phrase.split(" ").some((term) => title.has(term))) continue;
+        const score =
+          (title.has(phrase) ? 2 : 0) +
+          length * 4 +
+          Number(candidate.sourceKind === "abstract") +
+          Number(goal === titleGoal) +
+          Number(position === 0);
+        const key = goal[1] + "|" + phrase;
+        if ((matches.get(key)?.score ?? -1) < score)
+          matches.set(key, { source, score, goal, label });
+      }
     }
   }
   return { matches, fallback };
@@ -262,10 +349,14 @@ export function groupQuestions(
     const free = [...members].filter(([id]) => assigned.get(id)!.groupId === "review");
     if (free.length < 2) continue;
     const id = "q-" + fingerprintOf([key]).slice(0, 16);
-    const { goal } = free[0][1];
-    const label = free.map(([, c]) => c.label).sort()[0];
-    const question =
-      locale === "zh-CN"
+    const { goal, label, relation } = free
+      .map(([, c]) => c)
+      .sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0))[0];
+    const question = relation
+      ? locale === "zh-CN"
+        ? "「" + relation.factor + "」如何影响「" + relation.outcome + "」？"
+        : "How does “" + relation.factor + "” affect “" + relation.outcome + "”?"
+      : locale === "zh-CN"
         ? "如何" + goal[2] + "「" + label + "」？"
         : "How can we " + goal[1] + " “" + label + "”?";
     groups.push({ id, question, paperIds: free.map(([id]) => id) });

@@ -189,3 +189,107 @@ it("does not treat titles in headers, work by others or a common test setting as
     { id: "review", paperIds: ["p0", "p1", "p2", "p3", "p4"] },
   ]);
 });
+
+it("recognizes nominal aims and final objectives without merging instruments or partial noun phrases", () => {
+  const { snapshot, docs } = fixture([
+    [
+      "Tidal range estimates",
+      "The primary objective is accurate estimation of tidal range along the coast.",
+    ],
+    ["Measuring tidal range", "Our objective is to measure tidal range at depth."],
+    [
+      "Air pressure and runway closure prediction",
+      "We measure air pressure to predict runway closures in winter.",
+    ],
+    ["Runway closure forecasts", "Our goal is to forecast runway closures at night."],
+    [
+      "Air pressure and crop yield prediction",
+      "We measure air pressure to predict crop yields during drought.",
+    ],
+    ["Predicting coastal erosion", "We forecast coastal erosion during storms."],
+    ["Predicting coastal flooding", "We forecast coastal flooding during storms."],
+    ["Tidal range estimation", "Previous studies aimed to estimate tidal range along the coast."],
+  ]);
+  const result = groupQuestions(snapshot, docs);
+  const answers = result.groups.filter((g) => g.id !== "review");
+  expect(answers.map((g) => g.paperIds.sort())).toEqual(
+    expect.arrayContaining([
+      ["p0", "p1"],
+      ["p2", "p3"],
+    ]),
+  );
+  expect(answers).toHaveLength(2);
+  expect(result.assignments.find((a) => a.paperId === "p7")?.source).toBeNull();
+  expect(result.assignments.find((a) => a.paperId === "p4")?.focus?.object).toMatch(/crop yield/);
+});
+
+it("retains both sides of a relationship instead of merging different causes or reversed effects", () => {
+  const { snapshot, docs } = fixture([
+    ["Salinity and coral growth", "How does salinity affect coral growth?"],
+    ["Salinity and coral growth", "We investigate the effect of salinity on coral growth."],
+    ["Temperature and coral growth", "How does temperature affect coral growth?"],
+    ["Salinity and coral growth", "How does coral growth affect salinity?"],
+  ]);
+  const result = groupQuestions(snapshot, docs);
+  const groups = result.groups.filter((g) => g.id !== "review");
+  expect(groups).toHaveLength(1);
+  expect(groups[0].paperIds.sort()).toEqual(["p0", "p1"]);
+  expect(groups[0].question).toMatch(/salinity.*coral growth/i);
+  expect(groupQuestions(snapshot, docs, "zh-CN").groups[0].question).toContain("影响");
+});
+
+it("does not quote a benefit attributed to other work or join fragments of separate clauses", () => {
+  const { snapshot, docs } = fixture([
+    ["Estimating reef loss", "Our aim is to estimate reef loss at lower depths."],
+    [
+      "Estimating reef loss",
+      "Earlier studies estimate reef loss, whereas we examine soil moisture.",
+    ],
+    ["Estimating reef loss", "We describe recent reef loss. Our measurements concern salinity."],
+    [
+      "Estimating reef loss",
+      "We introduce a measurement pipeline for collecting records of reef loss.",
+    ],
+  ]);
+  expect(groupQuestions(snapshot, docs).groups).toMatchObject([{ id: "review" }]);
+});
+
+it("links declared passive aims and coordinated targets but leaves generic motivation for review", () => {
+  const { snapshot, docs } = fixture([
+    ["Bus arrival prediction", "A new procedure for predicting bus arrivals is presented here."],
+    [
+      "Predicting bus arrivals and measuring queue length",
+      "We predict bus arrivals and measure queue length in the terminal.",
+    ],
+    ["Traffic delay", "Predicting bus arrivals is important for field studies."],
+    [
+      "Measuring queue length and detecting bottlenecks",
+      "We quantify queue length and detect bottlenecks near platforms.",
+    ],
+    ["Measuring queue length", "We measure queue length during peak hours."],
+    ["Detecting bottlenecks", "Our objective is to identify bottlenecks in narrow passages."],
+  ]);
+  const result = groupQuestions(snapshot, docs);
+  const actual = result.groups.filter((g) => g.id !== "review").map((g) => g.paperIds.sort());
+  expect(actual).toContainEqual(["p0", "p1"]);
+  expect(actual).toContainEqual(["p3", "p4"]);
+  expect(result.assignments.find((a) => a.paperId === "p2")?.source).toBeNull();
+});
+
+it("keeps the authors' primary aim separate from relative clauses and secondary possibilities", () => {
+  const { snapshot, docs } = fixture([
+    [
+      "Rain gardens and flood reduction",
+      "We study rain gardens, which are believed to reduce floods, and compare their costs.",
+    ],
+    ["Reducing floods", "We aim to reduce floods in urban neighborhoods."],
+    [
+      "Flood reduction: a review",
+      "We aim to identify planning constraints, outlining some possible interventions for reducing floods.",
+    ],
+    ["Reducing floods", "A new sensor is introduced for detecting floods."],
+  ]);
+  const result = groupQuestions(snapshot, docs);
+  expect(result.groups).toMatchObject([{ id: "review" }]);
+  for (const index of [0, 2]) expect(result.assignments[index].focus?.operation).not.toBe("reduce");
+});
