@@ -722,6 +722,33 @@
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
+.artifactStaleBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--warn, #b45309) 10%, var(--surface));
+  color: var(--ink);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.artifactStaleText {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.artifactStaleText svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
 .artifactBody {
   flex: 1;
   min-height: 0;

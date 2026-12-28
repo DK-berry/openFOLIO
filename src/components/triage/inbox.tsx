@@ -52,6 +52,7 @@ import {
 import { useRadarPages, type TaggedRadarFeedItem } from "./use-radar-pages";
 import { scopedRequest } from "../library/library-session";
 import { libraryFetch, request, useResource } from "../api";
+import { notifyArtifactSourceChanged } from "../steward/artifact-copy";
 import { useDesk } from "../desk/provider";
 import { readReturnPoint, saveReturnPoint, forgetReturnPoint } from "../reader/return-point";
 import { ToolbarPortal } from "../layout/toolbar-portal";
@@ -959,6 +960,7 @@ export function Inbox({
           {},
         );
         await revalidatePapers();
+        notifyArtifactSourceChanged({ paperId, reason: "attachment_changed" });
         toast(t("toastPdfReady", { count: dl.pageCount }));
       } catch {
         await revalidatePapers();
@@ -1017,6 +1019,7 @@ export function Inbox({
       }
       const parsed = downloadResultSchema.parse(json);
       await revalidatePapers();
+      notifyArtifactSourceChanged({ paperId, reason: "attachment_changed" });
       toast(t("toastPdfReady", { count: parsed.pageCount }));
       readItem(item, paperId);
     } catch (error) {

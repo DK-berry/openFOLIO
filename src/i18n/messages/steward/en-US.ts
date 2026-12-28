@@ -28,6 +28,8 @@ const messages = {
   delete: "Delete {value}",
   copiedOutput: "Markdown copied",
   copyFailed: "Nothing was copied. Refresh and check the current text before retrying.",
+  staleOutput: "Source attachments changed. This view may be outdated; refresh and check before copying.",
+  refreshOutput: "Refresh",
   pinned: "Output pinned",
   unpinned: "Unpinned",
   pinUpdateFailed: "Could not update pin. Try again.",

@@ -1,6 +1,8 @@
 import { outputContext } from "@/i18n/server/request";
 import { artifactRecord, createArtifact, csvCell } from "./artifact-records";
 import { tableById, exportArtifact } from "../research/work/artifacts";
+import { revision } from "../research/work/evidence";
+import { hash } from "../research/work/store";
 export { createArtifact, csvCell };
 import { z } from "zod";
 import type { ResearchArtifact } from "@/shared/steward-v7";
@@ -62,7 +64,24 @@ async function project(repo: Repository, id: string, r?: Request) {
   if (!record) return;
   const { item } = record;
   const output = outputContext(r);
-  if (!record.table) return { item };
+  const storedRevision = repo.client
+    .prepare("SELECT revision FROM research_artifacts WHERE id=?")
+    .pluck()
+    .get(id) as number | undefined;
+  if (!record.table) {
+    const paperRevisions = [...new Set(item.paperIds)]
+      .sort()
+      .map((paperId) => [paperId, revision(repo.getPaper(paperId))]);
+    const fingerprint = hash([
+      "artifact-v1",
+      item.id,
+      storedRevision ?? 0,
+      item.title,
+      item.markdown,
+      paperRevisions,
+    ]);
+    return { item, fingerprint };
+  }
   const guards: Array<() => void> = [];
   const table = await tableById(repo, id, output, (check) => guards.push(check));
   if (!table || table.legacyMarkdownOnly || !guards.length)
@@ -72,7 +91,21 @@ async function project(repo: Repository, id: string, r?: Request) {
   item.summary = en
     ? `Checked ${table.rows.length} papers, ${table.gapCount} evidence gaps`
     : "已核对 " + table.rows.length + " 篇文献，" + table.gapCount + " 个证据缺口";
-  return { item, table, check: guards[0] };
+  const paperRevisions = [...new Set([...item.paperIds, ...table.rows.map((row) => row.paperId)])]
+    .sort()
+    .map((paperId) => [paperId, revision(repo.getPaper(paperId))]);
+  const fingerprint = hash([
+    "artifact-table-v1",
+    item.id,
+    storedRevision ?? 0,
+    table.edition,
+    item.title,
+    item.markdown,
+    table.sources.map((s) => [s.ordinal, s.paperId, s.status, s.page ?? null, s.quote ?? null]),
+    paperRevisions,
+  ]);
+  guards[0]();
+  return { item, table, check: guards[0], fingerprint };
 }
 export async function artifactById(repo: Repository, id: string, r?: Request) {
   return (await project(repo, id, r))?.item;
@@ -95,7 +128,32 @@ export const list = (r: Request) =>
     return { items };
   });
 export const get = (r: Request, c: Context) =>
-  libraryEndpoint(r, async (repo) => artifactById(repo, await getId(c), r));
+  libraryEndpoint(r, async (repo) => {
+    const view = await project(repo, await getId(c), r);
+    if (!view) return;
+    const etag = `"${view.fingerprint}"`;
+    const headers = {
+      "Cache-Control": "no-store",
+      ETag: etag,
+      "X-OpenFOLIO-Artifact-Fingerprint": view.fingerprint,
+    };
+    const ifMatch = r.headers.get("if-match")?.trim();
+    if (ifMatch && ifMatch !== "*" && ifMatch !== etag && ifMatch !== view.fingerprint) {
+      return Response.json(
+        {
+          error: {
+            code: "CONFLICT",
+            message: "来源已更改，请刷新并核对当前内容后重试",
+          },
+        },
+        {
+          status: 412,
+          headers: { ...headers, "X-OpenFOLIO-Reason": "SOURCE_CHANGED" },
+        },
+      );
+    }
+    return Response.json(view.item, { status: 200, headers });
+  });
 export const patch = (r: Request, c: Context) =>
   libraryEndpoint(r, async (repo) => {
     const id = await getId(c),

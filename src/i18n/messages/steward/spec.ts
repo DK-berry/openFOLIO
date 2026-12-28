@@ -25,6 +25,8 @@ export type Spec = {
   delete: {value: string | number};
   copiedOutput: Record<never, never>;
   copyFailed: Record<never, never>;
+  staleOutput: Record<never, never>;
+  refreshOutput: Record<never, never>;
   pinned: Record<never, never>;
   unpinned: Record<never, never>;
   pinUpdateFailed: Record<never, never>;
