@@ -1,5 +1,6 @@
 "use client";
 
+import { useArtifactCopy } from "./artifact-copy";
 import { useStewardT } from "./messages";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -50,7 +51,7 @@ export function ArtifactPanel({
   const t = useStewardT();
   const toast = useToast();
   const [expanded, setExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, handleCopy } = useArtifactCopy(client, artifact);
   const [pinBusy, setPinBusy] = useState(false);
   const [savePopoverOpen, setSavePopoverOpen] = useState(false);
   const [paperSearch, setPaperSearch] = useState("");
@@ -103,19 +104,6 @@ export function ArtifactPanel({
 
   const meta = artifactKindMeta(t)[artifact.kind];
   const KindIcon = meta.icon;
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(
-        `# ${artifact.title}\n\n${artifact.markdown}`,
-      );
-      setCopied(true);
-      toast(t("copiedOutput"));
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      toast(t("copyFailed"), true);
-    }
-  }
 
   async function handleTogglePin() {
     if (pinBusy) return;

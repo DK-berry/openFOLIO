@@ -27,7 +27,7 @@ const messages = {
   pin: "Pin",
   delete: "Delete {value}",
   copiedOutput: "Markdown copied",
-  copyFailed: "Copy failed. Select and copy the text manually.",
+  copyFailed: "Nothing was copied. Refresh and check the current text before retrying.",
   pinned: "Output pinned",
   unpinned: "Unpinned",
   pinUpdateFailed: "Could not update pin. Try again.",

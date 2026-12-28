@@ -27,7 +27,7 @@ const messages = {
   pin: "置顶",
   delete: "删除 {value}",
   copiedOutput: "已复制研究产物 Markdown",
-  copyFailed: "复制失败，请手动选中复制",
+  copyFailed: "未复制。请刷新并核对当前内容后重试。",
   pinned: "已置顶此研究产物",
   unpinned: "已取消置顶",
   pinUpdateFailed: "更新置顶状态失败，请重试",
