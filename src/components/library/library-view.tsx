@@ -1018,6 +1018,7 @@ function LibraryContents({
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
       toast(pdfUploadError(error), true);
+      await refreshPapers();
     } finally {
       setBusyId(null);
       setUploadTargetId(null);
@@ -1886,7 +1887,10 @@ function LibraryContents({
                               assignedIds={assignedGroupIds}
                               onOpenRelated={() => setRelatedPaper(entry)}
                               onDownload={!pdfReady && !downloading && canDownload ? () => void triggerDownload(entry) : undefined}
-                              onUpload={() => {setUploadTargetId(entry.id);uploadInputRef.current?.click();}}
+                              onUpload={pdfReady ? undefined : () => {
+                                setUploadTargetId(entry.id);
+                                uploadInputRef.current?.click();
+                              }}
                               directions={directions}
                               assignedDirections={assignedDirIds}
                               onDirection={id => void togglePaperDirection(entry,id)}

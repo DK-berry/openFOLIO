@@ -58,14 +58,15 @@ export async function POST(request: Request, context: Context) {
       if (!isValidPdfBuffer(buffer)) {
         return failure(400, "INVALID_INPUT", "上传的文件不是有效的 PDF 文档");
       }
+      const replacement = form.get("replacePdf");
       const { paper: updated, parsed } = await storeAndParsePaperPdf(
         repo,
         paperId,
         buffer,
         {
-          // Triage can match an existing DOI, including a PDF published
-          // after the save. Only an explicit replacement may change it.
-          preservePdf: form.get("source") === "triage",
+          // Only a local, explicit replace action can authorize a write.
+          replacePdf: !form.has("source") && typeof replacement === "string"
+            ? replacement : undefined,
           verifyDownload:
             form.get("source") === "browser" ? "browser" : undefined,
         },

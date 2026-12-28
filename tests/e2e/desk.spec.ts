@@ -516,7 +516,9 @@ test("the active attachment survives a DOI collision and explicit replacement in
   await button(page, "返回连读").click();
   await expect(entries(page).filter({ hasText: line })).toHaveCount(1);
   await button(page, "收起手边").click();
-  await page.getByLabel("工具栏上传 PDF").setInputFiles(file(replacement));
+  const picker = page.waitForEvent("filechooser");
+  await page.getByLabel("工具栏上传 PDF").evaluate((input: HTMLInputElement) => input.click());
+  await (await picker).setFiles(file(replacement));
   await expect(pageNumber(page)).toHaveValue("1");
   await expect(
     page.getByRole("heading", { name: "Revised title" }),

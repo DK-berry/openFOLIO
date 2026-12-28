@@ -1,3 +1,4 @@
+import { replacementToken } from "@/shared/pdf-access";
 import * as reader from "@/server/ai/reader";
 import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
 import { getOrGeneratePaperBrief, readPaperBrief } from "@/server/ai/paper-brief";
@@ -560,6 +561,7 @@ it("rejects a steward brief if its attachment changes before generation complete
     repo,
     paper.id,
     buildFixturePdf(["Current summary.", "Current notes."]),
+    { replacePdf: replacementToken(first.paper) },
   );
   const current = await getOrGeneratePaperBrief(repo, next.paper, { useLlm: false });
   expect(current?.source).toEqual({

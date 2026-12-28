@@ -342,3 +342,105 @@ test("notes survive a failed write, close, retry and a concurrent edit", async (
     await request.delete(path);
   }
 });
+
+test("a stale reader upload after an inbox attachment refreshes without losing drafts or files", async ({
+  page, context, request,
+}) => {
+  const doi = "10.5555/" + randomUUID();
+  const title = "Two readers " + randomUUID();
+  const { paper } = await (await request.post("/api/papers/import", {
+    data: { title, doi, lookupRemote: false },
+  })).json();
+  const { id } = await (await request.post("/api/radar", {
+    data: { title, doi, uniqueKey: "doi:" + doi, authors: [], externalUrl: "https://doi.org/" + doi, aiScore: 100 },
+  })).json();
+  const path = "/api/papers/" + paper.id;
+  const inbox = await context.newPage();
+  const file = (text: string) => ({
+    name: "article.pdf", mimeType: "application/pdf", buffer: buildFixturePdf([text, "Evidence"]),
+  });
+  try {
+    await page.goto("/reader/" + paper.id);
+    const uploadButton = page.locator("[data-reader-upload-btn]");
+    await expect(uploadButton).toBeVisible();
+    const editor = page.getByLabel("论文笔记");
+    await editor.fill("Check the first result");
+    await inbox.goto("/triage");
+    const slide = inbox.locator('[data-active-slide="true"]');
+    await expect(slide).toContainText(title);
+    const chooser = inbox.waitForEvent("filechooser");
+    await slide.getByRole("button", { name: "上传 PDF 并阅读" }).click();
+    await (await chooser).setFiles(file("Original measurements"));
+    await expect(inbox.locator('[data-pdf-page="1"]')).toContainText("Original measurements");
+    const original = await (await request.get(path)).json();
+    const upload = page.waitForResponse("**" + path + "/download");
+    const stalePicker = page.waitForEvent("filechooser");
+    await uploadButton.click();
+    await (await stalePicker).setFiles(file("A different article"));
+    expect((await upload).status()).toBe(409);
+    await expect(page.locator('[data-pdf-page="1"]')).toContainText("Original measurements");
+    await expect(editor).toHaveValue("Check the first result");
+    expect(await (await request.get(path)).json()).toMatchObject({
+      pdfPath: original.pdfPath, parsedMdPath: original.parsedMdPath,
+      metadata: { pdfSha256: original.metadata.pdfSha256 },
+    });
+    await page.setViewportSize({ width: 1680, height: 960 });
+    const replace = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "替换 PDF", exact: true }).click();
+    const replaced = page.waitForResponse("**" + path + "/download");
+    await (await replace).setFiles(file("Deliberate replacement"));
+    expect((await replaced).status()).toBe(200);
+    await page.reload();
+    await expect(page.locator('[data-pdf-page="1"]')).toContainText("Deliberate replacement");
+    await expect(editor).toHaveValue("Check the first result");
+  } finally {
+    await inbox.close();
+    await request.delete(path);
+    await request.post("/api/radar/" + id + "/triage", { data: { action: "dismiss" } });
+  }
+});
+
+test("a stale library upload preserves a note-only paper and removes upload from the refreshed row", async ({
+  page, request,
+}) => {
+  const title = "Library note " + randomUUID();
+  const { paper } = await (await request.post("/api/papers/import", {
+    data: { title, externalUrl: "https://example.org/" + randomUUID(), lookupRemote: false },
+  })).json();
+  const path = "/api/papers/" + paper.id;
+  const file = (text: string) => ({
+    name: "article.pdf", mimeType: "application/pdf", buffer: buildFixturePdf([text, "Evidence"]),
+  });
+  try {
+    await page.goto("/library");
+    const menu = page.locator(`[data-library-row="${paper.id}"]`).getByLabel("论文操作");
+    const chooser = page.waitForEvent("filechooser");
+    await menu.selectOption("upload");
+    const picker = await chooser;
+    const initial = await request.post(path + "/download", { multipart: { file: file("First") } });
+    expect(initial.status()).toBe(200);
+    const original = (await initial.json()).paper;
+    const notes = path + "/notes";
+    const scope = (await request.get(notes)).headers()["x-note-library"];
+    const saved = await request.put(notes, { data: {
+      libraryScope: scope, expectedRevision: 0, markdown: "Check original p. 2",
+    } });
+    expect(saved.status()).toBe(200);
+    const response = page.waitForResponse("**" + path + "/download");
+    await picker.setFiles(file("Second"));
+    expect((await response).status()).toBe(409);
+    await expect(menu.locator('option[value="upload"]')).toHaveCount(0);
+    expect((await (await request.get(notes)).json()).note).toMatchObject({
+      markdown: "Check original p. 2", revision: 1,
+    });
+    expect(await (await request.get(path)).json()).toMatchObject({
+      pdfPath: original.pdfPath, parsedMdPath: original.parsedMdPath,
+      metadata: { pdfSha256: original.metadata.pdfSha256 },
+    });
+    await page.reload();
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('option[value="upload"]')).toHaveCount(0);
+  } finally {
+    await request.delete(path);
+  }
+});
