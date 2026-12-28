@@ -1,4 +1,6 @@
 export type Spec = {
+  readyToFetchHint: Record<never, never>;
+  readyToFetch: Record<never, never>;
   personalHint: Record<never, never>;
   enableInterest: Record<never, never>;
   tabNew: Record<never, never>;

@@ -313,7 +313,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!desktopRes.data?.desktop) return;
+    if (!desktopRes.data?.desktop || desktopRes.data.onboardingCompleted !== false) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("onboarding") === "1") {
       const frame = requestAnimationFrame(() => setOnboardingOpen(true));

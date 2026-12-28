@@ -2,6 +2,8 @@ import type { Assert, Catalog, Exact } from "../../core/types";
 import type { Spec } from "./spec";
 
 const messages = {
+  readyToFetchHint: "拉取最新论文，或检查正在追踪的刊会。",
+  readyToFetch: "暂无待审阅论文",
   personalHint: "个人巡检需要匹配研究方向。请先启用一个方向，再拉取最新论文。",
   enableInterest: "启用研究方向",
   tabNew: "待看",

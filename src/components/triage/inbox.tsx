@@ -1447,6 +1447,7 @@ export function Inbox({
                 </Empty>
               );
             }
+            const offerSetup = isDesktop && onboardingCompleted === false;
             const isZeroPaperColdStart =
               streamMode === "latest" &&
               (emptyVenues ||
@@ -1459,13 +1460,17 @@ export function Inbox({
                 icon={<RadarArt />}
                 title={
                   emptyTitle ??
-                  (isZeroPaperColdStart
+                  (isZeroPaperColdStart && onboardingCompleted === true
+                    ? t("readyToFetch")
+                    : isZeroPaperColdStart
                     ? t("coldStartTitle")
                     : t("emptyQueueTitle"))
                 }
                 description={
                   emptyDescription ??
-                  (isZeroPaperColdStart
+                  (isZeroPaperColdStart && onboardingCompleted === true
+                    ? t("readyToFetchHint")
+                    : isZeroPaperColdStart
                     ? t("coldStartDescription")
                     : t("emptyQueueDescription"))
                 }
@@ -1473,7 +1478,7 @@ export function Inbox({
                 {emptyAction ??
                   (isZeroPaperColdStart ? (
                     <div className="flex flex-wrap justify-center gap-2">
-                      {isDesktop && (
+                      {offerSetup && (
                         <button
                           type="button"
                           className="primary"
@@ -1490,7 +1495,7 @@ export function Inbox({
                       )}
                       <button
                         type="button"
-                        className={isDesktop ? "secondary" : "primary"}
+                        className={offerSetup ? "secondary" : "primary"}
                         disabled={syncing}
                         data-triage-first-sync-btn="true"
                         onClick={() => void startLatestSync()}
