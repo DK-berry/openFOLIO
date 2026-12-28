@@ -120,7 +120,15 @@ function directionIdsFor(
   return result;
 }
 
-function citationFor(evidence: Evidence, page: number | null = null) {
+// Only anchors sent in this request can support a model-supplied page.
+function sentAnchors(item: Evidence) {
+  return [
+    ...item.view.passages.slice(0, 12),
+    ...item.highlights.map(h => ({ page: h.page, quote: h.text.slice(0, 300) })),
+  ];
+}
+
+function citationFor(evidence: Evidence, page: number | null = null, quote?: string) {
   const citation: SynthesisCitation = {
     paperId: evidence.paper.id,
     title: evidence.paper.title,
@@ -128,7 +136,13 @@ function citationFor(evidence: Evidence, page: number | null = null) {
     year: evidence.year,
     evidenceStatus: evidence.view.status,
   };
-  if (page != null) citation.page = page;
+  if (page != null && quote) {
+    citation.page = page;
+    citation.quote = quote;
+    const metadata = record(evidence.paper.metadata);
+    if (typeof metadata?.pdfSha256 === "string") citation.pdfSha256 = metadata.pdfSha256;
+    if (typeof metadata?.pdfVersion === "number") citation.pdfVersion = metadata.pdfVersion;
+  }
   return citation;
 }
 
@@ -185,7 +199,7 @@ function offlineSynthesis(
   en = false,
 ): SynthesisResponse {
   const citations = evidence.map((item) =>
-    citationFor(item, item.highlights[0]?.page ?? null),
+    citationFor(item, item.highlights[0]?.page ?? null, item.highlights[0]?.text.slice(0, 300)),
   );
   const lines: string[] = [];
   if (style === "related_work") {
@@ -559,18 +573,27 @@ export async function synthesize(
       const citations: SynthesisCitation[] = [];
       let unsupported = false;
       const seen = new Set<string>();
-      const addCitation = (paperId: string, page: number | null) => {
+      const addCitation = (paperId: string, page: number | null, claim?: Record<string, unknown>) => {
         const item = evidenceById.get(paperId);
-        if (!item || (page !== null &&
-          !item.view.passages.slice(0, 12).some(p => p.page === page) &&
-          !item.highlights.some(h => h.page === page))) {
+        if (!item) {
+          unsupported = true;
+          return;
+        }
+        const anchor = page === null ? undefined : sentAnchors(item).find(
+          a => a.page === page && (claim?.quote === undefined || a.quote === claim.quote),
+        );
+        const citation = citationFor(item, page, anchor?.quote);
+        if ((page !== null && !anchor) ||
+          (claim && (["quote", "pdfVersion", "pdfSha256"] as const).some(
+            field => claim[field] !== undefined && claim[field] !== citation[field],
+          ))) {
           unsupported = true;
           return;
         }
         const key = paperId + ":" + (page ?? "");
         if (seen.has(key)) return;
         seen.add(key);
-        citations.push(citationFor(item, page));
+        citations.push(citation);
       };
       for (const raw of response.data.citations ?? []) {
         if (typeof raw === "string") {
@@ -589,7 +612,7 @@ export async function synthesize(
             ? row.page
             : null;
         if (row.page != null && page === null) unsupported = true;
-        addCitation(paperId, page);
+        addCitation(paperId, page, row);
       }
       const inlineCitations = extractInlineCitations(answerMd, evidence);
       if (input.style === "related_work" && !inlineCitations.length) {

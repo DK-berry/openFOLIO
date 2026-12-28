@@ -295,3 +295,45 @@ it("stops the model loop when a previously sent deep result is revoked mid-reque
   expect(result.assistantMessage.content).not.toContain(quote);
   expect(result.assistantMessage.content).not.toContain("Late answer.");
 });
+
+it("checks quote and attachment identity on model citations and returns the server's binding", async () => {
+  await seed();
+  const { pdfSha256, pdfVersion } = repo.getPaper("p")!.metadata;
+  const suggestions = [
+    { quote: "An invented result." },
+    { pdfSha256: "f".repeat(64) },
+    { pdfVersion: 404 },
+    { quote, pdfSha256, pdfVersion },
+  ];
+  model((_, i) => ({
+    ...answer(1),
+    citations: [{ paperId: "p", page: 1, ...suggestions[i - 1] }],
+  }));
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const invalid = await (await review()).json();
+    expect(invalid.mode).toBe("rules");
+    expect(invalid.citations[0].page).toBeUndefined();
+  }
+  const current = await (await review()).json();
+  expect(current.citations[0]).toMatchObject({
+    page: 1,
+    quote,
+    pdfSha256,
+    pdfVersion,
+    evidenceStatus: "bound",
+  });
+});
+
+it("rejects an answer in flight when the same path now points to different bytes", async () => {
+  const { writeFileSync } = await import("node:fs");
+  await seed();
+  const path = realpathSync(repo.getPaper("p")!.pdfPath!);
+  expect(path.startsWith(root + "/")).toBe(true);
+  model(() => {
+    writeFileSync(path, buildFixturePdf(["Different replacement"]));
+    return answer(1);
+  });
+  const response = await review();
+  expect(response.status).toBe(409);
+  expect(await response.text()).not.toContain(quote);
+});
