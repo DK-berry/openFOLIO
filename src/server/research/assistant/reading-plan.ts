@@ -285,9 +285,16 @@ export function openReadingPlan(
         const remaining = accepted.filter((g) =>
           g.members.every((m) => valid.some((v) => v.s.id === m.id)),
         );
-        const count = remaining.length ? approved(valid, remaining).picks.length : 0;
+        // Never refill an invalidated row from the unshown candidate pool.
+        // A replacement needs a new preview and a separate decision.
+        const supported = new Set(remaining.flatMap((g) => g.members.map((m) => m.id)));
+        const liveIds = new Set(cards.filter((c) => supported.has(c.id)).map((c) => c.paperId));
+        const includedPaperIds = (plan?.rows ?? [])
+          .map((row) => row.source.paperId)
+          .filter((id) => liveIds.has(id));
+        const count = includedPaperIds.length;
         if (remaining.length !== accepted.length) gate = undefined;
-        return structuredClone({ cards, gaps, count, shortfall: 5 - count });
+        return structuredClone({ cards, gaps, includedPaperIds, count, shortfall: 5 - count });
       }),
     preview: (input: unknown) =>
       serial(async () => {

@@ -274,3 +274,19 @@ it("reads a title above a footer emitted first, never a mention under a differen
   expect(match.cards).toHaveLength(1);
   expect(match.count).toBe(0);
 }, 30000);
+
+it("counts only surviving preview rows and never silently promotes an unseen sixth source", async () => {
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  for (const id of ids) await attach(id);
+  const plan = start(ids.map((id) => ref(id)));
+  const list = await plan.inspect();
+  const preview = await plan.preview(review(list.cards.map((c) => c.id)));
+  const shown = preview.draft.rows.map((r) => r.source.paperId);
+  expect(shown).toHaveLength(5);
+  await attach(shown[0], "Replacement.");
+  const remaining = await plan.inspect();
+  expect(remaining.cards).toHaveLength(5);
+  expect(remaining).toMatchObject({ count: 4, shortfall: 1, includedPaperIds: shown.slice(1) });
+  await expect(plan.submit(submission(preview.gate))).rejects.toThrow();
+  expect(tasks()).toEqual([]);
+}, 45000);
