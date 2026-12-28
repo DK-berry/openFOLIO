@@ -1,3 +1,4 @@
+import { copyCurrentArtifact } from "@/components/steward/artifact-copy";
 import { afterEach, expect, it, vi } from "vitest";
 import { libraryFetch } from "@/components/api";
 import { createStewardClient } from "@/components/steward/session";
@@ -126,4 +127,37 @@ it("sends only a bodyless probe when the steward's port now serves another libra
     expect(init).toMatchObject({ method: "HEAD", cache: "no-store", redirect: "error" });
     expect(init?.body).toBeUndefined();
   }
+});
+
+it("checks the displayed text in the original session before each clipboard write", async () => {
+  const { send, dataset } = browser();
+  const client = createStewardClient("initial", vi.fn());
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const card = {
+    id: "example", title: "Report", markdown: "First edition", summary: "One study",
+    paperIds: ["doc"], kind: "comparison_matrix" as const,
+    createdAt: new Date().toISOString(), pinned: false,
+  };
+  const copy = () => copyCurrentArtifact(client, card, () => true);
+  send.mockResolvedValueOnce(Response.json(card));
+  await copy();
+  expect(send.mock.calls[0][0]).toBe("/api/steward/artifacts/example");
+  expect(send.mock.calls[0][1]).toMatchObject({cache: "no-store", method: "GET"});
+  expect(writeText).toHaveBeenCalledWith("# Report\n\nFirst edition");
+  for (const drift of [{ title: "Other" }, { markdown: "Withdrawn" }, { id: "other" }]) {
+    send.mockResolvedValueOnce(Response.json({ ...card, ...drift }));
+    await expect(copy()).rejects.toThrow("ARTIFACT_CHANGED");
+  }
+  send.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  await expect(copy()).rejects.toThrow();
+  send.mockResolvedValueOnce(Response.json(card));
+  await copyCurrentArtifact(client, card, () => false);
+  const pending = Promise.withResolvers<Response>();
+  send.mockReturnValueOnce(pending.promise);
+  const switched = copy();
+  dataset.librarySession = "other";
+  pending.resolve(Response.json(card));
+  await expect(switched).rejects.toThrow();
+  expect(writeText).toHaveBeenCalledOnce();
 });

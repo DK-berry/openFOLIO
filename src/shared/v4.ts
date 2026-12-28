@@ -79,7 +79,13 @@ export const matrixRow = z.strictObject({
   updatedAt: timestamp,
 });
 
+export const evidenceStatus = z.enum(["personal", "bound", "stale", "needs_review"]);
+
 export const synthesisCitation = z.strictObject({
+  quote: z.string().optional(),
+  pdfVersion: z.int().positive().optional(),
+  pdfSha256: z.string().optional(),
+  evidenceStatus: evidenceStatus.optional(),
   paperId: id,
   title: z.string(),
   authors: z.array(z.string()),

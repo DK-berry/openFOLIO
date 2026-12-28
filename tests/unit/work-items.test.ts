@@ -1,5 +1,8 @@
+import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
+import { observedOptions } from "../fixtures/observed-pdf";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
+import { buildFixturePdf } from "../fixtures/reader-pdf";
 import { createHash } from "node:crypto";
 import { getEventListeners } from "node:events";
 import { tmpdir } from "node:os";
@@ -19,6 +22,8 @@ import { revision } from "@/server/research/work/evidence";
 import { GET as getSource } from "@/app/api/work-artifacts/[id]/sources/[ordinal]/route";
 import { GET as getArtifact } from "@/app/api/work-artifacts/[id]/route";
 import { createArtifact, toolSources } from "@/server/synthesis/artifacts";
+import * as steward from "@/server/synthesis/artifacts";
+import { mainNote } from "@/server/db/note-write";
 import * as provider from "@/server/ai/provider";
 
 let repo: db.Repository, root: string;
@@ -197,11 +202,12 @@ it("makes cancellation terminal and prevents a held step from running", async ()
   expect((await result(read(req(), ctx(item.id)))).item.state).toBe("cancelled");
 });
 
-function attachment() {
+function attachment(actualPage = "Materials maintain stability under dry conditions.", generation = 2) {
   for (const dir of ["pdfs", "parsed"]) mkdirSync(join(root, dir), { recursive: true });
   const pdfPath = join(root, "pdfs", "doc.pdf"),
     parsedMdPath = join(root, "parsed", "doc.json");
-  const bytes = "%PDF-1.7\nAn original copy";
+  const title = "A study of material stability";
+  const bytes = buildFixturePdf([title, actualPage]);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   writeFileSync(pdfPath, bytes);
   writeFileSync(
@@ -224,7 +230,8 @@ function attachment() {
       pdfStatus: "ready",
       pdfPath,
       parsedMdPath,
-      metadata: { pdfSha256: sha256, pageCount: 2 },
+      title,
+      metadata: { pdfSha256: sha256, pageCount: 2, pdfVersion: 1, pdfPageIndexVersion: generation },
     })
     .run();
   return { pdfPath, parsedMdPath, sha256 };
@@ -265,6 +272,8 @@ it("rejects a decision on changed inputs and retains both editions after a human
   expect(stale.source).toMatchObject({ pdfAvailable: false, status: "stale" });
   expect(stale.source.page).toBeUndefined();
   expect(stale.excerpt).toBeUndefined();
+  const staleExport = await download(req(undefined, "?format=markdown"), ctx(id));
+  expect(await staleExport.text()).not.toContain("Materials maintain stability");
   repo.db.delete(papers).run();
   expect((await locate()).source.status).toBe("source_removed");
 });
@@ -504,4 +513,233 @@ it("abstains on unconfigured budgets and keeps a failed reservation charged", as
   expect(data.item.usage.meteringConfidence).toBe("unknown");
   expect(data.artifact.sources[0].sourceKind).toBe("abstract");
   expect(JSON.stringify(data)).not.toContain("provider unavailable");
+});
+
+it.each([
+  ["A completely different physical page.", 2],
+  [
+    "Materials maintain stability under dry conditions. Materials maintain stability under dry conditions.",
+    2,
+  ],
+  ["Materials maintain stability under dry conditions.", 0],
+] as const)(
+  "will not publish an unverified cached PDF cell (%s, format %i)",
+  async (page, generation) => {
+    attachment(page, generation);
+    const { item } = await result(create(req(input)), 201);
+    await drainWork(repo);
+    const view = await result(read(req(), ctx(item.id)));
+    expect(view.item.state).toBe("needs_you");
+    expect(view.artifact.sources[0].status).not.toBe("verified");
+    expect(view.artifact.sources[0].page).toBeUndefined();
+    expect(view.artifact.markdown).not.toContain("Materials maintain stability");
+  },
+  20000,
+);
+async function publishedTable() {
+  const { item } = await result(create(req(input)), 201);
+  await drainWork(repo);
+  return (await result(read(req(), ctx(item.id)))).artifact.artifactId as string;
+}
+it("rechecks every public projection and refuses a stale note after restart", async () => {
+  const { pdfPath } = attachment();
+  const id = await publishedTable(),
+    c = ctx(id);
+  const phrase = "Materials maintain stability";
+  const readAll = () => [
+    () => steward.get(req(), c),
+    () => steward.list(req()),
+    () => steward.download(req(undefined, "?format=csv"), c),
+    () => steward.download(req(undefined, "?format=md"), c),
+    () => steward.patch(req({ pinned: true }), c),
+    () => getArtifact(req(), c),
+    () => download(req(undefined, "?format=markdown"), c),
+  ];
+  for (const readOne of readAll()) {
+    const response = await readOne();
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(phrase);
+  }
+  // A snapshot from an old release is not a fallback.
+  repo.client.prepare("UPDATE research_artifacts SET markdown=? WHERE id=?").run(phrase, id);
+  writeFileSync(pdfPath, buildFixturePdf(["A study of material stability", "Another result."]));
+  reopen();
+  for (const readOne of readAll()) {
+    const response = await readOne();
+    expect(response.status).toBe(200);
+    expect.soft(await response.text()).not.toContain(phrase);
+  }
+  await result(steward.saveNote(req({ paperId: "doc", expectedRevision: 0 }), c), 409);
+  expect(mainNote(repo.db, "doc")).toBeFalsy();
+}, 45000);
+it("does not rebind page, link or unbound evidence after delivery", async () => {
+  attachment();
+  const id = await publishedTable();
+  const locate = async () =>
+    (await result(getSource(req(), { params: Promise.resolve({ id, ordinal: "0" }) }))).source;
+  expect((await locate()).status).toBe("verified");
+  repo.client.prepare("update research_artifact_sources set page=1 where artifact_id=?").run(id);
+  expect.soft((await locate()).status).toBe("stale");
+  repo.client.prepare("update research_artifact_sources set page=2 where artifact_id=?").run(id);
+  repo.client
+    .prepare("update artifact_evidence set input_digest='legacy' where artifact_id=?")
+    .run(id);
+  expect((await locate()).quote).toBeUndefined();
+});
+
+it("checks both the note and live evidence inside the write transaction", async () => {
+  attachment();
+  const id = await publishedTable(),
+    c = ctx(id);
+  const save = (expectedRevision: number) =>
+    steward.saveNote(req({ paperId: "doc", expectedRevision }), c);
+  await result(save(2), 409);
+  repo.client.exec(
+    "CREATE TEMP TRIGGER change_source AFTER INSERT ON artifact_note_receipts BEGIN UPDATE research_artifact_sources SET page=1; END",
+  );
+  await result(save(0), 409);
+  expect(mainNote(repo.db, "doc")).toBeFalsy();
+  repo.client.exec("DROP TRIGGER change_source");
+  const receipt = await result(save(0));
+  expect(await result(save(0))).toEqual(receipt);
+  expect(mainNote(repo.db, "doc")?.markdown).toContain("Materials maintain stability");
+});
+
+it.each([
+  { authors: ["Updated Author"] },
+  { arxivId: "2301.00123" },
+  { externalUrl: "https://example.org/revised" },
+  { doi: "10.1234/beta" },
+  { oaPdfUrl: "https://example.org/revised.pdf" },
+])("withdraws both views on identity drift %j", async (fields) => {
+  attachment();
+  const id = await publishedTable(),
+    c = ctx(id);
+  repo.db.update(papers).set(fields).run();
+  expect((await result(getArtifact(req(), c))).artifact.sources[0].status).toBe("stale");
+  expect(await (await steward.get(req(), c)).text()).not.toContain("Materials maintain stability");
+  await result(steward.saveNote(req({ paperId: "doc" }), c), 409);
+});
+
+it("does not promote a conflicting bibliographic record via the abstract fallback", async () => {
+  repo.db
+    .update(papers)
+    .set({ doi: "10.1234/alpha", externalUrl: "https://doi.org/10.1234/beta" })
+    .run();
+  const id = await publishedTable();
+  const table = (await result(getArtifact(req(), ctx(id)))).artifact;
+  expect(table.sources[0].status).toBe("needs_review");
+  expect(table.sources[0].quote).toBeUndefined();
+  expect(table.markdown).not.toContain("Material stability");
+});
+
+it("does not save a pending evidence gap before the user chooses delivery with gaps", async () => {
+  const { item } = await result(create(req(input)), 201);
+  await drainWork(repo);
+  const view = await result(read(req(), ctx(item.id)));
+  const id = view.artifact.artifactId;
+  const save = () => steward.saveNote(req({ paperId: "doc" }), ctx(id));
+  expect(view.item.state).toBe("needs_you");
+  await result(save(), 409);
+  expect(mainNote(repo.db, "doc")).toBeFalsy();
+  expect(repo.client.prepare("SELECT count(*) FROM artifact_note_receipts").pluck().get()).toBe(0);
+  const { gateId, revision, planRev } = view.item.openGates[0];
+  await result(
+    decide(
+      req({ gateId, revision, planRev, choice: "deliver_with_gaps", requestId: "approveGaps" }),
+      ctx(item.id),
+    ),
+  );
+  expect((await save()).status).toBe(200);
+  expect(mainNote(repo.db, "doc")?.markdown).toContain("Material stability");
+});
+
+async function tableForBody(lines: string[], intent: string) {
+  const title = "A study of material stability";
+  repo.db.update(papers).set({ title }).run();
+  const layout = lines
+    .map((line, i) => `BT /F1 10 Tf 50 ${697 - 22 * i} Td (${line}) Tj ET`)
+    .join("\n");
+  await storeAndParsePaperPdf(
+    repo,
+    "doc",
+    buildFixturePdf([title, ""], undefined, { 2: layout }),
+    observedOptions(repo.getPaper("doc")!),
+  );
+  const { item } = await result(create(req({ ...input, intent })), 201);
+  await drainWork(repo);
+  return result(read(req(), ctx(item.id)));
+}
+
+it("uses the complete body observation including decimals and the DOI on the correct page in both exports", async () => {
+  const sentence = "We measured a 2.75% reduction using dataset 10.5555/data.v1.2.";
+  const view = await tableForBody(
+    [
+      "Results",
+      sentence,
+      "References",
+      "[1] Citation: We measured a reduction using dataset 10.5555/other.",
+    ],
+    "dataset reduction",
+  );
+  expect(view.item.state).toBe("delivered");
+  expect(view.artifact.sources[0]).toMatchObject({
+    paperId: "doc",
+    quote: sentence,
+    page: 2,
+    status: "verified",
+  });
+  const id = ctx(view.artifact.artifactId);
+  for (const response of [
+    await download(req(undefined, "?format=csv"), id),
+    await steward.download(req(undefined, "?format=md"), id),
+  ]) {
+    const rendered = await response.text();
+    expect(rendered).toContain(sentence);
+    expect(rendered).toMatch(/PDF (?:第 2 页|p\. 2)/);
+    expect(rendered).not.toContain("10.5555/other");
+  }
+});
+
+it.each([
+  ["References", "[1] Author. Materials reduce bias."],
+  ["Results", "We counted the participants.", "Bibliography", "[1] Materials reduce bias."],
+  ["[4] Smith et al. Materials reduce bias. DOI: 10.5555/study."],
+  ["Previous studies found that materials reduce bias."],
+  ["Results", "We measured a change in velocity."],
+  ["Materials reduce bias by 1.2% in this incomplete sentence"],
+])(
+  "requires review when the only match is absent, truncated or attributed to others: %s",
+  async (...lines) => {
+    const view = await tableForBody(lines, "Materials reduce bias");
+    const source = view.artifact.sources[0];
+    expect(view.item.state).toBe("needs_you");
+    expect(source.status).not.toBe("verified");
+    expect(source.quote).toBeUndefined();
+    expect(source.page).toBeUndefined();
+    expect(view.artifact.markdown).not.toContain("reduce bias");
+  },
+);
+
+it.each([
+  "According to Rivera (2022), retention fell by 2.75%.",
+  "Patel and Wang (2021) measured retention and found no effect.",
+])("distinguishes a located passage from authorship in both exports: %s", async (quote) => {
+  const view = await tableForBody([quote], "retention");
+  expect(view.item.state).toBe("needs_you");
+  expect(view.artifact.sources[0]).toMatchObject({
+    page: 2,
+    quote,
+    status: "needs_review",
+    reason: expect.stringMatching(/他文|cited/i),
+  });
+  const id = ctx(view.artifact.artifactId);
+  for (const r of [
+    await download(req(undefined, "?format=csv"), id),
+    await steward.download(req(undefined, "?format=md"), id),
+  ]) {
+    const rendered = await r.text();
+    expect(rendered).toContain(quote);
+    expect(rendered).toMatch(/他文|cited/i);
+  }
 });

@@ -9,6 +9,8 @@ import type {
 } from "@/shared/reader-companion-v1";
 import type { Repository } from "@/server/db";
 import { paperMatrixRows } from "@/server/db/schema";
+import { currentMatrix, matrixContributors } from "@/server/synthesis/matrix-binding";
+import { sourceView, type SourceView } from "@/server/synthesis/source-view";
 import { fastAnswer, fastModel } from "./fast";
 import { firstSentence, section, shortRead, usableBrief } from "./material";
 
@@ -29,9 +31,9 @@ const answer = z.object({
   })).length(3).refine((rows) => rows.every((r, i) => r.dimension === dimensions[i])),
 });
 
-function material(repo: Repository, paper: Paper, output?: OutputContext) {
-  const matrix = repo.db.select().from(paperMatrixRows)
-    .where(eq(paperMatrixRows.paperId, paper.id)).get();
+type MatrixRow = typeof paperMatrixRows.$inferSelect;
+
+function material(paper: Paper, matrix: MatrixRow | undefined, output?: OutputContext) {
   const brief = usableBrief(paper, output);
   const abstract = parseAbstractStructure(paper.abstract?.slice(0, 2400));
   const paragraph = (heading: RegExp) =>
@@ -97,16 +99,49 @@ export async function compare(
   const labels = en ? english : chinese;
   const a = repo.getPaper(q.leftPaperId), b = repo.getPaper(q.rightPaperId);
   if (!a || !b) return;
-  const left = material(repo, a, output), right = material(repo, b, output);
+  const rawLeft = repo.db.select().from(paperMatrixRows)
+    .where(eq(paperMatrixRows.paperId, a.id)).get();
+  const rawRight = repo.db.select().from(paperMatrixRows)
+    .where(eq(paperMatrixRows.paperId, b.id)).get();
+  const includeText = new Set<string>();
+  const needed = new Set<string>([a.id, b.id]);
+  for (const row of [rawLeft, rawRight]) {
+    if (!row) continue;
+    includeText.add(row.paperId);
+    for (const contributor of matrixContributors(repo, row)) {
+      needed.add(contributor);
+      includeText.add(contributor);
+    }
+  }
+  const views = new Map<string, SourceView>();
+  for (const paperId of needed) {
+    views.set(paperId, await sourceView(repo, paperId, includeText.has(paperId)));
+  }
+  const check = () => {
+    for (const view of views.values()) view.check();
+  };
+  check();
+  const leftMatrix = rawLeft && currentMatrix(repo, rawLeft, views) ? rawLeft : undefined;
+  const rightMatrix = rawRight && currentMatrix(repo, rawRight, views) ? rawRight : undefined;
+  const left = material(a, leftMatrix, output), right = material(b, rightMatrix, output);
   const needsModel = [left, right].every((p) => p.abstract || p.method || p.findings)
     && dimensions.some((d) => !left[d] || !right[d]);
   const model = needsModel ? fastModel() : undefined;
+  const stamps = [...views.entries()]
+    .sort(([x], [y]) => x.localeCompare(y))
+    .map(([paperId, view]) => [paperId, view.stamp, view.status]);
   const key = createHash("sha256")
-    .update(JSON.stringify([q, output?.locale ?? "zh-CN", output?.promptVersion ?? 1, left, right, model?.provider, model?.model])).digest("hex");
+    .update(JSON.stringify([
+      q, output?.locale ?? "zh-CN", output?.promptVersion ?? 1,
+      stamps, left, right, model?.provider, model?.model,
+    ])).digest("hex");
   const cache = comparisons.get(repo) ?? new Map<string, Entry>();
   comparisons.set(repo, cache);
   const cached = cache.get(key);
-  if (cached && cached.expires > Date.now()) return { ...cached.result, cached: true };
+  if (cached && cached.expires > Date.now()) {
+    check();
+    return { ...cached.result, cached: true };
+  }
 
   const data = model && await fastAnswer(model, signal, answer,
     en
@@ -114,6 +149,7 @@ export async function compare(
     : "仅根据两篇提供的材料用中文对照。返回 rows 数组，按 problem（核心问题）、method（核心方法）、findings（关键结论）固定三行。每行含 dimension、leftSummary、rightSummary、keyDelta，各一句话。缺失处写材料未说明。",
     { left, right }, output,
   );
+  check();
   const result = {
     ...q, leftTitle: a.title, rightTitle: b.title, cached: false, offlineFallback: !data,
     rows: data?.rows.map((row) => ({ ...row, label: labels[row.dimension] })) ?? localRows(left, right, en),

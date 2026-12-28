@@ -54,6 +54,7 @@ import { useRadarPages, type TaggedRadarFeedItem } from "./use-radar-pages";
 import { scopedRequest } from "../library/library-session";
 import { fetchPaperPdf, pdfUploadError } from "../library/pdf-transfer";
 import { ApiFault, LibraryChanged, request, useResource } from "../api";
+import { notifyArtifactSourceChanged } from "../steward/artifact-copy";
 import { useDesk } from "../desk/provider";
 import { readReturnPoint, saveReturnPoint, forgetReturnPoint } from "../reader/return-point";
 import { ToolbarPortal } from "../layout/toolbar-portal";
@@ -1006,6 +1007,7 @@ export function Inbox({
         const status = saved.paper?.pdfStatus;
         if (file || (status !== "ready" && status !== "downloading")) {
           const result = await fetchPaperPdf(paperId, file, "triage");
+          notifyArtifactSourceChanged({ paperId, reason: "attachment_changed" });
           if (intent.current()) toast(t("toastPdfReady", { count: result.pageCount }));
         }
       } catch (error) {

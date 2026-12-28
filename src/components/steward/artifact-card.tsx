@@ -3,8 +3,9 @@
 import { formatFor } from "@/i18n/core/format";
 import type { Locale } from "@/i18n/core/locale";
 import { useLocale } from "@/i18n/client/provider";
+import { useArtifactCopy } from "./artifact-copy";
 import { useStewardT } from "./messages";
-import { useState } from "react";
+import type { StewardClient } from "./session";
 import {
   BookOpenText,
   Check,
@@ -44,29 +45,19 @@ function formatShortTime(iso: string, locale: Locale): string {
 }
 
 export function ArtifactCard({
+  client,
   artifact,
   onOpen,
 }: {
+  client: StewardClient;
   artifact: ResearchArtifact;
   onOpen: (artifact: ResearchArtifact) => void;
 }) {
   const { locale } = useLocale();
   const t = useStewardT();
-  const [copied, setCopied] = useState(false);
+  const { copied, handleCopy } = useArtifactCopy(client, artifact);
   const meta = artifactKindMeta(t)[artifact.kind];
   const Icon = meta.icon;
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(
-        `# ${artifact.title}\n\n${artifact.markdown}`,
-      );
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard unavailable in restricted context
-    }
-  }
 
   return (
     <article

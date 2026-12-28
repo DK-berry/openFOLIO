@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import useSWR, { useSWRConfig } from "swr";
 import { useLocale } from "@/i18n/client/provider";
+import { notifyArtifactSourceChanged } from "../steward/artifact-copy";
 import { useT } from "@/i18n/client/use-t";
 import {
   directionList,
@@ -1002,6 +1003,7 @@ function LibraryContents({
       await refreshPapers((list) =>
         list?.map((p) => (p.id === entry.id ? result.paper : p)),
       );
+      notifyArtifactSourceChanged({ paperId: entry.id, reason: "attachment_changed" });
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
       toast(pdfDownloadError(error), true);
@@ -1019,6 +1021,7 @@ function LibraryContents({
       await refreshPapers((list) =>
         list?.map((p) => (p.id === paperId ? result.paper : p)),
       );
+      notifyArtifactSourceChanged({ paperId, reason: "attachment_changed" });
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
       toast(pdfUploadError(error), true);

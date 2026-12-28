@@ -1,6 +1,6 @@
 import type { OutputContext } from "@/i18n/core/locale";
 import { researchContext } from "../ai/research-context";
-import { asc, inArray } from "drizzle-orm";
+import { sourceView, type SourceView } from "./source-view";
 import { z } from "zod";
 import {
   synthesisRequest,
@@ -10,8 +10,6 @@ import {
 } from "@/shared/v4";
 import type { Repository } from "../db";
 import {
-  highlights,
-  notes,
   papers,
   paperMatrixRows,
   radarItems,
@@ -20,15 +18,14 @@ import {
 import { chatJson, getAiConfig } from "../ai/provider";
 
 type PaperRow = typeof papers.$inferSelect;
-type HighlightRow = typeof highlights.$inferSelect;
-type NoteRow = typeof notes.$inferSelect;
 type MatrixRowRow = typeof paperMatrixRows.$inferSelect;
 
 type Evidence = {
   paper: PaperRow;
   matrix: MatrixRowRow | undefined;
-  highlights: HighlightRow[];
-  notes: NoteRow[];
+  highlights: SourceView["highlights"];
+  notes: SourceView["notes"];
+  view: SourceView;
   year: number | null;
   venue: string | null;
 };
@@ -123,14 +120,29 @@ function directionIdsFor(
   return result;
 }
 
-function citationFor(evidence: Evidence, page: number | null = null) {
+// Only anchors sent in this request can support a model-supplied page.
+function sentAnchors(item: Evidence) {
+  return [
+    ...item.view.passages.slice(0, 12),
+    ...item.highlights.map(h => ({ page: h.page, quote: h.text.slice(0, 300) })),
+  ];
+}
+
+function citationFor(evidence: Evidence, page: number | null = null, quote?: string) {
   const citation: SynthesisCitation = {
     paperId: evidence.paper.id,
     title: evidence.paper.title,
     authors: evidence.paper.authors ?? [],
     year: evidence.year,
+    evidenceStatus: evidence.view.status,
   };
-  if (page != null) citation.page = page;
+  if (page != null && quote) {
+    citation.page = page;
+    citation.quote = quote;
+    const metadata = record(evidence.paper.metadata);
+    if (typeof metadata?.pdfSha256 === "string") citation.pdfSha256 = metadata.pdfSha256;
+    if (typeof metadata?.pdfVersion === "number") citation.pdfVersion = metadata.pdfVersion;
+  }
   return citation;
 }
 
@@ -187,7 +199,7 @@ function offlineSynthesis(
   en = false,
 ): SynthesisResponse {
   const citations = evidence.map((item) =>
-    citationFor(item, item.highlights[0]?.page ?? null),
+    citationFor(item, item.highlights[0]?.page ?? null, item.highlights[0]?.text.slice(0, 300)),
   );
   const lines: string[] = [];
   if (style === "related_work") {
@@ -328,6 +340,55 @@ function normalizeCritiques(raw: unknown, defaults: string[]) {
   return result;
 }
 
+function parsePageSpan(spec: string): { pages: number[]; invalid: boolean } {
+  const pages: number[] = [];
+  let invalid = false;
+  for (const part of spec.split(/\s*(?:,|、|and|&)\s*/i)) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const range = /^(\d+)\s*(?:[-–—~]|to|至|到)\s*(\d+)$/i.exec(trimmed);
+    if (range) {
+      const start = Number.parseInt(range[1]!, 10);
+      const end = Number.parseInt(range[2]!, 10);
+      if (start <= 0 || end <= 0 || end < start || end - start > 50) {
+        invalid = true;
+      } else {
+        for (let page = start; page <= end; page++) pages.push(page);
+      }
+      continue;
+    }
+    if (/^\d+$/.test(trimmed)) {
+      const page = Number.parseInt(trimmed, 10);
+      if (page <= 0) invalid = true;
+      else pages.push(page);
+    } else {
+      invalid = true;
+    }
+  }
+  return { pages, invalid };
+}
+
+function hasUnsupportedPageClaim(answerMd: string, verifiedPages: Set<number>): boolean {
+  const normalized = answerMd.normalize("NFKC");
+  const patterns = [
+    /第\s*(\d+(?:\s*(?:[-–—~至到、,])\s*\d+)*)\s*页/gu,
+    /页码\s*[:：]?\s*(\d+(?:\s*(?:[-–—~至到、,])\s*\d+)*)(?!\.\d)/gu,
+    /(?<![A-Za-z0-9_.])(?:page|pg\.?)\s*[:#]?\s*(\d+(?:\s*(?:[-–—~]|to)\s*\d+)?)(?!\.\d)(?![A-Za-z0-9_])/giu,
+    /(?<![A-Za-z0-9_.])pages\s*[:#]?\s*(\d+(?:\s*(?:[-–—~]|to|and|&|,)\s*\d+)*)(?!\.\d)(?![A-Za-z0-9_])/giu,
+    /(?<![A-Za-z0-9_.])p\.\s*(\d+(?:\s*[-–—~]\s*\d+)?)(?!\.\d)(?![A-Za-z0-9_])/giu,
+    /(?<![A-Za-z0-9_.])pp\.\s*(\d+(?:\s*(?:[-–—~]|to|and|&|,)\s*\d+)*)(?!\.\d)(?![A-Za-z0-9_])/giu,
+  ];
+  for (const pattern of patterns) {
+    for (const match of normalized.matchAll(pattern)) {
+      const { pages, invalid } = parsePageSpan(match[1] ?? "");
+      if (invalid || !pages.length || pages.some((page) => !verifiedPages.has(page))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function extractInlineCitations(answerMd: string, evidence: Evidence[]) {
   const found: Array<{ paperId: string; page: number | null }> = [];
   for (const match of answerMd.matchAll(/\[([^\]]{2,180})\]/g)) {
@@ -342,7 +403,7 @@ function extractInlineCitations(answerMd: string, evidence: Evidence[]) {
       const yearRaw = parsed[2];
       const page = parsed[3] ? Number.parseInt(parsed[3], 10) : null;
       if (!author) continue;
-      const matched = evidence.find((item) => {
+      const matches = evidence.filter((item) => {
         const firstAuthor = item.paper.authors?.[0] ?? "";
         const candidates = [
           normalizeName(firstAuthor),
@@ -361,10 +422,11 @@ function extractInlineCitations(answerMd: string, evidence: Evidence[]) {
         if (yearRaw?.toLowerCase() === "n.d.") return item.year == null;
         return item.year === Number(yearRaw);
       });
-      if (matched) {
+      if (matches.length === 1) {
+        const matched = matches[0]!;
         found.push({
           paperId: matched.paper.id,
-          page: page && page > 0 ? page : null,
+          page,
         });
       }
     }
@@ -428,11 +490,11 @@ export async function synthesize(
 
   const terms = tokenize(input.question);
   const relevance = (paper: PaperRow) => {
-    const matrix = matrixByPaper.get(paper.id);
+    const matrix = matrixByPaper.get(paper.id)?.mode === "manual" ? matrixByPaper.get(paper.id) : undefined;
     const text = [
       paper.title,
       paper.abstract ?? "",
-      paper.briefMd ?? "",
+
       matrix?.problemZh ?? "",
       matrix?.theoryAnchor ?? "",
       matrix?.methodZh ?? "",
@@ -457,38 +519,22 @@ export async function synthesize(
     })
     .slice(0, 15);
 
-  const selectedIds = selected.map((paper) => paper.id);
-  const highlightRows = repo.db
-    .select()
-    .from(highlights)
-    .where(inArray(highlights.paperId, selectedIds))
-    .orderBy(asc(highlights.page))
-    .all();
-  const noteRows = repo.db
-    .select()
-    .from(notes)
-    .where(inArray(notes.paperId, selectedIds))
-    .all();
-  const highlightsByPaper = new Map<string, HighlightRow[]>();
-  for (const row of highlightRows) {
-    const list = highlightsByPaper.get(row.paperId) ?? [];
-    list.push(row);
-    highlightsByPaper.set(row.paperId, list);
+  const evidence: Evidence[] = [];
+  for (const paper of selected) {
+    const view = await sourceView(repo, paper.id);
+    const matrix = matrixByPaper.get(paper.id);
+    evidence.push({
+      paper,
+      matrix: matrix?.mode === "manual" ? matrix : undefined,
+      highlights: view.highlights,
+      notes: view.notes,
+      view,
+      year: yearFrom(paper.publishedAt),
+      venue: venueFor(paper, radarById, venueById),
+    });
   }
-  const notesByPaper = new Map<string, NoteRow[]>();
-  for (const row of noteRows) {
-    const list = notesByPaper.get(row.paperId) ?? [];
-    list.push(row);
-    notesByPaper.set(row.paperId, list);
-  }
-  const evidence: Evidence[] = selected.map((paper) => ({
-    paper,
-    matrix: matrixByPaper.get(paper.id),
-    highlights: highlightsByPaper.get(paper.id) ?? [],
-    notes: notesByPaper.get(paper.id) ?? [],
-    year: yearFrom(paper.publishedAt),
-    venue: venueFor(paper, radarById, venueById),
-  }));
+  const check = () => evidence.forEach(item => item.view.check());
+  check();
   const evidenceById = new Map(evidence.map((item) => [item.paper.id, item]));
 
   const review = input.style === "nsfc_review";
@@ -519,6 +565,8 @@ export async function synthesize(
       system: [
         en ? englishSystem : system,
         focus,
+        en ? "Notes and annotations are personal context only. Cite a page only from supplied passages or checked highlights. Never cite stale or unverified evidence."
+          : "笔记和批注只作个人背景。页码仅可来自已核对的 passages 或高亮。不得引用已失效或待核依据。",
         en ? `Include ${critiques.length} distinct reviewerCritiques in English${input.style === "related_work" ? " as constructive research suggestions" : ""}.` :
         include
           ? "请按审查重点提出 " +
@@ -540,7 +588,8 @@ export async function synthesize(
           year: item.year,
           venue: item.venue,
           abstract: item.paper.abstract?.slice(0, 1500) ?? null,
-          briefMd: item.paper.briefMd?.slice(0, 1500) ?? null,
+          evidenceStatus: item.view.status,
+          passages: item.view.passages.slice(0, 12),
           matrix: item.matrix
             ? {
                 problemZh: item.matrix.problemZh,
@@ -559,6 +608,7 @@ export async function synthesize(
           notes: item.notes.map((note) => ({
             title: note.title,
             markdown: note.markdown.slice(0, 800),
+            evidenceStatus: note.evidenceStatus,
           })),
         })),
       }),
@@ -566,17 +616,33 @@ export async function synthesize(
       timeoutMs: 45000,
       signal: AbortSignal.timeout(45000),
     }).catch(() => null);
+    check();
     const answerMd = response?.data.answerMd?.trim();
     if (response && answerMd) {
       const citations: SynthesisCitation[] = [];
+      let unsupported = false;
       const seen = new Set<string>();
-      const addCitation = (paperId: string, page: number | null) => {
+      const addCitation = (paperId: string, page: number | null, claim?: Record<string, unknown>) => {
         const item = evidenceById.get(paperId);
-        if (!item) return;
+        if (!item) {
+          unsupported = true;
+          return;
+        }
+        const anchor = page === null ? undefined : sentAnchors(item).find(
+          a => a.page === page && (claim?.quote === undefined || a.quote === claim.quote),
+        );
+        const citation = citationFor(item, page, anchor?.quote);
+        if ((page !== null && !anchor) ||
+          (claim && (["quote", "pdfVersion", "pdfSha256"] as const).some(
+            field => claim[field] !== undefined && claim[field] !== citation[field],
+          ))) {
+          unsupported = true;
+          return;
+        }
         const key = paperId + ":" + (page ?? "");
         if (seen.has(key)) return;
         seen.add(key);
-        citations.push(citationFor(item, page));
+        citations.push(citation);
       };
       for (const raw of response.data.citations ?? []) {
         if (typeof raw === "string") {
@@ -584,17 +650,18 @@ export async function synthesize(
           continue;
         }
         const row = record(raw);
-        if (!row) continue;
+        if (!row) { unsupported = true; continue; }
         const paperId =
           typeof row.paperId === "string" ? row.paperId.trim() : "";
-        if (!paperId) continue;
+        if (!paperId) { unsupported = true; continue; }
         const page =
           typeof row.page === "number" &&
           Number.isInteger(row.page) &&
           row.page > 0
             ? row.page
             : null;
-        addCitation(paperId, page);
+        if (row.page != null && page === null) unsupported = true;
+        addCitation(paperId, page, row);
       }
       const inlineCitations = extractInlineCitations(answerMd, evidence);
       if (input.style === "related_work" && !inlineCitations.length) {
@@ -608,6 +675,20 @@ export async function synthesize(
       }
       for (const inline of inlineCitations) {
         addCitation(inline.paperId, inline.page);
+      }
+      // Do not strip the citation but keep the unsupported claim in prose.
+      const inlinePages = answerMd.match(/\[[^\]\n]*?,\s*p\.?\s*\d+[^\]\n]*\]/gi) ?? [];
+      const verifiedPages = new Set(
+        citations
+          .map((citation) => citation.page)
+          .filter((page): page is number => typeof page === "number"),
+      );
+      if (
+        unsupported ||
+        inlinePages.length > inlineCitations.filter(c => c.page !== null).length ||
+        hasUnsupportedPageClaim(answerMd, verifiedPages)
+      ) {
+        return offlineSynthesis(input.question, evidence, critiques, input.style, en);
       }
       const reviewerCritiques = normalizeCritiques(
         response.data.reviewerCritiques,

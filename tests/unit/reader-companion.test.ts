@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import * as db from "@/server/db";
 import { highlights, notes, paperMatrixRows, papers } from "@/server/db/schema";
 import * as ai from "@/server/ai/provider";
 import * as outbound from "@/server/outbound";
+import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
 import { scheduleReaderEcho } from "@/server/reader-companion/echo";
 import { librarySession } from "@/server/library-session";
 import { POST as glance } from "@/app/api/reader/glance/route";
@@ -14,6 +16,8 @@ import { GET as echo } from "@/app/api/reader/echo/route";
 import { POST as explain } from "@/app/api/reader/quick-explain/route";
 import { POST as compare } from "@/app/api/reader/compare-brief/route";
 import type { ReaderEchoItemV1 } from "@/shared/reader-companion-v1";
+import { buildFixturePdf } from "../fixtures/reader-pdf";
+import { observedOptions } from "../fixtures/observed-pdf";
 
 let repo: db.Repository, root: string;
 const request = (body?: unknown, search = "", session: string = librarySession) =>
@@ -36,8 +40,9 @@ function paper(id: string, extra: Partial<typeof papers.$inferInsert> = {}) {
 function attach(id: string, texts: string[]) {
   const pdfPath = join(root, "pdfs", id + ".pdf");
   const parsedMdPath = join(root, "parsed", id + ".json");
-  const sha256 = "a".repeat(64);
-  writeFileSync(pdfPath, "%PDF-1.7");
+  const bytes = Buffer.from("%PDF-1.7\n");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  writeFileSync(pdfPath, bytes);
   writeFileSync(parsedMdPath, JSON.stringify({
     paperId: id, sha256, pageCount: texts.length, parser: "builtin",
     extractedAt: new Date().toISOString(),
@@ -128,7 +133,7 @@ const echoes = (query = "", page = 1): Promise<ReaderEchoItemV1[]> => vi.waitUnt
     `?paperId=source&page=${page}&query=${encodeURIComponent(query)}`)));
   expect(result).toMatchObject({ paperId: "source", page, elapsedMs: expect.any(Number) });
   return result.warming ? false : result.items;
-});
+}, { timeout: 10_000 });
 
 it("marks partial results until later batches have indexed the last paper", async () => {
   for (let i = 0; i < 50; i++) paper("filler-" + i);
@@ -145,7 +150,13 @@ it("marks partial results until later batches have indexed the last paper", asyn
 it("retrieves local date-independent page matches from all four sources, excluding this paper", async () => {
   attach("source", ["Oxygen isotope ratios 与沉积物年代", "Carnelian tessera"]);
   paper("noted");
-  paper("marked");
+  paper("marked", { title: "Sediment stratigraphy" });
+  await storeAndParsePaperPdf(
+    repo,
+    "marked",
+    buildFixturePdf(["Sediment stratigraphy", "", "", "", "Core sample stratigraphy record."]),
+    observedOptions(repo.getPaper("marked")!),
+  );
   paper("brief", { briefMd: "冰川沉积物年代分布" });
   paper("pages");
   attach("pages", ["Other topic.", "Oxygen isotope ratios in seawater."]);
@@ -154,7 +165,13 @@ it("retrieves local date-independent page matches from all four sources, excludi
     { id: "self", paperId: "source", title: "Oxygen isotope ratios", markdown: "沉积物年代" },
   ]).run();
   repo.db.insert(highlights).values({
-    id: "h", paperId: "marked", text: "沉积物年代", rects: [], page: 5, color: "gold",
+    id: "h",
+    paperId: "marked",
+    text: "Core sample stratigraphy record.",
+    annotation: "沉积物年代",
+    rects: [],
+    page: 5,
+    color: "gold",
   }).run();
   const revision = () => repo.client.prepare("SELECT total_changes()").pluck().get();
   const before = revision();
@@ -294,7 +311,7 @@ it("uses only bounded selection context and the fast route, rejecting unusable o
 it("compares local briefs and matrix fields in fixed order, invalidating cached data on edits", async () => {
   const briefMd = "## 一句话结论\n潮汐周期变化。\n## 方法与建模\n逐月取样。";
   repo.db.update(papers).set({ briefMd }).run();
-  repo.db.insert(paperMatrixRows).values({ id: "m", paperId: "source", problemZh: "潮汐如何变化" }).run();
+  repo.db.insert(paperMatrixRows).values({ id: "m", paperId: "source", problemZh: "潮汐如何变化", mode: "manual" }).run();
   paper("target", { briefMd: "## 研究问题\n河岸侵蚀\n## 方法与建模\n定点观察。\n## 一句话结论\n淤积增多。" });
   const result = await read(compare(request(pair)));
   expect(result).toMatchObject({ ...pair, cached: false, offlineFallback: true });

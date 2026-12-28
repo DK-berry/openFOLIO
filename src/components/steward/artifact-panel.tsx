@@ -1,8 +1,10 @@
 "use client";
 
+import { useArtifactCopy } from "./artifact-copy";
 import { useStewardT } from "./messages";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   BookmarkPlus,
   Check,
   Copy,
@@ -12,6 +14,7 @@ import {
   MessageSquare,
   Minimize2,
   Pin,
+  RefreshCw,
   Search,
   Table2,
   X,
@@ -50,7 +53,8 @@ export function ArtifactPanel({
   const t = useStewardT();
   const toast = useToast();
   const [expanded, setExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, stale, clearStale, handleCopy } = useArtifactCopy(client, artifact);
+  const [refreshing, setRefreshing] = useState(false);
   const [pinBusy, setPinBusy] = useState(false);
   const [savePopoverOpen, setSavePopoverOpen] = useState(false);
   const [paperSearch, setPaperSearch] = useState("");
@@ -104,16 +108,21 @@ export function ArtifactPanel({
   const meta = artifactKindMeta(t)[artifact.kind];
   const KindIcon = meta.icon;
 
-  async function handleCopy() {
+  async function handleRefresh() {
+    if (refreshing || !onUpdated) return;
+    setRefreshing(true);
     try {
-      await navigator.clipboard.writeText(
-        `# ${artifact.title}\n\n${artifact.markdown}`,
+      const fresh = await client.request(
+        `/api/steward/artifacts/${encodeURIComponent(artifact.id)}`,
+        researchArtifactSchema,
       );
-      setCopied(true);
-      toast(t("copiedOutput"));
-      window.setTimeout(() => setCopied(false), 1800);
+      clearStale();
+      onUpdated(fresh);
+      toast(t("refreshed"));
     } catch {
-      toast(t("copyFailed"), true);
+      if (!client.signal.aborted) toast(t("copyFailed"), true);
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -379,6 +388,34 @@ export function ArtifactPanel({
             </button>
           )}
         </div>
+
+        {stale && (
+          <div
+            className={styles.artifactStaleBanner}
+            role="status"
+            data-artifact-stale="true"
+          >
+            <span className={styles.artifactStaleText}>
+              <AlertTriangle aria-hidden="true" />
+              <span>{t("staleOutput")}</span>
+            </span>
+            {onUpdated && (
+              <button
+                type="button"
+                className={styles.artifactToolBtn}
+                disabled={refreshing}
+                data-artifact-refresh="true"
+                onClick={() => void handleRefresh()}
+              >
+                <RefreshCw
+                  aria-hidden="true"
+                  className={refreshing ? "animate-spin" : undefined}
+                />
+                <span>{t("refreshOutput")}</span>
+              </button>
+            )}
+          </div>
+        )}
 
         <div className={styles.artifactBody}>
           <MarkdownTableView

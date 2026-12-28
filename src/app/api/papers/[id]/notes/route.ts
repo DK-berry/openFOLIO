@@ -1,3 +1,4 @@
+import { sourceView } from "@/server/synthesis/source-view";
 import { rememberFeedback } from "@/server/ai/memory";
 import { z } from "zod";
 import { body, failure, getId, respond, type Context } from "@/server/http";
@@ -26,13 +27,21 @@ export async function GET(request: Request, context: Context) {
   const response = await respond(revisionedNoteEnvelope, async (repo) => {
     const paperId = await getId(context);
     const expected = request.headers.get(noteLibraryHeader);
-    if (expected !== null && !ownsNoteScope(repo, expected))
-      return changedLibrary();
+    if (expected !== null && !ownsNoteScope(repo, expected)) return changedLibrary();
     if (!repo.getPaper(paperId)) return;
     const headers = { [noteLibraryHeader]: expected ?? noteScope(repo) };
     if (request.method === "HEAD") return new Response(null, { headers });
+    const note = mainNote(repo.db, paperId);
+    const view = note && (await sourceView(repo, paperId));
+    view?.check();
+    const evidenceStatus = view?.notes.find((row) => row.id === note?.id)?.evidenceStatus;
     return Response.json(
-      revisionedNoteEnvelope.parse({ note: mainNote(repo.db, paperId) }),
+      revisionedNoteEnvelope.parse({
+        note:
+          note && evidenceStatus && evidenceStatus !== "personal"
+            ? { ...note, evidenceStatus }
+            : note,
+      }),
       { headers },
     );
   });

@@ -67,14 +67,16 @@ export async function withPdfBudget<T>(
 type Inspection = {
   pageCount: number;
   firstPageText: string;
+  printedPage?: string;
   identifiers: string[];
   textRows?: string[][];
 };
 
 function runWorker<T>(
   bytes: Buffer,
-  mode: "validate" | "identity" | "builtin" | "page",
+  mode: "validate" | "identity" | "source-identity" | "builtin" | "page" | "count",
   page?: number,
+  expectedPages?: number,
 ) {
   let cleanup: (() => Promise<void>) | undefined;
   return new Promise<T>((resolve, reject) => {
@@ -82,7 +84,7 @@ function runWorker<T>(
     // transfer a private, exact-size allocation, never a Buffer pool slab.
     const owned = new Uint8Array(bytes);
     const worker = new Worker(new URL("./pdf-inspect.mjs", import.meta.url), {
-      workerData: { bytes: owned, mode, page },
+      workerData: { bytes: owned, mode, page, expectedPages },
       transferList: [owned.buffer],
       resourceLimits: { maxOldGenerationSizeMb: 192 },
     });
@@ -107,7 +109,7 @@ function runWorker<T>(
   }).finally(() => cleanup?.());
 }
 
-export function inspectPdf(bytes: Buffer, mode: "validate" | "identity") {
+export function inspectPdf(bytes: Buffer, mode: "validate" | "identity" | "source-identity" | "count") {
   return runWorker<Inspection>(bytes, mode);
 }
 
@@ -115,6 +117,6 @@ export function extractBuiltinInWorker(bytes: Buffer) {
   return runWorker<ParsedPage[]>(bytes, "builtin");
 }
 
-export function extractPageInWorker(bytes: Buffer, page: number) {
-  return runWorker<string>(bytes, "page", page);
+export function extractPageInWorker(bytes: Buffer, page: number, expectedPages?: number) {
+  return runWorker<string>(bytes, "page", page, expectedPages);
 }

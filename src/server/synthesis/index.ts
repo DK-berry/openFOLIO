@@ -4,6 +4,7 @@ export {
   matrixListResponse,
   matrixExtractResponse,
   listMatrix,
+  checkedMatrix,
   getMatrix,
   extractMatrix,
   extractMatrixRows,

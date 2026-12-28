@@ -2,7 +2,6 @@ import { extractArxivId, matchesWork, normalizeDoi, type WorkIdentity } from "@/
 import { deriveOaPdfUrl } from "@/shared/pdf-access";
 import type { Paper, RadarItem } from "@/shared";
 import { normalizeTitle } from "../connectors/dedupe";
-
 type Source = WorkIdentity & { oaPdfUrl?: string | null };
 
 // Check all fields, including links hidden by a higher priority identifier.
@@ -18,7 +17,14 @@ export function attachmentIds(...records: Source[]) {
       if (doi && !id) dois.add(doi);
     }
   }
-  return { conflict: dois.size > 1 || preprints.size > 1, preprint: [...preprints][0] };
+  return {
+    conflict: dois.size > 1 || preprints.size > 1,
+    preprint: [...preprints][0],
+    // Keep all strong aliases for library-wide de-duplication. Title
+    // keys and ordinary landing pages are never identifiers.
+    dois: [...dois],
+    preprints: [...preprints],
+  };
 }
 
 export function sameRadarTitle(a: string, b: string) {

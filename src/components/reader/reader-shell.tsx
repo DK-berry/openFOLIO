@@ -63,6 +63,7 @@ import { readPageText, citationRects } from "./pdf-content";
 import { PdfViewer, type PreviewControls } from "./pdf-viewer";
 import { ReaderDrawer, type DrawerTab } from "./reader-drawer";
 import { CitationGlanceCard } from "./citation-glance-card";
+import { notifyArtifactSourceChanged } from "../steward/artifact-copy";
 import { EchoPopover } from "./echo-popover";
 import {
   ParallelCompareCapsule,
@@ -461,6 +462,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       const result = await fetchPaperPdf(paperId);
       await paperRes.mutate(result.paper, false);
       await briefRes.mutate();
+      notifyArtifactSourceChanged({ paperId, reason: "attachment_changed" });
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
       toast(pdfDownloadError(error), true);
@@ -486,6 +488,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       const result = await fetchPaperPdf(paperId, file, source, replacePdf);
       await paperRes.mutate(result.paper, false);
       await briefRes.mutate();
+      notifyArtifactSourceChanged({ paperId, reason: "attachment_changed" });
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
       toast(pdfUploadError(error), true);

@@ -2329,6 +2329,7 @@ function Conversation({
 
                   {turnArtifacts.map((artifact) => (
                     <ArtifactCard
+                      client={client}
                       key={artifact.id}
                       artifact={artifact}
                       onOpen={(item) => setOpenArtifact(item)}
@@ -2439,6 +2440,7 @@ function Conversation({
                 )}
                 {liveArtifacts.map((artifact) => (
                   <ArtifactCard
+                    client={client}
                     key={artifact.id}
                     artifact={artifact}
                     onOpen={(item) => setOpenArtifact(item)}

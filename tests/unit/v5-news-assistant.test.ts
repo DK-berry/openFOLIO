@@ -379,7 +379,7 @@ it("searches annotations and matrix text, compares papers, briefs news and enque
     .run();
   repo.db
     .insert(paperMatrixRows)
-    .values({ paperId: b.id, methodZh: "数据集丙" })
+    .values({ paperId: b.id, methodZh: "数据集丙", mode: "manual" })
     .run();
   const venues = ["M&D", "KDD"].map((abbr) =>
     repo.addVenue(
@@ -429,7 +429,9 @@ it("searches annotations and matrix text, compares papers, briefs news and enque
     return turn.toolCalls[0].toolResult.data;
   };
   const matches = await ask("深度搜索文献库 数据集", "search_library_deep");
-  for (const term of ["数据集甲", "数据集乙", "数据集丙"])
+  // The highlight has neither an attachment nor a verifiable page.
+  expect(JSON.stringify(matches.items)).not.toContain("数据集乙");
+  for (const term of ["数据集甲", "数据集丙"])
     expect(JSON.stringify(matches.items)).toContain(term);
   expect(
     (await ask("对比论文 " + a.id + "、" + b.id, "compare_papers")).items,

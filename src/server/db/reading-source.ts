@@ -4,6 +4,7 @@ import type { Paper } from "@/shared";
 import type { Anchor } from "@/shared/desk";
 import { pageText } from "@/shared/reader-source";
 import { InvalidInput } from "../http";
+import { verifyResearchPdf } from "../pipeline/pdf-identity";
 import { extractPageInWorker, withPdfBudget } from "../pipeline/pdf-worker";
 import {
   MAX_PDF_BYTES,
@@ -105,6 +106,7 @@ export function readContext(paper: Paper, anchor: Anchor) {
   const parsed = readParsedDocument(paper, 8 * 1024 * 1024);
   if (
     !parsed ||
+    parsed.pageStatus === "needs_review" ||
     parsed.paperId !== paper.id ||
     parsed.sha256 !== anchor.version ||
     parsed.pageCount < anchor.page ||
@@ -139,12 +141,21 @@ function around(text: string, quote: string) {
 // Old builtin extracts may split words at PDF kerning instructions or lack
 // a font's ligature map. Re-read only the requested page with the same text
 // engine as the viewer. Never guess a glyph or erase spaces between words.
-function checkTextLayer(paper: Paper, anchor: Anchor, quote: string) {
+async function checkTextLayer(paper: Paper, anchor: Anchor, quote: string) {
+  const text = await physicalPageText(paper, anchor.version, anchor.page);
+  const first = text.indexOf(quote);
+  if (first < 0 || text.indexOf(quote, first + 1) !== -1) throw unmatched();
+  return around(text, quote);
+}
+
+// Unlike the parsed cache, this is bound to the physical page tree of
+// the attachment whose bytes match the requested version.
+export function physicalPageText(
+  paper: Paper, version: string, page: number, expectedPages?: number, matchPaper = false,
+) {
   const limit = 8 * 1024 * 1024;
   return withPdfBudget(async () => {
-    const file = await openPaperPdf(
-      checkSource(paper, anchor.version, anchor.page),
-    ).catch(changed);
+    const file = await openPaperPdf(checkSource(paper, version, page)).catch(changed);
     try {
       const { size } = await file.stat();
       if (size < 8 || size > limit) throw unmatched();
@@ -155,15 +166,13 @@ function checkTextLayer(paper: Paper, anchor: Anchor, quote: string) {
         if (!bytesRead) changed();
         at += bytesRead;
       }
-      if (createHash("sha256").update(bytes).digest("hex") !== anchor.version)
+      if (createHash("sha256").update(bytes).digest("hex") !== version)
         changed();
-      const layer = await extractPageInWorker(bytes, anchor.page).catch(() => {
+      if (matchPaper) await verifyResearchPdf(bytes, paper);
+      const layer = await extractPageInWorker(bytes, page, expectedPages).catch(() => {
         throw unmatched();
       });
-      const text = pageText(layer);
-      const first = text.indexOf(quote);
-      if (first < 0 || text.indexOf(quote, first + 1) !== -1) throw unmatched();
-      return around(text, quote);
+      return pageText(layer);
     } finally {
       await file.close();
     }
