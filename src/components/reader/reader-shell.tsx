@@ -48,7 +48,7 @@ import { EMPTY_NOTE, useLibraryNote } from "./library-note";
 import { pdfAccess, replacementToken } from "@/shared/pdf-access";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { ApiFault, LibraryChanged, libraryFetch, request, useResource } from "../api";
-import { Feedback, LoadError, Loading, useToast } from "../ui/feedback";
+import { Dialog, Feedback, LoadError, Loading, useToast } from "../ui/feedback";
 import { PanelErrorBoundary } from "../ui/panel-error-boundary";
 import { Select } from "../ui/select";
 import { AiInspector, type InspectorTab } from "./ai-inspector";
@@ -286,6 +286,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
   const reading = useReadingPosition(paperId, version ?? null, preferences, restoreSettings, Boolean(preview));
   const [selectedPassage, setSelectedPassage] = useState<Passage | null>(null);
   const [busyPdf, setBusyPdf] = useState(false);
+  const [replacement, setReplacement] = useState<{ file: File; token: string } | null>(null);
   const [generatingBrief, setGeneratingBrief] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -470,6 +471,15 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
   }
 
   async function handleUploadPdf(file: File, source?: "browser", replacePdf?: string) {
+    if (busyPdf || replacement) return;
+    if (replacePdf) {
+      setReplacement({ file, token: replacePdf });
+      return;
+    }
+    await uploadPdf(file, source);
+  }
+
+  async function uploadPdf(file: File, source?: "browser", replacePdf?: string) {
     if (busyPdf) return;
     setBusyPdf(true);
     try {
@@ -922,6 +932,27 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
 
   return (
     <div className={styles.shell} data-paper-tone={paperTone}>
+      {replacement && (
+        <Dialog title={t("replacePdf")} close={() => setReplacement(null)}>
+          <p>{t("replacementImpact", { name: replacement.file.name })}</p>
+          <footer>
+            <button type="button" className="secondary" onClick={() => setReplacement(null)}>
+              {t("cancel")}
+            </button>
+            <button
+              type="button"
+              className="danger"
+              disabled={busyPdf}
+              onClick={() => {
+                setReplacement(null);
+                void uploadPdf(replacement.file, undefined, replacement.token);
+              }}
+            >
+              {t("replacePdf")}
+            </button>
+          </footer>
+        </Dialog>
+      )}
       {reviewing && <PaperReview paper={currentPaper} readerScope={libraryScope}
         close={() => setReviewing(false)} onChange={updated => void paperRes.mutate(updated, false)} />}
       <header className={styles.topbar}>

@@ -886,13 +886,13 @@ export function PdfViewer({
                 onClick={() => uploadInputRef.current?.click()}
               >
                 <FileUp />
-                {t("reuploadPdf")}
+                {t("replacePdf")}
               </button>
               <input
                 ref={uploadInputRef}
                 type="file"
                 accept="application/pdf,.pdf"
-                aria-label={t("reuploadPdfAria")}
+                aria-label={t("replacePdf")}
                 style={{ display: "none" }}
                 onClick={() => { replaceTarget.current = replacementToken(paper); }}
                 onChange={(e) => {

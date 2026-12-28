@@ -224,8 +224,7 @@ export type Spec = {
   pdfRenderErrorTitle: Record<never, never>;
   pdfRenderErrorDesc: Record<never, never>;
   retryLoad: Record<never, never>;
-  reuploadPdf: Record<never, never>;
-  reuploadPdfAria: Record<never, never>;
+  replacementImpact: { name: string };
   pageRenderFailed: Record<never, never>;
   viewClipAria: { page: number };
   viewHighlightAria: { text: string };

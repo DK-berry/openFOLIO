@@ -242,10 +242,9 @@ const messages = {
   renderingPdfPages: "正在渲染 PDF 页面…",
   pdfRenderErrorTitle: "PDF 渲染遇到问题",
   pdfRenderErrorDesc:
-    "当前 PDF 暂时无法显示，你可以先重试加载，或重新上传本地 PDF 文件。",
+    "暂时无法显示已保存的 PDF。请先重试加载。只有需要更换已存文件时，才选择替换。",
   retryLoad: "重试加载",
-  reuploadPdf: "重新上传 PDF",
-  reuploadPdfAria: "重新上传 PDF",
+  replacementImpact: "要用「{name}」替换原 PDF 吗？原 PDF 和解析文本将被永久删除。笔记会保留，但原有的页码引用可能失效。已有高亮的 PDF 无法替换。",
   pageRenderFailed: "这一页暂时无法显示",
   viewClipAria: "查看第 {page} 页剪藏",
   viewHighlightAria: "查看高亮：{text}",

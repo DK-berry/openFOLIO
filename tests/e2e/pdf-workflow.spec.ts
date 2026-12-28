@@ -389,6 +389,7 @@ test("a stale reader upload after an inbox attachment refreshes without losing d
     await page.getByRole("button", { name: "替换 PDF", exact: true }).click();
     const replaced = page.waitForResponse("**" + path + "/download");
     await (await replace).setFiles(file("Deliberate replacement"));
+    await page.getByRole("dialog", { name: "替换 PDF" }).getByRole("button", { name: "替换 PDF" }).click();
     expect((await replaced).status()).toBe(200);
     await page.reload();
     await expect(page.locator('[data-pdf-page="1"]')).toContainText("Deliberate replacement");
