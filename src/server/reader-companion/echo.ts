@@ -2,6 +2,7 @@ import type { OutputContext } from "@/i18n/core/locale";
 import Database from "better-sqlite3";
 import { z } from "zod";
 import { id, type Paper } from "@/shared/domain";
+import { pageText, quotePreview, quoteRange, readerSource } from "@/shared/reader-source";
 import type { ReaderEchoItemV1, ReaderEchoResponseV1 } from "@/shared/reader-companion-v1";
 import type { Repository } from "@/server/db";
 import { stopping } from "@/server/lifecycle";
@@ -320,6 +321,28 @@ export function scheduleReaderEcho(repo: Repository) {
   }).unref();
 }
 
+// Keep the card and its ranking intact. Use a single line around its first hit
+// so layout extraction cannot silently join adjacent columns into a quote.
+function bodyEvidence(paper: Paper, page: number, text: string, term: string, excerpt: string) {
+  const source = readerSource.safeParse({
+    paperId: paper.id, pdfSha256: paper.metadata.pdfSha256, pages: [page],
+  });
+  if (!source.success) return;
+  for (const run of text.split(/\n|[ \t]{3,}/)) {
+    const line = pageText(run).trim();
+    const hit = line.toLowerCase().indexOf(term);
+    if (hit < 0) continue;
+    const start = hit > 22 ? line.lastIndexOf(" ", hit - 22) + 1 : 0;
+    const quote = quotePreview(line.slice(start), 44);
+    if (
+      quote.length < 20 || !quote.toLowerCase().includes(term) ||
+      !excerpt.includes(quote) ||
+      !quoteRange(text, { page, quote, context: { before: "", after: "" } })
+    ) return;
+    return { source: source.data, quote };
+  }
+}
+
 async function candidates(repo: Repository, source: string, words: string[], output?: OutputContext) {
   const index = indexFor(repo);
   const warming = await index.advance();
@@ -365,10 +388,14 @@ async function candidates(repo: Repository, source: string, words: string[], out
       const matchedTerms = words.filter((w) => lower.includes(w));
       if (!matchedTerms.length) continue;
       const from = Math.max(0, lower.indexOf(matchedTerms[0]) - 65);
+      const excerpt = plain.slice(from, from + 200);
       items.push({
         id: `${kind}:${sourceId}:${page ?? 0}`, paperId, kind,
         paperTitle: paper.title, ...paperDetails(repo, paper),
-        page: page ?? undefined, excerpt: plain.slice(from, from + 200),
+        page: page ?? undefined, excerpt,
+        ...(kind === "paper_snippet" && page
+          ? bodyEvidence(paper, page, text, matchedTerms[0], excerpt)
+          : undefined),
         matchedTerms, score: hit.score,
       });
       if (items.length === 4) break;

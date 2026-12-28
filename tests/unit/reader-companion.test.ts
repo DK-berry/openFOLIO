@@ -184,10 +184,31 @@ it("retrieves local date-independent page matches from all four sources, excludi
     expect.objectContaining({ paperId: "pages", kind: "paper_snippet", page: 2, hasLocalPdf: true }),
   ]));
   expect(matches.every((item) => item.score > 0 && item.matchedTerms.length)).toBe(true);
+  expect(matches.find((item) => item.paperId === "pages")).toMatchObject({
+    source: { paperId: "pages", pdfSha256: repo.getPaper("pages")!.metadata.pdfSha256, pages: [2] },
+    quote: "Oxygen isotope ratios in seawater.",
+  });
+  for (const item of matches.filter((item) => item.paperId !== "pages")) {
+    expect(item).not.toHaveProperty("source");
+    expect(item).not.toHaveProperty("quote");
+  }
   expect(await echoes("", 2)).toEqual([]);
   expect(revision()).toBe(before);
   expect(repo.client.prepare("SELECT name FROM sqlite_schema WHERE name LIKE '%echo%'").all()).toEqual([]);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("keeps repeated or short layout hits readable without inventing a location", async () => {
+  paper("pages");
+  const sentence = "The isotope ratio was measured twice.";
+  attach("pages", [sentence + "\n" + sentence, "# isotope    Unrelated column with a long description"]);
+  const hits = await echoes("isotope");
+  expect(hits).toHaveLength(2);
+  for (const hit of hits) {
+    expect(hit.excerpt).toContain("isotope");
+    expect(hit).not.toHaveProperty("source");
+    expect(hit).not.toHaveProperty("quote");
+  }
 });
 
 it("updates the index after local edits, cross-connection changes and attachment replacement", async () => {

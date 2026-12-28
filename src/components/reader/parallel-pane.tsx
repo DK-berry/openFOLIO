@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ChevronLeft,
@@ -15,7 +15,9 @@ import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import { paper as paperSchema, paperList, type Paper } from "@/shared";
-import type { ParallelCompareResponseV1 } from "@/shared/reader-companion-v1";
+import type { ParallelCompareResponseV1, ReaderEchoItemV1 } from "@/shared/reader-companion-v1";
+import { annotationToken } from "@/shared/pdf-access";
+import { locateEcho } from "./echo-location";
 import { useResource } from "../api";
 import { usePdfProgress } from "../library/use-pdf-progress";
 import { useDesk } from "../desk/provider";
@@ -26,6 +28,7 @@ import styles from "./companion.module.css";
 type LoadedSecondaryPdf = {
   key: string;
   doc: PDFDocumentProxy;
+  location: Awaited<ReturnType<typeof locateEcho>>;
   sizes: Array<{ width: number; height: number }>;
 };
 
@@ -35,12 +38,14 @@ function SecondaryPdfPageCanvas({
   scale,
   width,
   height,
+  onPaint,
 }: {
   doc: PDFDocumentProxy;
   page: number;
   scale: number;
   width: number;
   height: number;
+  onPaint?: (success: boolean) => void;
 }) {
   const t = useT("reader");
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -66,8 +71,9 @@ function SecondaryPdfPageCanvas({
           transform: [dpr, 0, 0, dpr, 0, 0],
         });
         await task.promise;
+        if (!cancelled) onPaint?.(true);
       } catch {
-        // Ignore aborted render on rapid scroll/zoom
+        if (!cancelled) onPaint?.(false);
       } finally {
         renderedPage?.cleanup();
       }
@@ -77,7 +83,7 @@ function SecondaryPdfPageCanvas({
       task?.cancel();
       renderedPage?.cleanup();
     };
-  }, [doc, page, scale]);
+  }, [doc, page, scale, onPaint]);
 
   useEffect(() => {
     const surface = canvasRef.current;
@@ -430,10 +436,12 @@ export function ParallelCompareCapsule({
 
 export function SecondaryParallelPane({
   paperId,
+  echo,
   onTitleResolved,
   onClose,
 }: {
   paperId: string;
+  echo?: ReaderEchoItemV1;
   onTitleResolved?: (title: string) => void;
   onClose: () => void;
 }) {
@@ -446,9 +454,12 @@ export function SecondaryParallelPane({
   );
   const secondaryPaper: Paper | undefined = paperRes.data;
   usePdfProgress(secondaryPaper, session, paperRes.mutate);
+  // Plain comparisons only depend on the PDF revision, not edits to metadata.
+  const echoPaper = echo ? secondaryPaper : undefined;
   const scrollRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<LoadedSecondaryPdf | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [painted, setPainted] = useState<boolean | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [scale, setScale] = useState(1);
 
@@ -465,13 +476,15 @@ export function SecondaryParallelPane({
     typeof revision === "string" && /^[a-f0-9]{64}$/.test(revision)
       ? revision
       : null;
-  const pdfKey = `${paperId}:${String(revision ?? "")}`;
+  const attachment = secondaryPaper && annotationToken(secondaryPaper);
+  const pdfKey = `${session}:${attachment ?? `${paperId}:${revision}`}`;
   if (!hasPdf && loaded !== null) {
     setLoaded(null);
   }
 
   useEffect(() => {
     if (!hasPdf) return;
+    const controller = new AbortController();
     let cancelled = false;
     let loadingTask: ReturnType<(typeof import("pdfjs-dist"))["getDocument"]> | undefined;
 
@@ -506,9 +519,15 @@ export function SecondaryParallelPane({
           { length: doc.numPages },
           (_, i) => initialBatch[i] ?? { ...fallbackSize },
         );
+        const location = echo && echoPaper && pdfVersion
+          ? await locateEcho(doc, echoPaper, echo, session, controller.signal).catch(() => null)
+          : null;
+        if (cancelled) return;
+        if (location) sizes[location.page - 1] = location.size;
+        setPainted(null);
         setLoadFailed(false);
-        setCurrentPage(1);
-        setLoaded({ key: pdfKey, doc, sizes });
+        setCurrentPage(location?.page ?? 1);
+        setLoaded({ key: pdfKey, doc, sizes, location });
         const containerW = scrollRef.current?.clientWidth ?? 560;
         const firstW = sizes[0]?.width ?? 612;
         if (containerW > 120) {
@@ -567,12 +586,31 @@ export function SecondaryParallelPane({
 
     return () => {
       cancelled = true;
+      controller.abort();
       void loadingTask?.destroy().catch(() => {});
     };
-  }, [hasPdf, paperId, pdfKey, pdfVersion, session]);
+  }, [echo, echoPaper, hasPdf, paperId, pdfKey, pdfVersion, session]);
 
   const activePdf = loaded?.key === pdfKey ? loaded : null;
   const totalPages = activePdf?.sizes.length ?? 0;
+  const location = activePdf?.location;
+  const unavailable = paperRes.error || loadFailed || (secondaryPaper && !hasPdf) || painted === false;
+  const verified = !unavailable && location && painted;
+
+  // Only move the secondary scroller, once per opening. Center the passage
+  // when the page is taller than the pane; leave later user scrolls alone.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || !location) return;
+    const target = scroller.querySelector(`[data-secondary-page="${location.page}"]`);
+    if (!target) return;
+    const box = target.getBoundingClientRect();
+    const offset = Math.min(
+      Math.max(0, box.height - scroller.clientHeight),
+      Math.max(0, location.rects[0].y * box.height - scroller.clientHeight / 2),
+    );
+    scroller.scrollTop += box.top - scroller.getBoundingClientRect().top + offset;
+  }, [location]);
 
   // Track visible page via IntersectionObserver + rAF instead of full-DOM onScroll getBoundingClientRect
   useEffect(() => {
@@ -717,8 +755,16 @@ export function SecondaryParallelPane({
         </button>
       </header>
 
+      {echo && (unavailable || (activePdf && (!location || painted))) && (
+        <div className={styles.echoLocation} role="status"
+          data-echo-location={verified ? "verified" : "unverified"}>
+          {unavailable ? t("echoUnavailable")
+            : verified ? t("echoLocated", { page: location.page })
+            : t(echo.kind === "paper_snippet" && echo.page ? "echoCannotLocate" : "echoNoAnchor")}
+        </div>
+      )}
       <div ref={scrollRef} className={styles.secondaryScroll}>
-        {!secondaryPaper ? (
+        {!secondaryPaper && paperRes.error && echo ? null : !secondaryPaper ? (
           <div className={styles.loadingInline} role="status">
             <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
             <span>{t("loadingComparePaper")}</span>
@@ -748,8 +794,17 @@ export function SecondaryParallelPane({
                       scale={scale}
                       width={width}
                       height={height}
+                      onPaint={location?.page === p ? setPainted : undefined}
                     />
                   )}
+                  {verified && location.page === p && location.rects.map((rect, i) => (
+                    <span key={i} aria-hidden="true" data-echo-rect="" className={styles.echoRect}
+                      style={{
+                        left: `${rect.x * 100}%`, top: `${rect.y * 100}%`,
+                        width: `${rect.width * 100}%`, height: `${rect.height * 100}%`,
+                      }}
+                    />
+                  ))}
                 </div>
               );
             })

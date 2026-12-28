@@ -797,6 +797,26 @@
   height: 13px;
 }
 
+.echoLocation {
+  padding: 5px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+@media (min-width: 901px) {
+  .echoLocation {
+    /* The comparison button straddles the divider at this height. */
+    padding-inline-start: 90px;
+  }
+}
+
+.echoRect {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(255, 196, 0, 0.35);
+  outline: 1px solid #ad7300;
+}
+
 .secondaryScroll {
   flex: 1;
   min-height: 0;

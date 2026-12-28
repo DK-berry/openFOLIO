@@ -174,7 +174,12 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     data: ReaderGlanceResponseV1 | null;
     label?: string;
   } | null>(null);
-  const [parallelPaperId, setParallelPaperId] = useState<string | null>(null);
+  const [parallel, setParallel] = useState<{
+    paperId: string;
+    echo?: ReaderEchoItemV1;
+    visit: number;
+  } | null>(null);
+  const parallelPaperId = parallel?.paperId ?? null;
   const [parallelTitle, setParallelTitle] = useState<string>(
     t("comparePaperDefaultTitle"),
   );
@@ -732,7 +737,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
   );
 
   const enterParallel = useCallback(
-    (targetId: string) => {
+    (targetId: string, echo?: ReaderEchoItemV1) => {
       if (!targetId || targetId === paperId) return;
       if (!parallelPaperId) {
         savedLayoutBeforeParallel.current = {
@@ -744,7 +749,9 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       setDrawerOpen(false);
       setInspectorOpen(false);
       setParallelTitle(t("comparePaperDefaultTitle"));
-      setParallelPaperId(targetId);
+      setParallel((prev) => ({
+        paperId: targetId, echo, visit: echo ? (prev?.visit ?? 0) + 1 : 0,
+      }));
     },
     [drawerOpen, inspectorOpen, paperId, parallelPaperId, t],
   );
@@ -754,7 +761,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
   }
 
   const exitParallel = useCallback(() => {
-    setParallelPaperId(null);
+    setParallel(null);
     const saved = savedLayoutBeforeParallel.current;
     savedLayoutBeforeParallel.current = null;
     if (saved) {
@@ -1118,7 +1125,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             paperId={paperId}
             currentPage={currentPage}
             onGlancePaper={(item) => glancePaper(item.paperId, item.paperTitle)}
-            onParallelPaper={enterParallel}
+            onParallelPaper={(item) => enterParallel(item.paperId, item)}
             onQuoteEcho={handleQuoteEcho}
           />
           <ParallelPickerPopover
@@ -1509,8 +1516,9 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 onClose={exitParallel}
               >
                 <SecondaryParallelPane
-                  key={parallelPaperId}
+                  key={`${parallelPaperId}:${parallel?.visit}`}
                   paperId={parallelPaperId}
+                  echo={parallel?.echo}
                   onTitleResolved={setParallelTitle}
                   onClose={exitParallel}
                 />

@@ -21,7 +21,7 @@ export type EchoPopoverProps = {
   currentPage: number;
   initialItems?: ReaderEchoItemV1[];
   onGlancePaper: (item: ReaderEchoItemV1) => void;
-  onParallelPaper: (paperId: string) => void;
+  onParallelPaper: (item: ReaderEchoItemV1) => void;
   onQuoteEcho: (item: ReaderEchoItemV1) => void;
 };
 
@@ -217,7 +217,7 @@ export function EchoPopover({
                         })}
                         onClick={() => {
                           setOpen(false);
-                          onParallelPaper(item.paperId);
+                          onParallelPaper(item);
                         }}
                       >
                         <Columns2 aria-hidden="true" />

@@ -100,6 +100,10 @@ export type Spec = {
   echoKindSnippet: Record<never, never>;
   glancePaperAria: { title: string };
   parallelPaperAria: { title: string };
+  echoLocated: { page: number };
+  echoNoAnchor: Record<never, never>;
+  echoCannotLocate: Record<never, never>;
+  echoUnavailable: Record<never, never>;
   quoteIntoNoteAria: Record<never, never>;
   parallelBtn: Record<never, never>;
   exitParallelBtn: Record<never, never>;

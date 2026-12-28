@@ -1,3 +1,5 @@
+import type { ReaderSource } from "./reader-source";
+
 export interface ReaderGlanceRequestV1 {
   sourcePaperId: string;
   targetPaperId?: string;
@@ -37,6 +39,9 @@ export interface ReaderEchoItemV1 {
   kind: "highlight" | "note" | "paper_snippet";
   excerpt: string;
   page?: number;
+  // Only versioned body hits can supply a location. Legacy cards remain readable.
+  source?: ReaderSource;
+  quote?: string;
   hasLocalPdf: boolean;
   score: number;
   matchedTerms: string[];
