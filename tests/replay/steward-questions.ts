@@ -52,8 +52,13 @@ async function readerLayer(bytes: Buffer) {
   }
 }
 
-async function run(cache: string, collection: "acl" | "cross", reader: boolean) {
+async function run(
+  cache: string,
+  collection: "acl" | "cross",
+  mode: "reader" | "parsed" | "metadata",
+) {
   const records = input.parse(JSON.parse(readFileSync(join(cache, collection + ".json"), "utf8")));
+  assert.equal(records.length, collection === "acl" ? 30 : 6);
   const scope = "offline";
   const materials: LocalMaterial[] = [];
   const details: {
@@ -65,9 +70,9 @@ async function run(cache: string, collection: "acl" | "cross", reader: boolean) 
     parser?: string;
   }[] = [];
   for (const row of records) {
-    const bytes = collection === "acl" ? readFileSync(join(cache, row.id + ".pdf")) : null;
+    const bytes = mode !== "metadata" ? readFileSync(join(cache, row.id + ".pdf")) : null;
     const parsed = bytes
-      ? reader
+      ? mode === "reader"
         ? await readerLayer(bytes)
         : await extractPdfPages(bytes, row.id, { localOnly: true })
       : null;
@@ -101,6 +106,29 @@ async function run(cache: string, collection: "acl" | "cross", reader: boolean) 
     Date.UTC(2025, 3, 5),
   );
   const result = groupQuestions(snapshot, materials);
+  // Rebind every source and reverse saved order without consulting any
+  // labels. A public ID or ordinal must not determine its question.
+  const blind = (id: string) => sha("masked/" + id);
+  const masked = freezeRecent(
+    scope,
+    snapshot.papers.map((p, i) => ({
+      ...p,
+      id: blind(p.id),
+      createdAt: new Date(i * 1000).toISOString(),
+    })),
+    Date.parse(snapshot.asOf),
+  );
+  const replay = groupQuestions(
+    masked,
+    materials.toReversed().map((d) => ({ ...d, paperId: blind(d.paperId) })),
+  );
+  for (const { paperId, groupId, reason, source } of result.assignments) {
+    const row = replay.assignments.find((a) => a.paperId === blind(paperId));
+    assert.deepEqual(
+      [row?.groupId, row?.reason, row?.source?.quote],
+      [groupId, reason, source?.quote],
+    );
+  }
   const rows = result.assignments.map(({ paperId, source, groupId, reason, focus }) => {
     const doc = materials.find((d) => d.paperId === paperId)!;
     const detail = details.find((d) => d.paperId === paperId)!;
@@ -132,7 +160,15 @@ async function run(cache: string, collection: "acl" | "cross", reader: boolean) 
   const review = rows.filter((r) => r.groupId === "review").length;
   console.log(
     JSON.stringify(
-      { collection, groups: result.groups, rows, review, assigned: rows.length - review },
+      {
+        collection,
+        mode,
+        rebound: replay.assignments.length,
+        groups: result.groups,
+        rows,
+        review,
+        assigned: rows.length - review,
+      },
       null,
       2,
     ),
@@ -143,4 +179,7 @@ assert(cache && (collection === "acl" || collection === "cross"));
 globalThis.fetch = async () => {
   throw Error("offline");
 };
-void run(cache, collection, process.argv[4] === "reader");
+const mode = z
+  .enum(["reader", "parsed", "metadata"])
+  .parse(process.argv[4] ?? (collection === "acl" ? "parsed" : "metadata"));
+void run(cache, collection, mode);
