@@ -4,11 +4,15 @@ import { respond, body, getId, type Context } from "@/server/http";
 import { paperPatch } from "@/shared";
 import { storedPaper } from "@/server/db/publication-links";
 import { deletePaper } from "@/server/db/delete-paper";
+import { ensurePaperPdfMetadata } from "@/server/pipeline/pdf";
 
 export async function GET(request: Request, context: Context) {
   const rejected = checkLookup(request);
   if (rejected) return rejected;
-  return respond(storedPaper, async (repo) => repo.getPaper(await getId(context)));
+  return respond(storedPaper, async (repo) => {
+    const paper = repo.getPaper(await getId(context));
+    return paper ? ensurePaperPdfMetadata(repo, paper) : undefined;
+  });
 }
 export function PATCH(request: Request, context: Context) {
   const denied = checkBrowserLibrary(request);

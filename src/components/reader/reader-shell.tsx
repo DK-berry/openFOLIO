@@ -36,7 +36,6 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import {
-  apiError,
   highlight,
   paper,
   type Highlight,
@@ -47,7 +46,7 @@ import {
 import { EMPTY_NOTE, useLibraryNote } from "./library-note";
 import { pdfAccess, pdfCopy, replacementToken } from "@/shared/pdf-access";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
-import { ApiFault, LibraryChanged, libraryFetch, request, useResource } from "../api";
+import { ApiFault, decodeFault, LibraryChanged, libraryFetch, request, useResource } from "../api";
 import { Dialog, Feedback, LoadError, Loading, useToast } from "../ui/feedback";
 import { PanelErrorBoundary } from "../ui/panel-error-boundary";
 import { Select } from "../ui/select";
@@ -91,6 +90,7 @@ import {
   highlightListSchema,
   highlightRects,
   scaleRect,
+  type AnnotationResult,
   type ClipAction,
   type ClipDraft,
   type InteractionMode,
@@ -529,11 +529,20 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     );
   }
 
+  function annotationFailure(error: unknown, message: string): AnnotationResult {
+    if (error instanceof ApiFault && error.fault.reason === "SOURCE_CHANGED") {
+      toast(t("toastAnnotationSourceChanged"), true);
+      return "stale";
+    }
+    toast(message, true);
+    return "failed";
+  }
+
   async function handleCreateHighlight(
     selection: SelectionContext,
     color: string,
     quote: boolean,
-  ) {
+  ): Promise<AnnotationResult> {
     let created: Highlight;
     try {
       created = await request(
@@ -541,6 +550,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         highlight,
         "POST",
         {
+          attachment: selection.attachment,
           page: selection.page,
           rects: selection.rects.map((rect) => scaleRect(rect, 100)),
           text: selection.text,
@@ -548,20 +558,20 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         },
       );
       await recordHighlight(created);
-    } catch {
-      toast(t("toastHighlightFailed"), true);
-      return false;
+    } catch (error) {
+      return annotationFailure(error, t("toastHighlightFailed"));
     }
     if (quote) {
       await insertAnnotation(created);
     } else {
       toast(t("toastHighlightAdded", { page: created.page }));
     }
-    return true;
+    return "saved";
   }
 
-  async function handleCreateClip(draft: ClipDraft, action: ClipAction) {
+  async function handleCreateClip(draft: ClipDraft, action: ClipAction): Promise<AnnotationResult> {
     const form = new FormData();
+    if (draft.attachment) form.append("attachment", draft.attachment);
     form.append("image", draft.image, "clip.png");
     form.append("page", String(draft.page));
     form.append("rects", JSON.stringify([draft.rect]));
@@ -573,17 +583,16 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       });
       const result = await response.json();
       if (!response.ok)
-        throw new Error(apiError.safeParse(result).data?.error.message);
+        throw new ApiFault(decodeFault(response.status, result, response.headers));
       created = highlight.parse(result);
       await recordHighlight(created);
-    } catch {
-      toast(
+    } catch (error) {
+      return annotationFailure(
+        error,
         draft.image.size > 5 * 1024 * 1024
           ? t("toastClipTooLarge")
           : t("toastClipFailed"),
-        true,
       );
-      return false;
     }
     if (action === "note") {
       await insertAnnotation(created);
@@ -598,7 +607,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     } else {
       toast(t("toastClipSaved"));
     }
-    return true;
+    return "saved";
   }
 
   async function handleUpdateHighlightAnnotation(

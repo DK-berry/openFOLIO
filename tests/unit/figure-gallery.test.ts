@@ -9,6 +9,9 @@ import * as ai from "@/server/ai/provider";
 import * as outbound from "@/server/outbound";
 import { highlights, papers } from "@/server/db/schema";
 import { prepareClip, storeClip } from "@/server/clips/storage";
+import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
+import { annotationToken } from "@/shared/pdf-access";
+import { buildFixturePdf } from "../fixtures/reader-pdf";
 import { gallery } from "@/server/gallery";
 import { librarySession } from "@/server/library-session";
 import { GET } from "@/app/api/gallery/clips/route";
@@ -201,7 +204,9 @@ it("rejects invalid filters, excessive or empty edits, unsupported bodies, and o
 });
 
 async function upload(status = 201, session: string | null = librarySession) {
+  const { paper } = await storeAndParsePaperPdf(repo, "one", buildFixturePdf(["A", "B", "C"]));
   const data = new FormData();
+  data.set("attachment", annotationToken(paper)!);
   data.set("image", new Blob([new Uint8Array(png)]), "clip.png");
   data.set("page", "3");
   data.set("rects", JSON.stringify([{ x: 0.1, y: 0.2, width: 0.4, height: 0.3 }]));

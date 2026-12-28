@@ -3,7 +3,12 @@ import { verifyOpenAttachment } from "@/server/db/reading-source";
 import { Readable } from "node:stream";
 import { failure, getId, type Context } from "@/server/http";
 import { repository } from "@/server/db";
-import { openPaperPdf, resolvePaperPdfPath } from "@/server/pipeline/pdf";
+import {
+  ensurePaperPdfMetadata,
+  needsAttachmentBackfill,
+  openPaperPdf,
+  resolvePaperPdfPath,
+} from "@/server/pipeline/pdf";
 
 function byteRange(header: string, size: number) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header);
@@ -77,6 +82,13 @@ export async function GET(request: Request, context: Context) {
   if (!stats?.isFile()) {
     await file.close().catch(() => undefined);
     return failure(404, "NOT_FOUND", "该论文的本地 PDF 不可用");
+  }
+  if (needsAttachmentBackfill(paper)) {
+    try {
+      paper = (await ensurePaperPdfMetadata(repo, paper, file)) ?? paper;
+    } catch {
+      // Best-effort lazy backfill must never break PDF streaming.
+    }
   }
 
   const rangeHeader = request.headers.get("range");

@@ -404,6 +404,7 @@ const messages = {
   toastHighlightAdded: "Added highlight on page {page}",
   toastClipTooLarge: "Image exceeds 5 MB. Select a smaller area.",
   toastClipFailed: "Couldn’t save clip. Try again.",
+  toastAnnotationSourceChanged: "The PDF changed or couldn’t be verified. Annotation not saved. Refresh the page and select again.",
   toastClipSaved: "Clip saved",
   toastAnnotationSaved: "Note saved",
   toastAnnotationFailed: "Couldn’t save note. Try again.",

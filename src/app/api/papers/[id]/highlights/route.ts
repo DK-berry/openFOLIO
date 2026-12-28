@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { body, getId, respond, type Context } from "@/server/http";
 import { highlights } from "@/server/db/schema";
+import { writeAnnotation } from "@/server/db/annotation-write";
 import { highlight } from "@/shared";
 import { authorizeClipReader } from "@/server/clips/access";
 
@@ -11,6 +12,7 @@ const highlightListSchema = z.array(highlight);
 const highlightCreateSchema = highlight
   .pick({ page: true, rects: true, text: true, color: true })
   .extend({
+    attachment: z.string().max(256).optional(),
     color: highlight.shape.color.default("#facc15"),
     annotation: highlight.shape.annotation.default(null),
   });
@@ -40,19 +42,20 @@ export function POST(request: Request, context: Context) {
       const paperId = await getId(context);
       if (!repo.getPaper(paperId)) return;
       const input = await body(request, highlightCreateSchema);
-      return repo.db
-        .insert(highlights)
-        .values({
-          paperId,
-          page: input.page,
-          rects: input.rects,
-          text: input.text,
-          color: input.color,
-          annotation: input.annotation,
-          kind: "text",
-        })
-        .returning()
-        .get();
+      return writeAnnotation(repo, paperId, input, (tx) =>
+        tx.insert(highlights)
+          .values({
+            paperId,
+            page: input.page,
+            rects: input.rects,
+            text: input.text,
+            color: input.color,
+            annotation: input.annotation,
+            kind: "text",
+          })
+          .returning()
+          .get(),
+      );
     },
     201,
   );

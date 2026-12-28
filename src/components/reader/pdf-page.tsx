@@ -21,6 +21,7 @@ import {
 import {
   highlightRects,
   rectStyle,
+  type AnnotationResult,
   type ClipAction,
   type ClipDraft,
   type InteractionMode,
@@ -123,6 +124,7 @@ type Popup =
     }
   | {
       mode: "crop";
+      attachment: string | undefined;
       rect: PageRect;
       image: Blob;
       placement: PopoverPlacement;
@@ -130,6 +132,7 @@ type Popup =
 
 export const PdfPage = memo(function PdfPage({
   paper,
+  attachment,
   pdfjs,
   doc,
   page,
@@ -150,6 +153,7 @@ export const PdfPage = memo(function PdfPage({
   pdfjs: typeof import("pdfjs-dist");
   doc: PDFDocumentProxy;
   paper: Paper;
+  attachment: string | undefined;
   page: number;
   scale: number;
   width: number;
@@ -162,10 +166,10 @@ export const PdfPage = memo(function PdfPage({
     selection: SelectionContext,
     color: string,
     quote: boolean,
-  ) => Promise<boolean>;
+  ) => Promise<AnnotationResult>;
   onAskSelection: (selection: SelectionContext, explanation?: QuickExplainResponseV1) => void;
   onSelectHighlight: (highlight: Highlight) => void;
-  onSaveClip: (draft: ClipDraft, action: ClipAction) => Promise<boolean>;
+  onSaveClip: (draft: ClipDraft, action: ClipAction) => Promise<AnnotationResult>;
   onSaveQuickExplain?: (
     selection: SelectionContext,
     result: QuickExplainResponseV1,
@@ -431,7 +435,7 @@ export const PdfPage = memo(function PdfPage({
     if (rects.length) {
       setPopup({
         mode: "text",
-        selection: { page, text: value, rects },
+        selection: { attachment, page, text: value, rects },
         placement: computePlacement(rects),
       });
     }
@@ -488,6 +492,7 @@ export const PdfPage = memo(function PdfPage({
       if (!image) throw new Error("No crop image");
       setPopup({
         mode: "crop",
+        attachment,
         rect,
         image,
         placement: computePlacement([rect]),
@@ -513,13 +518,11 @@ export const PdfPage = memo(function PdfPage({
                 () => "",
               )
           : "";
-      if (
-        await onSaveClip(
-          { page, rect: draft.rect, image: draft.image, pageText },
-          action,
-        )
-      )
-        setPopup(null);
+      const result = await onSaveClip(
+        { attachment: draft.attachment, page, rect: draft.rect, image: draft.image, pageText },
+        action,
+      );
+      if (result !== "failed") setPopup(null);
     } finally {
       setBusy(false);
     }
@@ -534,7 +537,7 @@ export const PdfPage = memo(function PdfPage({
     setActiveColor(colorHex);
     writeLastColor(colorHex);
     try {
-      if (await onCreateHighlight(selection, colorHex, quote)) {
+      if ((await onCreateHighlight(selection, colorHex, quote)) !== "failed") {
         setPopup(null);
         window.getSelection()?.removeAllRanges();
       }

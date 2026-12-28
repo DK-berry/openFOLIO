@@ -46,6 +46,7 @@ import {
   scienceDirectOrigin,
 } from "@/server/publishers/elsevier";
 import type { PublisherPdfBrowserStage } from "@/server/publishers/browser";
+import { isBusy } from "../http";
 import { describePdfCopy, verifyBrowserPdf } from "./pdf-identity";
 
 const execFileAsync = promisify(execFile);
@@ -491,9 +492,193 @@ export function pdfFailureMessage(error: unknown) {
   return error instanceof PdfError || error instanceof PdfTooLarge || error instanceof PdfInspectionError ? error.message : downloadFailure;
 }
 
+const PDF_SHA256_RE = /^[a-f0-9]{64}$/;
+
+type VerifiedDiskPdf = {
+  sha256: string;
+  identity: string;
+};
+
+function hasPdfSha256(metadata: Paper["metadata"]): boolean {
+  return typeof metadata.pdfSha256 === "string" && metadata.pdfSha256.trim().length > 0;
+}
+
+function hasExistingPdfVersion(metadata: Paper["metadata"]): boolean {
+  const version = metadata.pdfVersion;
+  return typeof version === "number" && Number.isFinite(version) && version >= 1;
+}
+
 function pdfVersion(paper?: Paper) {
   const version = paper?.metadata.pdfVersion;
-  return typeof version === "number" ? version : 0;
+  return typeof version === "number" && Number.isSafeInteger(version) && version >= 1 ? version : 0;
+}
+
+export function needsAttachmentBackfill(paper: Paper): boolean {
+  if (paper.pdfStatus !== "ready" || !paper.pdfPath) return false;
+  const missingDigest = !hasPdfSha256(paper.metadata);
+  const missingVersion = !hasExistingPdfVersion(paper.metadata);
+  if (!missingDigest && !missingVersion) return false;
+  // Never overwrite an existing non-empty digest. If only pdfVersion is missing,
+  // backfill is only valid when the existing digest is a well-formed SHA-256.
+  if (
+    !missingDigest &&
+    (typeof paper.metadata.pdfSha256 !== "string" ||
+      !PDF_SHA256_RE.test(paper.metadata.pdfSha256))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function fileStatIdentity(stat: {
+  isFile(): boolean;
+  nlink: bigint;
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+}): string | null {
+  if (
+    !stat.isFile() ||
+    stat.nlink !== 1n ||
+    stat.size < 8n ||
+    stat.size > BigInt(MAX_PDF_BYTES)
+  ) {
+    return null;
+  }
+  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join("/");
+}
+
+function diskPdfIdentity(pdfPath: string | null): string | null {
+  try {
+    const path = resolvePaperPdfPath({ pdfPath });
+    if (!path) return null;
+    const stat = lstatSync(path, { bigint: true });
+    return fileStatIdentity(stat);
+  } catch {
+    return null;
+  }
+}
+
+async function inspectOpenPdfFile(
+  file: Awaited<ReturnType<typeof openPaperPdf>>,
+): Promise<VerifiedDiskPdf | null> {
+  const before = fileStatIdentity(await file.stat({ bigint: true }));
+  if (!before) return null;
+
+  const hash = createHash("sha256");
+  const headChunks: Buffer[] = [];
+  let headBytes = 0;
+  let totalBytes = 0;
+
+  for await (const chunk of file.createReadStream({
+    autoClose: false,
+    start: 0,
+    end: MAX_PDF_BYTES - 1,
+  })) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.byteLength;
+    if (totalBytes > MAX_PDF_BYTES) return null;
+    if (headBytes < 1024) {
+      const slice = buf.subarray(0, 1024 - headBytes);
+      headChunks.push(slice);
+      headBytes += slice.byteLength;
+    }
+    hash.update(buf);
+  }
+
+  const afterStat = await file.stat({ bigint: true });
+  const after = fileStatIdentity(afterStat);
+  if (!after || after !== before || BigInt(totalBytes) !== afterStat.size) {
+    return null;
+  }
+  const head = Buffer.concat(headChunks);
+  if (!isValidPdfBuffer(head)) return null;
+
+  return { sha256: hash.digest("hex"), identity: after };
+}
+
+async function inspectPdfFileAtPath(path: string): Promise<VerifiedDiskPdf | null> {
+  let file: Awaited<ReturnType<typeof openPaperPdf>> | undefined;
+  try {
+    file = await openPaperPdf(path);
+    return await inspectOpenPdfFile(file);
+  } catch {
+    return null;
+  } finally {
+    await file?.close().catch(() => undefined);
+  }
+}
+
+type PaperRow = NonNullable<ReturnType<Repository["getPaper"]>>;
+
+function applyAttachmentBackfill(
+  repo: Repository,
+  paper: PaperRow,
+  verified: VerifiedDiskPdf,
+): PaperRow | undefined {
+  const current = repo.getPaper(paper.id);
+  if (!current || current.pdfStatus !== "ready" || current.pdfPath !== paper.pdfPath) {
+    return current;
+  }
+  const needDigest = !hasPdfSha256(current.metadata);
+  const needVersion = !hasExistingPdfVersion(current.metadata);
+  if (!needDigest && !needVersion) {
+    return current;
+  }
+  if (!needDigest && current.metadata.pdfSha256 !== verified.sha256) {
+    return current;
+  }
+  if (diskPdfIdentity(current.pdfPath) !== verified.identity) {
+    return current;
+  }
+  const nextMetadata: Paper["metadata"] = {
+    ...current.metadata,
+    ...(needDigest ? { pdfSha256: verified.sha256 } : {}),
+    ...(needVersion ? { pdfVersion: 1 } : {}),
+  };
+  repo.client
+    .prepare("UPDATE papers SET metadata_json = ? WHERE id = ?")
+    .run(JSON.stringify(nextMetadata), current.id);
+  return repo.getPaper(current.id) ?? { ...current, metadata: nextMetadata };
+}
+
+// Lazily and idempotently backfill missing pdfSha256 and/or pdfVersion on legacy
+// ready papers without modifying on-disk files, notes, highlights, or updated_at.
+export async function ensurePaperPdfMetadata(
+  repo: Repository,
+  paper: PaperRow,
+  openFile?: Awaited<ReturnType<typeof openPaperPdf>>,
+): Promise<PaperRow | undefined> {
+  if (!needsAttachmentBackfill(paper)) return paper;
+
+  let verified: VerifiedDiskPdf | null = null;
+  if (openFile) {
+    try {
+      verified = await inspectOpenPdfFile(openFile);
+    } catch {
+      return paper;
+    }
+  } else {
+    const path = resolvePaperPdfPath(paper);
+    if (!path) return paper;
+    verified = await inspectPdfFileAtPath(path);
+  }
+  if (!verified) return paper;
+  if (hasPdfSha256(paper.metadata) && paper.metadata.pdfSha256 !== verified.sha256) {
+    return paper;
+  }
+
+  try {
+    return repo.db.transaction(
+      () => applyAttachmentBackfill(repo, paper, verified),
+      { behavior: "immediate" },
+    );
+  } catch (error) {
+    if (isBusy(error)) return repo.getPaper(paper.id) ?? paper;
+    throw error;
+  }
 }
 
 type PdfPublication = {
@@ -511,7 +696,7 @@ type PdfPublication = {
   onPublished?: (parsed: ParsedDocument, identity?: "doi" | "title") => void;
 };
 
-function savedPdf(paper: Paper | undefined, sha256: string) {
+async function savedPdf(repo: Repository, paper: PaperRow | undefined, sha256: string) {
   if (!paper?.parsedMdPath || paper.metadata.pdfSha256 !== sha256) return;
   const pdf = resolvePaperPdfPath(paper);
   if (!pdf) return;
@@ -529,11 +714,25 @@ function savedPdf(paper: Paper | undefined, sha256: string) {
     const parsed = readParsedDocument(paper);
     if (!parsed || parsed.sha256 !== sha256 || parsed.paperId !== paper.id ||
         file !== identity(pdf) || document !== identity(parsedPath)) return;
-    return (current?: Paper) => {
+    let verified: VerifiedDiskPdf | null = null;
+    if (needsAttachmentBackfill(paper)) {
+      verified = await inspectPdfFileAtPath(pdf);
+      if (!verified || verified.sha256 !== sha256) return;
+    }
+    return (current?: PaperRow) => {
+      const versionMatches =
+        pdfVersion(current) === pdfVersion(paper) ||
+        (Boolean(verified) && pdfVersion(paper) === 0 && pdfVersion(current) === 1);
       if (!current || current.id !== paper.id || current.pdfPath !== paper.pdfPath ||
           current.parsedMdPath !== paper.parsedMdPath || current.metadata.pdfSha256 !== sha256 ||
-          pdfVersion(current) !== pdfVersion(paper)) throw new PdfConflict();
-      return { paper: current, parsed, identity: undefined, created: false };
+          !versionMatches) throw new PdfConflict();
+      if (verified && diskPdfIdentity(current.pdfPath) !== verified.identity) {
+        throw new PdfConflict();
+      }
+      const resolved = verified
+        ? applyAttachmentBackfill(repo, current, verified) ?? current
+        : current;
+      return { paper: resolved, parsed, identity: undefined, created: false };
     };
   } catch {
     return;
@@ -569,7 +768,7 @@ async function publishPaperPdf(
   let committed = false;
   try {
     return await track(withPdfBudget(async () => {
-      const reuse = savedPdf(current(), sha256);
+      const reuse = await savedPdf(repo, current(), sha256);
       if (reuse) {
         return repo.db.transaction(() => {
           assertDownloadOwner(repo, downloadId);
@@ -613,7 +812,7 @@ async function publishPaperPdf(
       await rename(stagedPdfPath, pdfPath);
       await rename(stagedParsedPath, parsedMdPath);
 
-      const concurrent = savedPdf(current(), sha256);
+      const concurrent = await savedPdf(repo, current(), sha256);
       const result = repo.db.transaction((tx) => {
         assertDownloadOwner(repo, downloadId);
         const latest = current();

@@ -395,6 +395,7 @@ const messages = {
   toastHighlightAdded: "已添加第 {page} 页高亮",
   toastClipTooLarge: "图片超过 5 MB，请缩小框选范围",
   toastClipFailed: "保存剪藏失败，请重试",
+  toastAnnotationSourceChanged: "PDF 已更换或无法核对，标注未保存。请刷新页面后重新选择。",
   toastClipSaved: "剪藏已保存",
   toastAnnotationSaved: "批注已保存",
   toastAnnotationFailed: "保存批注失败，请重试",
