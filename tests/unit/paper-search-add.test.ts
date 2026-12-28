@@ -101,7 +101,8 @@ describe("paper search and add", () => {
       searchPapers(repo, paperSearchQuery.parse({ q: "Index Layouts", venue, year: "2026" }));
     for (const name of ["SCT", "Systems and Control", "1234-5679"]) {
       const { results, unavailableSources } = await lookup(name);
-      expect(results.map((r) => r.doi).sort()).toEqual([3, 4, 5, 6].map((i) => "10.5555/record-" + i));
+      const accepted = name === "1234-5679" ? [5, 6] : [3, 4, 5, 6];
+      expect(results.map((r) => r.doi).sort()).toEqual(accepted.map((i) => "10.5555/record-" + i));
       expect(results.every((r) => r.venueName === "Systems & Control")).toBe(true);
       expect(unavailableSources).toEqual(["Semantic Scholar", "Crossref"]);
     }
@@ -163,6 +164,94 @@ describe("paper search and add", () => {
     expect((await lookup("机器学习学报")).results).toHaveLength(1);
     mockSources(() => new Response(null, { status: 429 }));
     expect(await lookup("Machine Learning")).toMatchObject({ results: [], venueStatus: "unavailable" });
+  });
+
+  it("keeps the upstream ISSN pair through search, ambiguity, and a local name collision on save", async () => {
+    const real = ["0885-6125", "1573-0565"];
+    const fullName = "Machine Learning";
+    const other = repo.addVenue(venueInput.parse({
+      abbr: "OTHERML", fullName, kind: "journal", connectorType: "openalex", connectorConfig: { issn: "1234-5679" },
+    }));
+    const fetcher = mockSources(url => {
+      if (url.host !== "api.crossref.org") return new Response(null, { status: 503 });
+      return Response.json({ message: { items: [
+        { ...crossrefPaper, ISSN: real },
+        { ...crossrefPaper, ISSN: ["1573-0565"] },
+        { ...crossrefPaper, ISSN: ["1234-5679"] },
+        { ...crossrefPaper, ISSN: undefined },
+        { ...crossrefPaper, ISSN: ["0885-6125", "1234-5679"] },
+      ].map((row, i) => ({ ...row, DOI: "10.5555/issn-" + i, "container-title": [fullName] })) } });
+    });
+    const lookup = (venue: string) => searchPapers(repo, paperSearchQuery.parse({ q: "index", venue }));
+    expect(await lookup(fullName)).toMatchObject({ results: [], venueStatus: "ambiguous" });
+    expect(fetcher).not.toHaveBeenCalled();
+    for (const query of ["0885-6125", "15730565", "MLJ"]) {
+      const { results } = await lookup(query);
+      expect(results.map(r => r.doi).sort()).toEqual(["10.5555/issn-0", "10.5555/issn-1"]);
+      expect(results.find(r => r.doi?.endsWith("-0"))).toMatchObject({ venueIssns: real });
+    }
+    const save = (index: number, venueIssns?: string[]) => addSearchedPaper(repo, paperSearchAddInput.parse({
+      title, doi: "10.5555/issn-save-" + index, venueName: fullName, venueIssns,
+    })).paper.metadata;
+    const first = save(0, real);
+    expect(first.venueId).toBeUndefined();
+    expect(first.venueIssns).toEqual(real);
+    expect(save(1, undefined).venueId).toBeUndefined();
+    expect(save(2, ["1234-5679"]).venueId).toBe(other.id);
+    expect(save(3, [...real, "1234-5679"]).venueId).toBeUndefined();
+    const local = repo.addVenue(venueInput.parse({
+      abbr: "LOCALML", fullName, kind: "journal", connectorType: "openalex", connectorConfig: { issn: real[0] },
+    }));
+    expect(save(4, [real[1]!]).venueId).toBe(local.id);
+    expect(save(5, []).venueId).toBeUndefined();
+    expect(paperSearchAddInput.safeParse({ title, venueIssns: ["0885-6126"] }).success).toBe(false);
+  });
+
+  it("does not infer an ISSN from a name alone or merge conflicting source IDs", async () => {
+    const settings = { abbr: "TST", fullName: "Test Journal", kind: "journal", connectorType: "openalex", connectorConfig: { issn: "1234-5679" } };
+    repo.addVenue(venueInput.parse(settings));
+    mockSources(url => {
+      if (url.host === "api.openalex.org") return Response.json({ ...openalexPaper,
+        primary_location: { source: { display_name: settings.fullName, issn_l: "1234-5679" } },
+      });
+      if (url.host === "api.crossref.org") return Response.json({ message: {
+        ...crossrefPaper, "container-title": [settings.fullName], ISSN: ["0885-6125"],
+      } });
+      return new Response(null, { status: 404 });
+    });
+    const { results } = await searchPapers(repo, paperSearchQuery.parse({ q: doi }));
+    expect(results[0]).toMatchObject({ venueIssns: [] });
+    const saved = addSearchedPaper(repo, paperSearchAddInput.parse({ title, doi, venueName: settings.fullName }));
+    expect(saved.paper.metadata.venueId).toBeUndefined();
+  });
+
+  it.each([
+    ["机器学习", "machine learning", "Machine Learning"],
+    ["市场", "market", "American Economic Review"],
+    ["学习", "learning", "Test Journal"],
+  ])("uses the same scoped topic equivalent upstream and locally for %s", async (q, term, venue) => {
+    const requests: URL[] = [];
+    mockSources(url => {
+      requests.push(url);
+      if (url.host !== "api.crossref.org") return new Response(null, { status: 429 });
+      return Response.json({ message: { items: [venue, venue + " Letters"].map((name, i) => ({
+        ...crossrefPaper, DOI: doi + i, title: ["The " + term + " study"], "container-title": [name],
+      })) } });
+    });
+    const result = await searchPapers(repo, paperSearchQuery.parse({ q, venue, year: "2026" }));
+    expect(requests).toHaveLength(3);
+    expect(requests.find(url => url.host === "api.crossref.org")?.searchParams.get("query.bibliographic")).toBe(term);
+    expect(result.results.map(row => row.doi)).toEqual([doi + "0"]);
+  });
+
+  it("ranks the same English candidates consistently for an exact bilingual topic", async () => {
+    const venue = "Test Journal";
+    mockSources(url => url.host === "api.crossref.org"
+      ? Response.json({ message: { items: ["Adaptive learning in large collections", "Learning systems"].map(
+        (name, i) => ({ ...crossrefPaper, DOI: doi + i, title: [name], "container-title": [venue] }),
+      ) } }) : new Response(null, { status: 429 }));
+    const top = async (q: string) => (await searchPapers(repo, paperSearchQuery.parse({ q, venue, limit: "1" }))).results[0]?.doi;
+    expect(await top("学习")).toBe(await top("learning"));
   });
 
   it("keeps at most two distinct public OA locations for the same DOI from OpenAlex", async () => {

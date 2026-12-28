@@ -1,3 +1,4 @@
+import { validIssn } from "@/shared/issn";
 import { normalizeDoi } from "@/shared/identifiers";
 import { evidenceList } from "@/shared/publication-status";
 import { z } from "zod";
@@ -32,6 +33,7 @@ const publication = {
     )
     .optional(),
   venueName: label.optional(),
+  venueIssns: z.array(z.string().refine(validIssn)).max(8).optional(),
   year: year.optional(),
   url: httpUrl.optional(),
   openAccessPdfUrl: httpUrl.optional(),
