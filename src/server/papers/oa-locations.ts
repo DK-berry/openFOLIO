@@ -3,6 +3,12 @@ import { normalizeDoi } from "@/shared/identifiers";
 import { extractArxivIdFromUrl } from "@/shared/pdf-access";
 import { outboundUrl } from "../outbound";
 
+export const copyVersions = ["publishedVersion", "acceptedVersion", "submittedVersion"] as const;
+
+export function copyVersion(input: unknown) {
+  return copyVersions.find(version => version === input);
+}
+
 // Candidate aliases can represent the same work, but an HTTP redirect
 // from /pdf/id.pdf to /pdf/id still needs to reach that distinct URL.
 export function pdfLocationKey(raw: string) {
@@ -24,7 +30,7 @@ export function oaLocations(workDoi: string | null | undefined, primary: string 
   const doi = normalizeDoi(workDoi);
   if (!doi || !Array.isArray(entries)) return [];
   const seen = new Set(primary ? [pdfLocationKey(primary)] : []);
-  const locations: { doi: string; url: string }[] = [];
+  const locations: { doi: string; url: string; version?: typeof copyVersions[number] }[] = [];
   for (const entry of entries) {
     if (!entry || typeof entry !== "object" || normalizeDoi(entry.doi) !== doi ||
         typeof entry.url !== "string" || entry.url.length > 2048) continue;
@@ -41,7 +47,8 @@ export function oaLocations(workDoi: string | null | undefined, primary: string 
     const key = pdfLocationKey(url.href);
     if (seen.has(key)) continue;
     seen.add(key);
-    locations.push({ doi, url: url.href });
+    const version = copyVersion(entry.version);
+    locations.push({ doi, url: url.href, ...(version && { version }) });
     if (locations.length === 2) break;
   }
   return locations;

@@ -39,7 +39,7 @@ function titleEnd(heading: string, expected: string) {
 
 // PDF fonts can represent accents as separate glyphs. Compare whole family
 // names, tolerating affiliation numbers, punctuation and diacritics.
-function authorWords(text: string) {
+function authorWords(text: string): string[] {
   return text.normalize("NFKD").toLowerCase().replace(/[\p{M}ˇ˘´`¸]/gu, "")
     .match(/\p{L}+/gu) ?? [];
 }
@@ -54,7 +54,12 @@ export async function verifyBrowserPdf(
   const documentDois = identifiers.flatMap(value => normalizeDoi(value) ?? []);
   let page = firstPageText;
   let cover = false;
-  const ids = attachmentIds(paper, { externalUrl: source?.requested, oaPdfUrl: source?.actual });
+  // The primary PDF address is one candidate, not an identifier of every
+  // alternate file. Compare only this request and its final destination
+  // with the paper's own bibliographic identities.
+  const { doi, arxivId, uniqueKey, externalUrl } = paper;
+  const ids = attachmentIds({ doi, arxivId, uniqueKey, externalUrl },
+    { externalUrl: source?.requested, oaPdfUrl: source?.actual });
   if (ids.conflict) unverified();
 
   // The rotated arXiv stamp can be at either end of the extracted text.
@@ -99,4 +104,19 @@ export async function verifyBrowserPdf(
     if (paper.authors.length ? !matches : !(stamp && ids.preprint)) unverified();
   }
   return { match: confirmedDoi || cover ? "doi" as const : "title" as const, stamp, cover };
+}
+
+// Record the host that served the verified bytes, without signed paths,
+// query strings or credentials. A local PDF generation is not an edition.
+export function describePdfCopy(
+  source: { actual: string; version?: string },
+  verified: Awaited<ReturnType<typeof verifyBrowserPdf>>,
+) {
+  const host = new URL(source.actual).hostname;
+  const arxiv = verified.stamp;
+  const stage = verified.cover ? "accepted"
+    : arxiv || normalizeArxivId(source.actual) || source.version === "submittedVersion" ? "preprint"
+    : source.version === "acceptedVersion" ? "accepted"
+    : source.version === "publishedVersion" ? "published" : "unknown";
+  return { host, stage, ...(arxiv && { arxiv }) };
 }

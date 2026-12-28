@@ -2,7 +2,7 @@ import { cleanAcademicTitle, cleanAcademicAbstract } from "@/shared/abstract-str
 import { eq, or } from "drizzle-orm";
 import { identifiers, incompatible, matchesWork } from "@/shared/identifiers";
 import { arxivRelation, combineEvidence, openAlexEvidence, subjectOf } from "@/shared/publication-status";
-import { oaLocations } from "./oa-locations";
+import { copyVersion, copyVersions, oaLocations, pdfLocationKey } from "./oa-locations";
 import { searchVenue, sourceIssns, venueText } from "./search-venue";
 import { exactTitle, findWork, identityFields, resolvePaper, strong } from "./identity";
 import { offerChanges } from "./review";
@@ -157,13 +157,15 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
     (primary.is_oa === true ? link(primary.pdf_url) : undefined) ??
     (openAccess.is_oa === true && /\.pdf(?:$|[?#])/i.test(String(openAccess.oa_url))
       ? link(openAccess.oa_url) : undefined);
-  const versions = ["publishedVersion", "acceptedVersion", "submittedVersion"];
   const candidates = items(row.locations).map(upstreamRecord)
     .filter((location) => location.is_oa === true && location.pdf_url)
-    .map(({ version, pdf_url }) => ({ doi, url: pdf_url, rank: versions.indexOf(String(version)) }))
+    .map(({ version, pdf_url }) => ({ doi, url: pdf_url, version, rank: copyVersions.findIndex(v => v === version) }))
     .sort((a, b) => (a.rank < 0 ? 3 : a.rank) - (b.rank < 0 ? 3 : b.rank));
   const openAccessPdfUrl = preferred ?? oaLocations(doi, undefined, candidates)[0]?.url;
   const alternatives = oaLocations(doi, openAccessPdfUrl, candidates);
+  const version = openAccessPdfUrl && copyVersion([bestOa, primary, ...items(row.locations).map(upstreamRecord)]
+    .find(l => l.is_oa !== false && l.version && typeof l.pdf_url === "string" &&
+      pdfLocationKey(l.pdf_url) === pdfLocationKey(openAccessPdfUrl))?.version);
   return {
     title,
     evidence: doi ? openAlexEvidence(row, doi, new Date().toISOString()) : undefined,
@@ -182,6 +184,7 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
     year: year.safeParse(row.publication_year).data,
     url: link(primary.landing_page_url) ?? link(row.doi) ?? link(row.id),
     openAccessPdfUrl,
+    ...(version && { openAccessPdfVersion: version }),
     ...(alternatives.length && { openAccessPdfAlternatives: alternatives }),
     citationCount: z.int().nonnegative().safeParse(row.cited_by_count).data,
   };
@@ -421,10 +424,17 @@ function mergeCandidates(rows: Candidate[], query: Query, venue?: string) {
         merged.doi ??= row.doi;
         merged.arxivId ??= row.arxivId;
         merged.url ??= row.url;
-        merged.openAccessPdfUrl ??= row.openAccessPdfUrl;
+        if (!merged.openAccessPdfUrl && row.openAccessPdfUrl) {
+          merged.openAccessPdfUrl = row.openAccessPdfUrl;
+          merged.openAccessPdfVersion = row.openAccessPdfVersion;
+        }
       }
-      const locations = oaLocations(merged.doi, merged.openAccessPdfUrl, group.flatMap((row) =>
-        row.openAccessPdfAlternatives ?? []));
+      // A different source's first choice is also a fallback. Carry the
+      // version with its own URL and never borrow a URL by title alone.
+      const locations = oaLocations(merged.doi, merged.openAccessPdfUrl, [
+        ...group.map(row => ({ doi: row.doi, url: row.openAccessPdfUrl, version: row.openAccessPdfVersion })),
+        ...group.flatMap(row => row.openAccessPdfAlternatives ?? []),
+      ]);
       if (locations.length) merged.openAccessPdfAlternatives = locations;
       else delete merged.openAccessPdfAlternatives;
       return merged;
@@ -755,6 +765,7 @@ export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
           importance: input.importance,
           metadata: {
             source: "paper_search",
+            ...(input.openAccessPdfVersion && { openAccessPdfVersion: input.openAccessPdfVersion }),
             ...(alternatives.length && { openAccessPdfAlternatives: alternatives }),
             publicationEvidence: combineEvidence(input.evidence, radar && radarEvidence(tx, radar.id))
               .filter(item => item.subject === subjectOf({ ...matched, doi: matched.doi ?? null, arxivId: matched.arxivId ?? null })),

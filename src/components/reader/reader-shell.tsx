@@ -45,7 +45,7 @@ import {
   type PaperImportance,
 } from "@/shared";
 import { EMPTY_NOTE, useLibraryNote } from "./library-note";
-import { pdfAccess, replacementToken } from "@/shared/pdf-access";
+import { pdfAccess, pdfCopy, replacementToken } from "@/shared/pdf-access";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { ApiFault, LibraryChanged, libraryFetch, request, useResource } from "../api";
 import { Dialog, Feedback, LoadError, Loading, useToast } from "../ui/feedback";
@@ -919,6 +919,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
   const highlights = highlightsRes.data ?? [];
   const hasPdf = currentPaper.pdfStatus === "ready";
   const downloading = currentPaper.pdfStatus === "downloading";
+  const copy = pdfCopy.safeParse(currentPaper.metadata.pdfCopy).data;
   const browserPdfMatch = currentPaper.metadata.pdfBrowserMatch;
   const canDownloadPdf = pdfAccess(currentPaper) !== null;
   const totalPages = doc?.numPages ?? 0;
@@ -1380,6 +1381,15 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
           </button>
         </div>
       </header>
+
+      {hasPdf && copy && (
+        <div className={styles.copyNotice} data-pdf-copy={copy.stage}>
+          <strong>{t(copy.stage === "accepted" ? "copyAccepted" :
+            copy.stage === "preprint" ? "copyPreprint" :
+            copy.stage === "published" ? "copyPublished" : "copyUnknown")}</strong>
+          {" · "}{copy.host}{copy.arxiv && " " + copy.arxiv}{" · "}{t("copyPages")}
+        </div>
+      )}
 
       <div className={styles.split}>
         <ReaderDrawer

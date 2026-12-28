@@ -1379,6 +1379,7 @@ it("allows a canonical arXiv redirect and a stamped heading after a timed out st
   } });
   expect(seen).toEqual([first, url + ".pdf", url]);
   expect(result.paper.metadata.pdfMatch).toBe("title");
+  expect(result.paper.metadata.pdfCopy).toEqual({ host: "arxiv.org", stage: "preprint", arxiv: "2310.11506v1" });
   expect(readdirSync(pdfPipeline.getPdfsDir()).some((name) => name.endsWith(".part"))).toBe(false);
 });
 
@@ -1398,6 +1399,7 @@ it("requires both a matching repository cover DOI and the actual second-page hea
   await expect(download(doi, "A different article")).rejects.toThrow();
   const verified = await download(doi, title);
   expect(verified.paper.metadata.pdfMatch).toBe("doi");
+  expect(verified.paper.metadata.pdfCopy).toEqual({ host: "example.org", stage: "accepted" });
 });
 
 const study = "Language Transfer and Neural Retrieval";
@@ -1427,7 +1429,7 @@ it.each([
 it("skips damaged and misidentified copies but ignores DOIs in prose and references", async () => {
   const repo = repository();
   const doi = "10.5555/retry-content";
-  const urls = ["broken", "toc", "right"].map(n => "https://example.org/" + n + ".pdf");
+  const urls = [0, 1, 2].map(n => "https://arxiv.org/pdf/2401.3200" + n + ".pdf");
   const { id } = repo.addPaper(paperInput.parse({
     title: study, authors: ["A Author"], doi, uniqueKey: "doi:" + doi,
     externalUrl: "https://doi.org/" + doi, oaPdfUrl: urls[0],
@@ -1443,4 +1445,23 @@ it("skips damaged and misidentified copies but ignores DOIs in prose and referen
   } });
   expect(seen).toEqual(urls);
   expect(paper.metadata.pdfSha256).toBe(sha256Hex(right));
+  expect(paper.metadata.pdfCopy).toEqual({ host: "arxiv.org", stage: "preprint" });
+  const replaced = await storeAndParsePaperPdf(repo, id, samplePdf, { replacePdf: replacementToken(paper) });
+  expect(replaced.paper.metadata.pdfCopy).toBeNull();
+});
+
+it("does not inherit the primary edition when a merged source has no version", async () => {
+  const repo = repository();
+  const doi = "10.5555/unknown-edition";
+  const url = "https://repository.example.org/ms.pdf";
+  const { id } = repo.addPaper(paperInput.parse({
+    title: study, doi, authors: [], uniqueKey: "doi:" + doi, externalUrl: "https://doi.org/" + doi,
+    oaPdfUrl: "https://example.org/published.pdf", metadata: {
+      source: "paper_search", openAccessPdfVersion: "publishedVersion", openAccessPdfAlternatives: [{ doi, url }],
+    },
+  }));
+  const { paper } = await downloadAndParsePaperPdf(repo, id, { fetchImpl: async u =>
+    String(u) === url ? new Response(new Uint8Array(buildFixturePdf([study], doi))) : new Response(null, { status: 503 }),
+  });
+  expect(paper.metadata.pdfCopy).toEqual({ host: "repository.example.org", stage: "unknown" });
 });

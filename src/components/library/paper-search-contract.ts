@@ -11,6 +11,7 @@ import {
   year,
 } from "@/shared";
 
+const copyVersion = z.enum(["publishedVersion", "acceptedVersion", "submittedVersion"]);
 const publication = {
   evidence: evidenceList.optional(),
   title: label.refine((value) => /[\p{L}\p{N}]/u.test(value)),
@@ -34,7 +35,8 @@ const publication = {
   year: year.optional(),
   url: httpUrl.optional(),
   openAccessPdfUrl: httpUrl.optional(),
-  openAccessPdfAlternatives: z.array(z.strictObject({ doi: z.string().max(512), url: httpUrl })).max(2).optional(),
+  openAccessPdfVersion: copyVersion.optional(),
+  openAccessPdfAlternatives: z.array(z.strictObject({ doi: z.string().max(512), url: httpUrl, version: copyVersion.optional() })).max(2).optional(),
   citationCount: count.optional(),
 };
 

@@ -194,6 +194,28 @@ describe("paper search and add", () => {
     }).success).toBe(false);
   });
 
+  it("preserves a second source's primary PDF and its own version when merging one DOI", async () => {
+    const first = "https://example.org/published.pdf";
+    mockSources(url => {
+      if (url.host === "api.openalex.org") return Response.json({
+        ...openalexPaper, best_oa_location: { pdf_url: first, is_oa: true, version: "publishedVersion" },
+      });
+      if (url.host === "api.semanticscholar.org") return Response.json(s2Paper);
+      return new Response(null, { status: 404 });
+    });
+    const { results } = await searchPapers(repo, paperSearchQuery.parse({ q: doi }));
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      openAccessPdfUrl: first, openAccessPdfVersion: "publishedVersion",
+      openAccessPdfAlternatives: [{ doi, url: s2Paper.openAccessPdf.url }],
+    });
+    const { paper } = addSearchedPaper(repo, paperSearchAddInput.parse({
+      doi, title, openAccessPdfUrl: first, openAccessPdfVersion: "publishedVersion",
+      openAccessPdfAlternatives: results[0]!.openAccessPdfAlternatives,
+    }));
+    expect(paper.metadata.openAccessPdfAlternatives).toEqual([{ doi, url: s2Paper.openAccessPdf.url }]);
+  });
+
   it("looks up a DOI in parallel and keeps the most complete metadata", async () => {
     const started = Promise.withResolvers<void>();
     const requests: URL[] = [];

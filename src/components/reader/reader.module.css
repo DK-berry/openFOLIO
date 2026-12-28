@@ -8,6 +8,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+.copyNotice {
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .topbar {
   display: flex;
   flex-wrap: wrap;

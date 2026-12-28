@@ -1,5 +1,12 @@
+import { z } from "zod";
 import type { Paper } from "./domain";
 import { elsevierDoi } from "./elsevier-doi";
+
+export const pdfCopy = z.object({
+  host: z.string().max(253),
+  arxiv: z.string().max(128).optional(),
+  stage: z.enum(["preprint", "accepted", "published", "unknown"]),
+});
 
 export const pdfFailureReasons = [
   "PDF_DENIED", "PDF_UNAVAILABLE", "PDF_NOT_PDF", "PDF_LOCAL", "PDF_MISSING",

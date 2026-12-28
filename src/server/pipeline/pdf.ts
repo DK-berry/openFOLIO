@@ -38,7 +38,7 @@ import {
 } from "@/server/publishers/session";
 import type { Paper, PaperInput } from "@/shared";
 import { elsevierDoi } from "@/shared/elsevier-doi";
-import { oaLocations, pdfLocationKey, pdfRequestKey } from "../papers/oa-locations";
+import { copyVersion, oaLocations, pdfLocationKey, pdfRequestKey } from "../papers/oa-locations";
 import { deriveOaPdfCandidates, replacementToken, type PdfFailureReason } from "@/shared/pdf-access";
 export { deriveOaPdfCandidates, deriveOaPdfUrl, extractArxivIdFromUrl } from "@/shared/pdf-access";
 import {
@@ -46,7 +46,7 @@ import {
   scienceDirectOrigin,
 } from "@/server/publishers/elsevier";
 import type { PublisherPdfBrowserStage } from "@/server/publishers/browser";
-import { verifyBrowserPdf } from "./pdf-identity";
+import { describePdfCopy, verifyBrowserPdf } from "./pdf-identity";
 
 const execFileAsync = promisify(execFile);
 
@@ -503,7 +503,7 @@ type PdfPublication = {
   create?: PaperInput;
   verifyDownload?: "browser" | "publisher" | "connector" | "open";
   expectedDoi?: string;
-  publicSource?: { requested: string; actual: string };
+  publicSource?: { requested: string; actual: string; version?: string };
   promoteUrl?: string;
   radarId?: string;
   downloadId?: string;
@@ -591,6 +591,7 @@ async function publishPaperPdf(
         }, options.publicSource)
         : undefined;
       const identity = verified?.match;
+      const copy = verified && options.publicSource ? describePdfCopy(options.publicSource, verified) : null;
       const pageCount = identity ? undefined : (await inspectPdf(buffer, "validate")).pageCount;
       checkReplacement(previous);
       const parsed = await extractPdfPages(buffer, paperId, {
@@ -659,6 +660,7 @@ async function publishPaperPdf(
             pdfError: null,
             pdfFailure: null,
             radarPdfCandidate: false,
+            pdfCopy: copy,
             pdfMatch: verifyDownload === "open" ? (identity ?? null) : null,
             pdfBrowserMatch: verifyDownload === "browser" ? (identity ?? null) : null,
           },
@@ -1091,8 +1093,9 @@ export async function downloadAndParsePaperPdf(
 
   const jobRow = claimDownload(repo, paperId, candidates[0], elsevier);
   const publicAttempts = !elsevier && (linkedUrl || existing.metadata.source === "paper_search") ? new Set<string>() : undefined;
+  const mirrors = publicAttempts
+    ? oaLocations(existing.doi, candidates[0], existing.metadata.openAccessPdfAlternatives) : [];
   if (publicAttempts) {
-    const mirrors = oaLocations(existing.doi, candidates[0], existing.metadata.openAccessPdfAlternatives);
     const choices = [candidates[0]!, ...mirrors.map((location) => location.url), ...candidates.slice(1)];
     const unique = choices.filter((url, i) => choices.findIndex((other) =>
       pdfLocationKey(other) === pdfLocationKey(url)) === i);
@@ -1121,7 +1124,12 @@ export async function downloadAndParsePaperPdf(
       return await publishPaperPdf(repo, paperId, downloaded.staged, {
         previous: existing,
         verifyDownload: elsevier ? "publisher" : "open",
-        publicSource: { requested: candidate, actual: downloaded.url },
+        publicSource: {
+          requested: candidate, actual: downloaded.url,
+          version: existing.oaPdfUrl && pdfLocationKey(candidate) === pdfLocationKey(existing.oaPdfUrl)
+            ? copyVersion(existing.metadata.openAccessPdfVersion)
+            : mirrors.find(m => m.url === candidate)?.version,
+        },
         promoteUrl: linkedUrl === candidate ? linkedUrl : undefined,
         downloadId: jobRow.id,
         signal,
