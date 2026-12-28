@@ -66,6 +66,11 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
     await page.route(`**/api/papers/${paperId}`, (route) =>
       route.fulfill({ json: mockPaper }),
     );
+    // The paper exists only in this browser fixture. Keep Echo scoped to
+    // the same ID and page so unexpected requests still fail the error guard.
+    await page.route(`**/api/reader/echo?paperId=${paperId}&page=1`, (route) =>
+      route.fulfill({ json: { paperId, page: 1, items: [], elapsedMs: 0 } }),
+    );
     await page.route(`**/api/papers/${paperId}/brief`, (route) =>
       route.fulfill({
         json: {
