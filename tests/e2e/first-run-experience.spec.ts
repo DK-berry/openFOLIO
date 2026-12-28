@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { buildFixturePdf } from "../fixtures/reader-pdf";
 import { expect, test, type Page } from "@playwright/test";
 
 const ZERO_KEY_DESKTOP_STATE = {
@@ -634,6 +636,35 @@ test("PDF fallback distinguishes 403 vs non-PDF, allows cancel without late-navi
     await expect(rows.nth(0).locator("[data-first-paper-record-status]")).toContainText("拒绝自动获取");
     await expect(rows.nth(1).locator("[data-first-paper-record-status]")).toContainText("网页而非完整 PDF");
     await expect(rows.nth(2).locator("[data-first-paper-record-status]")).toContainText("已取消检查");
+    // A real, already committed write can resolve after the user stops waiting.
+    // Holding the response must not turn it into a navigation or a replacement.
+    const committed = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    await page.route("**/api/papers/*/download", async route => {
+      const path = new URL(route.request().url()).pathname;
+      const response = await request.post(path, { multipart: { file: {
+        name: "sample.pdf", mimeType: "application/pdf", buffer: buildFixturePdf(["Ocean record", "Evidence"]),
+      } } });
+      expect(response.status()).toBe(200);
+      committed.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    });
+    const first = rows.first();
+    await first.locator("[data-first-paper-retry-pdf]").click();
+    await committed.promise;
+    const late = page.waitForResponse("**/api/papers/*/download");
+    try {
+      await first.getByRole("button", { name: "停止等待" }).click();
+      await modal.locator("[data-onboarding-toggle-finder]").click();
+      await expect(firstSwitch).toHaveAttribute("aria-checked", "false");
+    } finally {
+      release.resolve();
+    }
+    await late;
+    await modal.locator("[data-onboarding-toggle-finder]").click();
+    await expect(first.locator("[data-first-paper-record-status]")).toContainText("后台任务可能仍在继续");
+    await expect(page).toHaveURL(/\/triage$/);
     await assertCleanLayout(page, "onboarding-pdf-fallback-1180");
   } finally {
     for (const id of createdIds) {
@@ -641,3 +672,63 @@ test("PDF fallback distinguishes 403 vs non-PDF, allows cancel without late-navi
     }
   }
 });
+
+for (const english of [false, true]) {
+  test(`first-paper file picker cannot replace a newer attachment (${english ? "EN" : "ZH"})`, async ({
+    page, context, request,
+  }) => {
+    const locale = english ? "en-US" : "zh-CN";
+    await page.setViewportSize(english ? { width: 1180, height: 760 } : { width: 1440, height: 900 });
+    const doi = "10.5555/" + randomUUID();
+    const title = "Coastal survey " + doi;
+    const file = (text: string) => ({
+      name: "sample.pdf", mimeType: "application/pdf", buffer: buildFixturePdf([text, "Methods"]),
+    });
+    await page.route("**/api/papers/search?**", route => route.fulfill({ json: {
+      results: [{ uniqueKey: "doi:" + doi, doi, title, authors: [],
+        inLibrary: false, inRadar: false, matchedDirectionIds: [] }],
+      unavailableSources: [],
+    } }));
+    await page.goto("/directions");
+    await page.locator(`[data-locale-option="${locale}"]`).click();
+    await expect(page.locator("html")).toHaveAttribute("data-locale", locale);
+    await page.locator("[data-first-paper-input]").fill("coastal survey");
+    await page.locator("[data-first-paper-search-btn]").click();
+    const save = page.waitForResponse("**/api/papers/search");
+    await page.locator("[data-first-paper-read-btn]").click();
+    const { paper } = await (await save).json();
+    const path = "/api/papers/" + paper.id;
+    const other = await context.newPage();
+    try {
+      const choosing = page.waitForEvent("filechooser");
+      await page.locator("[data-first-paper-upload-btn]").click();
+      const picker = await choosing;
+      await other.goto("/reader/" + paper.id);
+      const chosen = other.waitForEvent("filechooser");
+      await other.locator("[data-reader-upload-btn]").first().click();
+      const uploaded = other.waitForResponse("**" + path + "/download");
+      await (await chosen).setFiles(file("Preserved coastal study"));
+      const fresh = await uploaded;
+      expect(fresh.status()).toBe(200);
+      const winner = (await fresh.json()).paper;
+      const stale = page.waitForResponse("**" + path + "/download");
+      await picker.setFiles(file("Late second choice"));
+      expect((await stale).status()).toBe(409);
+      await expect(page).toHaveURL(/\/directions$/);
+      await expect(page.locator("[data-first-paper-record-status]")).toContainText(
+        english ? "original and its annotations are unchanged" : "已保留原件和批注",
+      );
+      await expect(page.locator("[data-first-paper-open-ready]")).toBeVisible();
+      await expect(page.locator("[data-first-paper-upload-btn]")).toHaveCount(0);
+      expect(await (await request.get(path)).json()).toMatchObject({
+        pdfPath: winner.pdfPath, parsedMdPath: winner.parsedMdPath,
+        metadata: { pdfVersion: 1, pdfSha256: winner.metadata.pdfSha256 },
+      });
+      await assertCleanLayout(page, "conflict-" + locale);
+    } finally {
+      await other.close();
+      await request.delete(path);
+      await page.locator('[data-locale-option="system"]').click();
+    }
+  });
+}

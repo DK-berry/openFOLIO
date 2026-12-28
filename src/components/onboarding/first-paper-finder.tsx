@@ -22,6 +22,7 @@ import { useFormat } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import { PAPER_COUNT_URL, paper } from "@/shared";
 import {
+  ApiFault,
   libraryFetch,
   probeLibrarySession,
   readResponseJson,
@@ -164,7 +165,7 @@ export type FirstPaperFinderProps = {
   compact?: boolean;
   active?: boolean;
   onSearch?: () => void;
-  onBeforeNavigate?: () => Promise<void> | void;
+  onBeforeNavigate?: () => void;
 };
 
 export function FirstPaperFinder(props: FirstPaperFinderProps) {
@@ -408,6 +409,7 @@ function FirstPaperFinderBody({
       }
       const saved = paperSearchAddResponse.parse(parsedJson.value);
       void mutate(PAPER_COUNT_URL);
+      if (signal.aborted || !activeRef.current || intent !== intentSeqRef.current) return;
       const id = saved.paper.id;
       savedDuringOpenRef.current = { uniqueKey: item.uniqueKey, id, canRetryPdf };
 
@@ -417,25 +419,13 @@ function FirstPaperFinderBody({
         saved.pdfQueuedOrReady,
       );
 
-      // Guard against late background completion hijacking the user's current view
-      if (signal.aborted || !activeRef.current || intent !== intentSeqRef.current) {
-        setRecords((previous) => ({
-          ...previous,
-          [item.uniqueKey]: {
-            id,
-            state: nextState === "finderReady" ? "finderReady" : "finderCancelledCheck",
-            canRetryPdf,
-          },
-        }));
-        return;
-      }
-
+      if (signal.aborted || !activeRef.current || intent !== intentSeqRef.current) return;
       if (nextState === "finderReady") {
         setRecords((previous) => ({
           ...previous,
           [item.uniqueKey]: { id, state: "finderReady", canRetryPdf },
         }));
-        await onBeforeNavigate?.();
+        onBeforeNavigate?.();
         toast(t("finderOpenedToast"));
         router.push(`/reader/${encodeURIComponent(id)}`);
         return;
@@ -454,6 +444,7 @@ function FirstPaperFinderBody({
         toast(err instanceof Error ? err.message : t("finderOpenFailed"), true);
       }
     } finally {
+      if (openingRef.current === controller && signal.aborted) cancelActiveOperation();
       if (openingRef.current === controller) {
         openingRef.current = null;
         savedDuringOpenRef.current = null;
@@ -463,130 +454,52 @@ function FirstPaperFinderBody({
     }
   }
 
-  async function retrySavedPdf(
+  async function transferSavedPdf(
     item: PaperSearchCandidate,
     record: SavedCandidateRecord,
+    file?: File,
   ) {
-    if (openingRef.current || importingLocal) return;
+    if (!activeRef.current || openingRef.current || importingLocal) return;
     const controller = new AbortController();
     openingRef.current = controller;
     const intent = ++intentSeqRef.current;
+    const current = () => !controller.signal.aborted && activeRef.current && intent === intentSeqRef.current;
     savedDuringOpenRef.current = {
-      uniqueKey: item.uniqueKey,
-      id: record.id,
-      canRetryPdf: record.canRetryPdf,
+      uniqueKey: item.uniqueKey, id: record.id, canRetryPdf: record.canRetryPdf,
     };
     setOpeningKey(item.uniqueKey);
-    setOpeningKind("retry");
+    setOpeningKind(file ? "upload" : "retry");
     try {
-      const result = await fetchPaperPdf(record.id);
-      if (
-        controller.signal.aborted ||
-        !activeRef.current ||
-        intent !== intentSeqRef.current
-      ) {
-        if (result.paper.pdfStatus === "ready" && result.paper.pdfPath) {
-          setRecords((previous) => ({
-            ...previous,
-            [item.uniqueKey]: { ...record, state: "finderReady", errorNote: undefined },
-          }));
-        }
-        return;
-      }
-      if (result.paper.pdfStatus === "ready" && result.paper.pdfPath) {
-        setRecords((previous) => ({
-          ...previous,
-          [item.uniqueKey]: { ...record, state: "finderReady", errorNote: undefined },
-        }));
-        await onBeforeNavigate?.();
-        toast(t("finderOpenedToast"));
-        router.push(`/reader/${encodeURIComponent(record.id)}`);
-        return;
-      }
-      const nextState = resolveFirstPaperRecordState(result.paper, false);
-      setRecords((previous) => ({
-        ...previous,
-        [item.uniqueKey]: { ...record, state: nextState, errorNote: undefined },
-      }));
-    } catch (err) {
-      if (
-        controller.signal.aborted ||
-        !activeRef.current ||
-        intent !== intentSeqRef.current
-      ) {
-        return;
-      }
-      setRecords((previous) => ({
-        ...previous,
-        [item.uniqueKey]: {
-          ...record,
-          state: "finderUnavailablePdf",
-          errorNote: pdfDownloadError(err),
-        },
-      }));
-    } finally {
-      if (openingRef.current === controller) {
-        openingRef.current = null;
-        savedDuringOpenRef.current = null;
-        setOpeningKey(null);
-        setOpeningKind(null);
-      }
-    }
-  }
-
-  async function uploadForSavedRecord(
-    item: PaperSearchCandidate,
-    record: SavedCandidateRecord,
-    file: File,
-  ) {
-    if (openingRef.current || importingLocal) return;
-    const controller = new AbortController();
-    openingRef.current = controller;
-    const intent = ++intentSeqRef.current;
-    savedDuringOpenRef.current = {
-      uniqueKey: item.uniqueKey,
-      id: record.id,
-      canRetryPdf: record.canRetryPdf,
-    };
-    setOpeningKey(item.uniqueKey);
-    setOpeningKind("upload");
-    try {
+      // Stopping the wait revokes navigation, not the write already in progress.
       const result = await fetchPaperPdf(record.id, file);
-      if (
-        controller.signal.aborted ||
-        !activeRef.current ||
-        intent !== intentSeqRef.current
-      ) {
-        if (result.paper.pdfStatus === "ready" && result.paper.pdfPath) {
-          setRecords((previous) => ({
-            ...previous,
-            [item.uniqueKey]: { ...record, state: "finderReady", errorNote: undefined },
-          }));
-        }
-        return;
-      }
-      if (result.paper.pdfStatus === "ready" && result.paper.pdfPath) {
-        setRecords((previous) => ({
-          ...previous,
-          [item.uniqueKey]: { ...record, state: "finderReady", errorNote: undefined },
-        }));
-        await onBeforeNavigate?.();
+      if (!current()) return;
+      const state = resolveFirstPaperRecordState(result.paper, false);
+      setRecords(previous => ({
+        ...previous, [item.uniqueKey]: { ...record, state, errorNote: undefined },
+      }));
+      if (state === "finderReady") {
+        onBeforeNavigate?.();
         toast(t("finderOpenedToast"));
         router.push(`/reader/${encodeURIComponent(record.id)}`);
       }
     } catch (err) {
-      if (
-        controller.signal.aborted ||
-        !activeRef.current ||
-        intent !== intentSeqRef.current
-      ) {
-        return;
+      if (!current()) return;
+      let state = record.state;
+      // A second window may have attached the first copy while the picker
+      // was open. Read the winner without authorizing a replacement.
+      if (err instanceof ApiFault && err.fault.status === 409) {
+        const winner = await request(
+          "/api/papers/" + encodeURIComponent(record.id), paper,
+          "GET", undefined, { signal: controller.signal, timeoutMs: 5000 },
+        ).catch(() => null);
+        if (!current()) return;
+        if (winner?.id === record.id && winner.pdfStatus === "ready" && winner.pdfPath)
+          state = "finderReady";
       }
-      setRecords((previous) => ({
+      setRecords(previous => ({
         ...previous,
         [item.uniqueKey]: {
-          ...record,
-          errorNote: pdfUploadError(err),
+          ...record, state, errorNote: file ? pdfUploadError(err) : pdfDownloadError(err),
         },
       }));
     } finally {
@@ -600,7 +513,7 @@ function FirstPaperFinderBody({
   }
 
   async function handleDirectLocalPdf(file: File) {
-    if (importingLocal || openingRef.current) return;
+    if (!activeRef.current || importingLocal || openingRef.current) return;
     const intent = ++intentSeqRef.current;
     setImportingLocal(true);
     setError(null);
@@ -626,7 +539,7 @@ function FirstPaperFinderBody({
       const imported = localImportResult.parse(parsedJson.value);
       void mutate(PAPER_COUNT_URL);
       if (!activeRef.current || intent !== intentSeqRef.current) return;
-      await onBeforeNavigate?.();
+      onBeforeNavigate?.();
       toast(t("finderOpenedToast"));
       router.push(`/reader/${encodeURIComponent(imported.paper.id)}`);
     } catch (err) {
@@ -940,7 +853,7 @@ function FirstPaperFinderBody({
                             className={`secondary ${styles.actionBtn}`}
                             disabled={busyAny}
                             data-first-paper-retry-pdf="true"
-                            onClick={() => void retrySavedPdf(item, record)}
+                            onClick={() => void transferSavedPdf(item, record)}
                           >
                             <RefreshCw size={12} aria-hidden="true" />
                             {t("finderRetryPdf")}
@@ -958,7 +871,7 @@ function FirstPaperFinderBody({
                             const picked = e.target.files?.[0];
                             e.target.value = "";
                             if (picked) {
-                              void uploadForSavedRecord(item, record, picked);
+                              void transferSavedPdf(item, record, picked);
                             }
                           }}
                         />
