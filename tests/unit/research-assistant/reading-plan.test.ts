@@ -589,3 +589,19 @@ it("rolls back a selected task when the approval expires during the write", asyn
   expect(at).toBe(Date.parse(view.gate.expiresAt));
   expect(tasks()).toEqual([]);
 }, 45000);
+
+it("reconstructs the reviewed generation from private JSON without admitting a changed task", async () => {
+  await attach();
+  const view = start();
+  const inspected = await view.inspect();
+  const first = await view.preview(review([inspected.cards[0].id]));
+  const frozen = JSON.parse(JSON.stringify(view.checkpoint()));
+  const recovered = openReadingPlan(active, [], frozen.today, now, frozen);
+  expect((await recovered.inspect(false)).cards).toEqual(inspected.cards);
+  expect(recovered.checkpoint().gate).toEqual(first.gate);
+  const prepared = await recovered.prepare(submission(first.gate));
+  expect(() => prepared.write()).toThrow("CONFLICT");
+  createTask(repo, { kind: "reading", paperId: "a", title: "Manual" });
+  expect(() => repo.client.transaction(prepared.write).immediate()).toThrow("CONFLICT");
+  expect(tasks()).toHaveLength(1);
+});
