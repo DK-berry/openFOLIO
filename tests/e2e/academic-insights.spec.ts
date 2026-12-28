@@ -266,6 +266,12 @@ for (const { width, height, colorScheme } of [
     await venueFilter
       .getByRole("button", { name: "全部", exact: true })
       .click();
+    // Resetting filters can revalidate a cached overview. Finish that request
+    // before counting requests caused by switching views.
+    await expect(paperCount).toHaveText("4");
+    await expect(
+      page.getByRole("status").filter({ hasText: "正在更新…" }),
+    ).toHaveCount(0);
 
     let insightsRequestsDuringTabSwitch = 0;
     const onInsightsRequest = (req: { url: () => string }) => {
