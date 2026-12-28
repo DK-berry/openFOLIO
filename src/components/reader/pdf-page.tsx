@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { Lightbulb, NotebookPen, Sparkles } from "lucide-react";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import { useLocale } from "@/i18n/client/provider";
@@ -181,6 +181,11 @@ export const PdfPage = memo(function PdfPage({
   const card = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
+  const readyText = useRef<{
+    doc: PDFDocumentProxy;
+    page: number;
+    userUnit: number;
+  } | null>(null);
   const readyCanvas = useRef<HTMLCanvasElement | null>(null);
   const dragging = useRef<{ x: number; y: number } | null>(null);
   const toast = useToast();
@@ -197,6 +202,20 @@ export const PdfPage = memo(function PdfPage({
     setPopup(null);
     setMarquee(null);
   }
+
+  // PDF.js positions spans in page-relative coordinates. Keep their DOM ranges
+  // intact across zooms and resize them with the canvas before the next paint.
+  useLayoutEffect(() => {
+    const layer = readyText.current;
+    const box = text.current;
+    if (!layer || !box) return;
+    if (layer.doc !== doc || layer.page !== page) {
+      box.replaceChildren();
+      readyText.current = null;
+      return;
+    }
+    box.style.setProperty("--total-scale-factor", String(scale * layer.userUnit));
+  }, [doc, page, scale]);
 
   useEffect(() => {
     const surface = canvas.current;
@@ -243,7 +262,7 @@ export const PdfPage = memo(function PdfPage({
         ctx?.drawImage(buffer, 0, 0);
         readyCanvas.current = surface;
 
-        textBox.replaceChildren();
+        if (readyText.current?.doc === doc && readyText.current.page === page) return;
         // PDF.js alternates measuring glyphs with appending spans. Stage the
         // layer off-document so those reads don't force layout after every write.
         const staged = document.createElement("div");
@@ -262,7 +281,8 @@ export const PdfPage = memo(function PdfPage({
         textBox.dataset.mainRotation = String(viewport.rotation);
         const content = document.createRange();
         content.selectNodeContents(staged);
-        textBox.append(content.extractContents());
+        textBox.replaceChildren(content.extractContents());
+        readyText.current = { doc, page, userUnit: viewport.userUnit };
       } catch {
         if (!cancelled) setFailedScale(scale);
       } finally {

@@ -51,27 +51,27 @@ test("a zoom in the same frame as a scroll preserves the physical page and its o
   await check();
 });
 
-test("resizing the reader publishes a complete selectable text layer in one insertion", async ({ page }) => {
+test("initial text is inserted together and resizing preserves the selected passage", async ({ page }) => {
   test.setTimeout(90_000);
   const id = await upload(page, [
     "Opening observation. " + "Measurements and controls. ".repeat(20) + "Final observation.",
     "Appendix.",
   ]);
   await page.setViewportSize({ width: 1440, height: 840 });
-  await page.goto(`/reader/${id}`);
-  const layer = page.locator('[data-pdf-page="1"] [class*="textLayer"]').first();
-  await expect(layer).toContainText("Final observation.", { timeout: 20_000 });
-  await layer.evaluate((el) => {
+  await page.addInitScript(() => {
     new MutationObserver((changes) => {
-      for (const change of changes) {
-        if (change.addedNodes.length) el.setAttribute("data-inserted", String(change.addedNodes.length));
+      for (const { target, addedNodes, removedNodes } of changes) {
+        if (!(target instanceof HTMLElement) || !target.matches('[class*="textLayer"]')) continue;
+        if (removedNodes.length) target.dataset.removed = "true";
+        if (addedNodes.length) target.dataset.inserted = String(addedNodes.length);
       }
-    }).observe(el, { childList: true });
+    }).observe(document, { childList: true, subtree: true });
   });
-  await page.setViewportSize({ width: 1024, height: 840 });
-  await expect(layer).toHaveAttribute("data-inserted", /[1-9]/);
-  await expect(layer).toContainText("Final observation.");
-  const result = await layer.evaluate((el) => {
+  await page.goto(`/reader/${id}`);
+  const sheet = page.locator('[data-pdf-page="1"]');
+  const layer = sheet.locator('[class*="textLayer"]').first();
+  await expect(layer).toContainText("Final observation.", { timeout: 20_000 });
+  const original = await layer.evaluate((el) => {
     const range = document.createRange();
     range.selectNodeContents(el);
     const selection = window.getSelection()!;
@@ -81,11 +81,53 @@ test("resizing the reader publishes a complete selectable text layer in one inse
       inserted: Number(el.getAttribute("data-inserted")),
       count: el.childNodes.length,
       selected: selection.toString(),
+      ratio: range.getBoundingClientRect().height / el.getBoundingClientRect().height,
     };
   });
-  expect(result.count).toBeGreaterThan(1);
-  expect(result.inserted).toBe(result.count);
-  expect(result.selected).toContain("Final observation.");
+  expect(original.count).toBeGreaterThan(1);
+  expect(original.inserted).toBe(original.count);
+  expect(original.selected).toContain("Final observation.");
+
+  const canvas = sheet.locator("canvas");
+  const canvasWidth = async () => Number(await canvas.getAttribute("width"));
+  const initialWidth = await canvasWidth();
+  await page.setViewportSize({ width: 1024, height: 840 });
+  await expect.poll(canvasWidth).toBeLessThan(initialWidth);
+  expect(await canvasWidth()).toBeGreaterThan(0);
+  await expect(layer).toContainText("Final observation.");
+  const current = await layer.evaluate((el) => {
+    const selection = window.getSelection()!;
+    return {
+      selected: selection.toString(),
+      ratio: selection.rangeCount
+        ? selection.getRangeAt(0).getBoundingClientRect().height / el.getBoundingClientRect().height
+        : 0,
+    };
+  });
+  expect(current.selected).toBe(original.selected);
+  expect(Math.abs(current.ratio - original.ratio)).toBeLessThan(0.01);
+  await expect(layer).not.toHaveAttribute("data-removed", "true");
+});
+
+test("replacing the attachment clears the old selectable text and its range", async ({ page }) => {
+  const id = await upload(page, ["Original measurements", "Original appendix"]);
+  await page.goto(`/reader/${id}`);
+  const layer = page.locator('[data-pdf-page="1"] [class*="textLayer"]').first();
+  await expect(layer).toContainText("Original measurements", { timeout: 20_000 });
+  await layer.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+  });
+  await page.locator('input[type="file"][accept*="application/pdf"]').first().setInputFiles({
+    name: "revised.pdf",
+    mimeType: "application/pdf",
+    buffer: buildFixturePdf(["Revised measurements", "Revised appendix"]),
+  });
+  await expect(layer).toContainText("Revised measurements");
+  await expect(page.locator("[data-pdf-pane]")).not.toContainText("Original measurements");
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
 });
 
 test("parallel from an echo locates unique PDF text and leaves the left reader in place", async ({ page }) => {
