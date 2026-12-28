@@ -413,13 +413,13 @@ export function openReadingPlan(
     checkAction(command, stored);
     if (command.choice !== "apply_selected") throw Error("CONFLICT");
     const { choices, valid } = await refresh(accepted);
-    function fence() {
+    const fence = () => {
       if (gate !== stored || plan !== draft || closed) throw Error("CONFLICT");
       verifyBeforeCommit(valid);
       checkAction(command, stored);
-    }
+    };
     // A synchronous writer is the only consumer of this capability.
-    function write() {
+    const write = () => {
       if (!repo.client.inTransaction) throw Error("CONFLICT");
       fence();
       const { binding, impact } = previewBinding(choices, draft, accepted);
@@ -429,7 +429,7 @@ export function openReadingPlan(
         command,
       );
       const rows = draft.rows
-        .filter((row) => decision.selectedIds.includes(row.rowId))
+        .filter((row) => (decision.selectedIds as string[]).includes(row.rowId))
         .map((row) => {
           const effect = impact.find((i) => i.rowId === row.rowId);
           if (!effect) throw Error("CONFLICT");
@@ -449,7 +449,7 @@ export function openReadingPlan(
         });
       fence();
       return rows;
-    }
+    };
     return { write, fence };
   }
   return {
