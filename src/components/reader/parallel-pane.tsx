@@ -22,6 +22,7 @@ import { useResource } from "../api";
 import { usePdfProgress } from "../library/use-pdf-progress";
 import { useDesk } from "../desk/provider";
 import { loadPdfJs } from "./pdf-viewer";
+import { PdfLayout } from "./pdf-layout";
 import { fetchParallelCompare } from "./companion-api";
 import styles from "./companion.module.css";
 
@@ -776,38 +777,47 @@ export function SecondaryParallelPane({
               <span>{t("renderingComparePdf")}</span>
             </div>
           ) : (
-            activePdf.sizes.map((size, idx) => {
-              const p = idx + 1;
-              const width = Math.round(size.width * scale);
-              const height = Math.round(size.height * scale);
-              return (
-                <div
-                  key={p}
-                  data-secondary-page={p}
-                  className={styles.secondaryPageBox}
-                  style={{ width, height }}
-                >
-                  {Math.abs(p - currentPage) <= 2 && (
-                    <SecondaryPdfPageCanvas
-                      doc={activePdf.doc}
-                      page={p}
-                      scale={scale}
-                      width={width}
-                      height={height}
-                      onPaint={location?.page === p ? setPainted : undefined}
-                    />
-                  )}
-                  {verified && location.page === p && location.rects.map((rect, i) => (
-                    <span key={i} aria-hidden="true" data-echo-rect="" className={styles.echoRect}
-                      style={{
-                        left: `${rect.x * 100}%`, top: `${rect.y * 100}%`,
-                        width: `${rect.width * 100}%`, height: `${rect.height * 100}%`,
-                      }}
-                    />
-                  ))}
-                </div>
-              );
-            })
+            <PdfLayout
+              secondary
+              viewport={scrollRef}
+              documentKey={activePdf.key}
+              scale={scale}
+              sizes={activePdf.sizes}
+              onPage={setCurrentPage}
+            >
+              {activePdf.sizes.map((size, idx) => {
+                const p = idx + 1;
+                const width = Math.round(size.width * scale);
+                const height = Math.round(size.height * scale);
+                return (
+                  <div
+                    key={p}
+                    data-secondary-page={p}
+                    className={styles.secondaryPageBox}
+                    style={{ width, height }}
+                  >
+                    {Math.abs(p - currentPage) <= 2 && (
+                      <SecondaryPdfPageCanvas
+                        doc={activePdf.doc}
+                        page={p}
+                        scale={scale}
+                        width={width}
+                        height={height}
+                        onPaint={location?.page === p ? setPainted : undefined}
+                      />
+                    )}
+                    {verified && location.page === p && location.rects.map((rect, i) => (
+                      <span key={i} aria-hidden="true" data-echo-rect="" className={styles.echoRect}
+                        style={{
+                          left: `${rect.x * 100}%`, top: `${rect.y * 100}%`,
+                          width: `${rect.width * 100}%`, height: `${rect.height * 100}%`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                );
+              })}
+            </PdfLayout>
           )
         ) : (
           <article className={styles.secondaryFallbackCard}>

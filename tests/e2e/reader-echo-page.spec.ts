@@ -212,3 +212,56 @@ test("stale, wrong-page and repeated quotes never masquerade as a verified page"
     await compare.locator("header button").last().click();
   }
 });
+
+test("parallel zoom keeps the same visible PDF passage and page, including the bottom", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1540, height: 1000 });
+  const left = await upload(page, ["Left reader"]);
+  const right = await upload(page, Array.from({ length: 16 }, (_, i) =>
+    (`Page ${i + 1} includes control observations. `).repeat(36),
+  ));
+  await page.goto(`/reader/${left}`);
+  await page.locator("[data-reader-parallel-btn]").click();
+  await page.locator(`[data-parallel-candidate="${right}"]`).click();
+  const pane = page.locator("[data-parallel-right-pane]");
+  await expect(pane.locator("canvas").first()).toBeVisible();
+  const controls = pane.locator("header button");
+
+  for (const n of [3, 10, 16]) {
+    const target = pane.locator(`[data-secondary-page="${n}"]`);
+    await target.evaluate((el, n) => {
+      const host = el.parentElement!;
+      const box = el.getBoundingClientRect();
+      host.scrollTop = n === 16 ? host.scrollHeight :
+        host.scrollTop + box.top - host.getBoundingClientRect().top +
+        (n === 10 ? 0.14 * box.height : 0);
+    }, n);
+    const point = () => target.evaluate((el) => {
+      const host = el.parentElement!;
+      const frame = host.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return {
+        offset: (frame.top - box.top) / box.height,
+        height: box.height,
+        visible: Math.min(box.bottom, frame.bottom) - Math.max(box.top, frame.top),
+        bottom: host.scrollHeight - host.scrollTop - host.clientHeight,
+      };
+    });
+    await expect(pane.locator("header")).toContainText(`${n}/16`);
+    await expect(target.locator("canvas")).toBeInViewport();
+    const before = await point();
+    for (const direction of [1, 0]) {
+      for (let step = 0; step < 3; step++) await controls.nth(direction).click();
+      const ratio = async () => (await point()).height / before.height;
+      if (direction === 1) await expect.poll(ratio).toBeGreaterThan(1.2);
+      else await expect.poll(ratio).toBeCloseTo(1, 1);
+      await expect.poll(async () => (await point()).visible).toBeGreaterThan(500);
+      await expect.poll(async () => {
+        const pos = await point();
+        return n === 16 ? pos.bottom / pos.height : Math.abs(pos.offset - before.offset);
+      }).toBeLessThan(0.01);
+      await expect(pane.locator("header")).toContainText(`${n}/16`);
+      await expect(target.locator("canvas")).toBeInViewport();
+    }
+  }
+});

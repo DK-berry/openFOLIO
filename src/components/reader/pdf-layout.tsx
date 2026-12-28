@@ -7,17 +7,22 @@ type Props = {
   sizes?: readonly { width: number; height: number }[];
   scale: number;
   children: ReactNode;
+} & ({
+  secondary?: false;
   // When an earlier resize put more sheets on screen, keep the same sheet
   // until the viewport actually moves.
   heldPage: (view: HTMLElement) => number | undefined;
   onPlaced: (view: HTMLElement, page: number, offset: number) => void;
-};
+} | {
+  secondary: true;
+  onPage: (page: number) => void;
+});
 
-type Anchor = { view: HTMLElement; sheet: HTMLElement; y: number; x: number | null };
+type Anchor = { view: HTMLElement; sheet: HTMLElement; y: number; x: number | null; atEnd: boolean };
 
-function visibleSheet(view: HTMLElement, held?: number) {
+function visibleSheet(view: HTMLElement, held?: number, selector = "[data-pdf-page]") {
   const bounds = view.getBoundingClientRect();
-  const sheets = view.querySelectorAll<HTMLElement>("[data-pdf-page]");
+  const sheets = view.querySelectorAll<HTMLElement>(selector);
   if (held && sheets[held - 1]) return sheets[held - 1];
   // The page placeholders are in reading order. Only measure visible sheets
   // after locating the first one, even for a very long PDF.
@@ -45,18 +50,22 @@ function visibleSheet(view: HTMLElement, held?: number) {
 // IntersectionObserver report may be a frame behind the physical viewport.
 export class PdfLayout extends Component<Props, object, Anchor | null> {
   getSnapshotBeforeUpdate(prev: Props): Anchor | null {
-    const { viewport, documentKey, scale, sizes, heldPage } = this.props;
+    const { viewport, documentKey, scale, sizes } = this.props;
     if (!documentKey || documentKey !== prev.documentKey ||
         (scale === prev.scale && sizes === prev.sizes)) return null;
     const view = viewport.current;
     if (!view || !view.clientHeight) return null;
-    const sheet = visibleSheet(view, heldPage(view));
+    const sheet = this.props.secondary
+      ? visibleSheet(view, undefined, "[data-secondary-page]")
+      : visibleSheet(view, this.props.heldPage(view));
     if (!sheet) return null;
     const rect = sheet.getBoundingClientRect();
     if (!rect.height || !rect.width) return null;
     const bounds = view.getBoundingClientRect();
     return {
       view, sheet,
+      atEnd: !!this.props.secondary && view.scrollTop > 0 &&
+        view.scrollHeight - view.clientHeight - view.scrollTop <= 1,
       // Keep the sign when the first line starts below the viewport edge.
       y: (bounds.top - rect.top) / rect.height,
       x: view.scrollWidth > view.clientWidth ? (bounds.left - rect.left) / rect.width : null,
@@ -71,14 +80,21 @@ export class PdfLayout extends Component<Props, object, Anchor | null> {
     const rect = sheet.getBoundingClientRect();
     if (!rect.height || !rect.width) return;
     view.scrollTo({
-      top: view.scrollTop + rect.top - bounds.top + y * rect.height,
+      top: anchor.atEnd ? view.scrollHeight : view.scrollTop + rect.top - bounds.top + y * rect.height,
       left: x === null ? view.scrollLeft : view.scrollLeft + rect.left - bounds.left + x * rect.width,
       behavior: "instant",
     });
-    this.props.onPlaced(view, Number(sheet.dataset.pdfPage), y);
+    if (this.props.secondary) {
+      // Scroll clamping can change the dominant page without an observer event.
+      const current = visibleSheet(view, undefined, "[data-secondary-page]");
+      if (current) this.props.onPage(Number(current.dataset.secondaryPage));
+    } else {
+      this.props.onPlaced(view, Number(sheet.dataset.pdfPage), y);
+    }
   }
 
   render() {
+    if (this.props.secondary) return this.props.children;
     return <div className={styles.pagesStack}>{this.props.children}</div>;
   }
 }
