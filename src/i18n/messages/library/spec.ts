@@ -91,6 +91,7 @@ export type Spec = {
   uncategorized: Record<never, never>;
   updateReadStatusAria: { title: string };
   pdfBadgeReady: Record<never, never>;
+  pdfFetching: Record<never, never>;
   pdfBadgeNone: Record<never, never>;
   pdfBadgeReadyShort: Record<never, never>;
   pdfBadgeNoneShort: Record<never, never>;
@@ -246,6 +247,7 @@ export type Spec = {
   saveOnly: Record<never, never>;
   saveAndOpen: Record<never, never>;
   errorPickPdfFirst: Record<never, never>;
+  errorImportPdf: Record<never, never>;
   errorSearchFailed: Record<never, never>;
   errorAddLibraryFailed: Record<never, never>;
   errorImportFailed: Record<never, never>;

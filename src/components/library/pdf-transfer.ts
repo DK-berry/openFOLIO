@@ -1,0 +1,35 @@
+import { z } from "zod";
+import { paper } from "@/shared";
+import { ApiFault, decodeFault, errors, LibraryChanged, libraryFetch, request } from "../api";
+
+const downloadResult = z.strictObject({
+  paper,
+  pageCount: z.int().positive(),
+  parser: z.enum(["mineru", "docling", "pdftotext", "builtin"]),
+});
+
+export async function fetchPaperPdf(
+  id: string,
+  file?: File,
+  source?: "browser" | "triage",
+) {
+  const path = "/api/papers/" + encodeURIComponent(id) + "/download";
+  if (!file) return request(path, downloadResult, "POST", {});
+  const form = new FormData();
+  form.set("file", file);
+  if (source) form.set("source", source);
+  const response = await libraryFetch(path, { method: "POST", body: form });
+  if (!response.ok) throw new ApiFault(decodeFault(response.status, null, response.headers));
+  return downloadResult.parse(await response.json());
+}
+
+export function pdfUploadError(error: unknown) {
+  if (error instanceof LibraryChanged) return error.message;
+  if (error instanceof ApiFault) {
+    const { status, reason } = error.fault;
+    if (status === 409) return errors()("PDF_CONFLICT");
+    if (status === 413) return errors()("PDF_TOO_LARGE");
+    if (status !== 400 || (reason && reason !== "INVALID_INPUT")) return error.message;
+  }
+  return errors()("PDF_INVALID");
+}

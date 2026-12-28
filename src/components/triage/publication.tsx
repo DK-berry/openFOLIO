@@ -24,7 +24,7 @@ import {
   type Venue,
 } from "@/shared";
 import { hasHighRadarMatch } from "@/shared/radar-copy";
-import { elsevierDoi } from "@/shared/elsevier-doi";
+import { pdfAccess } from "@/shared/pdf-access";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
 import {
   dispatchOpenScholar,
@@ -430,9 +430,7 @@ export function Inspector({
   }
 
   const saved = item.triageStatus === "saved";
-  const canDownloadPdf = Boolean(
-    item.oaPdfUrl || item.arxivId || elsevierDoi(item.doi),
-  );
+  const canDownloadPdf = pdfAccess(item) !== null;
   const displayDate =
     item.publicationDate ?? item.publishedAt?.slice(0, 10) ?? null;
   const venueBadge = formatVenueWithYear(

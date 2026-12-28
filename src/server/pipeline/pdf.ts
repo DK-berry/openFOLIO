@@ -1,5 +1,6 @@
 import { incompatible } from "@/shared/identifiers";
-import { track } from "../lifecycle";
+import { onStop, track } from "../lifecycle";
+import { recordDiagnostic } from "../diagnostics";
 import { wakeWatches } from "../research/work/outbox";
 import { exactTitle, resolvePaper, strong } from "../papers/identity";
 import { outboundFetch, publicUrl, readBounded } from "../outbound";
@@ -36,6 +37,8 @@ import {
 } from "@/server/publishers/session";
 import type { Paper, PaperInput } from "@/shared";
 import { elsevierDoi } from "@/shared/elsevier-doi";
+import { deriveOaPdfCandidates } from "@/shared/pdf-access";
+export { deriveOaPdfCandidates, deriveOaPdfUrl, extractArxivIdFromUrl } from "@/shared/pdf-access";
 import {
   resolveElsevierPdf,
   scienceDirectOrigin,
@@ -453,6 +456,11 @@ export function cleanupPaperPdf(
 }
 
 export class PdfError extends Error {}
+export class PdfVerificationError extends PdfError {
+  constructor(readonly reason: "PDF_DOI_MISMATCH" | "PDF_UNVERIFIED", message: string) {
+    super(message);
+  }
+}
 export class PdfConflict extends PdfError {
   constructor() { super("PDF 版本不同，已保留原件和批注。请将不同版本单独导入。"); }
 }
@@ -671,51 +679,6 @@ export async function importPaperPdf(
   }
 }
 
-const ARXIV_URL_RE =
-  /^https?:\/\/(?:(?:www|export)\.)?arxiv\.org\/(?:abs|pdf|html)\/((?:[a-z-]+(?:\.[a-z]{2})?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?)(?:\.pdf)?(?:[?#].*)?$/i;
-
-function cleanArxivId(raw?: string | null): string | null {
-  if (!raw) return null;
-  const cleaned = raw
-    .trim()
-    .replace(/^arxiv:\s*/i, "")
-    .replace(/\.pdf$/i, "")
-    .trim();
-  if (
-    /^(?:[a-z-]+(?:\.[a-z]{2})?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?$/i.test(cleaned)
-  ) {
-    return cleaned;
-  }
-  return null;
-}
-
-export function extractArxivIdFromUrl(url?: string | null): string | null {
-  if (!url) return null;
-  const match = ARXIV_URL_RE.exec(url.trim());
-  return match?.[1] ? match[1] : null;
-}
-
-function normalizeAcademicPdfUrl(url: string): string {
-  const trimmed = url.trim();
-  const arxivId = extractArxivIdFromUrl(trimmed);
-  if (arxivId) {
-    return `https://arxiv.org/pdf/${arxivId}.pdf`;
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (
-      parsed.hostname.toLowerCase() === "openreview.net" &&
-      parsed.pathname === "/forum" &&
-      parsed.searchParams.get("id")
-    ) {
-      return `https://openreview.net/pdf?id=${encodeURIComponent(parsed.searchParams.get("id")!)}`;
-    }
-  } catch {
-    // Keep original URL if parsing fails
-  }
-  return trimmed;
-}
-
 function isHtmlLikeResponse(
   contentType: string | null,
   buffer: Buffer,
@@ -735,52 +698,6 @@ function isHtmlLikeResponse(
     head.includes("<html")
   );
 }
-
-export function deriveOaPdfCandidates(
-  paper: Pick<Paper, "oaPdfUrl" | "arxivId"> &
-    Partial<Pick<Paper, "externalUrl">>,
-  overrideUrl?: string,
-): string[] {
-  const candidates: string[] = [];
-  const pushUnique = (url: string | null | undefined) => {
-    if (!url) return;
-    const trimmed = url.trim();
-    if (!trimmed || candidates.includes(trimmed)) return;
-    candidates.push(trimmed);
-  };
-
-  if (overrideUrl) {
-    pushUnique(normalizeAcademicPdfUrl(overrideUrl));
-  }
-  if (paper.oaPdfUrl) {
-    pushUnique(normalizeAcademicPdfUrl(paper.oaPdfUrl));
-  }
-
-  const arxivId =
-    cleanArxivId(paper.arxivId) ??
-    extractArxivIdFromUrl(paper.oaPdfUrl) ??
-    extractArxivIdFromUrl(paper.externalUrl);
-  if (arxivId) {
-    pushUnique(`https://arxiv.org/pdf/${arxivId}.pdf`);
-  }
-
-  if (paper.externalUrl) {
-    const normalizedExternal = normalizeAcademicPdfUrl(paper.externalUrl);
-    if (normalizedExternal !== paper.externalUrl.trim()) {
-      pushUnique(normalizedExternal);
-    }
-  }
-
-  return candidates;
-}
-
-export function deriveOaPdfUrl(
-  paper: Pick<Paper, "oaPdfUrl" | "arxivId"> &
-    Partial<Pick<Paper, "externalUrl">>,
-): string | null {
-  return deriveOaPdfCandidates(paper)[0] ?? null;
-}
-
 
 const MAX_PDF_REDIRECT_HOPS = 5;
 
@@ -958,8 +875,10 @@ function failDownloadPaper(repo: Repository, paperId: string, message: string) {
   }).where(and(eq(papers.id, paperId), eq(papers.pdfStatus, "downloading"), isNull(papers.pdfPath))).run();
 }
 
+const recoveryTimers = new WeakMap<Repository, () => void>();
+
 export function recoverPdfDownloads(repo: Repository, now = Date.now()) {
-  repo.db.transaction(() => {
+  const next = repo.db.transaction(() => {
     const expired = repo.db.select().from(jobs)
       .where(and(runningDownload, sql`coalesce(${expiry}, 0) <= ${now}`)).all();
     for (const row of expired) repo.db.update(jobs).set({
@@ -970,7 +889,30 @@ export function recoverPdfDownloads(repo: Repository, now = Date.now()) {
         select 1 from ${jobs} where ${runningDownload} and ${downloadPaperId} = ${papers.id}
       )`)).all();
     for (const { id } of stranded) failDownloadPaper(repo, id, expiredDownload);
+    return repo.db.select({ at: sql<number | null>`min(${expiry})` })
+      .from(jobs).where(runningDownload).get()?.at;
   }, { behavior: "immediate" });
+
+  // A restart can precede the previous process's lease expiry. Respect a
+  // live owner, then recheck under the same lock even if nobody retries.
+  recoveryTimers.get(repo)?.();
+  if (!next || !Number.isFinite(next)) return;
+  const timer = setTimeout(() => {
+    cancel();
+    if (!repo.isOpen()) return;
+    try {
+      recoverPdfDownloads(repo);
+    } catch {
+      recordDiagnostic("background-failure", 0);
+    }
+  }, Math.min(downloadLease, next - now)).unref();
+  const unregister = onStop(() => clearTimeout(timer), repo.client);
+  function cancel() {
+    clearTimeout(timer);
+    unregister();
+    recoveryTimers.delete(repo);
+  }
+  recoveryTimers.set(repo, cancel);
 }
 
 export async function cleanupPdfStaging(now = Date.now()) {
@@ -1008,7 +950,10 @@ function claimDownload(repo: Repository, paperId: string, url?: string, elsevier
       kind: "download", status: "running", attempts: 1,
       payload: { paperId, leaseUntil: now + downloadLease, ...(elsevier ? { elsevier } : { url: cleanUrl! }) },
     }).returning().get();
-    repo.db.update(papers).set({ pdfStatus: "downloading" })
+    repo.db.update(papers).set({
+      pdfStatus: "downloading",
+      metadata: sql`json_remove(${papers.metadata}, '$.pdfError')`,
+    })
       .where(and(eq(papers.id, paperId), isNull(papers.pdfPath))).run();
     return row;
   }, { behavior: "immediate" });

@@ -9,6 +9,7 @@ import {
   PdfDownloadInProgress,
   PdfConflict,
   PdfTooLarge,
+  PdfVerificationError,
   pdfFailureMessage,
   storeAndParsePaperPdf,
 } from "@/server/pipeline/pdf";
@@ -62,6 +63,9 @@ export async function POST(request: Request, context: Context) {
         paperId,
         buffer,
         {
+          // Triage can match an existing DOI, including a PDF published
+          // after the save. Only an explicit replacement may change it.
+          preservePdf: form.get("source") === "triage",
           verifyDownload:
             form.get("source") === "browser" ? "browser" : undefined,
         },
@@ -97,6 +101,8 @@ export async function POST(request: Request, context: Context) {
     if (error instanceof InvalidInput)
       return failure(error.status, "INVALID_INPUT", error.message, error.issues);
     if (error instanceof PdfTooLarge) return failure(413, "INVALID_INPUT", error.message);
+    if (error instanceof PdfVerificationError)
+      return failure(400, "INVALID_INPUT", error.message, undefined, error.reason);
     if (error instanceof PdfConflict || error instanceof PdfDownloadInProgress) return failure(409, "CONFLICT", error.message);
     return failure(400, "INVALID_INPUT", pdfFailureMessage(error));
   }

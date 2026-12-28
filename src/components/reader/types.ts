@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { highlight, paper, type Highlight } from "@/shared";
+import { highlight, type Highlight } from "@/shared";
 import {
   readerSource,
   type Citation,
@@ -36,12 +36,6 @@ export const briefPayloadSchema = z.strictObject({
 });
 
 export const highlightListSchema = z.array(highlight);
-
-export const downloadResponseSchema = z.strictObject({
-  paper,
-  pageCount: z.int().positive(),
-  parser: z.enum(["mineru", "docling", "pdftotext", "builtin"]),
-});
 
 export type BriefPayload = z.infer<typeof briefPayloadSchema>;
 export type OpenSource = (

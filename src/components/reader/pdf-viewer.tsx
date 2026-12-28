@@ -21,7 +21,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import type { Highlight, Paper } from "@/shared";
-import { elsevierDoi } from "@/shared/elsevier-doi";
+import { pdfAccess } from "@/shared/pdf-access";
 import { useDesk } from "../desk/provider";
 import type { useReadingPosition } from "./use-reading-position";
 import { useToast } from "../ui/feedback";
@@ -575,12 +575,8 @@ export function PdfViewer({
   }, [pdf, jumpTarget, pdfKey, save, onCurrentPageChange, t]);
 
   if (!hasPdf) {
-    const canDownloadPdf = Boolean(
-      paper.oaPdfUrl ||
-      paper.arxivId ||
-      elsevierDoi(paper.doi) ||
-      /arxiv\.org\/(?:abs|pdf|html)\//i.test(paper.externalUrl ?? ""),
-    );
+    const downloading = paper.pdfStatus === "downloading";
+    const canDownloadPdf = pdfAccess(paper) !== null;
     const rawPdfError =
       typeof paper.metadata.pdfError === "string" && paper.metadata.pdfError
         ? paper.metadata.pdfError
@@ -684,7 +680,7 @@ export function PdfViewer({
                   <button
                     type="button"
                     className="secondary"
-                    disabled={busyPdf}
+                    disabled={busyPdf || downloading}
                     onClick={() => void onDownloadOa()}
                   >
                     {busyPdf ? (
@@ -692,7 +688,7 @@ export function PdfViewer({
                     ) : (
                       <Download />
                     )}
-                    {t("tryAutoFetch")}
+                    {downloading ? t("fetchingPdf") : t("tryAutoFetch")}
                   </button>
                 )}
 

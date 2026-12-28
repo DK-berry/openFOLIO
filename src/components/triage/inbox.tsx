@@ -29,7 +29,6 @@ import { useFormat, useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import type { Locale } from "@/i18n/core/locale";
 import {
-  apiError,
   directionList,
   harvestedScholar,
   id,
@@ -51,7 +50,8 @@ import {
 } from "@/shared/radar-feed-contract";
 import { useRadarPages, type TaggedRadarFeedItem } from "./use-radar-pages";
 import { scopedRequest } from "../library/library-session";
-import { libraryFetch, request, useResource } from "../api";
+import { fetchPaperPdf, pdfUploadError } from "../library/pdf-transfer";
+import { ApiFault, LibraryChanged, request, useResource } from "../api";
 import { useDesk } from "../desk/provider";
 import { readReturnPoint, saveReturnPoint, forgetReturnPoint } from "../reader/return-point";
 import { ToolbarPortal } from "../layout/toolbar-portal";
@@ -124,12 +124,6 @@ const enrichResultSchema = z.object({
   ok: z.literal(true),
   item: radarItem,
   mode: z.enum(["llm", "rules"]).optional(),
-});
-
-const downloadResultSchema = z.strictObject({
-  paper,
-  pageCount: z.int().positive(),
-  parser: z.enum(["mineru", "docling", "pdftotext", "builtin"]),
 });
 
 const reverse = {
@@ -924,7 +918,7 @@ export function Inbox({
     router.push("/reader/"+encodeURIComponent(paperId));
   }
 
-  async function handleDownloadAndRead(item: RadarFeedItem) {
+  async function handleReadWithPdf(item: RadarFeedItem, file?: File) {
     if (pending || busyPdf) return;
     setBusyPdf(true);
     setUndo(undefined);
@@ -943,6 +937,7 @@ export function Inbox({
         window.dispatchEvent(new Event("folio:scholars-updated"));
       }
       void revalidateRadarBadge();
+      void statusCounts.mutate();
 
       const paperId = await resolveLibraryPaperId(item, saved.paper?.id);
       if (!paperId) {
@@ -951,79 +946,30 @@ export function Inbox({
         return;
       }
 
+      // A save may resolve to an existing library paper. Never replace its
+      // attachment from the inbox or start a second automatic download.
       try {
-        const dl = await request(
-          `/api/papers/${paperId}/download`,
-          downloadResultSchema,
-          "POST",
-          {},
-        );
-        await revalidatePapers();
-        toast(t("toastPdfReady", { count: dl.pageCount }));
-      } catch {
-        await revalidatePapers();
-        toast(t("toastPdfAutoFailed"), true);
+        const status = saved.paper?.pdfStatus;
+        if (file || (status !== "ready" && status !== "downloading")) {
+          const result = await fetchPaperPdf(paperId, file, "triage");
+          toast(t("toastPdfReady", { count: result.pageCount }));
+        }
+      } catch (error) {
+        if (error instanceof LibraryChanged ||
+            (error instanceof ApiFault && [403, 404].includes(error.fault.status))) {
+          toast(error.message, true);
+          return;
+        }
+        toast(file ? pdfUploadError(error) : t("toastPdfAutoFailed"), true);
+      } finally {
+        void revalidatePapers();
       }
 
-      readItem(item, paperId);
-    } catch {
-      toast(t("toastSaveOrPdfFailed"), true);
-    } finally {
-      setBusyPdf(false);
-    }
-  }
-
-  async function handleUploadAndRead(item: RadarFeedItem, file: File) {
-    if (pending || busyPdf) return;
-    setBusyPdf(true);
-    setUndo(undefined);
-    try {
-      const saved = await request(
-        `/api/radar/${item.id}/triage`,
-        triageResultSchema,
-        "POST",
-        { action: "save" },
-      );
-      patchRadar(item.id, {
-        triageStatus: saved.item.triageStatus,
-        savedPaper: saved.paper,
-      });
-      if (saved.addedScholars?.length) {
-        window.dispatchEvent(new Event("folio:scholars-updated"));
-      }
-      void revalidateRadarBadge();
-
-      const paperId = await resolveLibraryPaperId(item, saved.paper?.id);
-      if (!paperId) {
-        toast(t("toastSavedMissingRecord"), true);
-        await revalidatePapers();
-        return;
-      }
-
-      const form = new FormData();
-      form.append("file", file);
-      const response = await libraryFetch(`/api/papers/${paperId}/download`, {
-        method: "POST",
-        body: form,
-      });
-      const json = await response.json();
-      if (!response.ok) {
-        const parsedErr = apiError.safeParse(json);
-        throw new Error(
-          parsedErr.success
-            ? parsedErr.data.error.message
-            : t("toastUploadPdfFailed"),
-        );
-      }
-      const parsed = downloadResultSchema.parse(json);
-      await revalidatePapers();
-      toast(t("toastPdfReady", { count: parsed.pageCount }));
+      // The library record was committed before fetching the PDF. Keep
+      // manual upload and retry available on that same paper after failure.
       readItem(item, paperId);
     } catch (error) {
-      toast(
-        error instanceof Error ? error.message : t("toastUploadPdfInvalid"),
-        true,
-      );
+      toast(error instanceof LibraryChanged ? error.message : t("toastSaveOrPdfFailed"), true);
     } finally {
       setBusyPdf(false);
     }
@@ -1615,8 +1561,8 @@ export function Inbox({
           onDismiss={(item) => void act("dismiss", undefined, item)}
           onRestore={(item) => void act("restore", undefined, item)}
           onEnrich={(item) => void handleEnrichItem(item)}
-          onDownloadAndRead={(item) => void handleDownloadAndRead(item)}
-          onUploadAndRead={(item, file) => void handleUploadAndRead(item, file)}
+          onDownloadAndRead={(item) => void handleReadWithPdf(item)}
+          onUploadAndRead={(item, file) => void handleReadWithPdf(item, file)}
           onOpenReader={(item) => void handleOpenReader(item)}
           onOpenLibrary={() => router.push("/library")}
           onSync={streamMode === "backfill" ? () => void sync() : undefined}
@@ -1769,9 +1715,9 @@ export function Inbox({
                 )
               }
               onEnrich={(item) => void handleEnrichItem(item)}
-              onDownloadAndRead={(item) => void handleDownloadAndRead(item)}
+              onDownloadAndRead={(item) => void handleReadWithPdf(item)}
               onUploadAndRead={(item, file) =>
-                void handleUploadAndRead(item, file)
+                void handleReadWithPdf(item, file)
               }
               onOpenReader={(item) => void handleOpenReader(item)}
               onBackToList={() => setMobileDetailOpen(false)}
