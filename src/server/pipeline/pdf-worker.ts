@@ -74,6 +74,7 @@ function runWorker<T>(
   bytes: Buffer,
   mode: "validate" | "identity" | "builtin" | "page" | "count",
   page?: number,
+  expectedPages?: number,
 ) {
   let cleanup: (() => Promise<void>) | undefined;
   return new Promise<T>((resolve, reject) => {
@@ -81,7 +82,7 @@ function runWorker<T>(
     // transfer a private, exact-size allocation, never a Buffer pool slab.
     const owned = new Uint8Array(bytes);
     const worker = new Worker(new URL("./pdf-inspect.mjs", import.meta.url), {
-      workerData: { bytes: owned, mode, page },
+      workerData: { bytes: owned, mode, page, expectedPages },
       transferList: [owned.buffer],
       resourceLimits: { maxOldGenerationSizeMb: 192 },
     });
@@ -114,6 +115,6 @@ export function extractBuiltinInWorker(bytes: Buffer) {
   return runWorker<ParsedPage[]>(bytes, "builtin");
 }
 
-export function extractPageInWorker(bytes: Buffer, page: number) {
-  return runWorker<string>(bytes, "page", page);
+export function extractPageInWorker(bytes: Buffer, page: number, expectedPages?: number) {
+  return runWorker<string>(bytes, "page", page, expectedPages);
 }

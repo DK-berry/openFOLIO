@@ -4,6 +4,7 @@ import type { Paper } from "@/shared";
 import type { Anchor } from "@/shared/desk";
 import { pageText } from "@/shared/reader-source";
 import { InvalidInput } from "../http";
+import { verifyBrowserPdf } from "../pipeline/pdf-identity";
 import { extractPageInWorker, withPdfBudget } from "../pipeline/pdf-worker";
 import {
   MAX_PDF_BYTES,
@@ -149,7 +150,9 @@ async function checkTextLayer(paper: Paper, anchor: Anchor, quote: string) {
 
 // Unlike the parsed cache, this is bound to the physical page tree of
 // the attachment whose bytes match the requested version.
-export function physicalPageText(paper: Paper, version: string, page: number) {
+export function physicalPageText(
+  paper: Paper, version: string, page: number, expectedPages?: number, matchPaper = false,
+) {
   const limit = 8 * 1024 * 1024;
   return withPdfBudget(async () => {
     const file = await openPaperPdf(checkSource(paper, version, page)).catch(changed);
@@ -165,7 +168,8 @@ export function physicalPageText(paper: Paper, version: string, page: number) {
       }
       if (createHash("sha256").update(bytes).digest("hex") !== version)
         changed();
-      const layer = await extractPageInWorker(bytes, page).catch(() => {
+      if (matchPaper) await verifyBrowserPdf(bytes, paper);
+      const layer = await extractPageInWorker(bytes, page, expectedPages).catch(() => {
         throw unmatched();
       });
       return pageText(layer);

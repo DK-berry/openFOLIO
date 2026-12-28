@@ -596,6 +596,9 @@ async function publishPaperPdf(
           metadata: {
             ...(latest?.metadata ?? create?.metadata),
             pdfVersion: pdfVersion(latest) + 1,
+            // New evidence requires a physical page tree. Do not upgrade
+            // an old same-byte cache on the publication reuse path.
+            pdfPageIndexVersion: parsed.pageStatus ? null : 2,
             pdfSha256: sha256,
             pdfSizeBytes: buffer.byteLength,
             pdfTextStatus: hasText ? "extracted" : "no_text",

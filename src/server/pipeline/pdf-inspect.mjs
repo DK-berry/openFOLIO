@@ -37,6 +37,8 @@ async function inspect() {
       return text;
     }
     if (workerData.mode === "page") {
+      if (workerData.expectedPages !== undefined && pageCount !== workerData.expectedPages)
+        throw new Error("PDF page count changed");
       parentPort.postMessage(await pageText(workerData.page));
     } else if (workerData.mode === "builtin") {
       // Object order and stream order need not match the PDF page tree.

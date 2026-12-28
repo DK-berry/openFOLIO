@@ -1,0 +1,252 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { mkdtempSync, realpathSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { openRepository, type Repository } from "@/server/db";
+import { noteScope } from "@/server/db/note-scope";
+import { papers } from "@/server/db/schema";
+import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
+import { openReadingPlan } from "@/server/research/assistant/reading-plan";
+import { observedOptions } from "../../fixtures/observed-pdf";
+import { buildFixturePdf } from "../../fixtures/reader-pdf";
+
+let repo: Repository, root: string, scope: string;
+const quote = "We forecast the flow of water through valves.";
+const before = "The first study.";
+const after = "The experiment used a pump.";
+const page = [before, quote, after].join(" ");
+const now = () => Date.now();
+const active = () => ({ repo, libraryScope: scope });
+const tasks = () => repo.client.prepare("select paper_id,title from research_tasks").all();
+const paper = (id = "a") => repo.getPaper(id)!;
+const ref = (id = "a", n = 2) => ({
+  sourceKind: "pdf_quote" as const,
+  page: n,
+  quote,
+  paperId: id,
+  pdfSha256: String(paper(id).metadata.pdfSha256),
+});
+const start = (refs = [ref()]) => openReadingPlan(active, refs, "2026-01-30", now);
+async function attach(id = "a", second = page) {
+  if (!repo.getPaper(id))
+    repo.db
+      .insert(papers)
+      .values({
+        id,
+        externalUrl: "https://example.test/" + id,
+        title: "Valve discharge study " + id,
+        uniqueKey: "title:test-" + id,
+      })
+      .run();
+  await storeAndParsePaperPdf(
+    repo,
+    id,
+    buildFixturePdf(["Valve discharge study " + id, second]),
+    observedOptions(paper(id)),
+  );
+}
+function update(id: string, metadata: Record<string, number | string>) {
+  repo.db
+    .update(papers)
+    .set({ metadata: { ...paper(id).metadata, ...metadata } })
+    .where(eq(papers.id, id))
+    .run();
+}
+function review(ids: string[]) {
+  return ids.map((id) => ({
+    question: "How can discharge be predicted?",
+    relation: "independent",
+    members: [{ id, role: "author_goal", direction: "question" }],
+  }));
+}
+function submission(gate: unknown) {
+  const { gateId, revision, planRev, draftRev, previewDigest } = gate as Record<string, unknown>;
+  return {
+    gateId,
+    revision,
+    planRev,
+    draftRev,
+    previewDigest,
+    choice: "apply_selected",
+    selectedIds: ["row1"],
+    requestId: "apply1",
+  };
+}
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "reading-test-")));
+  vi.stubEnv("FOLIO_DATA_DIR", root);
+  vi.stubEnv("FOLIO_DISABLE_SCHEDULERS", "1");
+  vi.stubEnv("FOLIO_DISABLE_LLM", "1");
+  vi.stubEnv("DOCLING_API_URL", "");
+  vi.stubEnv("MINERU_API_URL", "");
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Error("offline")));
+  repo = openRepository(join(root, "app.db"), { bare: true });
+  scope = noteScope(repo);
+});
+afterEach(() => {
+  repo.close();
+  rmSync(root, { recursive: true });
+  expect(fetch).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+it("runs a source-bound preview, edit, undo and explicit task commit with no client-provided evidence", async () => {
+  await attach();
+  const plan = start();
+  await expect(plan.submit({ choice: "apply_selected", selectedIds: ["row1"] })).rejects.toThrow();
+  const list = await plan.inspect();
+  expect(list.cards[0]).toMatchObject({
+    quote,
+    page: 2,
+    context: { before: before + " ", after: " " + after },
+  });
+  const id = list.cards[0].id;
+  await expect(plan.preview([{ ...review([id])[0], relation: "related" }])).rejects.toThrow();
+  await expect(plan.preview(review(["fake"]))).rejects.toThrow();
+  await expect(
+    plan.preview([
+      { ...review([id])[0], members: [{ id, role: "unknown", direction: "question" }] },
+    ]),
+  ).rejects.toThrow();
+  const p = await plan.preview(review([id]));
+  expect(p).toMatchObject({ count: 1, shortfall: 4 });
+  expect(tasks()).toEqual([]);
+  await expect(plan.submit({ ...submission(p.gate), source: ref("a", 1) })).rejects.toThrow();
+  const edited = await plan.edit({
+    requestId: "move",
+    planRev: 1,
+    expectedDraftRev: 1,
+    ops: [{ op: "update", rowId: "row1", note: "check experiment" }],
+  });
+  expect(edited.draft.rows[0].note).toBe("check experiment");
+  await expect(plan.submit(submission(p.gate))).rejects.toThrow();
+  const restored = await plan.undo();
+  expect(restored.draft.rows[0].note).toBe("");
+  const accept = submission(restored.gate);
+  Object.assign(restored.draft.rows[0].source, { page: 1 });
+  await expect(plan.submit(accept)).resolves.toMatchObject({ created: 1 });
+  await expect(plan.submit(accept)).rejects.toThrow();
+  expect(tasks()).toEqual([{ paper_id: "a", title: "How can discharge be predicted?" }]);
+}, 45000);
+
+it("withdraws changed evidence and reports the remaining count rather than using a stale gate", async () => {
+  await attach();
+  await attach("b");
+  const plan = start([ref(), ref("b")]);
+  const list = await plan.inspect();
+  const p = await plan.preview(review(list.cards.map((c) => c.id)));
+  expect(p.count).toBe(2);
+  await attach("a", "Another study.");
+  await expect(plan.submit(submission(p.gate))).rejects.toThrow();
+  const live = await plan.inspect();
+  expect(live).toMatchObject({ count: 1, shortfall: 4 });
+  expect(live.cards.map((c) => c.paperId)).toEqual(["b"]);
+  expect(live.gaps).toHaveLength(1);
+  expect(JSON.stringify(live.gaps)).not.toContain(quote);
+  expect(tasks()).toEqual([]);
+}, 45000);
+
+it("rejects a self-consistent old segment number, swapped text, missing generation, non-files and repetitions", async () => {
+  await attach();
+  const f = paper().parsedMdPath!;
+  const original = JSON.parse(readFileSync(f, "utf8"));
+  const rewrite = (rows: string[]) => {
+    writeFileSync(
+      f,
+      JSON.stringify({
+        ...original,
+        pageCount: rows.length,
+        pages: rows.map((text, i) => ({ text, page: i + 1 })),
+      }),
+    );
+    update("a", { pageCount: rows.length });
+  };
+  rewrite([...Array(10).fill("Other."), page, "End."]);
+  expect((await start([ref("a", 11)]).inspect()).cards).toHaveLength(0);
+  rewrite([page, "Introduction."]);
+  expect((await start([ref("a", 1)]).inspect()).cards).toHaveLength(0);
+  rewrite(["Introduction.", page]);
+  update("a", { pdfPageIndexVersion: 0 });
+  expect((await start().inspect()).cards).toHaveLength(0);
+  update("a", { pdfPageIndexVersion: 2 });
+  await attach("a", quote + " " + quote);
+  rewrite(["Introduction.", quote]);
+  expect((await start().inspect()).cards).toHaveLength(0);
+  repo.db
+    .update(papers)
+    .set({ pdfPath: join(root, "pdfs") })
+    .run();
+  expect((await start().inspect()).cards).toHaveLength(0);
+}, 45000);
+
+it("cannot rebind a reviewed source after switching libraries, modifying the attachment or advancing its generation", async () => {
+  await attach();
+  const plan = start();
+  const list = await plan.inspect();
+  const p = await plan.preview(review([list.cards[0].id]));
+  scope = "other";
+  await expect(plan.submit(submission(p.gate))).rejects.toThrow();
+  scope = noteScope(repo);
+  update("a", { pdfVersion: 3 });
+  await expect(plan.submit(submission(p.gate))).rejects.toThrow();
+  const next = start();
+  const cards = await next.inspect();
+  const view = await next.preview(review([cards.cards[0].id]));
+  writeFileSync(paper().pdfPath!, buildFixturePdf(["Different.", page]));
+  await expect(next.submit(submission(view.gate))).rejects.toThrow();
+  expect(tasks()).toEqual([]);
+}, 45000);
+
+it("checks again inside the writer lock even after the physical page passed", async () => {
+  await attach();
+  let race = false;
+  const guard = () => {
+    if (race && repo.client.inTransaction) {
+      race = false;
+      update("a", { pdfVersion: 2 });
+    }
+    return active();
+  };
+  const plan = openReadingPlan(guard, [ref()], "2026-01-30", now);
+  const list = await plan.inspect();
+  const view = await plan.preview(review([list.cards[0].id]));
+  race = true;
+  await expect(plan.submit(submission(view.gate))).rejects.toThrow();
+  expect(race).toBe(false);
+  expect(tasks()).toEqual([]);
+}, 45000);
+
+it("does not accept a matching literal in the wrong paper or in a contents page", async () => {
+  await attach("a", "Table of Contents. " + page);
+  expect((await start().inspect()).cards).toHaveLength(0);
+  await attach("b");
+  repo.db
+    .update(papers)
+    .set({ title: "An unrelated geological report" })
+    .where(eq(papers.id, "b"))
+    .run();
+  expect((await start([ref("b")]).inspect()).cards).toHaveLength(0);
+}, 45000);
+
+it("rejects an expired gate, and rolls back both selected writes if a later insert fails", async () => {
+  await attach();
+  await attach("b");
+  let at = Date.now();
+  const plan = openReadingPlan(active, [ref(), ref("b")], "2026-01-30", () => at);
+  const list = await plan.inspect();
+  const accepted = review(list.cards.map((c) => c.id));
+  const first = await plan.preview(accepted);
+  at += 300000;
+  await expect(plan.submit(submission(first.gate))).rejects.toThrow();
+  const p = await plan.preview(accepted);
+  repo.client.exec(
+    "CREATE TEMP TRIGGER reject_second BEFORE INSERT ON research_tasks WHEN (SELECT count(*) FROM research_tasks)>0 BEGIN SELECT RAISE(ABORT,'second'); END",
+  );
+  await expect(
+    plan.submit({ ...submission(p.gate), selectedIds: ["row1", "row2"] }),
+  ).rejects.toThrow("second");
+  expect(tasks()).toEqual([]);
+}, 45000);

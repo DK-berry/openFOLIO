@@ -17,6 +17,7 @@ import { recommend } from "@/server/research/assistant/plan";
 import { pageText, quoteIndex } from "@/shared/reader-source";
 import { anchor } from "@/shared/desk";
 import { citationRects, readPageText } from "@/components/reader/pdf-content";
+import { observedOptions } from "../fixtures/observed-pdf";
 import { quotes } from "../unit/research-assistant/sample";
 
 async function check(root: string, cache: string) {
@@ -197,7 +198,9 @@ async function check(root: string, cache: string) {
     assert(sparse.picks.length <= 3);
     assert.equal(sparse.picks.length + sparse.shortfall, 5);
     const first = quotes[0].paperId;
-    await storeAndParsePaperPdf(repo, first, bytes(quotes[1].paperId));
+    const options = observedOptions(repo.getPaper(first)!);
+    const replacement = bytes(quotes[1].paperId);
+    await storeAndParsePaperPdf(repo, first, replacement, options);
     const updated = repo.getPaper(first)!;
     await assert.rejects(verifyAttachment(updated, report[0].version, report[0].page));
     assert.equal(await confirmPhysicalQuote(updated, refs[0]), "needs_review");

@@ -32,9 +32,13 @@ export function revision(paper: Paper | undefined) {
     ? hash([
         paper.id,
         paper.title,
+        paper.doi,
         paper.abstract,
         paper.publishedAt,
         paper.metadata.pdfSha256,
+        paper.metadata.pdfVersion,
+        paper.metadata.pdfPageIndexVersion,
+        paper.metadata.parsedAt,
         paper.metadata.pageCount,
         paper.pdfStatus,
         sourceIdentity(paper.pdfPath),
