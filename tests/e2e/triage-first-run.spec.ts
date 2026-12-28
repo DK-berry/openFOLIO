@@ -8,3 +8,48 @@ test("completed setup on an empty desktop offers a fetch without reopening setup
   await expect(page.locator("[data-triage-first-sync-btn]")).toHaveClass(/primary/);
   await expect(page.locator("[data-open-onboarding-btn], [data-onboarding-modal]")).toHaveCount(0);
 });
+
+test.describe("triage actions on the curated page", () => {
+  const ids: string[] = [];
+  test.beforeEach(async ({ request }) => {
+    for (const score of [99, 80, 32]) {
+      const key = "count-" + crypto.randomUUID();
+      const response = await request.post("/api/radar", { data: {
+        title: "Coastal water survey " + score,
+        uniqueKey: "title:" + key,
+        externalUrl: "https://example.org/" + key,
+        authors: [],
+        aiScore: score,
+      } });
+      expect(response.status()).toBe(201);
+      ids.push((await response.json()).id);
+    }
+  });
+  test.afterEach(async ({ request }) => {
+    for (const id of ids.splice(0)) {
+      await request.post(`/api/radar/${id}/triage`, { data: { action: "dismiss" } });
+    }
+  });
+
+  test("curated new count follows dismissal, undo and a rejected write without resetting pages", async ({ page }) => {
+    await page.goto("/triage");
+    const inbox = page.getByRole("button", { name: "待看", exact: true });
+    const dismiss = page.locator('[data-active-slide="true"]').getByRole("button", { name: "不感兴趣" });
+    await expect(inbox).toContainText("2");
+    const feed: string[] = [];
+    page.on("request", (req) => {
+      if (new URL(req.url()).pathname === "/api/radar") feed.push(req.url());
+    });
+    await dismiss.click();
+    await expect(inbox).toContainText("1");
+    await page.getByRole("button", { name: "撤销" }).click();
+    await expect(page.getByText("已撤销")).toBeVisible();
+    await expect(inbox).toContainText("2");
+    await page.route("**/api/radar/*/triage", (route) => route.fulfill({ status: 500, json: {} }));
+    await dismiss.click();
+    await expect(dismiss).toBeEnabled();
+    await expect(inbox).toContainText("2");
+    expect(feed).toEqual([]);
+  });
+
+});

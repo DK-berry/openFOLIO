@@ -426,6 +426,17 @@ export function createRadarFeed(
     return db.transaction(() => {
       const since = shanghaiDay(Date.now() - 29 * 86400_000);
       const source = radarFeedSource(filters, since, search(filters, since));
+      // Counts can be refreshed without rebuilding any pages or replacing the
+      // affinity snapshot held by their continuation cursors.
+      const groups = groupStatuses ? db.all<{
+        status: string; n: number; gems: number; unscored: number;
+      }>(sql`
+        SELECT i.triage_status status, count(*) n,
+          count(*) FILTER (WHERE ${source.score} >= ${CURATED_THRESHOLD}) gems,
+          count(*) FILTER (WHERE ${source.unscored}) unscored
+        FROM ${source.from} ${source.where} GROUP BY status
+      `) : undefined;
+      const fresh = groups?.find((group) => group.status === "new");
       const filtered = filters.year || filters.years || filters.yearFrom || filters.directionId || filters.venueId;
       return {
         ...(filters.stream === "backfill" && {
@@ -450,17 +461,9 @@ export function createRadarFeed(
             FROM ${source.from}, json_each(${source.directions}) ${source.where} GROUP BY value
           `)
               : [],
-        ...(groupStatuses && {
-          statuses: Object.fromEntries(
-            db
-              .all<{ status: string; n: number }>(
-                sql`
-                SELECT i.triage_status status, count(*) n
-                FROM ${source.from} ${source.where} GROUP BY status
-              `,
-              )
-              .map(({ status, n }) => [status, n]),
-          ),
+        ...(groups && {
+          statuses: Object.fromEntries(groups.map(({ status, n }) => [status, n])),
+          curatedNew: fresh ? fresh.gems || fresh.unscored : 0,
         }),
       };
     });

@@ -140,6 +140,7 @@ type Undo = {
   message: string;
   source?: "low";
   undoPaperId?: string;
+  countsKey: string;
 };
 
 const storyCache: Record<
@@ -333,8 +334,9 @@ export function Inbox({
   countsParams.delete("status");
   countsParams.delete("limit");
   countsParams.set("groupStatuses", "1");
+  const countsKey = `/api/radar/counts?${countsParams}`;
   const statusCounts = useSWR(
-    `/api/radar/counts?${countsParams}`,
+    countsKey,
     (path:string) => scopedRequest(session, path, radarCounts),
   );
 
@@ -630,6 +632,13 @@ export function Inbox({
     ]);
   }
 
+  function refreshCountsAfterWrite() {
+    // Invalidate filtered counts as well when a write finishes after navigation.
+    // Keep the paginated feed and its ranking snapshot intact.
+    return mutate((key) => typeof key === "string" &&
+      key.startsWith("/api/radar/counts?") && key.includes("groupStatuses=1"));
+  }
+
   async function revalidateRadarBadge() {
     await Promise.all([
       mutate(RADAR_LATEST_COUNT),
@@ -727,10 +736,13 @@ export function Inbox({
       from: RadarFeedItem["triageStatus"],
       to: RadarFeedItem["triageStatus"],
     ) =>
-      statusCounts.mutate((current) => {
+      mutate<z.infer<typeof radarCounts>>(revert?.countsKey ?? countsKey, (current) => {
         if (!current?.statuses || from === to) return current;
         return {
           ...current,
+          ...(curated && source !== "low" && current.curatedNew !== undefined && {
+            curatedNew: Math.max(0, current.curatedNew + Number(to === "new") - Number(from === "new")),
+          }),
           statuses: {
             ...current.statuses,
             [from]: Math.max(0, (current.statuses[from] ?? 0) - 1),
@@ -780,7 +792,7 @@ export function Inbox({
         savedPaper: updated.paper,
       });
       void revalidateRadarBadge();
-      void statusCounts.mutate();
+      void refreshCountsAfterWrite();
       if (action.startsWith("save") || revert?.undoPaperId) {
         void revalidatePapers();
       }
@@ -830,6 +842,7 @@ export function Inbox({
             action,
             source,
             undoPaperId: updated.undoPaperId,
+            countsKey,
             message:
               action === "save"
                 ? [
@@ -852,7 +865,7 @@ export function Inbox({
     } catch {
       patchRadar(item.id, { triageStatus: previous });
       void setCount(targetStatus, previous);
-      void statusCounts.mutate();
+      void refreshCountsAfterWrite();
       if (sameScope() && source !== "low") {
         if (
           viewMode === "swipe" &&
@@ -938,7 +951,7 @@ export function Inbox({
         window.dispatchEvent(new Event("folio:scholars-updated"));
       }
       void revalidateRadarBadge();
-      void statusCounts.mutate();
+      void refreshCountsAfterWrite();
 
       const paperId = await resolveLibraryPaperId(item, saved.paper?.id);
       if (!paperId) {
@@ -1132,9 +1145,8 @@ export function Inbox({
                 const displayCount =
                   key === "new" &&
                   status === "new" &&
-                  scoreMode === "curated" &&
-                  pages[0]?.meta.total !== undefined
-                    ? pages[0].meta.total
+                  scoreMode === "curated"
+                    ? statusCounts.data?.curatedNew ?? pages[0]?.meta.total ?? rawCount
                     : rawCount;
                 return (
                   <button
