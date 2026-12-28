@@ -18,7 +18,7 @@ import {
 import { chatJson, getAiConfig } from "../ai/provider";
 import { readCache, writeCache } from "../social/cache";
 import { sourceView, type SourceView } from "./source-view";
-import { bindMatrix, currentMatrix, retainBinding } from "./matrix-binding";
+import { bindMatrix, currentCells, currentMatrix, retainBinding } from "./matrix-binding";
 
 type PaperRow = typeof papers.$inferSelect;
 type HighlightRow = typeof highlights.$inferSelect;
@@ -295,6 +295,12 @@ function customData(repo: Repository, paperIds: string[]) {
   return { customColumns, customValues };
 }
 
+function checkedCells(repo: Repository, rows: MatrixRow[], data: CustomValues): CustomValues {
+  return Object.fromEntries(rows.filter(row => data[row.paperId]).map(row => [
+    row.paperId, currentCells(repo, row, data[row.paperId]),
+  ]));
+}
+
 // The synchronous editor snapshot also contains personal and historical
 // rows. HTTP readers revalidate it even if SQLite's data version is unchanged.
 export async function checkedMatrix(repo: Repository, directionId?: string) {
@@ -307,7 +313,7 @@ export async function checkedMatrix(repo: Repository, directionId?: string) {
     paperId:row.paperId,
     status:rows.includes(row)?views.get(row.paperId)!.status:"needs_review" as const
   }));
-  const customValues=Object.fromEntries(rows.filter(row=>data.customValues[row.paperId]).map(row=>[row.paperId,data.customValues[row.paperId]]));
+  const customValues = checkedCells(repo, rows, data.customValues);
   return {...data, rows, evidence, customValues};
 }
 
@@ -537,9 +543,10 @@ export async function extractMatrix(
       const status=row && !canUse(row) ? "needs_review" as const : evidenceMap.get(paperId)!.status;
       return {paperId,status};
     });
+    const data = input.customColumns && customData(repo, accepted.map(row => row.paperId));
     return {
       extracted, evidence,
-      ...(input.customColumns && customData(repo,accepted.map(row=>row.paperId))),
+      ...(data && { customColumns: data.customColumns, customValues: checkedCells(repo, accepted, data.customValues) }),
       rows:accepted,
     };
   };
@@ -676,6 +683,8 @@ export async function extractMatrix(
           extractedRows.push(existing);
           continue;
         }
+        const rebuilt: Record<string, string> = {};
+        const contributors = batches.get(paper.id) ?? [evidenceMap.get(paper.id)!];
         for (const name of activeColumns) {
           const cells = (latest[paper.id] ??= {});
           if (!input.force && cells[name] !== undefined) continue;
@@ -689,8 +698,10 @@ export async function extractMatrix(
                   evidenceMap.get(paper.id)!,
                   heuristicById.get(paper.id)!,
                 );
+          rebuilt[name] = cells[name];
         }
         if (existing && !input.force) {
+          retainBinding(repo, existing, existing, rebuilt, contributors);
           extractedRows.push(existing);
           continue;
         }
@@ -721,7 +732,7 @@ export async function extractMatrix(
           })
           .returning()
           .get();
-        bindMatrix(repo,row,batches.get(paper.id) ?? [evidenceMap.get(paper.id)!]);
+        bindMatrix(repo, row, contributors, rebuilt);
         extractedRows.push(row);
       }
       if (activeColumns.length) writeCache(repo, valuesKey, latest, retention);
@@ -764,15 +775,17 @@ export function updateMatrixRow(
   if (patch.directionId !== undefined) changes.directionId = patch.directionId;
   return repo.db.transaction(
     (tx) => {
+      let edited: Record<string, string> = {};
       if (patch.customValues) {
         const current = readValues(repo);
         const columns = readColumns(repo);
         const edits = Object.entries(patch.customValues).filter(([name]) =>
           columns.includes(name),
         );
+        edited = Object.fromEntries(edits);
         current[paperId] = {
           ...current[paperId],
-          ...Object.fromEntries(edits),
+          ...edited,
         };
         writeCache(repo, valuesKey, current, retention);
       }
@@ -801,7 +814,7 @@ export function updateMatrixRow(
         .where(eq(paperMatrixRows.paperId, paperId))
         .returning()
         .get();
-      retainBinding(repo,existing,updated);
+      retainBinding(repo, existing, updated, edited);
       return updated;
     },
     { behavior: "immediate" },

@@ -337,3 +337,22 @@ it("rejects an answer in flight when the same path now points to different bytes
   expect(response.status).toBe(409);
   expect(await response.text()).not.toContain(quote);
 });
+
+it("does not reattach a hidden custom cell to a fresh matrix after revocation", async () => {
+  await seed();
+  model((_, n) => ({
+    rows: [
+      { paperId: "p", methodZh: "Method", customValues: { Sample: n === 1 ? quote : "Unknown" } },
+    ],
+  }));
+  const prior = await (await extract()).json();
+  expect(prior.customValues.p.Sample).toBe(quote);
+  revoke();
+  const reset = await matrix(req({ paperIds: ["p"], customColumns: [], force: true }));
+  expect(reset.status).toBe(200);
+  repo.close();
+  open();
+  const shown = await (await extract()).json();
+  expect(JSON.stringify(shown)).not.toContain(quote);
+  expect(await (await listMatrix(req())).text()).not.toContain(quote);
+});
