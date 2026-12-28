@@ -15,7 +15,7 @@ import {
   type PaperSearchAddInput,
   type PaperSearchCandidate,
 } from "@/components/library/paper-search-contract";
-import { coarseFilter } from "@/server/ai/scorer";
+import { coarseFilter, isFrontMatter } from "@/server/ai/scorer";
 import { parseCrossrefWork } from "@/server/connectors/crossref";
 import {
   computeUniqueKey,
@@ -27,6 +27,7 @@ import {
 } from "@/server/connectors/dedupe";
 import {
   getOpenAlexUserAgent,
+  parseOpenAlexRetryAfterMs,
   reconstructAbstract,
 } from "@/server/connectors/openalex";
 import {
@@ -34,8 +35,9 @@ import {
   SEMANTIC_SCHOLAR_FIELDS,
   SEMANTIC_SCHOLAR_VENUE_ALIASES,
 } from "@/server/connectors/semantic-scholar";
-import type { NormalizedPaperCandidate } from "@/server/connectors/types";
+import { abortable, type NormalizedPaperCandidate } from "@/server/connectors/types";
 import type { Repository } from "@/server/db";
+import { onStop } from "@/server/lifecycle";
 import { paperCollectionItems, papers, radarItems } from "@/server/db/schema";
 import { createFeedFetcher, FeedHttpError } from "@/server/news/fetch";
 import { httpUrl, year, type Venue } from "@/shared";
@@ -190,12 +192,26 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
   };
 }
 
-function parseArxiv(xml: string): Candidate[] {
+// An automatic result needs an actual PDF link for the entry, not a
+// directory, an unrelated link or a URL inferred from an arbitrary Atom id.
+function hasArxivPdf(entry: string, id: string) {
+  return [...entry.matchAll(/<link\b[^>]*?\shref=["']([^"']+)["']/gi)].some(([, href]) =>
+    /^https?:\/\/(?:www\.)?arxiv\.org\/pdf\/[^?#\s]+[^/?#\s]$/i.test(href!) && arxivOf(href) === id);
+}
+
+function parseArxiv(xml: string, fallback = false): Candidate[] {
+  if (fallback) {
+    const atom = xml.trim().replace(/^<\?xml\s[^>]*\?>\s*/i, "");
+    if (!/^<feed(?:\s[^>]*)?(?:\/>|>[\s\S]*<\/feed>)$/i.test(atom) ||
+        /<id\b[^>]*>[^<]*\/api\/errors[#/]/i.test(atom))
+      throw new Error("Invalid arXiv response");
+  }
   return [...xml.matchAll(/<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/gi)].flatMap(
     ([, entry]) => {
       const title = plain(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(entry!)?.[1]);
       const arxivId = arxivOf(plain(/<id>([^<]+)<\/id>/i.exec(entry!)?.[1]));
       if (!title || !arxivId) return [];
+      if (fallback && (isFrontMatter(title) || !hasArxivPdf(entry!, arxivId))) return [];
       const journalDoi = doiOf(plain(/<arxiv:doi[^>]*>([^<]+)<\/arxiv:doi>/i.exec(entry!)?.[1]));
       const journal = plain(
         /<arxiv:journal_ref[^>]*>([\s\S]*?)<\/arxiv:journal_ref>/i.exec(
@@ -216,7 +232,8 @@ function parseArxiv(xml: string): Candidate[] {
           ),
           evidence: journalDoi ? [arxivRelation(arxivId, journalDoi)] : undefined,
           arxivId,
-          venueName: journal ?? "arXiv",
+          venueName: fallback ? "arXiv" : journal ?? "arXiv",
+          ...(fallback && { openAccessPdfVersion: "submittedVersion" as const }),
           year: year.safeParse(
             Number(/<published[^>]*>(\d{4})-/i.exec(entry!)?.[1]),
           ).data,
@@ -388,7 +405,7 @@ function topicMatch(row: Candidate, groups: string[][]) {
   }
   const relevant = groups.length === 1 ? hits > 0 :
     hits >= Math.max(2, Math.ceil(groups.length / 2));
-  return { relevant, score: 10 * hits + 15 * titleHits };
+  return { relevant, complete: titleHits > 0 && hits === groups.length, score: 10 * hits + 15 * titleHits };
 }
 
 function rank(
@@ -525,6 +542,38 @@ function resultMetadata(
   };
 }
 
+// Manual paper search already supports arXiv. Only send simple submitted
+// words on failover. Never translate, append local topics, forward author
+// details or try to approximate a scoped search on arXiv.
+function fallbackKeywords(query: Query) {
+  if (query.venue || query.year || query.author) return;
+  const words = query.q.split(/ +/);
+  if (words.length > 12 || words.some(word =>
+    !/^\p{L}[\p{L}\p{M}]*(?:-\p{L}[\p{L}\p{M}]*)*$/u.test(word) || /^(AND|OR|NOT)$/.test(word))) return;
+  return words.map(word => 'all:"' + word + '"').join(" AND ");
+}
+
+function allowsArxiv(venues: Venue[]) {
+  return !venues.some(v => !v.enabled && (v.connectorType === "arxiv" || venueText(v.abbr) === "arxiv"));
+}
+
+// Keep only host deadlines across searches, never queries or library data.
+// An optional lookup cannot queue or take the next slot from an explicit ID.
+const retryUntil = new Map<string, number>();
+const searchTimeout = 5000;
+const arxivInterval = 3000;
+let arxivPending = 0;
+let arxivActive: { released: Promise<void>; optional?: AbortController } | undefined;
+
+async function waitForArxiv(ms: number, signal: AbortSignal) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await abortable(signal, () => new Promise<void>(resolve => { timer = setTimeout(resolve, ms); }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const radarIdentityFields = { ...identityFields(radarItems), venueId: radarItems.venueId };
 
 export async function searchPapers(repo: Repository, query: Query, signal?: AbortSignal) {
@@ -606,20 +655,39 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
     arxiv.searchParams.set("max_results", limit);
   }
 
+  const terms = equivalent ? [equivalent.group] : topicTerms(query.q.replace(/\barxiv\b|\bpreprints?\b|预印本/gi, " "));
+  const explicitArxiv = !!arxivId || /\barxiv\b|\bpreprints?\b|预印本/i.test(query.q + " " + (query.venue ?? ""));
+  const fallback = !lookupDoi && !explicitArxiv && terms.length > 0 && allowsArxiv(venues)
+    ? fallbackKeywords(query) : undefined;
+  const closing = new AbortController();
+  const release = onStop(() => closing.abort(), repo.client);
+  const cancelled = signal ? AbortSignal.any([signal, closing.signal]) : closing.signal;
+  const expires = Date.now() + searchTimeout;
+  const deadline = AbortSignal.any([cancelled, AbortSignal.timeout(searchTimeout)]);
   const fetcher = createFeedFetcher();
-  const headers = {
-    "User-Agent": getOpenAlexUserAgent(),
-    Accept: "application/json",
+  const cooldown = (url: URL) => (retryUntil.get(url.host) ?? 0) - Date.now();
+  const get = async (url: URL, request: AbortSignal) => {
+    request.throwIfAborted();
+    if (cooldown(url) > 0) throw new Error("Source cooling down");
+    if (url === arxiv) retryUntil.set(url.host, Date.now() + arxivInterval);
+    try {
+      return await abortable(request, () => fetcher.text(url.href, {
+        "User-Agent": url === arxiv ? getOpenAlexUserAgent("") : getOpenAlexUserAgent(),
+        Accept: url === arxiv ? "application/atom+xml" : "application/json",
+      }, request));
+    } catch (error) {
+      if (error instanceof FeedHttpError) {
+        const delay = parseOpenAlexRetryAfterMs(error.retryAfter, Infinity);
+        if (delay && delay > cooldown(url)) retryUntil.set(url.host, Date.now() + delay);
+      }
+      throw error;
+    }
   };
-  const get = (url: URL, accept = headers.Accept) => {
-    const timeout = AbortSignal.timeout(url === s2 ? 3500 : scope && url === crossref ? 8000 : 5000);
-    return fetcher.text(
-      url.href,
-      { ...headers, Accept: accept },
-      signal ? AbortSignal.any([signal, timeout]) : timeout,
-    );
+  const json = async (url: URL) => {
+    const ms = url === s2 ? 3500 : scope && url === crossref ? 8000 : searchTimeout;
+    const request = AbortSignal.any([cancelled, AbortSignal.timeout(ms)]);
+    return upstreamRecord(JSON.parse(await get(url, request)));
   };
-  const json = async (url: URL) => upstreamRecord(JSON.parse(await get(url)));
   const sources = new Map<Source, Promise<(Candidate | undefined)[]>>([
     [
       "OpenAlex",
@@ -659,23 +727,66 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
         });
       })(),
     );
-  if (
-    arxivId ||
-    /\barxiv\b|\bpreprints?\b|预印本/i.test(`${query.q} ${query.venue ?? ""}`)
-  ) {
-    sources.set("arXiv", get(arxiv, "application/atom+xml").then(parseArxiv));
+  async function requestArxiv(optional?: AbortController) {
+    if (!optional) {
+      arxivPending++;
+      try {
+        for (let delay = cooldown(arxiv); delay > 0; delay = cooldown(arxiv)) {
+          if (delay >= expires - Date.now()) throw new Error("arXiv cooling down");
+          await waitForArxiv(delay, deadline);
+        }
+        deadline.throwIfAborted();
+        if (!allowsArxiv(repo.listVenues()) || Date.now() >= expires) throw new Error("arXiv unavailable");
+        // Yield a hung optional connection only when the next request is allowed.
+        if (arxivActive?.optional) {
+          arxivActive.optional.abort();
+          await arxivActive.released;
+        }
+      } finally {
+        arxivPending--;
+      }
+    }
+    if (arxivActive) throw new Error("arXiv busy");
+    const slot = Promise.withResolvers<void>();
+    arxivActive = { released: slot.promise, optional };
+    try {
+      const request = optional ? AbortSignal.any([deadline, optional.signal]) : deadline;
+      return parseArxiv(await get(arxiv, request), !!optional);
+    } finally {
+      arxivActive = undefined;
+      slot.resolve();
+    }
   }
+  if (explicitArxiv && allowsArxiv(venues)) sources.set("arXiv", requestArxiv());
 
   const rows: Candidate[] = [];
   const unavailableSources: Source[] = [];
   try {
     const outcomes = await Promise.allSettled(sources.values());
-    signal?.throwIfAborted();
+    cancelled.throwIfAborted();
+    // Even one healthy, empty response is decisive. Never shorten a primary
+    // timeout or open another request after the shared budget is spent.
+    if (fallback && outcomes.length === 3 && !outcomes.some(result => result.status === "fulfilled") &&
+        !deadline.aborted && !arxivActive && !arxivPending && cooldown(arxiv) <= 0 &&
+        allowsArxiv(repo.listVenues()) && Date.now() < expires) {
+      arxiv.searchParams.set("search_query", fallback);
+      const backup = requestArxiv(new AbortController());
+      sources.set("arXiv", backup);
+      outcomes.push(...await Promise.allSettled([backup]));
+      cancelled.throwIfAborted();
+    }
+    // An all-fields query can match categories or a background example.
+    // Require a title hit and all topics in this entry before deduplication.
+    // Accept a discipline's adjectival form locally, without changing the
+    // submitted query or the usual relevance ranking.
+    const required = fallback && sources.has("arXiv") && terms.map(group =>
+      group.flatMap(term => /ology$/.test(term) ? [term, term.slice(0, -1) + "ical"] : [term]));
     [...sources.keys()].forEach((source, index) => {
       const result = outcomes[index]!;
       if (result.status === "fulfilled") {
         for (const row of result.value) {
           if (!row || !normalizeTitle(row.title)) continue;
+          if (source === "arXiv" && required && !topicMatch(row, required).complete) continue;
           const { venueIssns, ...publication } = row;
           if (scope && !scope.accepts(row.venueName, venueIssns)) continue;
           const valid = paperSearchPublication.safeParse({
@@ -699,6 +810,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
       }
     });
   } finally {
+    release();
     fetcher.close();
   }
   const empty = () => ({
@@ -723,7 +835,6 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
   const papersByRadar = new Map(
     library.map((entry) => [entry.radarItemId, entry]),
   );
-  const terms = equivalent ? [equivalent.group] : topicTerms(query.q.replace(/\barxiv\b|\bpreprints?\b|预印本/gi, " "));
   const title = normalizeTitle(query.q);
   const results = mergeCandidates(rows, query, venueName)
     .filter((row) => !query.year || row.year === undefined || row.year === query.year)

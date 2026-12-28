@@ -1,6 +1,11 @@
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
+  isPreprintCandidate,
+  isPreprintOnlyFallback,
+} from "@/components/library/paper-search-contract";
+import { arxivRelation } from "@/shared/publication-status";
+import {
   collectCandidateSourceLinks,
   deriveDirectionDraft,
   extractRecommendQuery,
@@ -201,6 +206,62 @@ describe("v0.15.0 first-run topic, direction & fallback helpers", () => {
       },
     ]);
   });
+
+  it("identifies preprint candidates and preprint-only fallback without mislabeling published papers", () => {
+    const arxivFallback = {
+      arxivId: "2502.20014",
+      venueName: "arXiv",
+      openAccessPdfVersion: "submittedVersion" as const,
+    };
+    const openAlexArxivPreprint = {
+      doi: "10.48550/arXiv.2502.20014",
+      arxivId: "2502.20014",
+      venueName: "arXiv",
+      openAccessPdfVersion: "submittedVersion" as const,
+    };
+    const explicitArxivPreprint = {
+      arxivId: "2502.20014",
+      venueName: "arXiv",
+    };
+    const formalWithGreenOa = {
+      doi: "10.1038/s41586-025-99999-x",
+      venueName: "Nature",
+      venueIssns: ["0028-0836"],
+      openAccessPdfVersion: "submittedVersion" as const,
+    };
+    const formalJournalOnly = {
+      doi: "10.5555/marine-example",
+      venueName: "Synthetic Marine Journal",
+    };
+
+    expect(isPreprintCandidate(arxivFallback)).toBe(true);
+    expect(isPreprintCandidate(openAlexArxivPreprint)).toBe(true);
+    expect(isPreprintCandidate(explicitArxivPreprint)).toBe(true);
+    expect(isPreprintCandidate(formalWithGreenOa)).toBe(false);
+    expect(isPreprintCandidate(formalJournalOnly)).toBe(false);
+
+    expect(
+      isPreprintOnlyFallback(
+        ["OpenAlex", "Semantic Scholar", "Crossref"],
+        [arxivFallback],
+      ),
+    ).toBe(true);
+    expect(
+      isPreprintOnlyFallback(
+        ["OpenAlex", "Semantic Scholar"],
+        [arxivFallback],
+      ),
+    ).toBe(false);
+    expect(
+      isPreprintOnlyFallback(
+        ["OpenAlex", "Semantic Scholar", "Crossref"],
+        [formalWithGreenOa],
+      ),
+    ).toBe(false);
+    expect(
+      isPreprintOnlyFallback(["OpenAlex", "Semantic Scholar", "Crossref"], []),
+    ).toBe(false);
+  });
 });
 
 describe("v0.15.0 bilingual first-run component contracts", () => {
@@ -277,5 +338,93 @@ describe("v0.15.0 bilingual first-run component contracts", () => {
     expect(enHtml).toContain("Marine microplastics ecology");
     expect(enHtml).not.toContain("<kbd");
     expect(HAN_RE.test(enHtml)).toBe(false);
+  });
+
+  it("renders preprint badge, arXiv ID, and preprint fallback banner in zh-CN and en-US without mislabeling formal papers", () => {
+    const preprintResume = {
+      token: "00000000-0000-4000-8000-000000000001",
+      query: "Marine microplastics ecology",
+      unavailable: ["OpenAlex", "Semantic Scholar", "Crossref"] as (
+        | "OpenAlex"
+        | "Crossref"
+        | "Semantic Scholar"
+        | "arXiv"
+      )[],
+      records: {},
+      scrollTop: 0,
+      candidates: [
+        {
+          uniqueKey: "arxiv:2502.20014",
+          title: "Marine microplastics and coral ecology",
+          authors: ["A. Researcher"],
+          arxivId: "2502.20014",
+          venueName: "arXiv",
+          year: 2025,
+          url: "https://arxiv.org/abs/2502.20014",
+          openAccessPdfUrl: "https://arxiv.org/pdf/2502.20014.pdf",
+          openAccessPdfVersion: "submittedVersion" as const,
+          evidence: [arxivRelation("2502.20014", "10.5555/marine-example")],
+          inLibrary: false,
+          inRadar: false,
+          matchedDirectionIds: [],
+        },
+      ],
+    };
+
+    const zhHtml = renderLocalized(
+      createElement(FirstPaperFinder, { resume: preprintResume, compact: true }),
+      "zh-CN",
+    );
+    expect(zhHtml).toContain("当前仅展示预印本后备结果");
+    expect(zhHtml).toContain('data-first-paper-preprint="true"');
+    expect(zhHtml).toContain("预印本");
+    expect(zhHtml).toContain("arXiv 2502.20014");
+    expect(zhHtml).not.toContain("arXiv · arXiv 2502.20014");
+
+    const enHtml = renderLocalized(
+      createElement(FirstPaperFinder, { resume: preprintResume, compact: true }),
+      "en-US",
+    );
+    expect(enHtml).toContain("showing preprint fallback results only");
+    expect(enHtml).toContain('data-first-paper-preprint="true"');
+    expect(enHtml).toContain("Preprint");
+    expect(enHtml).toContain("arXiv 2502.20014");
+    expect(enHtml).not.toContain("arXiv · arXiv 2502.20014");
+    expect(HAN_RE.test(enHtml)).toBe(false);
+
+    const formalResume = {
+      ...preprintResume,
+      token: "00000000-0000-4000-8000-000000000002",
+      unavailable: ["Semantic Scholar", "Crossref"] as (
+        | "OpenAlex"
+        | "Crossref"
+        | "Semantic Scholar"
+        | "arXiv"
+      )[],
+      candidates: [
+        {
+          uniqueKey: "doi:10.1038/s41586-025-99999-x",
+          doi: "10.1038/s41586-025-99999-x",
+          title: "Global coastal microplastics synthesis",
+          authors: ["J. Rivera"],
+          venueName: "Nature",
+          venueIssns: ["0028-0836"],
+          year: 2025,
+          openAccessPdfUrl: "https://example.org/green-oa/coastal.pdf",
+          openAccessPdfVersion: "submittedVersion" as const,
+          inLibrary: false,
+          inRadar: false,
+          matchedDirectionIds: [],
+        },
+      ],
+    };
+
+    const formalEnHtml = renderLocalized(
+      createElement(FirstPaperFinder, { resume: formalResume, compact: true }),
+      "en-US",
+    );
+    expect(formalEnHtml).toContain("showing results from available public indices");
+    expect(formalEnHtml).not.toContain('data-first-paper-preprint="true"');
+    expect(formalEnHtml).not.toContain("Preprint");
   });
 });
