@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   Bookmark,
   BookOpen,
+  Clock,
   Download,
   FileUp,
   ListPlus,
@@ -820,6 +821,19 @@ export function Inspector({
             {addedToReadingList ? t("inReadingList") : t("addToReadingList")}
           </button>
 
+          {item.triageStatus === "new" && (
+            <button
+              type="button"
+              className="secondary"
+              aria-label={t("readLater")}
+              title={t("laterHint")}
+              disabled={disabled}
+              onClick={() => act("snooze")}
+            >
+              <Clock />
+              {t("tabLater")}
+            </button>
+          )}
           {item.triageStatus === "new" ? (
             <button
               type="button"

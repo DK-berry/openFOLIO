@@ -104,6 +104,7 @@ function setStoredViewMode(mode: ViewMode) {
 
 const TAB_KEYS = [
   ["new", "tabNew"],
+  ["snoozed", "tabLater"],
   ["saved", "tabSaved"],
   ["dismissed", "tabDismissed"],
 ] as const;
@@ -138,7 +139,7 @@ const reverse = {
 
 type Undo = {
   item: TaggedRadarFeedItem;
-  action: "save" | "dismiss";
+  action: "save" | "dismiss" | "snooze";
   message: string;
   source?: "low";
   undoPaperId?: string;
@@ -290,7 +291,7 @@ export function Inbox({
   const [seeding, setSeeding] = useState(false);
   const [undo, setUndo] = useState<Undo>();
 
-  const [sessionStats, setSessionStats] = useState({ saved: 0, dismissed: 0 });
+  const [sessionStats, setSessionStats] = useState({ saved: 0, dismissed: 0, snoozed: 0 });
   const [focusItemId, setFocusItemId] = useState<string | null>(null);
   const [directionFade, setDirectionFade] = useState({
     left: false,
@@ -342,6 +343,9 @@ export function Inbox({
     (path:string) => scopedRequest(session, path, radarCounts),
   );
 
+  // A deferred paper must remain reachable after the 30-day window expires.
+  // Keep the other tabs' window and counts unchanged.
+  if (stream === "latest" && status === "snoozed") params.set("stream", "all");
   if (scoreMode === "top") params.set("minScore", "80");
   if (curated) params.set("curated", "1");
   params.set("arrivalTag", "1");
@@ -387,7 +391,7 @@ export function Inbox({
         }
         frame = requestAnimationFrame(() => {
           if (origin && !controlledViewMode) setStoredViewMode(origin.mode);
-          if (saved.status && ["new", "saved", "dismissed"].includes(saved.status)) {
+          if (saved.status && TAB_KEYS.some(([key]) => key === saved.status)) {
             setStatus(saved.status);
           }
           if (typeof saved.direction === "string" && externalDirection === undefined) {
@@ -503,7 +507,7 @@ export function Inbox({
   }, [origin, radar.data, hasMore, loadMore, isValidating, viewMode, pageIndex,radarUrl]);
 
   const resetSwipeSession = useCallback(() => {
-    setSessionStats({ saved: 0, dismissed: 0 });
+    setSessionStats({ saved: 0, dismissed: 0, snoozed: 0 });
     setFocusItemId(null);
   }, [setSessionStats, setFocusItemId]);
 
@@ -715,7 +719,7 @@ export function Inbox({
       busyPdf ||
       (!revert &&
         ((action === "save" && item.triageStatus === "saved") ||
-          (action === "dismiss" && item.triageStatus !== "new")))
+          ((action === "dismiss" || action === "snooze") && item.triageStatus !== "new")))
     )
       return;
     const sameScope = () => scopeRef.current === radarUrl;
@@ -728,12 +732,9 @@ export function Inbox({
         restore: "new",
       } as const
     )[action];
-    const previous =
-      revert?.action === "save"
-        ? "saved"
-        : revert?.action === "dismiss"
-          ? "dismissed"
-          : item.triageStatus;
+    const previous = revert
+      ? ({ save: "saved", dismiss: "dismissed", snooze: "snoozed" } as const)[revert.action]
+      : item.triageStatus;
     const setCount = (
       from: RadarFeedItem["triageStatus"],
       to: RadarFeedItem["triageStatus"],
@@ -806,13 +807,8 @@ export function Inbox({
         );
       }
       if (revert) {
-        if (revert.action === "save") {
-          setSessionStats((s) => ({ ...s, saved: Math.max(0, s.saved - 1) }));
-        } else if (revert.action === "dismiss") {
-          setSessionStats((s) => ({
-            ...s,
-            dismissed: Math.max(0, s.dismissed - 1),
-          }));
+        if (previous !== "new") {
+          setSessionStats((s) => ({ ...s, [previous]: Math.max(0, s[previous] - 1) }));
         }
         toast(t("toastUndone"));
       } else {
@@ -826,12 +822,9 @@ export function Inbox({
             void showListPage(pageIndex + 1);
           else if (pageIndex > 0) void showListPage(pageIndex - 1);
         }
-        if (action === "save" || action === "dismiss") {
-          setSessionStats((s) =>
-            action === "save"
-              ? { ...s, saved: s.saved + 1 }
-              : { ...s, dismissed: s.dismissed + 1 },
-          );
+        if (action === "save" || action === "dismiss" || action === "snooze") {
+          const counter = action === "save" ? "saved" : action === "dismiss" ? "dismissed" : "snoozed";
+          setSessionStats((s) => ({ ...s, [counter]: s[counter] + 1 }));
           const rating = updated.paper
             ? PAPER_IMPORTANCE[updated.paper.importance]
             : undefined;
@@ -858,10 +851,10 @@ export function Inbox({
                   ]
                     .filter(Boolean)
                     .join(locale === "en-US" ? " · " : "，")
-                : t("toastDismissed"),
+                : t(action === "snooze" ? "toastLater" : "toastDismissed"),
           });
         } else {
-          toast(t("toastRestored"));
+          toast(t(previous === "snoozed" && stream === "latest" ? "toastLaterRestored" : "toastRestored"));
         }
       }
     } catch {
@@ -1134,7 +1127,7 @@ export function Inbox({
     (!yearFilter || yearFilter === "all");
   const hasSwipeSessionProgress =
     status === "new" &&
-    (pending || (initialEmpty && (sessionStats.saved > 0 || sessionStats.dismissed > 0)));
+    (pending || (initialEmpty && Object.values(sessionStats).some((n) => n > 0)));
   const isFeedEmpty =
     viewMode === "swipe"
       ? swipeBaseRows.length === 0 &&
@@ -1166,6 +1159,9 @@ export function Inbox({
       }
       onDismiss={(item) =>
         void act("dismiss", undefined, item, { source: "low" })
+      }
+      onSnooze={(item) =>
+        void act("snooze", undefined, item, { source: "low" })
       }
     />
   );
@@ -1207,7 +1203,7 @@ export function Inbox({
                     }}
                   >
                     {label}
-                    {statusCounts.data?.statuses && (
+                    {statusCounts.data?.statuses && !(key === "snoozed" && stream === "latest") && (
                       <span
                         className={styles.statusCount}
                         title={t("statusCountTitle", { label })}
@@ -1271,7 +1267,7 @@ export function Inbox({
                   role="region"
                   aria-label={t("filterPanelAria")}
                 >
-                  {streamMode === "latest" && (
+                  {streamMode === "latest" && status !== "snoozed" && (
                     <div className="popover-section">
                       <span className="popover-section-title">
                         {t("scopeSectionTitle")}
@@ -1510,7 +1506,8 @@ export function Inbox({
                 (totalPapersCount === 0 &&
                   (statusCounts.data?.statuses?.new ?? 0) === 0 &&
                   (statusCounts.data?.statuses?.saved ?? 0) === 0 &&
-                  (statusCounts.data?.statuses?.dismissed ?? 0) === 0));
+                  (statusCounts.data?.statuses?.dismissed ?? 0) === 0 &&
+                  (statusCounts.data?.statuses?.snoozed ?? 0) === 0));
             return (
               <Empty
                 icon={<RadarArt />}
@@ -1640,6 +1637,7 @@ export function Inbox({
             void chooseImportance(item, importance)
           }
           onDismiss={(item) => void act("dismiss", undefined, item)}
+          onSnooze={(item) => void act("snooze", undefined, item)}
           onRestore={(item) => void act("restore", undefined, item)}
           onEnrich={(item) => void handleEnrichItem(item)}
           onDownloadAndRead={(item) => void handleReadWithPdf(item)}

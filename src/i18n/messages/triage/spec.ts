@@ -4,6 +4,11 @@ export type Spec = {
   personalHint: Record<never, never>;
   enableInterest: Record<never, never>;
   tabNew: Record<never, never>;
+  tabLater: Record<never, never>;
+  toastLaterRestored: Record<never, never>;
+  readLater: Record<never, never>;
+  laterHint: Record<never, never>;
+  toastLater: Record<never, never>;
   tabSaved: Record<never, never>;
   tabDismissed: Record<never, never>;
   statusGroupAria: Record<never, never>;
@@ -43,8 +48,8 @@ export type Spec = {
   clearFilters: Record<never, never>;
   completionTitleDefault: Record<never, never>;
   completionHighRelevanceDone: Record<never, never>;
-  completionSummary: { saved: number; dismissed: number };
-  completionSummaryFiltered: { saved: number; dismissed: number; filtered: number };
+  completionSummary: { saved: number; dismissed: number; snoozed: number };
+  completionSummaryFiltered: { saved: number; dismissed: number; snoozed: number; filtered: number };
   refreshLabelDefault: Record<never, never>;
   goToLibrary: Record<never, never>;
   groupMustRead: Record<never, never>;

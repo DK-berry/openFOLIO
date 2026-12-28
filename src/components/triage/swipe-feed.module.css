@@ -875,3 +875,21 @@
   .railAction[data-put-aside] > span:first-child {height:38px;}
   .railAction[data-put-aside] > span:last-child,.railLabel {font-size:10px;white-space:nowrap;}
 }
+
+@media (max-height: 650px) {
+  @container (min-width: 721px) {
+    .actionRail { gap: 3px; }
+    .railAction { gap: 2px; }
+    .railCircle { width: 36px; height: 36px; }
+  }
+}
+
+@container (max-width: 620px) {
+  .actionRail {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    row-gap: 4px;
+    align-items: start;
+  }
+  .railLabel { white-space: normal; text-align: center; }
+}

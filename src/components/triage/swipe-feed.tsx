@@ -86,7 +86,7 @@ type SwipeFeedProps = {
   status: string;
   venueMap: Map<string, Venue>;
   directionMap: Map<string, string>;
-  sessionStats: { saved: number; dismissed: number };
+  sessionStats: { saved: number; dismissed: number; snoozed: number };
   lowRelevanceCount: number;
   totalCount: number;
   hasMore: boolean;
@@ -114,6 +114,7 @@ type SwipeFeedProps = {
     importance: PaperImportance,
   ) => void;
   onDismiss: (item: RadarFeedItem) => void;
+  onSnooze: (item: RadarFeedItem) => void;
   onRestore: (item: RadarFeedItem) => void;
   onEnrich: (item: RadarFeedItem) => void;
   onDownloadAndRead: (item: RadarFeedItem) => void;
@@ -231,6 +232,7 @@ export function SwipeFeed({
   onFocusHandled,
   onChooseImportance,
   onDismiss,
+  onSnooze,
   onRestore,
   onEnrich,
   onDownloadAndRead,
@@ -616,7 +618,7 @@ export function SwipeFeed({
           const importance =
             item.savedPaper?.importance ?? DEFAULT_PAPER_IMPORTANCE;
           const stars = PAPER_IMPORTANCE[importance].stars;
-          const dismissed = item.triageStatus === "dismissed";
+          const restorable = item.triageStatus === "dismissed" || item.triageStatus === "snoozed";
           const isActive = clampedActiveIndex === idx;
           const authorsOpen = expandedAuthors.has(item.id);
           const isEnriching = enrichingId === item.id;
@@ -1084,8 +1086,20 @@ export function SwipeFeed({
                     </span>
                   </button>
 
-                  {/* 4. Not Interested OR Restore */}
-                  {dismissed ? (
+                  {item.triageStatus === "new" && (
+                    <button
+                      type="button"
+                      className={styles.railAction}
+                      aria-label={t("readLater")}
+                      title={t("laterHint")}
+                      disabled={actionsDisabled}
+                      onClick={() => onSnooze(item)}
+                    >
+                      <span className={styles.railCircle}><Clock /></span>
+                      <span className={styles.railLabel}>{t("tabLater")}</span>
+                    </button>
+                  )}
+                  {restorable ? (
                     <button
                       type="button"
                       className={styles.railAction}
@@ -1180,14 +1194,10 @@ export function SwipeFeed({
               <p className={styles.completionSummary}>
                 {items.length === 0 && lowRelevanceCount > 0
                   ? t("completionSummaryFiltered", {
-                      saved: sessionStats.saved,
-                      dismissed: sessionStats.dismissed,
+                      ...sessionStats,
                       filtered: lowRelevanceCount,
                     })
-                  : t("completionSummary", {
-                      saved: sessionStats.saved,
-                      dismissed: sessionStats.dismissed,
-                    })}
+                  : t("completionSummary", sessionStats)}
               </p>
               {!showCompletionSync && (
                 <p className={styles.patrolCaption}>

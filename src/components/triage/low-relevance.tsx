@@ -21,6 +21,7 @@ export function LowRelevance({
   selectedId,
   onSave,
   onDismiss,
+  onSnooze,
 }: {
   url: string;
   count: number;
@@ -32,6 +33,7 @@ export function LowRelevance({
   selectedId?: string;
   onSave: (item: TaggedRadarFeedItem, importance: PaperImportance) => void;
   onDismiss: (item: TaggedRadarFeedItem) => void;
+  onSnooze: (item: TaggedRadarFeedItem) => void;
 }) {
   const t = useT("triage");
   const [visibility, setVisibility] = useState<"unopened" | "open" | "closed">(
@@ -129,6 +131,16 @@ export function LowRelevance({
                       >
                         {t("saveShort")}
                       </ImportancePicker>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={pending}
+                        aria-label={t("readLater")}
+                        title={t("laterHint")}
+                        onClick={() => onSnooze(item)}
+                      >
+                        {t("tabLater")}
+                      </button>
                       <button
                         type="button"
                         className="secondary"
