@@ -23,9 +23,52 @@ function startsBody(line: string) {
     return true;
   if (contact.test(line) || institution.test(line) || /^(?:received|accepted|published|article doi|doi\b|journal\b)/i.test(line))
     return false;
-  return /^\[\d+\]/.test(line) || /\bet al\.\s*\(?\d{4}\b/i.test(line)
+  return /\bet al\.\s*\(?\d{4}\b/i.test(line)
     || /^(?:we|this (?:work|study|paper|article)|our (?:study|results|analysis))\b/i.test(line)
     || /\b(?:see also|available at|builds? on|based on|reported in|cited in)\b/i.test(line);
+}
+
+function numberedReference(entry: string) {
+  // A date alone can be part of an address. Require citation structure
+  // (author and title, or year/volume/pages) or prose using [n] as subject.
+  return /[,.]\s+.+\((?:19|20)\d{2}[a-z]?\)/i.test(entry)
+    || /\b(?:19|20)\d{2}\s*;\s*\d+(?:\(\d+\))?\s*:/i.test(entry)
+    || /^\p{Ll}+\s+(?:that|how|whether|a|an|the)\s/u.test(entry);
+}
+
+// The byline can end well before the bibliographic header does. A leading
+// [1] may refer back to a name, or start a reference in an unheaded article.
+function frontMatter(lines: string[]) {
+  const label = /\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]/g;
+  const labels = new Set<string>();
+  const byline: string[] = [];
+  // headingOf already cut off the abstract and explicit body sections.
+  // A possible reference or a publication-history sentence must not
+  // hide a standalone Article DOI field within this region.
+  const articleDoi = lines.findLastIndex(line => /^article\s+doi\b/i.test(line));
+  let readingNames = true;
+  let end = 0;
+  for (; end < lines.length; end++) {
+    const line = lines[end]!;
+    const first = line.match(label)?.[0];
+    const marker = first && line.startsWith(first) ? first : "";
+    const numbers = marker.match(/\d+/g) ?? [];
+    const linked = numbers.some(n => labels.has(n));
+    const entry = line.slice(marker.length).trim();
+    const body = startsBody(entry) || (marker !== "" && numberedReference(entry));
+    if (body && !linked && end > articleDoi) break;
+    // A label may be reused in the references. Consume the affiliation
+    // link once, and exclude its continuations from author matching.
+    for (const n of numbers) labels.delete(n);
+    if (marker || body) readingNames = false;
+    if (!readingNames) continue;
+    // A comma inside [1, 2] separates affiliations, not authors.
+    byline.push(line.replace(label, index => {
+      for (const n of index.match(/\d+/g)!) labels.add(n);
+      return " ";
+    }));
+  }
+  return { byline, fields: lines.slice(0, end) };
 }
 
 function headingOf(page: string, expected: string) {
@@ -44,10 +87,8 @@ function headingOf(page: string, expected: string) {
     for (let i = start; i < lines.length; i++) {
       text += compact(lines[i]!);
       if (text === title) {
-        const rest = lines.slice(i + 1);
-        const body = rest.findIndex(startsBody);
-        const byline = body < 0 ? rest : rest.slice(0, body);
-        return { metadata: [...lines.slice(0, start), ...byline].join("\n"), byline };
+        const { byline, fields } = frontMatter(lines.slice(i + 1));
+        return { metadata: [...lines.slice(0, start), ...fields].join("\n"), byline };
       }
       if (!title.startsWith(text)) break;
     }

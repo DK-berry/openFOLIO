@@ -1451,6 +1451,10 @@ it.each([
   ["related", "Related work: Smith et al. (2021)"],
   ["source", "Source: https://doi.org/10.5555/a-cited-work"],
   ["citation", "[1] B Researcher, Comparison of methods (2022)."],
+  ["numeric-reference", "[1] B. Researcher. Transfer methods. 2022;4:1-8."],
+  ["numeric-prose", "[1] shows that transfer works across languages."],
+  ["reused", "[1] Northbridge, Boston, USA\n[1] Smith et al. (2024)."],
+  ["numbered-bibliography", "[1] Waveline, USA\nReferences\n[1] DOI: 10.5555/other"],
   ["inline", "Abstract: Based on the analysis reported in"],
   ["section", "1. Introduction"],
   ["reference", "References"],
@@ -1463,7 +1467,8 @@ it.each([
     title: study, authors: ["A Author"], doi, uniqueKey: "doi:" + doi,
     externalUrl: "https://doi.org/" + doi, oaPdfUrl: "https://example.org/paper.pdf",
   }));
-  const bytes = buildFixturePdf([[study, "A Author", boundary, "https://doi.org/10.5555/elsewhere"].join("\n")]);
+  const name = tag === "reused" || tag === "numbered-bibliography" ? "A Author [1]" : "A Author";
+  const bytes = buildFixturePdf([[study, name, boundary, "https://doi.org/10.5555/elsewhere"].join("\n")]);
   const { paper } = await downloadAndParsePaperPdf(repo, id, { fetchImpl: async () =>
     new Response(new Uint8Array(bytes)) });
   expect(paper.metadata.pdfSha256).toBe(sha256Hex(bytes));
@@ -1477,6 +1482,8 @@ it.each([
   ["several", "Bo Wu, Alice Chen and Clara Field", true],
   ["inverted-list", "Wu, Bo; Chen, A. and Field, Clara", true],
   ["middle", "Alice M. Chen", true],
+  ["inverted-label", "Chen [1, 2], A.\n[1] Northbridge\n[2] Waveline", true],
+  ["numbered-list", "Wu, Bo [1]; Chen, A. [1,2]\n[1] Northbridge\nBoston, USA\n[2] Waveline", true],
   ["affiliation", "Bob Chen\nApplied Informatics Group", false],
   ["different", "Angela Chen", false],
   ["different-inverted", "Chen, Angela", false],
@@ -1521,6 +1528,7 @@ it.each([
 
 it.each([
   ["other-doi", "Alice Chen\nAffiliation: Example University\nhttps://doi.org/10.5555/other-work"],
+  ["numbered", "Alice Chen [1]\n[1] Northbridge Research, Boston, USA\nArticle DOI: 10.5555/other-work"],
   ["other-name", "Angela Chen"],
 ])("checks the article header before committing the last trusted preprint (%s)", async (tag, header) => {
   const repo = repository();

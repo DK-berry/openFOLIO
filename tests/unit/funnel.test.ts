@@ -1224,6 +1224,13 @@ it("saves the linked arXiv PDF on a DOI-only match and downloads on that same pa
 
 it.each([
   ["address", "Alice Chen\nDepartment of Computing\nDOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["numbered", "Alice Chen [1]\n[1] Northbridge Research, Boston, USA\nArticle DOI: 10.5555/other-work", "PDF_DOI_MISMATCH"],
+  ["many", "Chen, A. [1,2] and R. Lee [3]\n[1] Arbor\nBoston, USA\n[2] Waveline\n[3] Quay\nArticle DOI:\n10.5555/other", "PDF_DOI_MISMATCH"],
+  ["no-label", "Alice Chen\n[1] Northbridge, Boston, USA\nDOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["unresolved", "Alice Chen [1]\n[2] Northbridge (2021)\nArticle DOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["history", "Alice Chen [1]\n[1] Northbridge\nThis article was accepted in May 2025.\nArticle DOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["ambiguous", "Alice Chen\n[1] Northbridge, Boston (2021)\nArticle DOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["address-name", "Bob Chen [1]\n[1] Northbridge\nAlice Chen, Boston, USA", "PDF_UNVERIFIED"],
   ["institution", "Bob Chen\nApplied Informatics Group", "PDF_UNVERIFIED"],
   ["other-name", "Angela Chen", "PDF_UNVERIFIED"],
 ] as const)("keeps the radar link provisional after a same-title rejection (%s)", async (tag, header, reason) => {
