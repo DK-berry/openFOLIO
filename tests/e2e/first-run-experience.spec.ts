@@ -159,6 +159,9 @@ test.describe("v0.15.0 First-Run Onboarding, Directions & First Paper Contracts"
     ).toHaveCount(0);
     await expect(modal).toContainText("未在公开目录中找到与该主题直接匹配的刊会");
 
+    await expect(modal.locator("[data-venue-summary]")).toContainText("3 个通用示例");
+    await expect(modal.locator("[data-venue-summary]")).not.toContainText("相关刊会");
+
     // 2. Offline recovery card
     await modal.getByRole("button", { name: "返回调整" }).click();
     await modal.getByRole("button", { name: "上一步" }).click();

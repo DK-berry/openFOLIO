@@ -223,6 +223,7 @@ function RecommendBody({ venues, refresh, onOpenOnboarding }: RecommendProps) {
             <>
               <VenueCandidateList
                 rows={rec.rows}
+                general={rec.isFallback}
                 onPatch={rec.patchRow}
                 onBulkSelect={rec.bulkSelect}
                 variant="inline"

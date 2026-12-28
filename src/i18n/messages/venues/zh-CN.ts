@@ -153,6 +153,7 @@ const messages = {
   step3Title: "第 3 步：并发核验刊会",
   step3TitleCount: "（已核验 {verified}/{total}）",
   latestVerifiedPrefix: "最新核验：{title}",
+  generalSummary: "{total} 个通用示例 · 已选中 {selected} 个",
   candidatesSummary: "找到 {total} 个相关刊会 · 已选中 {selected} 个",
   concurrentVerifySec: "并发核验 {sec}s",
   privacyNote: "仅追踪公开论文标题与摘要目录，绝不自动付费下载 PDF",

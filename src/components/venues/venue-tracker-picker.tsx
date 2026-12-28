@@ -109,7 +109,7 @@ export function useVenueRecommend() {
       setRows([]);
       setIsFallback(false);
       setStatus(null);
-      setProgress({ step: 1, elapsedMs: 0 });
+      setProgress({ step: 1, elapsedMs: 0, mode: catalogOnly ? "catalog" : undefined });
       try {
         const res = await libraryFetch("/api/desktop/recommend", {
           method: "POST",
@@ -508,6 +508,7 @@ function RecommendProgressCardBody({
 
 type VenueCandidateListProps = {
   rows: RecommendRow[];
+  general: boolean;
   onPatch: (index: number, patch: Partial<RecommendRow>) => void;
   onBulkSelect: (mode: "verified" | "all" | "none") => void;
   variant?: "inline" | "modal";
@@ -524,6 +525,7 @@ export function VenueCandidateList(props: VenueCandidateListProps) {
 
 function VenueCandidateListBody({
   rows,
+  general,
   onPatch,
   onBulkSelect,
   variant = "inline",
@@ -564,7 +566,7 @@ function VenueCandidateListBody({
       <div className={styles.summaryBar} data-venue-summary="true">
         <div>
           <span className={styles.summaryText}>
-            {t("candidatesSummary", {
+            {t(general ? "generalSummary" : "candidatesSummary", {
               total: stats.total,
               selected: stats.selected,
             })}
