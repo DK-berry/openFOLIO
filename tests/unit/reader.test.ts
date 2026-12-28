@@ -1,3 +1,4 @@
+import { replacementToken } from "@/shared/pdf-access";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -598,6 +599,7 @@ it("shares the source across brief entry points and rejects a replacement during
   expect(fetchMock).toHaveBeenCalledOnce();
   const { paper: second } = await storeAndParsePaperPdf(
     repo, paper.id, buildFixturePdf(["New document version.", "Independent observations."]),
+    { replacePdf: replacementToken(first) },
   );
   gate.resolve(Response.json({ choices: [{ message: { content: "{}" } }] }));
   expect(await pending).toBeNull();
@@ -1162,6 +1164,22 @@ it("runs the full vertical slice across import, pdf stream, brief, qa, highlight
     ctx,
   );
   expect((await noteGetRes.json()).note.markdown).toContain("质量评估需要延迟测试");
+
+  // A highlight belongs to these page coordinates. Even a fresh, explicit
+  // replacement cannot move it, or invalidate related notes and citations.
+  const blocked = new FormData();
+  blocked.set("file", new File([new Uint8Array(buildFixturePdf(["Changed pages"]))], "different.pdf"));
+  blocked.set("replacePdf", replacementToken(uploaded.paper)!);
+  const rejected = await downloadPdfRoute(
+    new Request("http://localhost/download", { method: "POST", body: blocked }), ctx,
+  );
+  expect(rejected.status).toBe(409);
+  expect(readParsedDocument(repository().getPaper(paperId)!)?.sha256).toBe(sha256Hex(samplePdf));
+  expect(await (await getHighlightsRoute(new Request("http://localhost"), ctx)).json())
+    .toMatchObject([{ id: createdHl.id, annotation: "补充：需做跨域测试对照" }]);
+  expect((await (await getNotesRoute(new Request("http://localhost"), ctx)).json()).note.markdown)
+    .toContain("质量评估需要延迟测试");
+  expect(qaData.source.pdfSha256).toBe(sha256Hex(samplePdf));
 
   // 8. Export Markdown & BibTeX
   const mdRes = await exportPaperRoute(

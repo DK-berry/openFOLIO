@@ -1,6 +1,15 @@
 import type { Paper } from "./domain";
 import { elsevierDoi } from "./elsevier-doi";
 
+// The generation prevents a stale A → B → A replacement. Older imports
+// may have no digest yet. Their immutable path still identifies the file.
+export function replacementToken(paper: Pick<Paper, "id" | "pdfPath" | "metadata">) {
+  if (!paper.pdfPath) return undefined;
+  const { pdfVersion, pdfSha256 } = paper.metadata;
+  return [paper.id, typeof pdfVersion === "number" ? pdfVersion : 0,
+    typeof pdfSha256 === "string" ? pdfSha256 : paper.pdfPath].join(":");
+}
+
 const ARXIV_URL_RE =
   /^https?:\/\/(?:(?:www|export)\.)?arxiv\.org\/(?:abs|pdf|html)\/((?:[a-z-]+(?:\.[a-z]{2})?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?)(?:\.pdf)?(?:[?#].*)?$/i;
 

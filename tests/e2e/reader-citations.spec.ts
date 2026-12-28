@@ -1,3 +1,4 @@
+import { replacementToken } from "../../src/shared/pdf-access";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -220,6 +221,7 @@ test("stale and legacy turns and cached briefs never navigate a replaced PDF", a
   const priorVersion = (await history(page, api))[0].result.source.pdfSha256;
   const replacement = await page.request.post(api + "/download", {
     multipart: {
+      replacePdf: replacementToken(await (await page.request.get(api)).json())!,
       file: file(
         buildFixturePdf(["An unrelated replacement.", "New content."]),
       ),
@@ -326,7 +328,7 @@ test("brief handoff binds steward summaries and clickable pages to the current P
     "Later observations.",
   ]);
   const updated = await request.post(api + "/download", {
-    multipart: { file: file(replacement) },
+    multipart: { replacePdf: replacementToken(paper)!, file: file(replacement) },
   });
   expect(updated.ok()).toBe(true);
   const changed = (await updated.json()).paper;
@@ -598,6 +600,7 @@ test("controlled provider checks JSON, selection SSE, failed streams and in-flig
         await expect(page.locator("[data-qa-status=streaming]")).toBeVisible();
         const changed = await request.post(api + "/download", {
           multipart: {
+            replacePdf: replacementToken(await (await request.get(api)).json())!,
             file: file(
               buildFixturePdf(["Replacement content.", "Further text."]),
             ),

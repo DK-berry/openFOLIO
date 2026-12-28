@@ -1,3 +1,4 @@
+import { replacementToken } from "../../src/shared/pdf-access";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { fixturePdf } from "../fixtures/polish-r2-pdf";
 
@@ -158,6 +159,7 @@ test("keeps the original PDF renderable after a corrupt local upload", async ({
   expect(await (await request.get(url)).body()).toEqual(original);
   const replacement = await request.post(`/api/papers/${paper.id}/download`, {
     multipart: {
+      replacePdf: replacementToken(paper)!,
       file: { name: "replacement.pdf", mimeType: "application/pdf", buffer: bytes },
     },
   });

@@ -1,3 +1,4 @@
+import { replacementToken } from "@/shared/pdf-access";
 import { performance } from "node:perf_hooks";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -26,6 +27,7 @@ import { POST as triage } from "@/app/api/radar/[id]/triage/route";
 import {
   downloadAndParsePaperPdf,
   getPdfsDir,
+  getParsedDir,
   MAX_PDF_BYTES,
   readParsedDocument,
 } from "@/server/pipeline/pdf";
@@ -95,6 +97,8 @@ function upload(title: string, bytes: Buffer) {
 // title of an unrelated file as permission to delete the existing one.
 function replaceAttachment(id: string, bytes: Buffer) {
   const body = new FormData();
+  const token = replacementToken(repo.getPaper(id)!);
+  if (token) body.set("replacePdf", token);
   body.set("file", new File([new Uint8Array(bytes)], "paper.pdf"));
   return replacePaperPdf(
     new Request("http://localhost/api/papers/" + id + "/download", { method: "POST", body }),
@@ -332,7 +336,7 @@ it("does not publish or leak the losing file during concurrent PDF replacements"
     replaceAttachment(saved.id, fixturePdf("Replacement A")),
     replaceAttachment(saved.id, fixturePdf("Replacement B")),
   ]);
-  expect(results.map(({ status }) => status).sort()).toEqual([200, 400]);
+  expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
   const updated = repo.getPaper(saved.id)!;
   expect(updated.metadata.pdfVersion).toBe(2);
   expect(readParsedDocument(updated)?.pages[0]?.text).toMatch(
@@ -485,4 +489,62 @@ it("discards a remote rebuild from an older graph generation after a concurrent 
   expect(await old).toBe(0);
   expect(await getScholarGraphSnapshot(repo)).toBe(next);
   expect(repo.db.select().from(scholarEdges).all()).toEqual([]);
+});
+
+it("rejects unconfirmed or stale writes even after identical bytes return, and keeps the winner across restart", async () => {
+  const { id } = paper();
+  const a = fixturePdf("First version");
+  const b = fixturePdf("Second version");
+  const write = (bytes: Buffer, token?: string, source?: string) => {
+    const body = new FormData();
+    body.set("file", new File([new Uint8Array(bytes)], "local.pdf"));
+    if (token) body.set("replacePdf", token);
+    if (source) body.set("source", source);
+    return replacePaperPdf(new Request("http://localhost/download", { method: "POST", body }), context(id));
+  };
+  const initial = await Promise.all([write(a), write(a)]);
+  expect(initial.map((response) => response.status)).toEqual([200, 200]);
+  const first = repo.getPaper(id)!;
+  expect(first.metadata.pdfVersion).toBe(1);
+  const token = replacementToken;
+  expect((await write(b)).status).toBe(409);
+  expect((await write(b, token(first), "triage")).status).toBe(409);
+  expect((await write(b, "true")).status).toBe(409);
+  expect((await write(b, token(first))).status).toBe(200);
+  expect((await write(a, token(repo.getPaper(id)!))).status).toBe(200);
+  expect((await write(b, token(first))).status).toBe(409);
+  const last = repo.getPaper(id)!;
+  expect(last.metadata.pdfVersion).toBe(3);
+  expect(last.metadata.pdfSha256).toBe(first.metadata.pdfSha256);
+  await vi.waitFor(async () => expect(await readdir(getPdfsDir())).toHaveLength(1));
+  expect(await readdir(getParsedDir())).toHaveLength(1);
+  other.close();
+  repo.close();
+  repo = db.openRepository(join(dir, "test.sqlite"));
+  other = db.openRepository(join(dir, "test.sqlite"));
+  vi.mocked(db.repository).mockReturnValue(repo);
+  expect((await write(b)).status).toBe(409);
+  expect(repo.getPaper(id)).toEqual(last);
+  expect(readParsedDocument(last)?.pages[0]?.text).toContain("First version");
+  expect(Buffer.from(await (await readPdf(new Request("http://localhost/pdf"), context(id))).arrayBuffer())).toEqual(a);
+});
+
+it("a delayed download cannot overwrite a concurrent upload or its subsequent replacement", async () => {
+  const { id } = paper();
+  const started = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<Response>();
+  const late = downloadAndParsePaperPdf(other, id, {
+    fetchImpl: async () => { started.resolve(); return response.promise; },
+  });
+  await started.promise;
+  const first = await replaceAttachment(id, fixturePdf("First version"));
+  expect(first.status).toBe(200);
+  const second = await replaceAttachment(id, fixturePdf("Latest version"));
+  expect(second.status).toBe(200);
+  const latest = repo.getPaper(id)!;
+  response.resolve(new Response(new Uint8Array(fixturePdf("Late download"))));
+  await expect(late).rejects.toThrow();
+  expect(other.getPaper(id)).toEqual(latest);
+  expect(readParsedDocument(latest)?.pages[0]?.text).toContain("Latest version");
+  await vi.waitFor(async () => expect(await readdir(getPdfsDir())).toHaveLength(1));
 });

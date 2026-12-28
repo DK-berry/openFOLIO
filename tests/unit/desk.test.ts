@@ -1,3 +1,4 @@
+import { replacementToken } from "@/shared/pdf-access";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   mkdtempSync,
@@ -196,7 +197,12 @@ it("verifies the actual page and version, returns bounded context and purges sta
     action: "add",
     source: { paperId: "one", anchor: { version, page: 1 } },
   });
-  await storeAndParsePaperPdf(repo, "one", buildFixturePdf(["Replacement"]));
+  const replacement = buildFixturePdf(["Replacement"]);
+  await expect(storeAndParsePaperPdf(repo, "one", replacement)).rejects.toThrow();
+  expect(contextFor(repo, item.id)).toEqual({ before: "Before. ", after: " twice." });
+  await storeAndParsePaperPdf(repo, "one", replacement, {
+    replacePdf: replacementToken(repo.getPaper("one")!),
+  });
   expect(snapshot(repo).items.every((e) => e.changed && !e.anchor)).toBe(true);
   expect(
     repo.client
@@ -241,6 +247,7 @@ it("only promotes active reading, rejects delayed writes and starts a new PDF wi
     repo,
     "one",
     buildFixturePdf(["Revised"]),
+    { replacePdf: replacementToken(repo.getPaper("one")!) },
   );
   expect((await put(active)).status).toBe(409);
   expect(snapshot(repo).recent?.changed).toBe(true);

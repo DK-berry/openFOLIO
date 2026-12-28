@@ -12,12 +12,14 @@ export async function fetchPaperPdf(
   id: string,
   file?: File,
   source?: "browser" | "triage",
+  replacePdf?: string,
 ) {
   const path = "/api/papers/" + encodeURIComponent(id) + "/download";
   if (!file) return request(path, downloadResult, "POST", {});
   const form = new FormData();
   form.set("file", file);
   if (source) form.set("source", source);
+  else if (replacePdf) form.set("replacePdf", replacePdf);
   const response = await libraryFetch(path, { method: "POST", body: form });
   if (!response.ok) throw new ApiFault(decodeFault(response.status, null, response.headers));
   return downloadResult.parse(await response.json());

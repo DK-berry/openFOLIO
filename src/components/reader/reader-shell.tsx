@@ -46,9 +46,9 @@ import {
   type PaperImportance,
 } from "@/shared";
 import { EMPTY_NOTE, useLibraryNote } from "./library-note";
-import { pdfAccess } from "@/shared/pdf-access";
+import { pdfAccess, replacementToken } from "@/shared/pdf-access";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
-import { LibraryChanged, libraryFetch, request, useResource } from "../api";
+import { ApiFault, LibraryChanged, libraryFetch, request, useResource } from "../api";
 import { Feedback, LoadError, Loading, useToast } from "../ui/feedback";
 import { PanelErrorBoundary } from "../ui/panel-error-boundary";
 import { Select } from "../ui/select";
@@ -214,6 +214,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     right: boolean | null;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const replaceTarget = useRef<string | undefined>(undefined);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const paperTone = useSyncExternalStore(
@@ -506,16 +507,18 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     }
   }
 
-  async function handleUploadPdf(file: File, source?: "browser") {
+  async function handleUploadPdf(file: File, source?: "browser", replacePdf?: string) {
     if (busyPdf) return;
     setBusyPdf(true);
     try {
-      const result = await fetchPaperPdf(paperId, file, source);
+      const result = await fetchPaperPdf(paperId, file, source, replacePdf);
       await paperRes.mutate(result.paper, false);
       await briefRes.mutate();
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
       toast(pdfUploadError(error), true);
+      if (error instanceof ApiFault && error.fault.status === 409)
+        await Promise.all([paperRes.mutate(), briefRes.mutate()]);
     } finally {
       setBusyPdf(false);
     }
@@ -1238,10 +1241,12 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             type="file"
             accept="application/pdf,.pdf"
             aria-label={t("toolbarUploadPdfAria")}
+            onClick={() => { replaceTarget.current = hasPdf ? replacementToken(currentPaper) : undefined; }}
             hidden
             onChange={(event) => {
               const file = event.target.files?.[0];
-              if (file) void handleUploadPdf(file);
+              if (file) void handleUploadPdf(file, undefined, replaceTarget.current);
+              replaceTarget.current = undefined;
               event.target.value = "";
             }}
           />

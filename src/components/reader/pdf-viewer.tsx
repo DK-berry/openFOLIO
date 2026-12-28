@@ -21,7 +21,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import type { Highlight, Paper } from "@/shared";
-import { pdfAccess } from "@/shared/pdf-access";
+import { pdfAccess, replacementToken } from "@/shared/pdf-access";
 import { useDesk } from "../desk/provider";
 import type { useReadingPosition } from "./use-reading-position";
 import { useToast } from "../ui/feedback";
@@ -115,7 +115,7 @@ export function PdfViewer({
   onFitScaleChange: (scale: number) => void;
   onCurrentPageChange: (page: number) => void;
   onDownloadOa: () => Promise<void>;
-  onUploadPdf: (file: File, source?: "browser") => Promise<void>;
+  onUploadPdf: (file: File, source?: "browser", replacePdf?: string) => Promise<void>;
 }) {
   const t = useT("reader");
   const { locale } = useLocale();
@@ -123,6 +123,7 @@ export function PdfViewer({
   const { initial, save } = reading;
   const scrollRef = useRef<HTMLDivElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const replaceTarget = useRef<string | undefined>(undefined);
   const browserPdfRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const jumpToast = useRef(toast);
@@ -906,9 +907,11 @@ export function PdfViewer({
                 accept="application/pdf,.pdf"
                 aria-label={t("reuploadPdfAria")}
                 style={{ display: "none" }}
+                onClick={() => { replaceTarget.current = replacementToken(paper); }}
                 onChange={(e) => {
                   const picked = e.target.files?.[0];
-                  if (picked) void onUploadPdf(picked);
+                  if (picked) void onUploadPdf(picked, undefined, replaceTarget.current);
+                  replaceTarget.current = undefined;
                   e.target.value = "";
                 }}
               />

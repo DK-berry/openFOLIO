@@ -37,7 +37,7 @@ import {
 } from "@/server/publishers/session";
 import type { Paper, PaperInput } from "@/shared";
 import { elsevierDoi } from "@/shared/elsevier-doi";
-import { deriveOaPdfCandidates } from "@/shared/pdf-access";
+import { deriveOaPdfCandidates, replacementToken } from "@/shared/pdf-access";
 export { deriveOaPdfCandidates, deriveOaPdfUrl, extractArxivIdFromUrl } from "@/shared/pdf-access";
 import {
   resolveElsevierPdf,
@@ -478,6 +478,7 @@ function pdfVersion(paper?: Paper) {
 type PdfPublication = {
   previous?: Paper;
   preservePdf?: boolean;
+  replacePdf?: string;
   create?: PaperInput;
   verifyDownload?: "browser" | "publisher" | "connector";
   expectedDoi?: string;
@@ -533,6 +534,15 @@ async function publishPaperPdf(
   const checkIdentity = (paper: ReturnType<typeof current>) => {
     if (create && paper && incompatible(create, paper)) throw new PdfConflict();
   };
+  // A paper id is not consent to replace its attachment. Check again in
+  // the publication transaction, including changes made while parsing.
+  const checkReplacement = (paper?: Paper) => {
+    const token = options.replacePdf;
+    if (token !== undefined && token !== (paper && replacementToken(paper))) throw new PdfConflict();
+    if (paper?.pdfPath && paper.metadata.pdfSha256 !== sha256 &&
+        (!token || options.preservePdf || verifyDownload || downloadId || create))
+      throw new PdfConflict();
+  };
   let committed = false;
   try {
     return await track(withPdfBudget(async () => {
@@ -556,8 +566,7 @@ async function publishPaperPdf(
         ? await verifyBrowserPdf(buffer, { title: previous.title, doi: previous.doi ?? expectedDoi ?? null })
         : undefined;
       const pageCount = identity ? undefined : (await inspectPdf(buffer, "validate")).pageCount;
-      if (previous?.pdfPath && (options.preservePdf || verifyDownload || downloadId) &&
-          previous.metadata.pdfSha256 !== sha256) throw new PdfConflict();
+      checkReplacement(previous);
       const parsed = await extractPdfPages(buffer, paperId, {
         localOnly: Boolean(verifyDownload),
       });
@@ -589,8 +598,11 @@ async function publishPaperPdf(
           return cached;
         }
         if (create ? latest : !latest || latest.pdfPath !== previous?.pdfPath ||
+          latest.parsedMdPath !== previous?.parsedMdPath ||
+          latest.metadata.pdfSha256 !== previous?.metadata.pdfSha256 ||
           pdfVersion(latest) !== pdfVersion(previous))
-          throw new PdfError("论文附件已更新或移除，请重试");
+          throw new PdfConflict();
+        checkReplacement(latest);
 
         // Page-coordinate annotations belong to the original bytes. Check
         // inside the write lock, including annotations added during parsing.
@@ -641,7 +653,7 @@ export async function storeAndParsePaperPdf(
   repo: Repository,
   paperId: string,
   pdfBuffer: Buffer,
-  options: Pick<PdfPublication, "verifyDownload" | "radarId" | "expectedDoi" | "preservePdf"> = {},
+  options: Pick<PdfPublication, "verifyDownload" | "radarId" | "expectedDoi" | "preservePdf" | "replacePdf"> = {},
 ) {
   const previous = repo.getPaper(paperId);
   if (!previous) throw new PdfError("未找到论文记录");
