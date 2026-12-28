@@ -1428,6 +1428,24 @@ export function Inbox({
       ) : isFeedEmpty ? (
         initialEmpty ? (
           (() => {
+            const needsInterest = streamMode === "latest" &&
+              desktopRes.data?.personalDiscovery &&
+              !directions.data?.some((d) => d.enabled);
+            if (needsInterest) {
+              return (
+                <Empty
+                  icon={<RadarArt />}
+                  title={emptyTitle ?? t("enableInterest")}
+                  description={emptyDescription ?? t("personalHint")}
+                >
+                  {emptyAction ?? (
+                    <Link href="/directions" className="primary">
+                      <Compass /> {t("enableInterest")}
+                    </Link>
+                  )}
+                </Empty>
+              );
+            }
             const isZeroPaperColdStart =
               streamMode === "latest" &&
               (emptyVenues ||

@@ -2,6 +2,8 @@ import type { Assert, Catalog, Exact } from "../../core/types";
 import type { Spec } from "./spec";
 
 const messages = {
+  personalHint: "Personalized tracking needs an active research interest. Enable one and fetch the latest papers.",
+  enableInterest: "Enable a research interest",
   tabNew: "Inbox",
   tabSaved: "Saved",
   tabDismissed: "Skipped",

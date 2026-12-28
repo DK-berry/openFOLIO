@@ -1,4 +1,5 @@
 export type Spec = {
+  enableInterestFirst: Record<never, never>;
   language: Record<never, never>;
   followSystem: Record<never, never>;
   auto: Record<never, never>;

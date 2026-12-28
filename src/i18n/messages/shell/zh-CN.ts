@@ -2,6 +2,7 @@ import type { Assert, Catalog, Exact } from "../../core/types";
 import type { Spec } from "./spec";
 
 const messages = {
+  enableInterestFirst: "请先在「研究方向」启用一个方向，再拉取最新论文。",
   language: "界面语言",
   followSystem: "跟随系统",
   auto: "自动",

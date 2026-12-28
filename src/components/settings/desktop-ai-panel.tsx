@@ -45,6 +45,7 @@ export type DesktopAccount = {
 
 export type DesktopSnapshot = {
   desktop: true;
+  personalDiscovery?: boolean;
   onboardingCompleted?: boolean;
   totalPapersCount?: number;
   app?: { version: string; build: string };

@@ -35,6 +35,7 @@ export function useDesktop() {
     | DesktopSnapshot
     | {
         desktop: false;
+        personalDiscovery?: boolean;
         onboardingCompleted?: boolean;
         totalPapersCount?: number;
       }

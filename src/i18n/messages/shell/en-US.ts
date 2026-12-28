@@ -2,6 +2,7 @@ import type { Assert, Catalog, Exact } from "../../core/types";
 import type { Spec } from "./spec";
 
 const messages = {
+  enableInterestFirst: "Enable a research interest under Research interests, then fetch the latest papers.",
   language: "Interface language",
   followSystem: "Use system language",
   auto: "Auto",

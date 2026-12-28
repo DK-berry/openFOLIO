@@ -351,7 +351,9 @@ export function SyncJobProvider({ children }: { children: ReactNode }) {
       const json: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         toast(
-          formatHttpErrorMessage(response.status, json, response.headers),
+          response.headers.get("X-OpenFOLIO-Reason") === "DIRECTION_REQUIRED"
+            ? t("enableInterestFirst")
+            : formatHttpErrorMessage(response.status, json, response.headers),
           true,
         );
         return false;

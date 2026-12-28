@@ -5,6 +5,8 @@ import { librarySession } from "@/server/library-session";
 import { POST as create } from "@/app/api/directions/route";
 import { PATCH, DELETE } from "@/app/api/directions/[id]/route";
 import { PUT as replaceVenues } from "@/app/api/venues/route";
+import { POST as sync } from "@/app/api/radar/sync/route";
+import * as ports from "@/server/pipeline/ports";
 
 let repo: db.Repository;
 beforeEach(() => {
@@ -42,3 +44,18 @@ it("binds browser direction writes before parsing and preserves local clients", 
   expect((await create(post({ name: "Legacy", slug: "legacy" }))).status).toBe(201);
 });
 
+it("stops an unconfigured personal patrol before queuing, preserving balanced and scoped sync", async () => {
+  const enqueue = vi.spyOn(ports, "enqueueRadarSync").mockReturnValue({
+    stream: "latest", jobId: "test-job", status: "pending", deduplicated: false,
+  });
+  const input = { stream: "latest", async: true };
+  expect((await sync(post(input))).status).toBe(202);
+  repo.client.exec("UPDATE workspace_state SET discovery_mode='personal'");
+  const blocked = await sync(post(input));
+  expect(blocked.status).toBe(409);
+  expect(blocked.headers.get("X-OpenFOLIO-Reason")).toBe("DIRECTION_REQUIRED");
+  expect(enqueue).toHaveBeenCalledTimes(1);
+  expect((await sync(post({ ...input, venueIds: [repo.listVenues()[0].id] }))).status).toBe(202);
+  repo.updateDirection(repo.listDirections()[0].id, { enabled: true });
+  expect((await sync(post(input))).status).toBe(202);
+});

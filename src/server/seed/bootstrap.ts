@@ -31,6 +31,11 @@ export function bootstrapWorkspace(repo: Repository) {
     .immediate();
 }
 
+export function isPersonalDiscovery(repo: Repository) {
+  return repo.client.prepare("SELECT discovery_mode FROM workspace_state WHERE id=1")
+    .pluck().get() === "personal";
+}
+
 export function workspaceStatus(repo: Repository) {
   const db = repo.client;
   const totalPapersCount = db

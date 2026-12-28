@@ -20,7 +20,7 @@ import {
   complete,
 } from "@/server/desktop/accounts";
 
-import { workspaceStatus } from "@/server/seed/bootstrap";
+import { isPersonalDiscovery, workspaceStatus } from "@/server/seed/bootstrap";
 import { repository } from "@/server/db";
 const DESKTOP_VERSION = "0.14.0";
 
@@ -44,7 +44,8 @@ const action = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("check_update") }),
 ]);
 export function GET() {
-  const status = workspaceStatus(repository());
+  const repo = repository();
+  const status = { ...workspaceStatus(repo), personalDiscovery: isPersonalDiscovery(repo) };
   if (!globalThis.openfolio) return Response.json({ desktop: false, ...status });
   const skipSubprocess = process.env.OPENFOLIO_SMOKE === "1";
   return Response.json(

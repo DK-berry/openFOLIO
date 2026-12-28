@@ -1,4 +1,6 @@
 export type Spec = {
+  personalHint: Record<never, never>;
+  enableInterest: Record<never, never>;
   tabNew: Record<never, never>;
   tabSaved: Record<never, never>;
   tabDismissed: Record<never, never>;

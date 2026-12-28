@@ -1,6 +1,7 @@
+import { isPersonalDiscovery } from "@/server/seed/bootstrap";
 import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
-import { respond, body } from "@/server/http";
+import { respond, body, failure } from "@/server/http";
 import { jobTicket } from "@/shared";
 import {
   runRadarSync,
@@ -20,6 +21,15 @@ export async function POST(request: Request) {
     z.union([jobTicket, syncResult]),
     async (repo) => {
       const input = await body(request, requestInput, 256 * 1024);
+      // Explicit venue sweeps, backfills and supplied candidates have their own
+      // selection rules. Only the general personal feed needs an active interest.
+      if (
+        !input.year && input.stream !== "backfill" && !input.candidates &&
+        !input.venueIds?.length && isPersonalDiscovery(repo) &&
+        !repo.listDirections().some((d) => d.enabled)
+      ) {
+        return failure(409, "CONFLICT", "请先在研究方向中启用一个方向，再拉取最新论文。", undefined, "DIRECTION_REQUIRED");
+      }
       if (input.candidates || input.async === false) return runRadarSync(input);
       return enqueueRadarSync(repo, input);
     },
