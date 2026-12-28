@@ -2,6 +2,7 @@ import { cleanAcademicTitle, cleanAcademicAbstract } from "@/shared/abstract-str
 import { eq, or } from "drizzle-orm";
 import { identifiers, incompatible, matchesWork } from "@/shared/identifiers";
 import { arxivRelation, combineEvidence, openAlexEvidence, subjectOf } from "@/shared/publication-status";
+import { oaLocations } from "./oa-locations";
 import { searchVenue, sourceIssns, venueText } from "./search-venue";
 import { exactTitle, findWork, identityFields, resolvePaper, strong } from "./identity";
 import { offerChanges } from "./review";
@@ -152,6 +153,17 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
     arxivOf(doi) ??
     arxivOf(link(primary.landing_page_url)) ??
     arxivOf(link(bestOa.landing_page_url));
+  const preferred = (bestOa.is_oa !== false ? link(bestOa.pdf_url) : undefined) ??
+    (primary.is_oa === true ? link(primary.pdf_url) : undefined) ??
+    (openAccess.is_oa === true && /\.pdf(?:$|[?#])/i.test(String(openAccess.oa_url))
+      ? link(openAccess.oa_url) : undefined);
+  const versions = ["publishedVersion", "acceptedVersion", "submittedVersion"];
+  const candidates = items(row.locations).map(upstreamRecord)
+    .filter((location) => location.is_oa === true && location.pdf_url)
+    .map(({ version, pdf_url }) => ({ doi, url: pdf_url, rank: versions.indexOf(String(version)) }))
+    .sort((a, b) => (a.rank < 0 ? 3 : a.rank) - (b.rank < 0 ? 3 : b.rank));
+  const openAccessPdfUrl = preferred ?? oaLocations(doi, undefined, candidates)[0]?.url;
+  const alternatives = oaLocations(doi, openAccessPdfUrl, candidates);
   return {
     title,
     evidence: doi ? openAlexEvidence(row, doi, new Date().toISOString()) : undefined,
@@ -169,13 +181,8 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
     venueIssns: sourceIssns(source.issn, source.issn_l),
     year: year.safeParse(row.publication_year).data,
     url: link(primary.landing_page_url) ?? link(row.doi) ?? link(row.id),
-    openAccessPdfUrl:
-      link(bestOa.pdf_url) ??
-      (primary.is_oa === true ? link(primary.pdf_url) : undefined) ??
-      (openAccess.is_oa === true &&
-      /\.pdf(?:$|[?#])/i.test(String(openAccess.oa_url))
-        ? link(openAccess.oa_url)
-        : undefined),
+    openAccessPdfUrl,
+    ...(alternatives.length && { openAccessPdfAlternatives: alternatives }),
     citationCount: z.int().nonnegative().safeParse(row.cited_by_count).data,
   };
 }
@@ -410,6 +417,10 @@ function mergeCandidates(rows: Candidate[], query: Query, venue?: string) {
         merged.url ??= row.url;
         merged.openAccessPdfUrl ??= row.openAccessPdfUrl;
       }
+      const locations = oaLocations(merged.doi, merged.openAccessPdfUrl, group.flatMap((row) =>
+        row.openAccessPdfAlternatives ?? []));
+      if (locations.length) merged.openAccessPdfAlternatives = locations;
+      else delete merged.openAccessPdfAlternatives;
       return merged;
     })
     .sort(
@@ -714,6 +725,7 @@ export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
         findVenue(input.venueName, venues) ??
         venues.find(({ id }) => id === radar?.venueId);
       const matched = resultMetadata(input, repo.listDirections(), venue);
+      const alternatives = oaLocations(matched.doi, matched.oaPdfUrl, input.openAccessPdfAlternatives);
       const paper = tx
         .insert(papers)
         .values({
@@ -733,6 +745,7 @@ export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
           importance: input.importance,
           metadata: {
             source: "paper_search",
+            ...(alternatives.length && { openAccessPdfAlternatives: alternatives }),
             publicationEvidence: combineEvidence(input.evidence, radar && radarEvidence(tx, radar.id))
               .filter(item => item.subject === subjectOf({ ...matched, doi: matched.doi ?? null, arxivId: matched.arxivId ?? null })),
             ...(input.venueName && { venueName: input.venueName }),

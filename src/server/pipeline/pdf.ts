@@ -37,7 +37,8 @@ import {
 } from "@/server/publishers/session";
 import type { Paper, PaperInput } from "@/shared";
 import { elsevierDoi } from "@/shared/elsevier-doi";
-import { deriveOaPdfCandidates, replacementToken } from "@/shared/pdf-access";
+import { oaLocations, pdfLocationKey, pdfRequestKey } from "../papers/oa-locations";
+import { deriveOaPdfCandidates, replacementToken, type PdfFailureReason } from "@/shared/pdf-access";
 export { deriveOaPdfCandidates, deriveOaPdfUrl, extractArxivIdFromUrl } from "@/shared/pdf-access";
 import {
   resolveElsevierPdf,
@@ -466,6 +467,23 @@ export class PdfConflict extends PdfError {
 }
 export class PdfDownloadInProgress extends PdfError {}
 const downloadFailure = "PDF 下载与解析失败，请重试或上传本地 PDF";
+class PdfSourceError extends PdfError {
+  constructor(readonly reason: "PDF_DENIED" | "PDF_UNAVAILABLE" | "PDF_NOT_PDF" | "PDF_MISSING", message: string) {
+    super(message);
+  }
+}
+
+export function pdfFailureReason(error: unknown): PdfFailureReason {
+  if (error instanceof PdfSourceError || error instanceof PdfVerificationError) return error.reason;
+  if (error instanceof PdfTooLarge) return "PDF_TOO_LARGE";
+  if (error instanceof PdfConflict) return "PDF_CONFLICT";
+  if (error instanceof PdfInspectionError) return "PDF_NOT_PDF";
+  if (error instanceof Error && (["AbortError", "TimeoutError"].includes(error.name) ||
+      ("code" in error && ["ECONNRESET", "ETIMEDOUT", "EPIPE", "ERR_STREAM_PREMATURE_CLOSE"].includes(String(error.code)))))
+    return "PDF_UNAVAILABLE";
+  return "PDF_LOCAL";
+}
+
 export function pdfFailureMessage(error: unknown) {
   return error instanceof PdfError || error instanceof PdfTooLarge || error instanceof PdfInspectionError ? error.message : downloadFailure;
 }
@@ -480,8 +498,9 @@ type PdfPublication = {
   preservePdf?: boolean;
   replacePdf?: string;
   create?: PaperInput;
-  verifyDownload?: "browser" | "publisher" | "connector";
+  verifyDownload?: "browser" | "publisher" | "connector" | "open";
   expectedDoi?: string;
+  publicSource?: string;
   radarId?: string;
   downloadId?: string;
   signal?: AbortSignal;
@@ -563,7 +582,9 @@ async function publishPaperPdf(
       if (!isValidPdfBuffer(buffer)) throw new PdfError("文件内容不是有效的 PDF 文档");
       if (!previous && !create) throw new PdfError("未找到论文记录");
       const identity = verifyDownload && previous
-        ? await verifyBrowserPdf(buffer, { title: previous.title, doi: previous.doi ?? expectedDoi ?? null })
+        ? await verifyBrowserPdf(buffer, {
+          title: previous.title, doi: previous.doi ?? expectedDoi ?? null,
+        }, options.publicSource)
         : undefined;
       const pageCount = identity ? undefined : (await inspectPdf(buffer, "validate")).pageCount;
       checkReplacement(previous);
@@ -623,6 +644,8 @@ async function publishPaperPdf(
             parser: parsed.parser,
             parsedAt: parsed.extractedAt,
             pdfError: null,
+            pdfFailure: null,
+            pdfMatch: verifyDownload === "open" ? (identity ?? null) : null,
             pdfBrowserMatch: verifyDownload === "browser" ? (identity ?? null) : null,
           },
         };
@@ -731,6 +754,7 @@ async function downloadPdfAttempt(
   baseHeaders: Record<string, string>,
   signal: AbortSignal,
   elsevier?: ElsevierDownload,
+  publicAttempts?: Set<string>,
 ): Promise<{ staged: StagedPdf; url: string }> {
   let target = URL.parse(attempt.url);
   const initialOrigin = target?.origin;
@@ -741,6 +765,7 @@ async function downloadPdfAttempt(
       target.username ||
       target.password ||
       (target.protocol !== "https:" && target.protocol !== "http:") ||
+      (publicAttempts && (target.protocol !== "https:" || target.port)) ||
       (elsevier &&
         (target.protocol !== "https:" ||
           ![
@@ -750,7 +775,7 @@ async function downloadPdfAttempt(
           ].includes(target.origin)))
     ) {
       if (elsevier) elsevier.redirectRejected = true;
-      throw new PdfError("PDF 来源或重定向无效");
+      throw new PdfSourceError("PDF_UNAVAILABLE", "PDF 来源或重定向无效");
     }
     if (elsevier) {
       elsevier.source =
@@ -760,12 +785,19 @@ async function downloadPdfAttempt(
             ? "publisher_asset"
             : "institution_proxy";
     }
-    const trustedOrigin = trustedPdfOrigin(target);
+    if (publicAttempts) {
+      const key = pdfRequestKey(target.href);
+      if (publicAttempts.has(key)) throw new PdfSourceError("PDF_UNAVAILABLE", "PDF 来源重复");
+      publicAttempts.add(key);
+    }
+    const trustedOrigin = publicAttempts ? undefined : trustedPdfOrigin(target);
     const response = await outboundFetch(target.href, {
       redirect: "manual",
       headers: target.protocol === "https:" || trustedOrigin ? headers : baseHeaders,
       signal: AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]),
-    }, { trustedOrigin }, fetchImpl);
+    }, { trustedOrigin }, fetchImpl).catch(() => {
+      throw new PdfSourceError("PDF_UNAVAILABLE", "PDF 来源暂时不可用");
+    });
     if (elsevier) elsevier.httpStatus = response.status;
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get("location");
@@ -780,6 +812,7 @@ async function downloadPdfAttempt(
         target.origin === initialOrigin ||
         target.origin === scienceDirectOrigin;
       if (
+        !publicAttempts &&
         allowedOrigin &&
         target.protocol === "https:" &&
         !target.username &&
@@ -800,7 +833,7 @@ async function downloadPdfAttempt(
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       if (
-        !fetchImpl &&
+        !publicAttempts && !fetchImpl &&
         response.status === 403 &&
         (!elsevier || elsevier.source !== "publisher_asset")
       ) {
@@ -817,14 +850,14 @@ async function downloadPdfAttempt(
         if (bytes && isValidPdfBuffer(bytes))
           return { staged: await stagePdf(bytes), url: target.href };
       }
-      if (
-        elsevier ||
-        ([401, 403].includes(response.status) &&
-          /\b(?:text\/html|application\/xhtml\+xml)\b/i.test(contentType ?? ""))
-      ) {
-        throw new PdfError(PDF_ACCESS_ERROR);
-      }
-      throw new PdfError(`下载 PDF 失败（HTTP ${response.status}）`);
+      const denied = [401, 403, 451].includes(response.status);
+      const html = /\b(?:text\/html|application\/xhtml\+xml)\b/i.test(contentType ?? "");
+      throw new PdfSourceError(denied ? "PDF_DENIED" : "PDF_UNAVAILABLE",
+        elsevier || (denied && html) ? PDF_ACCESS_ERROR : `下载 PDF 失败（HTTP ${response.status}）`);
+    }
+    if (response.status !== 200 || response.headers.has("content-range")) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new PdfSourceError("PDF_NOT_PDF", "未获取完整的 PDF 文件");
     }
 
     if (
@@ -834,15 +867,22 @@ async function downloadPdfAttempt(
         Number(response.headers.get("content-length")) > MAX_PDF_BYTES)
     ) {
       await response.body?.cancel().catch(() => undefined);
-      throw new PdfError(PDF_ACCESS_ERROR);
+      throw new PdfSourceError("PDF_NOT_PDF", PDF_ACCESS_ERROR);
     }
     if (Number(response.headers.get("content-length")) > MAX_PDF_BYTES) {
       await response.body?.cancel().catch(() => undefined);
       throw new PdfTooLarge();
     }
-    if (!response.body) throw new PdfError("远端 PDF 响应为空");
-    const staged = await stagePdf(response.body);
+    if (!response.body) throw new PdfSourceError("PDF_NOT_PDF", "远端 PDF 响应为空");
+    const staged = await stagePdf(response.body).catch((error) => {
+      if (pdfFailureReason(error) === "PDF_UNAVAILABLE")
+        throw new PdfSourceError("PDF_UNAVAILABLE", "下载 PDF 时连接中断");
+      throw error;
+    });
     try {
+      if (!response.headers.has("content-encoding") && response.headers.has("content-length") &&
+          Number(response.headers.get("content-length")) !== staged.bytes)
+        throw new PdfSourceError("PDF_NOT_PDF", "未获取完整的 PDF 文件");
       // Inspect just the header here, so invalid candidates can fall through
       // to the next OA source without loading the entire response again.
       const file = await openPaperPdf(staged.path);
@@ -852,10 +892,10 @@ async function downloadPdfAttempt(
         .then((result) => result.bytesRead)
         .finally(() => file.close());
       if (isHtmlLikeResponse(contentType, head.subarray(0, bytesRead))) {
-        throw new PdfError(PDF_ACCESS_ERROR);
+        throw new PdfSourceError("PDF_NOT_PDF", PDF_ACCESS_ERROR);
       }
       if (!isValidPdfBuffer(head.subarray(0, bytesRead))) {
-        throw new PdfError(
+        throw new PdfSourceError("PDF_NOT_PDF",
           "远端返回内容不是有效的 PDF 文件，请直接点「上传 PDF」本地导入阅读",
         );
       }
@@ -866,7 +906,7 @@ async function downloadPdfAttempt(
     }
   }
   if (elsevier) elsevier.redirectRejected = true;
-  throw new PdfError("PDF 重定向缺少目标或跳转次数过多");
+  throw new PdfSourceError("PDF_UNAVAILABLE", "PDF 重定向缺少目标或跳转次数过多");
 }
 
 function promoteRadar(repo: Repository, radarId?: string) {
@@ -880,10 +920,10 @@ const runningDownload = and(eq(jobs.kind, "download"), eq(jobs.status, "running"
 const downloadPaperId = sql`json_extract(${jobs.payload}, '$.paperId')`;
 const expiry = sql`json_extract(${jobs.payload}, '$.leaseUntil')`;
 
-function failDownloadPaper(repo: Repository, paperId: string, message: string) {
+function failDownloadPaper(repo: Repository, paperId: string, message: string, reason: PdfFailureReason = "PDF_UNAVAILABLE") {
   repo.db.update(papers).set({
     pdfStatus: "failed",
-    metadata: sql`json_set(${papers.metadata}, '$.pdfError', ${message})`,
+    metadata: sql`json_set(${papers.metadata}, '$.pdfError', ${message}, '$.pdfFailure', ${reason})`,
   }).where(and(eq(papers.id, paperId), eq(papers.pdfStatus, "downloading"), isNull(papers.pdfPath))).run();
 }
 
@@ -964,7 +1004,7 @@ function claimDownload(repo: Repository, paperId: string, url?: string, elsevier
     }).returning().get();
     repo.db.update(papers).set({
       pdfStatus: "downloading",
-      metadata: sql`json_remove(${papers.metadata}, '$.pdfError')`,
+      metadata: sql`json_remove(${papers.metadata}, '$.pdfError', '$.pdfFailure')`,
     })
       .where(and(eq(papers.id, paperId), isNull(papers.pdfPath))).run();
     return row;
@@ -1029,11 +1069,19 @@ export async function downloadAndParsePaperPdf(
     ? { browser: "not_attempted" }
     : undefined;
   if (!doi && !candidates.length) {
-    throw new PdfError("该论文暂无开放获取 PDF 链接，请手动上传本地 PDF");
+    throw new PdfSourceError("PDF_MISSING", "该论文暂无开放获取 PDF 链接，请手动上传本地 PDF");
   }
 
   const jobRow = claimDownload(repo, paperId, candidates[0], elsevier);
-  const deadline = AbortSignal.timeout(4 * 60_000);
+  const publicAttempts = !elsevier && existing.metadata.source === "paper_search" ? new Set<string>() : undefined;
+  if (publicAttempts) {
+    const mirrors = oaLocations(existing.doi, candidates[0], existing.metadata.openAccessPdfAlternatives);
+    const choices = [candidates[0]!, ...mirrors.map((location) => location.url), ...candidates.slice(1)];
+    const unique = choices.filter((url, i) => choices.findIndex((other) =>
+      pdfLocationKey(other) === pdfLocationKey(url)) === i);
+    candidates.splice(0, candidates.length, ...unique.slice(0, 3));
+  }
+  const deadline = AbortSignal.timeout(publicAttempts ? 60_000 : 4 * 60_000);
   const signal = options?.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
 
   try {
@@ -1047,19 +1095,45 @@ export async function downloadAndParsePaperPdf(
       if ("status" in resolved && resolved.status !== undefined)
         elsevier.metadataStatus = resolved.status;
       if (!("url" in resolved) || !resolved.url)
-        throw new PdfError("未找到与 DOI 对应的 ScienceDirect 文章编号");
+        throw new PdfSourceError("PDF_MISSING", "未找到与 DOI 对应的 ScienceDirect 文章编号");
       candidates.push(resolved.url);
     }
-    let lastError: Error | null = null;
-    let downloaded: { staged: StagedPdf; url: string } | null = null;
-
+    const publish = async (downloaded: { staged: StagedPdf; url: string }) => {
+      if (elsevier) elsevier.identity = "rejected";
+      const finalUrl = publicUrl(downloaded.url);
+      return await publishPaperPdf(repo, paperId, downloaded.staged, {
+        previous: existing,
+        verifyDownload: elsevier ? "publisher" : publicAttempts && existing.doi ? "open" : undefined,
+        publicSource: publicAttempts ? downloaded.url : undefined,
+        downloadId: jobRow.id,
+        signal,
+        onPublished(parsed, identity) {
+          if (elsevier && identity) elsevier.identity = identity;
+          repo.db.update(jobs).set({
+            status: "succeeded",
+            payload: {
+              paperId,
+              ...(elsevier ? { elsevier } : { url: finalUrl! }),
+              sha256: parsed.sha256,
+              pageCount: parsed.pageCount,
+              parser: parsed.parser,
+            },
+          }).where(eq(jobs.id, jobRow.id)).run();
+        },
+      });
+    };
+    let lastError: Error | undefined;
     for (const candidateUrl of candidates) {
+      signal.throwIfAborted();
+      if (publicAttempts?.has(pdfRequestKey(candidateUrl))) continue;
       const baseHeaders: Record<string, string> = {
         Accept: "application/pdf,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9,zh-CN;q=0.8",
         "User-Agent": USER_AGENT,
       };
-      const directAccess = buildPublisherRequestHeaders(candidateUrl);
+      const directAccess = publicAttempts
+        ? { headers: {}, proxiedUrl: null }
+        : buildPublisherRequestHeaders(candidateUrl);
       const attempts: Array<{
         url: string;
         headers: Record<string, string>;
@@ -1078,46 +1152,20 @@ export async function downloadAndParsePaperPdf(
 
       for (const attempt of attempts) {
         try {
-          downloaded = await downloadPdfAttempt(
-            options?.fetchImpl,
-            attempt,
-            baseHeaders,
-            signal,
-            elsevier,
+          const downloaded = await downloadPdfAttempt(
+            options?.fetchImpl, attempt, baseHeaders, signal, elsevier, publicAttempts,
           );
-          break;
+          return await publish(downloaded);
         } catch (err) {
-          lastError = err instanceof Error ? err : new Error(String(err));
+          // A new source may fix a refused or mismatched document. It can't
+          // repair a disk, a lost lease or a competing publication.
+          if (signal.aborted || !(err instanceof PdfSourceError ||
+              (publicAttempts && err instanceof PdfVerificationError))) throw err;
+          lastError = err;
         }
       }
-      if (downloaded) break;
     }
-
-    if (!downloaded) {
-      throw lastError ?? new Error("下载 PDF 失败");
-    }
-
-    if (elsevier) elsevier.identity = "rejected";
-    const finalUrl = publicUrl(downloaded.url);
-    return await publishPaperPdf(repo, paperId, downloaded.staged, {
-      previous: existing,
-      verifyDownload: elsevier ? "publisher" : undefined,
-      downloadId: jobRow.id,
-      signal,
-      onPublished(parsed, identity) {
-        if (elsevier && identity) elsevier.identity = identity;
-        repo.db.update(jobs).set({
-          status: "succeeded",
-          payload: {
-            paperId,
-            ...(elsevier ? { elsevier } : { url: finalUrl! }),
-            sha256: parsed.sha256,
-            pageCount: parsed.pageCount,
-            parser: parsed.parser,
-          },
-        }).where(eq(jobs.id, jobRow.id)).run();
-      },
-    });
+    throw lastError ?? new PdfSourceError("PDF_UNAVAILABLE", downloadFailure);
   } catch (error) {
     const message = pdfFailureMessage(error);
     repo.db.transaction(() => {
@@ -1126,7 +1174,7 @@ export async function downloadAndParsePaperPdf(
         lastError: message,
         payload: { paperId, ...(elsevier ? { elsevier } : { url: publicUrl(candidates[0])! }) },
       }).where(and(eq(jobs.id, jobRow.id), eq(jobs.status, "running"))).returning().get();
-      if (failed) failDownloadPaper(repo, paperId, message);
+      if (failed) failDownloadPaper(repo, paperId, message, pdfFailureReason(error));
     }, { behavior: "immediate" });
     throw error;
   }

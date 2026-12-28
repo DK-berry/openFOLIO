@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { PaperReview, PublicationHint } from "../library/paper-review";
-import { fetchPaperPdf, pdfUploadError } from "../library/pdf-transfer";
+import { fetchPaperPdf, pdfDownloadError, pdfUploadError } from "../library/pdf-transfer";
 import { usePdfProgress } from "../library/use-pdf-progress";
 import { useSearchParams } from "next/navigation";
 import {
@@ -33,7 +33,6 @@ import {
   Sun,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import type { Locale } from "@/i18n/core/locale";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import {
@@ -113,37 +112,6 @@ function subscribeViewport(listener: () => void) {
   return () => {
     for (const query of queries) query.removeEventListener("change", listener);
   };
-}
-
-function friendlyReaderPdfError(
-  raw?: string,
-  locale: Locale = "zh-CN",
-): string {
-  const isEn = locale === "en-US";
-  if (!raw) {
-    return isEn
-      ? "Automatic download failed. Use Upload PDF to attach a local file."
-      : "自动下载没成功，可以点「上传 PDF」手动添加";
-  }
-  if (/未获取到这篇论文的 PDF/.test(raw)) {
-    return isEn
-      ? "Couldn’t fetch the PDF automatically. Upload a local PDF instead."
-      : raw;
-  }
-  if (/文库已切换|PDF 版本不同|Library switched/i.test(raw)) return raw;
-  if (/SHA-256|校验/i.test(raw)) {
-    return isEn
-      ? "PDF processing failed. Try again or upload a different file."
-      : "PDF 文件处理失败，请重试或换一个文件";
-  }
-  if (/暂无开放获取|no oa/i.test(raw)) {
-    return isEn
-      ? "No open-access PDF found. You can upload a local copy."
-      : "暂未找到开放获取的 PDF，可以手动上传";
-  }
-  return isEn
-    ? "Automatic download failed. Use Upload PDF to attach a local file."
-    : "自动下载没成功，可以点「上传 PDF」手动添加";
 }
 
 const PAPER_TONE_KEY = "folio:reader-paper-tone";
@@ -494,13 +462,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
       await briefRes.mutate();
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
-      toast(
-        friendlyReaderPdfError(
-          error instanceof Error ? error.message : undefined,
-          locale,
-        ),
-        true,
-      );
+      toast(pdfDownloadError(error), true);
       await paperRes.mutate();
     } finally {
       setBusyPdf(false);

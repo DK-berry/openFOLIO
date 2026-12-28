@@ -34,6 +34,7 @@ const publication = {
   year: year.optional(),
   url: httpUrl.optional(),
   openAccessPdfUrl: httpUrl.optional(),
+  openAccessPdfAlternatives: z.array(z.strictObject({ doi: z.string().max(512), url: httpUrl })).max(2).optional(),
   citationCount: count.optional(),
 };
 

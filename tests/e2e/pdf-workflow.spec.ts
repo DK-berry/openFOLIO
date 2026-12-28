@@ -444,3 +444,32 @@ test("a stale library upload preserves a note-only paper and removes upload from
     await request.delete(path);
   }
 });
+
+test("a failed background download offers manual upload in both languages on the same paper", async ({ page, request }) => {
+  const created = await request.post("/api/papers/search", {
+    data: { title: "Unreachable source " + randomUUID(), openAccessPdfUrl: "https://example.invalid:444/test.pdf" },
+  });
+  const { paper } = await created.json();
+  const path = "/api/papers/" + paper.id;
+  try {
+    await expect.poll(async () => (await (await request.get(path)).json()).pdfStatus).toBe("failed");
+    for (const english of [false, true]) {
+      await page.goto("/library");
+      await page.getByRole("button", { name: english ? "EN" : "中文", exact: true }).click();
+      await expect(page.locator("html")).toHaveAttribute("lang", english ? "en" : "zh-CN");
+      await page.goto("/reader/" + paper.id);
+      const alert = page.getByRole("alert").filter({ hasText: english ? "PDF source is unavailable" : "PDF 来源暂时不可用" });
+      await expect(alert).toContainText(english ? "Upload PDF" : "上传本地 PDF");
+      await expect(page.locator("[data-reader-upload-btn]")).toBeVisible();
+    }
+    await page.getByLabel("Upload paper PDF", { exact: true }).setInputFiles({
+      name: "manual.pdf", mimeType: "application/pdf", buffer: buildFixturePdf(["Manually imported"]),
+    });
+    await expect(page.locator('[data-pdf-page="1"]')).toContainText("Manually imported");
+    expect((await (await request.get(path)).json()).metadata.pdfFailure).toBeNull();
+  } finally {
+    await request.delete(path);
+    await page.goto("/library");
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+  }
+});

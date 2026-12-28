@@ -156,6 +156,35 @@ describe("paper search and add", () => {
     expect(await lookup("Machine Learning")).toMatchObject({ results: [], venueStatus: "unavailable" });
   });
 
+  it("keeps at most two distinct public OA locations for the same DOI from OpenAlex", async () => {
+    const primary = "https://journal.example.org/article.pdf";
+    const archive = "https://repository.example.org/Document?id=112&dn=";
+    const preprint = "https://arxiv.org/pdf/2403.19040";
+    mockSources((url) => url.host === "api.openalex.org" ? Response.json({
+      ...openalexPaper, best_oa_location: { pdf_url: primary },
+      locations: [
+        { is_oa: true, pdf_url: primary + "#page=1" },
+        { is_oa: false, pdf_url: "https://journal.example.org/restricted.pdf" },
+        { is_oa: true, pdf_url: "http://repository.example.org/insecure.pdf" },
+        { is_oa: true, pdf_url: "https://user:pass@example.org/secret.pdf" },
+        { is_oa: true, pdf_url: "https://example.org/signed?token=secret" },
+        { is_oa: true, pdf_url: preprint, version: "submittedVersion" },
+        { is_oa: true, pdf_url: preprint + ".pdf", version: "submittedVersion" },
+        { is_oa: true, pdf_url: archive, version: "publishedVersion" },
+      ],
+    }) : new Response(null, { status: 404 }));
+    const { results } = await searchPapers(repo, paperSearchQuery.parse({ q: doi }));
+    const alternatives = [{ doi, url: archive }, { doi, url: preprint }];
+    expect(results).toMatchObject([{ openAccessPdfUrl: primary, openAccessPdfAlternatives: alternatives }]);
+    const { paper } = addSearchedPaper(repo, paperSearchAddInput.parse({
+      title, doi, openAccessPdfUrl: primary, openAccessPdfAlternatives: alternatives,
+    }));
+    expect(paper.metadata.openAccessPdfAlternatives).toEqual(alternatives);
+    expect(paperSearchAddInput.safeParse({
+      title, doi, openAccessPdfUrl: primary, openAccessPdfAlternatives: [...alternatives, alternatives[0]],
+    }).success).toBe(false);
+  });
+
   it("looks up a DOI in parallel and keeps the most complete metadata", async () => {
     const started = Promise.withResolvers<void>();
     const requests: URL[] = [];

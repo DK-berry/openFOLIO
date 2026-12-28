@@ -179,6 +179,7 @@ export function ImportModal({
     year,
     url,
     openAccessPdfUrl,
+    openAccessPdfAlternatives,
     citationCount,
     evidence,
   }: PaperSearchCandidate) {
@@ -195,6 +196,7 @@ export function ImportModal({
         year,
         url,
         openAccessPdfUrl,
+        openAccessPdfAlternatives,
         citationCount,
         evidence,
       });
