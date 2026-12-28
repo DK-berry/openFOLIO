@@ -51,6 +51,11 @@ function evidenceLabel(evidence: VenueEvidence, t: ReturnType<typeof useT<"venue
   return t(evidence === "catalog" ? "catalogEvidence" : "pendingEvidence");
 }
 
+function sameVenue(row: RecommendRow, existing: Venue) {
+  return row.kind === existing.kind &&
+    row.title.trim().toLowerCase() === existing.fullName.trim().toLowerCase();
+}
+
 export function useVenueRecommend() {
   const t = useT("venues");
   const [rows, setRows] = useState<RecommendRow[]>([]);
@@ -210,8 +215,20 @@ export function useVenueRecommend() {
     );
   }, []);
 
+  // Abbreviations are unique in storage but not in the literature. Check
+  // the entire selection before creating an interest or enabling any venue.
+  function checkVenueNames(venues: Venue[]) {
+    const collision = rows.find((row) => row.enabled &&
+      !venues.some((v) => sameVenue(row, v)) &&
+      venues.some((v) => v.abbr === row.abbr));
+    if (!collision) return true;
+    setStatus({ tone: "error", text: t("venueNameConflict", { abbr: collision.abbr }) });
+    return false;
+  }
+
   return {
     rows,
+    checkVenueNames,
     setRows,
     isFallback,
     progress,
@@ -241,11 +258,7 @@ export async function saveTrackedVenues(
   for (const r of enabled) {
     const issn = r.manual ?? r.issn;
     const sourceId = r.manual === undefined ? r.sourceId : undefined;
-    const existing = existingVenues.find(
-      (v) =>
-        v.fullName.toLowerCase() === r.title.toLowerCase() ||
-        (r.preset && v.abbr === r.abbr),
-    );
+    const existing = existingVenues.find((v) => sameVenue(r, v));
     const config = {
       ...(issn && { issn }),
       ...(sourceId && { sourceId }),

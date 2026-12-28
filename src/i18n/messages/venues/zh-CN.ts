@@ -153,6 +153,7 @@ const messages = {
   step3Title: "第 3 步：并发核验刊会",
   step3TitleCount: "（已核验 {verified}/{total}）",
   latestVerifiedPrefix: "最新核验：{title}",
+  venueNameConflict: "缩写 {abbr} 已用于其他刊会。请取消勾选该项，或在刊会设置中检查。",
   generalSummary: "{total} 个通用示例 · 已选中 {selected} 个",
   candidatesSummary: "找到 {total} 个相关刊会 · 已选中 {selected} 个",
   concurrentVerifySec: "并发核验 {sec}s",

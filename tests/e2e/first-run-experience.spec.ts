@@ -391,3 +391,39 @@ test("an unavailable index with no results offers a retry without claiming a mat
   await expect(page.locator("[data-first-paper-empty]")).toHaveCount(0);
   await expect(page.locator("[data-first-paper-error] button")).toBeVisible();
 });
+
+test("a catalog abbreviation cannot silently select a different manual venue", async ({ page }) => {
+  const writes: string[] = [];
+  await page.route("**/api/desktop", (route) => route.fulfill({ json: ZERO_KEY_DESKTOP_STATE }));
+  await page.route("**/api/desktop/recommend", (route) => route.fulfill({
+    contentType: "text/event-stream",
+    body: "data: " + JSON.stringify({
+      step: 4, discovery: "topic", rows: [{
+        ...GENERAL_EXAMPLES[0], title: "Coastal Studies and Underwater Research",
+        preset: { connectorType: "openalex", connectorConfig: { byTitle: true } },
+      }],
+    }) + "\n\n",
+  }));
+  await page.route(/\/api\/(directions|venues|radar\/sync)(\/[^/]+)?$/, async (route) => {
+    if (route.request().method() !== "GET") {
+      writes.push(route.request().url());
+      return route.fulfill({ status: 403, json: {} });
+    }
+    if (!route.request().url().endsWith("/venues")) return route.continue();
+    const response = await route.fetch();
+    const [seed] = await response.json();
+    return route.fulfill({ json: [{ ...seed, enabled: false, abbr: "CSUR", fullName: "My own venue" }] });
+  });
+  await page.goto("/triage");
+  const modal = page.locator("[data-onboarding-modal]");
+  await modal.locator("input").first().fill("Coastal ecology");
+  await modal.locator("[data-onboarding-fast-match]").click();
+  await modal.locator("[data-onboarding-create-direction]").uncheck();
+  await modal.locator("[data-onboarding-finish]").click();
+  await expect.poll(() => writes.length || modal.getByText(/缩写 CSUR 已用于其他刊会/).count()).toBeTruthy();
+  expect(writes).toEqual([]);
+  await expect(modal).toContainText("缩写 CSUR 已用于其他刊会");
+  await modal.locator("[data-onboarding-create-direction]").check();
+  await modal.locator("[data-onboarding-finish]").click();
+  expect(writes).toEqual([]);
+});

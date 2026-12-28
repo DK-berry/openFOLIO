@@ -164,6 +164,7 @@ const messages = {
   step3Title: "Step 3: Verify venues concurrently",
   step3TitleCount: " ({verified}/{total} verified)",
   latestVerifiedPrefix: "Latest: {title}",
+  venueNameConflict: "Another venue already uses {abbr}. Deselect this suggestion or check the venue settings.",
   generalSummary: "General examples ({total}) · {selected} selected",
   candidatesSummary: "Found {total} venues · {selected} selected",
   concurrentVerifySec: "Verified in {sec}s",

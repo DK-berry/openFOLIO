@@ -126,6 +126,7 @@ export type Spec = {
   step3Title: Record<never, never>;
   step3TitleCount: { verified: number; total: number };
   latestVerifiedPrefix: { title: string };
+  venueNameConflict: { abbr: string };
   generalSummary: { total: number; selected: number };
   candidatesSummary: { total: number; selected: number };
   concurrentVerifySec: { sec: string };

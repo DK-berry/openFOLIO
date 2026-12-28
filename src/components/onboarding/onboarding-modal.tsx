@@ -282,6 +282,7 @@ function OnboardingModalBody({
     setSavingStep3(true);
     try {
       const existing: Venue[] = (await venuesRes.mutate()) ?? [];
+      if (!rec.checkVenueNames(existing)) return;
       const invalid = rec.rows.find((r) => r.enabled && r.manual && !validIssn(r.manual));
       if (invalid?.manual) {
         rec.setStatus({ tone: "error", text: t("issn", { value: invalid.manual }) });

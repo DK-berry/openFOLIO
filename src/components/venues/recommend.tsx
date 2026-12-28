@@ -53,6 +53,7 @@ function RecommendBody({ venues, refresh, onOpenOnboarding }: RecommendProps) {
     expanded || venues.length === 0 || rec.busy || rec.rows.length > 0;
 
   async function apply() {
+    if (!rec.checkVenueNames(venues)) return;
     setSaving(true);
     try {
       const result = await saveTrackedVenues(rec.rows, venues);
