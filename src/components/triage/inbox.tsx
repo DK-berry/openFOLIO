@@ -925,7 +925,7 @@ export function Inbox({
     if (readIntent.current === null) return;
     readIntent.current = null;
     setBusyPdf(false);
-  }, []);
+  }, [setBusyPdf]);
 
   useLayoutEffect(() => {
     function onNavigate(event: MouseEvent) {
