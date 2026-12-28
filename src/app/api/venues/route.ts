@@ -1,3 +1,4 @@
+import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { endpoint, InvalidInput } from "@/server/v7-http";
 import { respond, body } from "@/server/http";
@@ -6,7 +7,9 @@ import { venue, venueInput, venueList } from "@/shared";
 export function GET() {
   return respond(venueList, (repo) => repo.listVenues());
 }
-export function POST(request: Request) {
+export async function POST(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return respond(
     venue,
     async (repo) => repo.addVenue(await body(request, venueInput)),
@@ -15,7 +18,9 @@ export function POST(request: Request) {
 }
 
 // Submit the IDs returned by the individual create/enable operations as one selection.
-export function PUT(request: Request) {
+export async function PUT(request: Request) {
+  const denied = checkBrowserLibrary(request);
+  if (denied) return denied;
   return endpoint(async (repo) => {
     const { venueIds, replaceStarterVenues } = await body(
       request,

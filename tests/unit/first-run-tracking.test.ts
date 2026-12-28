@@ -1,0 +1,44 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as db from "@/server/db";
+import { bootstrapWorkspace } from "@/server/seed/bootstrap";
+import { librarySession } from "@/server/library-session";
+import { POST as create } from "@/app/api/directions/route";
+import { PATCH, DELETE } from "@/app/api/directions/[id]/route";
+import { PUT as replaceVenues } from "@/app/api/venues/route";
+
+let repo: db.Repository;
+beforeEach(() => {
+  repo = db.openRepository(":memory:");
+  vi.spyOn(db, "repository").mockReturnValue(repo);
+  bootstrapWorkspace(repo);
+});
+afterEach(() => {
+  repo.close();
+  vi.restoreAllMocks();
+});
+
+const post = (data: object, headers: Record<string, string> = {}) =>
+  new Request("http://localhost/api/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(data),
+  });
+
+it("binds browser direction writes before parsing and preserves local clients", async () => {
+  const draft = { name: "Marine ecology", slug: "marine-ecology" };
+  const stale = { "X-Library-Session": "previous" };
+  const before = repo.listDirections();
+  expect((await create(post(draft, stale))).status).toBe(403);
+  expect((await create(post(draft, { origin: "http://localhost" }))).status).toBe(403);
+  const context = { params: Promise.resolve({ id: before[0].id }) };
+  expect((await PATCH(post({ enabled: true }, stale), context)).status).toBe(403);
+  expect((await DELETE(post({}, stale), context)).status).toBe(403);
+  expect((await replaceVenues(post({
+    venueIds: [repo.listVenues()[0].id], replaceStarterVenues: true,
+  }, stale))).status).toBe(403);
+  expect(repo.listDirections()).toEqual(before);
+  const current = { "X-Library-Session": librarySession, origin: "http://localhost" };
+  expect((await create(post(draft, current))).status).toBe(201);
+  expect((await create(post({ name: "Legacy", slug: "legacy" }))).status).toBe(201);
+});
+
