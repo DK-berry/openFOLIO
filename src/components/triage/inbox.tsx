@@ -4,6 +4,7 @@ import { localizeStarterDirection } from "../onboarding/topic-direction";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -917,6 +918,45 @@ export function Inbox({
     }
   }
 
+  // Saving a new item removes its own card. Only explicit navigation (not
+  // that automatic advance) supersedes the request to open its attachment.
+  const readIntent = useRef<symbol | null>(null);
+  const endReadIntent = useCallback(() => {
+    if (readIntent.current === null) return;
+    readIntent.current = null;
+    setBusyPdf(false);
+  }, []);
+
+  useLayoutEffect(() => {
+    function onNavigate(event: MouseEvent) {
+      if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (link instanceof HTMLAnchorElement && (!link.target || link.target === "_self") &&
+          !link.hasAttribute("download") && link.origin === location.origin &&
+          link.href !== location.href) endReadIntent();
+    }
+    document.addEventListener("click", onNavigate, true);
+    window.addEventListener("popstate", endReadIntent);
+    window.addEventListener("pagehide", endReadIntent);
+    return () => {
+      document.removeEventListener("click", onNavigate, true);
+      window.removeEventListener("popstate", endReadIntent);
+      window.removeEventListener("pagehide", endReadIntent);
+      endReadIntent();
+    };
+  }, [endReadIntent, session, viewMode, radarUrl, query, listPage, selectedId, lowSelection, mobileDetailOpen]);
+
+  function beginReadIntent() {
+    const intent = Symbol();
+    readIntent.current = intent;
+    const href = location.href;
+    setBusyPdf(true);
+    return {
+      current: () => readIntent.current === intent && location.href === href,
+      finish: () => { if (readIntent.current === intent) endReadIntent(); },
+    };
+  }
+
   function readItem(item:RadarFeedItem,paperId:string) {
     const host=queueRef.current;
     const row=host?.querySelector<HTMLElement>(`[data-queue-id="${CSS.escape(item.id)}"]`);
@@ -933,8 +973,8 @@ export function Inbox({
   }
 
   async function handleReadWithPdf(item: RadarFeedItem, file?: File) {
-    if (pending || busyPdf) return;
-    setBusyPdf(true);
+    if (pending || readIntent.current) return;
+    const intent = beginReadIntent();
     setUndo(undefined);
     try {
       const saved = await request(
@@ -955,7 +995,7 @@ export function Inbox({
 
       const paperId = await resolveLibraryPaperId(item, saved.paper?.id);
       if (!paperId) {
-        toast(t("toastSavedOpenInLibrary"));
+        if (intent.current()) toast(t("toastSavedOpenInLibrary"));
         await revalidatePapers();
         return;
       }
@@ -966,9 +1006,10 @@ export function Inbox({
         const status = saved.paper?.pdfStatus;
         if (file || (status !== "ready" && status !== "downloading")) {
           const result = await fetchPaperPdf(paperId, file, "triage");
-          toast(t("toastPdfReady", { count: result.pageCount }));
+          if (intent.current()) toast(t("toastPdfReady", { count: result.pageCount }));
         }
       } catch (error) {
+        if (!intent.current()) return;
         if (error instanceof LibraryChanged ||
             (error instanceof ApiFault && [403, 404].includes(error.fault.status))) {
           toast(error.message, true);
@@ -981,19 +1022,20 @@ export function Inbox({
 
       // The library record was committed before fetching the PDF. Keep
       // manual upload and retry available on that same paper after failure.
-      readItem(item, paperId);
+      if (intent.current()) readItem(item, paperId);
     } catch (error) {
-      toast(error instanceof LibraryChanged ? error.message : t("toastSaveOrPdfFailed"), true);
+      if (intent.current()) toast(error instanceof LibraryChanged ? error.message : t("toastSaveOrPdfFailed"), true);
     } finally {
-      setBusyPdf(false);
+      intent.finish();
     }
   }
 
   async function handleOpenReader(item: RadarFeedItem) {
-    if (busyPdf) return;
-    setBusyPdf(true);
+    if (readIntent.current) return;
+    const intent = beginReadIntent();
     try {
       const paperId = await resolveLibraryPaperId(item, item.savedPaper?.id);
+      if (!intent.current()) return;
       if (paperId) {
         readItem(item, paperId);
       } else {
@@ -1001,7 +1043,7 @@ export function Inbox({
         router.push("/library");
       }
     } finally {
-      setBusyPdf(false);
+      intent.finish();
     }
   }
 
@@ -1580,6 +1622,7 @@ export function Inbox({
           initialActiveId={swipeAnchor}
           scope={radarUrl}
           onActiveItemChange={keepSwipeAnchor}
+          onNavigate={endReadIntent}
           lowRelevance={lowRelevance}
           emptyVenues={emptyVenues}
           syncing={syncing}
@@ -1600,7 +1643,7 @@ export function Inbox({
           onDownloadAndRead={(item) => void handleReadWithPdf(item)}
           onUploadAndRead={(item, file) => void handleReadWithPdf(item, file)}
           onOpenReader={(item) => void handleOpenReader(item)}
-          onOpenLibrary={() => router.push("/library")}
+          onOpenLibrary={() => { endReadIntent(); router.push("/library"); }}
           onSync={streamMode === "backfill" ? () => void sync() : undefined}
         />
       ) : (

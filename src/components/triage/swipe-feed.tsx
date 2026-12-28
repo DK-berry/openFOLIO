@@ -95,6 +95,7 @@ type SwipeFeedProps = {
   initialActiveId: string | null;
   scope: string;
   onActiveItemChange: (id: string | null) => void;
+  onNavigate: () => void;
   onLoadMore: () => void;
   onRetryLoadMore: () => void;
   lowRelevance: ReactNode;
@@ -214,6 +215,7 @@ export function SwipeFeed({
   initialActiveId,
   scope,
   onActiveItemChange,
+  onNavigate,
   onLoadMore,
   onRetryLoadMore,
   lowRelevance,
@@ -331,6 +333,7 @@ export function SwipeFeed({
       0,
       Math.min(totalSlides - 1, Math.round(track.scrollTop / step)),
     );
+    if (index !== clampedActiveIndex) onNavigate();
     const id = items[index]?.id ?? null;
     setAnchor((previous) =>
       previous.id === id && previous.index === index && previous.scope === scope
@@ -343,6 +346,7 @@ export function SwipeFeed({
     (index: number, behavior: ScrollBehavior = "smooth") => {
       const track = trackRef.current;
       if (!track) return;
+      if (behavior === "smooth") onNavigate();
       const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
         .matches
         ? "instant"
@@ -352,7 +356,7 @@ export function SwipeFeed({
         behavior: motion,
       });
     },
-    [],
+    [onNavigate],
   );
 
   useLayoutEffect(() => {
