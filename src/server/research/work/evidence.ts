@@ -11,7 +11,7 @@ import { pageText, quoteIndex, quotePreview } from "@/shared/reader-source";
 import { readerPages } from "../../ai/reader";
 import { chatJson, type ResolvedAiConfig } from "../../ai/provider";
 import type { Repository } from "../../db";
-import { sourceIdentity, verifyAttachment } from "../../db/reading-source";
+import { physicalPageText, sourceIdentity, verifyAttachment } from "../../db/reading-source";
 import { readParsedDocument } from "../../pipeline/pdf";
 import { hash, type Spec } from "./store";
 import { publicText, publicJson } from "./public-text";
@@ -71,19 +71,52 @@ export async function material(paper: Paper | undefined) {
           ? "abstract_only"
           : "missing_pdf";
   const abstract = paper?.abstract?.trim() ?? "";
-  const digest = hash([paper?.title, abstract, version, pdfStatus, pages]);
-  return { stamp, digest, available, pdfStatus, abstract, pages };
+  const edition = version
+    ? [version, paper?.metadata.pdfVersion, paper?.metadata.pdfPageIndexVersion]
+    : version;
+  const digest = hash([paper?.title, abstract, edition, pdfStatus, pages]);
+  // Share only within this material read. A later verification or export
+  // opens the physical file again. Never persist viewer text or paths.
+  const layers = new Map<number, string>();
+  async function supportsPage(page: number, quote: string) {
+    const count = paper?.metadata.pageCount;
+    if (
+      !paper ||
+      !available ||
+      typeof version !== "string" ||
+      typeof count !== "number" ||
+      typeof paper.metadata.pdfVersion !== "number" ||
+      paper.metadata.pdfVersion < 1 ||
+      paper.metadata.pdfPageIndexVersion !== 2
+    )
+      return false;
+    const cached = pages.find((p) => p.page === page);
+    if (!cached || !unique(pageText(cached.text), quote)) return false;
+    let layer = layers.get(page);
+    if (layer === undefined) {
+      layer = await physicalPageText(paper, version, page, count, layers.size === 0).catch(
+        () => "",
+      );
+      if (!layer) return false;
+      if (/^\s*(?:table of contents\b|contents\b|目录|目次)/iu.test(layer)) return false;
+      layers.set(page, layer);
+    }
+    return unique(layer, quote);
+  }
+  return { stamp, digest, available, pdfStatus, abstract, pages, supportsPage };
 }
 type Material = Awaited<ReturnType<typeof material>>;
-export function matches(source: CellSourceV1, doc: Material) {
-  if (source.sourceKind === "missing") return true;
-  const original =
-    source.sourceKind === "pdf_quote"
-      ? doc.pages.find((p) => p.page === source.page)?.text
-      : source.sourceKind === "abstract"
-        ? doc.abstract
-        : undefined;
-  return !!original && !!source.quote && quoteIndex(pageText(original), source.quote) >= 0;
+function unique(text: string, quote: string) {
+  const first = quoteIndex(text, quote);
+  return first >= 0 && quoteIndex(text, quote, first + 1) < 0;
+}
+export async function matches(source: CellSourceV1, doc: Material) {
+  if (source.sourceKind === "missing")
+    return source.status !== "verified" && !source.quote && !source.page;
+  if (!source.quote) return false;
+  return source.sourceKind === "pdf_quote"
+    ? !!source.page && doc.supportsPage(source.page, source.quote)
+    : source.sourceKind === "abstract" && quoteIndex(pageText(doc.abstract), source.quote) >= 0;
 }
 function terms(value: string) {
   // Keep scripts with whitespace as words. Overlapping pairs also find
@@ -180,6 +213,16 @@ export async function extract(repo: Repository, spec: Spec, index: number, meter
     guidance: c.guidance,
     options: candidates(doc, c, spec.intent),
   }));
+  // Verify before a candidate can enter either a provider request or a
+  // deliverable. A failed page cannot be silently replaced by a fallback.
+  for (const column of columns) {
+    const offered = column.options.slice(0, meter ? 3 : 1);
+    column.options = [];
+    for (const option of offered) {
+      if (option.page && !(await doc.supportsPage(option.page, option.text))) continue;
+      column.options.push(option);
+    }
+  }
   let choices: z.infer<typeof selection>["choices"] | undefined;
   let tokens: number | undefined;
   if (meter && columns.some((c) => c.options.length)) {

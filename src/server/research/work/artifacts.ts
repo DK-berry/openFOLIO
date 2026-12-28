@@ -11,6 +11,7 @@ import {
   csvCell,
   type ToolSource,
 } from "../../synthesis/artifacts";
+import { InvalidInput } from "../../http";
 import { pageText, quotePreview } from "@/shared/reader-source";
 import { evidenceGap, gapCount, matches, material, revision, type Extracted } from "./evidence";
 import { publicText } from "./public-text";
@@ -187,7 +188,7 @@ type SourceRecord = {
   source_json: string;
   input_digest: string;
 };
-function checkedSource(
+async function checkedSource(
   repo: Repository,
   ref: SourceRecord,
   doc: Awaited<ReturnType<typeof material>>,
@@ -202,7 +203,8 @@ function checkedSource(
     source.ordinal === ref.ordinal &&
     doc.digest === ref.input_digest &&
     doc.stamp === revision(paper) &&
-    matches(source, doc)
+    await matches(source, doc) &&
+    doc.stamp === revision(repo.getPaper(ref.paper_id))
   ) {
     if (source.reason) source.reason = evidenceGap(source.status, source.sourceKind, true, en);
     return source;
@@ -271,8 +273,8 @@ export async function tableById(
   }
   const table: EvidenceTableArtifactV1 = { ...base, ...JSON.parse(meta.data), sources: [] };
   if (table.defaultEvidenceColumn) {
-    for (const column of table.columns) if (column.id === "evidence")
-      column.label = en ? "Source evidence" : "原文证据";
+    for (const column of table.columns)
+      if (column.id === "evidence") column.label = en ? "Source evidence" : "原文证据";
   }
   const refs = repo.client
     .prepare(
@@ -280,15 +282,17 @@ export async function tableById(
     )
     .all(id) as SourceRecord[];
   const map = new Map(refs.map((ref) => [ref.ordinal, ref]));
+  const versions = new Map<string, string>();
   for (const row of table.rows) {
     const paper = repo.getPaper(row.paperId),
       doc = await material(paper);
+    versions.set(row.paperId, doc.stamp);
     row.pdfStatus = doc.pdfStatus;
     for (const cell of Object.values(row.cells)) {
       for (const ordinal of cell.evidenceOrdinals) {
         const ref = map.get(ordinal);
         if (ref?.paper_id === row.paperId) {
-          const src = checkedSource(repo, ref, doc, en);
+          const src = await checkedSource(repo, ref, doc, en);
           if (cell.gapReason && src.reason && !cell.userEdited) cell.gapReason = src.reason;
           table.sources.push(src);
           if (src.status !== "stale" && src.status !== "source_removed") continue;
@@ -296,9 +300,20 @@ export async function tableById(
         } else {
           cell.gapReason = en ? "Missing source record" : "来源记录缺失";
         }
+        if (!cell.userEdited) cell.value = "";
         cell.status = "stale";
       }
     }
+  }
+  // Earlier rows may change while a later attachment is checked. Never
+  // serialize a mixed snapshot as a verified table.
+  for (const [paperId, stamp] of versions) {
+    if (revision(repo.getPaper(paperId)) !== stamp)
+      throw new InvalidInput(
+        en ? "Source changed. Refresh the table." : "来源已更改，请重新读取表格",
+        undefined,
+        409,
+      );
   }
   table.gapCount = gapCount(table);
   table.markdown = exportArtifact(table, "markdown", output);

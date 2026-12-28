@@ -94,12 +94,12 @@ async function execute(repo: Repository, c: Claim, signal: AbortSignal): Promise
       for (const p of parts) {
         signal.throwIfAborted();
         const source = await material(repo.getPaper(p.row.paperId));
-        if (
-          source.stamp !== p.stamp ||
-          source.digest !== p.digest ||
-          !p.sources.every((s) => matches(s, source))
-        )
-          throw Error("Source changed");
+        if (source.stamp !== p.stamp || source.digest !== p.digest) throw Error("Source changed");
+        for (const s of p.sources) {
+          signal.throwIfAborted();
+          if (!(await matches(s, source))) throw Error("Source changed");
+        }
+        if (source.stamp !== revision(repo.getPaper(p.row.paperId))) throw Error("Source changed");
       }
       return { summary: en ? "Sources and attachments verified" : "已复核来源与附件", digest: hash(parts.map((p) => p.stamp)) };
     }

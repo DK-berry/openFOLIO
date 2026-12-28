@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
+import { buildFixturePdf } from "../fixtures/reader-pdf";
 import { createHash } from "node:crypto";
 import { getEventListeners } from "node:events";
 import { tmpdir } from "node:os";
@@ -197,11 +198,12 @@ it("makes cancellation terminal and prevents a held step from running", async ()
   expect((await result(read(req(), ctx(item.id)))).item.state).toBe("cancelled");
 });
 
-function attachment() {
+function attachment(actualPage = "Materials maintain stability under dry conditions.", generation = 2) {
   for (const dir of ["pdfs", "parsed"]) mkdirSync(join(root, dir), { recursive: true });
   const pdfPath = join(root, "pdfs", "doc.pdf"),
     parsedMdPath = join(root, "parsed", "doc.json");
-  const bytes = "%PDF-1.7\nAn original copy";
+  const title = "A study of material stability";
+  const bytes = buildFixturePdf([title, actualPage]);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   writeFileSync(pdfPath, bytes);
   writeFileSync(
@@ -224,7 +226,8 @@ function attachment() {
       pdfStatus: "ready",
       pdfPath,
       parsedMdPath,
-      metadata: { pdfSha256: sha256, pageCount: 2 },
+      title,
+      metadata: { pdfSha256: sha256, pageCount: 2, pdfVersion: 1, pdfPageIndexVersion: generation },
     })
     .run();
   return { pdfPath, parsedMdPath, sha256 };
@@ -265,6 +268,8 @@ it("rejects a decision on changed inputs and retains both editions after a human
   expect(stale.source).toMatchObject({ pdfAvailable: false, status: "stale" });
   expect(stale.source.page).toBeUndefined();
   expect(stale.excerpt).toBeUndefined();
+  const staleExport = await download(req(undefined, "?format=markdown"), ctx(id));
+  expect(await staleExport.text()).not.toContain("Materials maintain stability");
   repo.db.delete(papers).run();
   expect((await locate()).source.status).toBe("source_removed");
 });
@@ -505,3 +510,25 @@ it("abstains on unconfigured budgets and keeps a failed reservation charged", as
   expect(data.artifact.sources[0].sourceKind).toBe("abstract");
   expect(JSON.stringify(data)).not.toContain("provider unavailable");
 });
+
+it.each([
+  ["A completely different physical page.", 2],
+  [
+    "Materials maintain stability under dry conditions. Materials maintain stability under dry conditions.",
+    2,
+  ],
+  ["Materials maintain stability under dry conditions.", 0],
+] as const)(
+  "will not publish an unverified cached PDF cell (%s, format %i)",
+  async (page, generation) => {
+    attachment(page, generation);
+    const { item } = await result(create(req(input)), 201);
+    await drainWork(repo);
+    const view = await result(read(req(), ctx(item.id)));
+    expect(view.item.state).toBe("needs_you");
+    expect(view.artifact.sources[0].status).not.toBe("verified");
+    expect(view.artifact.sources[0].page).toBeUndefined();
+    expect(view.artifact.markdown).not.toContain("Materials maintain stability");
+  },
+  20000,
+);
