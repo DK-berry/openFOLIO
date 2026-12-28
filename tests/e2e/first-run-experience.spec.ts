@@ -285,3 +285,28 @@ test.describe("v0.15.0 First-Run Onboarding, Directions & First Paper Contracts"
     }
   });
 });
+
+for (const locale of ["zh-CN", "en-US"] as const) {
+  test(`Add paper keeps option labels and tabs on one line in ${locale}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 760 });
+    await page.goto("/library");
+    await page.locator(`[data-locale-option="${locale}"]`).click();
+    await expect(page.locator("html")).toHaveAttribute("data-locale", locale);
+    try {
+      await page.getByRole("button", { name: /添加论文|Add paper/i }).first().click();
+      const labels = page.locator("dialog label:visible, dialog .tabs button");
+      await expect(page.locator("dialog label:visible").first()).toBeVisible();
+      const wrapped = await labels.evaluateAll((nodes) => nodes.flatMap((node) => {
+        const text = node.firstChild;
+        if (text?.nodeType !== Node.TEXT_NODE) return [];
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return range.getClientRects().length > 1 ? [text.textContent] : [];
+      }));
+      expect(wrapped).toEqual([]);
+    } finally {
+      await page.keyboard.press("Escape");
+      await page.locator('[data-locale-option="system"]').click();
+    }
+  });
+}

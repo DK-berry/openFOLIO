@@ -15,6 +15,15 @@
   gap: 12px;
 }
 
+.addPaperModal :global(.tabs) {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+.addPaperModal :global(.tabs) button {
+  white-space: nowrap;
+}
+
 .query,
 .filters,
 .options,
@@ -53,14 +62,21 @@
 
 .options label {
   display: flex;
+  max-width: 100%;
+  white-space: nowrap;
   align-items: center;
   gap: 8px;
   color: var(--muted);
   font-size: 12px;
 }
 
-.options select {
+.options [data-hig-select] {
   width: auto;
+  min-width: 0;
+}
+
+.options select {
+  width: 100%;
   max-width: min(220px, 50vw);
   text-overflow: ellipsis;
 }
