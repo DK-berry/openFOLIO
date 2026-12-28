@@ -1,3 +1,5 @@
+import { sourceView, type SourceView } from "../synthesis/source-view";
+import { currentMatrix } from "../synthesis/matrix-binding";
 import type { OutputContext } from "@/i18n/core/locale";
 import { stewardOutput, stewardText, withStewardOutput } from "./steward-output";
 import type {Selection} from "../desktop/runtime";
@@ -520,7 +522,8 @@ function confirmed(
   return { ok: true, summary, data: z.json().parse(data), mutated };
 }
 
-function searchLibraryDeep(repo: Repository, input: unknown) {
+type Guard = (check: () => void) => void;
+async function searchLibraryDeep(repo: Repository, input: unknown, guard: Guard) {
   const { query, limit = 8 } = deepSearchArgs.parse(input);
   // FTS covers indexed paper fields. Literal substring matching also finds Chinese
   // phrases inside paragraphs and keeps punctuation out of the FTS expression.
@@ -530,40 +533,62 @@ function searchLibraryDeep(repo: Repository, input: unknown) {
     id: string;
     title: string;
     externalUrl: string;
-    kind: string;
-    excerpt: string;
   }>(sql`
   with documents(paper_id, kind, body) as (
-    select id, 'paper', concat_ws(' ',title,authors_json,abstract,doi,brief_md,transfer_md) from papers
+    select id, 'paper', concat_ws(' ',title,authors_json,abstract,doi) from papers
     union all select paper_id, 'note', concat_ws(' ',title,markdown) from notes
     union all select paper_id, 'highlight', concat_ws(' ',text,annotation) from highlights
     union all select paper_id, 'matrix', concat_ws(' ',problem_zh,theory_anchor,method_zh,dataset_eval,limitation_zh,research_gap_zh) from paper_matrix_rows
   ), hits as (
     select *,instr(lower(body),lower(${query})) as position from documents
-  ), ranked as (
-    select *, row_number() over(partition by paper_id,kind order by position) as n
-    from hits where position>0 or (kind='paper' and ${expression ? sql`paper_id in (select id from papers_fts where papers_fts match ${expression})` : sql`0`})
   )
-  select p.id,p.title,p.external_url as externalUrl,kind,substr(body,max(1,position-70),240) as excerpt
-  from ranked join papers p on p.id=ranked.paper_id
-  where n<=2 order by p.created_at desc,p.id,kind,n limit ${limit * 8}
+  select distinct p.id,p.title,p.external_url as externalUrl
+  from hits join papers p on p.id=hits.paper_id
+  where position>0 or (kind='paper' and ${expression ? sql`paper_id in (select id from papers_fts where papers_fts match ${expression})` : sql`0`})
+  order by p.created_at desc,p.id limit ${limit}
  `);
-  const groups = new Map<
-    string,
-    {
-      id: string;
-      title: string;
-      externalUrl: string;
-      excerpts: { kind: string; excerpt: string }[];
+  // SQL identifies candidates only. Never slice an unprojected note first:
+  // its receipt heading or page label may fall outside the excerpt.
+  const items = [];
+  for (const match of matches) {
+    const { id } = match;
+    const paper = repo.getPaper(id);
+    if (!paper) continue;
+    const row = repo.db.select().from(paperMatrixRows).where(eq(paperMatrixRows.paperId, id)).get();
+    const view = await sourceView(repo, id, !!row);
+    guard(view.check);
+    const excerpts: { kind: string; excerpt: string; status: string }[] = [];
+    function include(kind: string, body: string, status: string) {
+      const offset = body.toLowerCase().indexOf(query.toLowerCase());
+      if (offset < 0 || excerpts.filter((e) => e.kind === kind).length >= 2) return;
+      excerpts.push({ kind, excerpt: body.slice(Math.max(0, offset - 70), offset + 170), status });
     }
-  >();
-  for (const { id, title, externalUrl, kind, excerpt } of matches) {
-    if (groups.size >= limit && !groups.has(id)) break;
-    const item = groups.get(id) ?? { id, title, externalUrl, excerpts: [] };
-    item.excerpts.push({ kind, excerpt });
-    groups.set(id, item);
+    include(
+      "paper",
+      [paper.title, ...paper.authors, paper.abstract, paper.doi].join(" "),
+      "bibliographic",
+    );
+    for (const note of view.notes)
+      include("note", note.title + " " + note.markdown, note.evidenceStatus);
+    for (const h of view.highlights) include("highlight", h.text, "bound");
+    const usable = row && currentMatrix(repo, row, new Map([[id, view]]));
+    if (usable)
+      include(
+        "matrix",
+        [
+          row.problemZh,
+          row.theoryAnchor,
+          row.methodZh,
+          row.datasetEval,
+          row.limitationZh,
+          row.researchGapZh,
+        ].join(" "),
+        "secondary",
+      );
+    const status = row && !usable && view.status !== "stale" ? "needs_review" : view.status;
+    if (excerpts.length || status === "stale" || status === "needs_review")
+      items.push({ ...match, excerpts, status });
   }
-  const items = [...groups.values()];
   return confirmed(
     items.length
       ? [
@@ -573,7 +598,8 @@ function searchLibraryDeep(repo: Repository, input: unknown) {
               "· " +
               item.title +
               "：" +
-              item.excerpts.map((e) => e.excerpt).join(" / "),
+              (item.excerpts.map((e) => e.excerpt).join(" / ") ||
+                stewardText("来源待核，已撤下自动摘录", "Source needs review. Excerpt withdrawn.")),
           ),
         ].join("\n")
       : stewardText("文献库中没有找到相关记录", "No matches in your library"),
@@ -581,7 +607,7 @@ function searchLibraryDeep(repo: Repository, input: unknown) {
   );
 }
 
-function comparePapers(repo: Repository, input: unknown) {
+async function comparePapers(repo: Repository, input: unknown, guard: Guard) {
   const args = compareArgs.safeParse(input);
   if (!args.success) return toolFailure(stewardText("请指定两至五篇论文或一个方向", "Specify two to five papers or one research interest"));
   const { paperIds, directionId } = args.data;
@@ -592,7 +618,6 @@ function comparePapers(repo: Repository, input: unknown) {
       id: papers.id,
       title: papers.title,
       abstract: papers.abstract,
-      brief: papers.briefMd,
       externalUrl: papers.externalUrl,
       matrix: paperMatrixRows,
     })
@@ -610,14 +635,21 @@ function comparePapers(repo: Repository, input: unknown) {
     return toolFailure(stewardText("未找到足够的论文，请核对论文或方向编号", "Not enough papers found. Check paper or interest IDs."));
   if (paperIds)
     rows.sort((a, b) => paperIds.indexOf(a.id) - paperIds.indexOf(b.id));
+  const views = new Map<string,SourceView>();
+  for (const row of rows){
+    const view=await sourceView(repo,row.id,!!row.matrix);
+    guard(view.check);
+    views.set(row.id,view);
+  }
   const items = rows.map((row) => ({
     ...row,
+    matrix:row.matrix&&currentMatrix(repo,row.matrix,views)?row.matrix:null,
     abstract: row.abstract && excerptText(row.abstract, 1500),
-    brief: row.brief && excerptText(row.brief, 1200),
+
   }));
-  const evidence=items.map(({title,externalUrl,abstract,matrix,brief},i)=>{
-    const source=abstract ? stewardText("摘要", "Abstract") : matrix?.methodZh ? stewardText("已有结构化笔记（二手记录）", "Structured notes (secondary)") : brief ? stewardText("简报（二手记录）", "Brief (secondary)") : stewardText("仅题名", "Title only");
-    const excerpt=excerptText(abstract || matrix?.methodZh || brief || stewardText("暂无原文证据", "No original evidence available"),240);
+  const evidence=items.map(({title,externalUrl,abstract,matrix},i)=>{
+    const source=abstract ? stewardText("摘要", "Abstract") : matrix?.methodZh ? stewardText("已有结构化笔记（二手记录）", "Structured notes (secondary)") : stewardText("仅题名", "Title only");
+    const excerpt=excerptText(abstract || matrix?.methodZh || stewardText("暂无原文证据", "No original evidence available"),240);
     return {reference:i+1,title,externalUrl,source,excerpt};
   });
   const en = stewardOutput().locale === "en-US";
@@ -680,12 +712,12 @@ function backfillVenue(repo: Repository, input: unknown) {
   );
 }
 
-async function runResearchTool(repo: Repository, name: string, input: unknown) {
+async function runResearchTool(repo: Repository, name: string, input: unknown, guard: Guard) {
   switch (name) {
     case "search_library_deep":
-      return searchLibraryDeep(repo, input);
+      return searchLibraryDeep(repo, input, guard);
     case "compare_papers":
-      return comparePapers(repo, input);
+      return comparePapers(repo, input, guard);
     case "backfill_venue":
       return backfillVenue(repo, input);
     case "check_venue_coverage":
@@ -1069,6 +1101,7 @@ async function runModel(
 
     const accepted = calls.slice(0, remaining);
     for (const call of accepted) {
+      checkMemory();
       const raw = call.function.arguments;
       let input: unknown;
       let invalidJson: string | undefined;
@@ -1785,6 +1818,8 @@ export function createSteward(
         const uiActions: UiAction[] = [];
         const resources = new Set<string>();
 
+        const evidenceChecks: Array<() => void> = [];
+        const checkEvidence = () => evidenceChecks.forEach(check=>check());
         const runTool: RunTool = (name, input, invalidJson) =>
           aiRequestSignal.run(signal, async () => {
             signal.throwIfAborted();
@@ -1845,7 +1880,8 @@ export function createSteward(
                 result.resources?.forEach((r) => resources.add(r));
                 stored = trace(db, output);
               } else if (repo && isResearchTool(name) && parsed.success) {
-                output = await runResearchTool(repo, name, parsed.data);
+                output = await runResearchTool(repo, name, parsed.data, check=>evidenceChecks.push(check));
+                checkEvidence();
                 stored = trace(db, output);
               } else if (repo && isV3Tool(name) && parsed.success) {
                 const ambiguous = toolCalls.some((c) =>
@@ -1953,6 +1989,20 @@ export function createSteward(
                 and(
                   conversation,
                   inArray(stewardMessages.role, ["user", "assistant"]),
+                  // Old free-form assistant prose has no per-sentence provenance.
+                  // Keep the original turn readable but do not recycle a tool-based
+                  // answer as fresh evidence on a later request.
+                  sql`(role='user' OR NOT EXISTS (
+                    SELECT 1 FROM steward_messages t
+                    WHERE t.conversation_id=steward_messages.conversation_id
+                    AND t.rowid<steward_messages.rowid AND t.role='tool'
+                    AND t.tool_name IN ('search_library_deep','compare_papers','extract_research_matrix','run_evidence_synthesis')
+                    AND NOT EXISTS (
+                      SELECT 1 FROM steward_messages u
+                      WHERE u.conversation_id=t.conversation_id AND u.role='user'
+                      AND u.rowid>t.rowid AND u.rowid<steward_messages.rowid
+                    )
+                  ))`,
                 ),
               )
               .orderBy(sql`rowid DESC`)
@@ -1990,9 +2040,10 @@ export function createSteward(
                   );
                 },
                 () => {
+                  checkEvidence();
                   if (initialMemory !== memoryRevision()) throw Error("MEMORY_CHANGED");
                 },
-                emit && { text: pushText, reset: resetPreview },
+                emit && { text: text => { if (!evidenceChecks.length) pushText(text); }, reset: resetPreview },
               ),
             );
 
@@ -2071,6 +2122,18 @@ export function createSteward(
             ]
               .filter(Boolean)
               .join("\n\n") || errorReason;
+        }
+        // Late responses and local error summaries must not re-emit a retired excerpt.
+        try {
+          checkEvidence();
+        } catch {
+          resetPreview();
+          executionMode="error";
+          reply=stewardText("来源已变化，请重新检索","Sources changed. Search again.");
+          for(const call of toolCalls) {
+            call.toolResult=toolFailure(reply);
+            call.content=reply;
+          }
         }
         for (const { toolName, toolResult } of toolCalls) {
           const literal =

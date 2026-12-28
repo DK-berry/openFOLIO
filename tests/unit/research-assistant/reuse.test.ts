@@ -1,3 +1,4 @@
+import { createSteward } from "@/server/ai/steward";
 import { GET as listMatrix } from "@/app/api/matrix/route";
 import { GET as exportMatrix } from "@/app/api/matrix/export/route";
 import { POST as matrix } from "@/app/api/matrix/extract/route";
@@ -242,4 +243,55 @@ it("does not publish a late matrix after the supporting source is withdrawn", as
   });
   expect((await extract(true)).status).toBe(409);
   expect(repo.client.prepare("SELECT count(*) FROM paper_matrix_rows").pluck().get()).toBe(0);
+});
+
+const searchCall = {
+  role: "assistant",
+  content: null,
+  tool_calls: [
+    {
+      id: "call",
+      type: "function",
+      function: {
+        name: "search_library_deep",
+        arguments: JSON.stringify({ query: "observations" }),
+      },
+    },
+  ],
+};
+async function chat(step: (n: number) => unknown) {
+  vi.spyOn(provider, "resolveAiConfig").mockReturnValue(cfg);
+  const packets: string[] = [];
+  const request = vi.fn<typeof fetch>(async (_url, init) => {
+    packets.push(String(init?.body));
+    return Response.json({ choices: [{ message: step(packets.length) }] });
+  });
+  const steward = createSteward(repo, { conversationId: "claims", model: cfg, request });
+  const result = await steward.turn("Look for retention findings.");
+  return { packets, result, steward };
+}
+it("uses projected notes for every deep tool message while leaving chat and the original note readable", async () => {
+  const markdown = await seed();
+  const session = await chat((i) => (i === 1 ? searchCall : { role: "assistant", content: quote }));
+  expect(session.packets[1]).toContain(quote);
+  expect(session.result.assistantMessage.content).toContain(quote);
+  revoke();
+  const next = await chat((i) =>
+    i <= 2 ? searchCall : { role: "assistant", content: "Nothing verified." },
+  );
+  expect(next.packets.length).toBe(3);
+  for (const packet of next.packets) expect(packet).not.toContain(quote);
+  expect(next.packets[1]).toContain("stale");
+  expect(next.steward.history().messages.some((m) => m.content.includes(quote))).toBe(true);
+  expect(mainNote(repo.db, "p")!.markdown).toBe(markdown);
+});
+it("stops the model loop when a previously sent deep result is revoked mid-request", async () => {
+  await seed();
+  const { packets, result } = await chat((i) => {
+    if (i === 2) revoke();
+    return i <= 2 ? searchCall : { role: "assistant", content: "Late answer." };
+  });
+  expect(packets).toHaveLength(2);
+  expect(result.assistantMessage.content).not.toContain(quote);
+  expect(result.assistantMessage.content).not.toContain("Late answer.");
 });
