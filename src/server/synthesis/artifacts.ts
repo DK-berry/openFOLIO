@@ -178,7 +178,19 @@ export const saveNote = (r: Request, c: Context) =>
     const noteRevision = mainNote(repo.db, paperId)?.revision ?? 0;
     const view = await project(repo, id, r);
     if (!view) return;
-    const { item, table, check } = view;
+    const { item, table } = view;
+    function check() {
+      view?.check?.();
+      // Saving a note is not the work item's delivery decision. A table
+      // with gaps must still be the edition released by its owning item.
+      if (
+        table?.gapCount &&
+        !db
+          .prepare("SELECT 1 FROM work_items WHERE id=? AND artifact_id=? AND state='delivered'")
+          .get(table.seriesId, id)
+      )
+        throw new InvalidInput("请先确认交付缺口", undefined, 409);
+    }
     // Do not copy a partially withdrawn result into a permanent note.
     if (table?.rows.some((row) => Object.values(row.cells).some((c) => c.status === "stale")))
       throw new InvalidInput("来源已更改，请重新核对", undefined, 409);
@@ -186,7 +198,7 @@ export const saveNote = (r: Request, c: Context) =>
       .transaction(() => {
         if (!repo.getPaper(paperId)) return;
         if (seen !== revision()) throw new InvalidInput("交付物已变更", undefined, 409);
-        check?.();
+        check();
         const receipt = id + ":" + paperId;
         const saved = db
           .prepare("SELECT note_id AS noteId FROM artifact_note_receipts WHERE id=?")
@@ -210,7 +222,7 @@ export const saveNote = (r: Request, c: Context) =>
           paperId,
           result.note.id,
         );
-        check?.();
+        check();
         return { ok: true, noteId: result.note.id };
       })
       .immediate();

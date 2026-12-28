@@ -630,3 +630,24 @@ it("does not promote a conflicting bibliographic record via the abstract fallbac
   expect(table.sources[0].quote).toBeUndefined();
   expect(table.markdown).not.toContain("Material stability");
 });
+
+it("does not save a pending evidence gap before the user chooses delivery with gaps", async () => {
+  const { item } = await result(create(req(input)), 201);
+  await drainWork(repo);
+  const view = await result(read(req(), ctx(item.id)));
+  const id = view.artifact.artifactId;
+  const save = () => steward.saveNote(req({ paperId: "doc" }), ctx(id));
+  expect(view.item.state).toBe("needs_you");
+  await result(save(), 409);
+  expect(mainNote(repo.db, "doc")).toBeFalsy();
+  expect(repo.client.prepare("SELECT count(*) FROM artifact_note_receipts").pluck().get()).toBe(0);
+  const { gateId, revision, planRev } = view.item.openGates[0];
+  await result(
+    decide(
+      req({ gateId, revision, planRev, choice: "deliver_with_gaps", requestId: "approveGaps" }),
+      ctx(item.id),
+    ),
+  );
+  expect((await save()).status).toBe(200);
+  expect(mainNote(repo.db, "doc")?.markdown).toContain("Material stability");
+});
