@@ -15,7 +15,7 @@ export function researchIntent(
   if (
     !text ||
     text.length > 1500 ||
-    /不要|取消|停止|暂停|\b(?:don't|stop|cancel|pause)\b/i.test(text)
+    /不要|取消|停止|暂停|\b(?:don['’]t|do not|stop|cancel|pause)\b/i.test(text)
   )
     return;
   if (
@@ -58,16 +58,22 @@ export function researchIntent(
   const time = text.match(/(?:^|\D)(\d{1,2}):(\d{2})(?!\d)/);
   const localTime = time ? time[1].padStart(2, "0") + ":" + time[2] : "17:00";
   const unresolved = withoutDuration.replace(trailingTerm ? head : "", "");
+  // Keep unresolved fields distinct from a deliberate open-ended choice.
+  // Dropping the view-only flag must not turn this into a valid command.
+  const pendingMonths = /半年|个月|\bmonths?\b|限定/i.test(unresolved);
+  const pendingClock = /[上下]午|[一二三四五六七八九十零两\d]点|(?:\b|\d)[ap]m\b/i.test(unresolved);
+  const hasTerm = trailingTerm || withoutWindow !== withoutDuration;
   const spec = {
     topic,
     zone,
-    localTime,
-    publicationWindow,
+    localTime: pendingClock ? null : localTime,
+    publicationWindow: pendingMonths && publicationWindow === "any" ? undefined : publicationWindow,
     includeExisting: publicationWindow !== "any",
-    termMonths: trailingTerm || withoutWindow !== withoutDuration ? 6 : null,
+    termMonths: hasTerm ? 6 : pendingMonths ? undefined : null,
+    ...(pendingMonths && hasTerm && publicationWindow !== "any" ? { conflictingWindow: true } : {}),
   };
   const resolved = fieldWatchSpec.safeParse(spec);
-  if (!resolved.success || /半年|个月|\bmonths?\b|限定|[上下]午|\d点|\b[ap]m\b/i.test(unresolved)) {
+  if (!resolved.success) {
     return { v: 2, template: "field_watch", needsReview: true, spec } as const;
   }
   return { v: 2, template: "field_watch", spec: resolved.data } as const;

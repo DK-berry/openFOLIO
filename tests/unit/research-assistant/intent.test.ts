@@ -63,3 +63,21 @@ it.each([
   });
   expect(researchIntent(text.replace("30", "300"))).toBeUndefined();
 });
+
+it("cannot turn an unresolved card into an executable request by dropping the review flag", () => {
+  for (const prompt of [
+    "关注图检索，限定半年，每周五简报",
+    "关注图检索，每周五下午三点简报",
+    "Track retrieval every Friday at 3 pm for several months",
+  ]) {
+    const preview = researchIntent(prompt, "Asia/Shanghai")!;
+    expect(preview).toMatchObject({ needsReview: true });
+    const { v, template, spec } = preview;
+    expect(researchRequestV2.safeParse({ v, template, spec, requestId: "r" }).success).toBe(false);
+  }
+  expect(
+    researchIntent(
+      "Do not group my last 30 saved papers by question, recommend five and make a reading plan.",
+    ),
+  ).toBeUndefined();
+});
