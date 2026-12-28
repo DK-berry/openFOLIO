@@ -129,6 +129,10 @@ export const questionGroups = z
     z.strictObject({
       id,
       question: label,
+      // Absent on legacy proposals. Never infer consent from a label.
+      relation: z
+        .enum(["related", "candidate", "needs_review", "confirmed", "independent"])
+        .optional(),
       paperIds: z.array(id).min(1).max(30),
     }),
   )

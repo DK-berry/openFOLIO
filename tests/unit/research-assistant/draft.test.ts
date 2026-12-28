@@ -82,3 +82,15 @@ it("rejects stale, fabricated and duplicate replacements atomically", () => {
   }
   expect(() => editDraft(snapshot, choices, original, { ...edit, expectedDraftRev: 0 })).toThrow();
 });
+
+it("cannot move a selected row into the unverified partition or introduce it via replacement", () => {
+  const split = [{ ...groups[0], id: "review", question: "Needs review" }, ...groups.slice(1)];
+  const pool = recommend(snapshot, split, docs, quotes, { requirePdf: true });
+  const draft = createDraft(pool, "2025-04-04");
+  expect(draft.rows).toHaveLength(4);
+  for (const op of [
+    { op: "regroup", paperId: "527", groupId: "review" },
+    { op: "replace", rowId: "row1", paperId: "178" },
+  ])
+    expect(() => editDraft(snapshot, pool, draft, { ...edit, ops: [op] })).toThrow();
+});

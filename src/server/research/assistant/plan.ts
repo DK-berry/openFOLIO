@@ -4,6 +4,7 @@ import {
   questionGroups,
   type EvidenceRef,
   type RecentSelection,
+  type QuestionGroups,
 } from "@/shared/research-assistant-v2";
 import { groupWorks } from "./identity";
 import { verifyEvidence, type LocalMaterial } from "./evidence";
@@ -14,6 +15,16 @@ export function validateGroups(snapshot: RecentSelection, input: unknown) {
   if (snapshot.papers.length !== ids.size || snapshot.papers.some((p) => !ids.has(p.id)))
     throw Error("SELECTION_CHANGED");
   return groups;
+}
+
+// Only the trusted review step can build formal groups. Raw topic output,
+// untyped legacy groups and the reserved review partition are ineligible.
+export function eligible(group: QuestionGroups[number]) {
+  return (
+    group.id !== "review" &&
+    (group.relation === "confirmed" ||
+      (group.relation === "independent" && group.paperIds.length === 1))
+  );
 }
 
 type PickReason = {
@@ -33,12 +44,18 @@ export function recommend(
   options: { requirePdf?: boolean } = {},
 ) {
   const groups = validateGroups(snapshot, grouping);
+  const approved = new Set(groups.filter(eligible).flatMap((g) => g.paperIds));
   const docs = new Map(documents.map((doc) => [doc.paperId, doc]));
   if (docs.size !== documents.length) throw Error("AMBIGUOUS_SOURCE");
   const sources = new Map<string, EvidenceRef>();
   for (const candidate of z.array(z.unknown()).max(90).parse(candidates)) {
     const ref = evidenceRef.safeParse(candidate).data;
-    if (!ref || (options.requirePdf && ref.sourceKind !== "pdf_quote")) continue;
+    if (
+      !ref ||
+      !approved.has(ref.paperId) ||
+      (options.requirePdf && ref.sourceKind !== "pdf_quote")
+    )
+      continue;
     const source = verifyEvidence(snapshot, docs.get(ref.paperId), ref);
     if (source && (!sources.has(ref.paperId) || source.sourceKind === "pdf_quote"))
       sources.set(ref.paperId, source);

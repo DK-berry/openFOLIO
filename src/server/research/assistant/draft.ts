@@ -6,7 +6,7 @@ import {
   type RecentSelection,
 } from "@/shared/research-assistant-v2";
 import { fingerprintOf, groupWorks } from "./identity";
-import { type recommend, validateGroups } from "./plan";
+import { eligible, type recommend, validateGroups } from "./plan";
 
 type Choices = ReturnType<typeof recommend>;
 
@@ -14,6 +14,10 @@ type Choices = ReturnType<typeof recommend>;
 export function createDraft(choices: Choices, today: string, planRev = 1): ReadingDraft {
   const day = new Date(z.iso.date().parse(today));
   const rows = choices.picks.map(({ source, questionId }, i) => {
+    const group = choices.groups.find(
+      (g) => g.id === questionId && g.paperIds.includes(source.paperId),
+    );
+    if (!group || !eligible(group)) throw Error("SOURCE_CHANGED");
     do {
       day.setUTCDate(day.getUTCDate() + 1);
     } while (day.getUTCDay() === 0 || day.getUTCDay() === 6);
@@ -22,7 +26,7 @@ export function createDraft(choices: Choices, today: string, planRev = 1): Readi
       source,
       dueDate: day.toISOString().slice(0, 10),
       note: "",
-      goal: choices.groups.find((g) => g.id === questionId)!.question,
+      goal: group.question,
     };
   });
   return readingDraft.parse({
@@ -49,6 +53,10 @@ export function validateDraft(snapshot: RecentSelection, choices: Choices, input
   if (groupWorks(snapshot.papers.filter((p) => ids.has(p.id))).length !== ids.size)
     throw Error("DUPLICATE_WORK");
   for (const row of draft.rows) {
+    const group = draft.groups.find((g) => g.paperIds.includes(row.source.paperId));
+    const original = choices.groups.find((g) => g.id === group?.id);
+    if (!group || !original || !eligible(original) || !eligible(group))
+      throw Error("SOURCE_CHANGED");
     const verified = choices.sources.get(row.source.paperId);
     if (!verified || fingerprintOf([verified]) !== fingerprintOf([row.source]))
       throw Error("SOURCE_CHANGED");

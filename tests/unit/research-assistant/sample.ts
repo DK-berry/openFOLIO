@@ -13,6 +13,7 @@ const problems: [string, number[]][] = [
 
 export const groups = problems.map(([question, ids], index) => ({
   id: "q" + index,
+  relation: "confirmed" as const,
   question,
   paperIds: ids.map(String),
 }));

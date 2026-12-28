@@ -188,6 +188,7 @@ async function check(root: string, cache: string) {
     const all = [
       {
         id: "control",
+        relation: "confirmed",
         question: "Which excerpts can be located?",
         paperIds: selected.map((p) => p.id),
       },

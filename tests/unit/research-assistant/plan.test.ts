@@ -44,3 +44,22 @@ it("does not spend two places on aliases and never substitutes an abstract for a
   expect(recommend(snapshot, groups, docs, refs).picks).toHaveLength(1);
   expect(recommend(snapshot, groups, docs, refs, { requirePdf: true }).shortfall).toBe(5);
 });
+
+it("excludes review entries from ranking and replacement sources even with a matching cache", () => {
+  const review = [
+    { id: "review", question: "Needs review", paperIds: snapshot.papers.map((p) => p.id) },
+  ];
+  const choices = recommend(snapshot, review, docs, quotes, { requirePdf: true });
+  expect(choices.picks).toEqual([]);
+  expect(choices.sources.size).toBe(0);
+  expect(choices.shortfall).toBe(5);
+});
+
+it("treats untyped legacy, topical and unconfirmed groups as preview-only", () => {
+  for (const relation of [undefined, "related", "candidate", "needs_review"]) {
+    const provisional = groups.map((g) => ({ ...g, relation }));
+    const result = recommend(snapshot, provisional, docs, quotes);
+    expect(result.sources.size).toBe(0);
+    expect(result.shortfall).toBe(5);
+  }
+});
