@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
   symlinkSync,
@@ -21,11 +23,15 @@ import {
   POST as postHighlightRoute,
 } from "@/app/api/papers/[id]/highlights/route";
 import { POST as postAreaRoute } from "@/app/api/papers/[id]/highlights/area/route";
+import { POST as createWorkItemRoute } from "@/app/api/work-items/route";
+import { GET as getWorkItemRoute } from "@/app/api/work-items/[id]/route";
 import { repository } from "@/server/db";
+import { noteScope } from "@/server/db/note-scope";
 import * as readingSource from "@/server/db/reading-source";
 import { highlights, notes, papers } from "@/server/db/schema";
 import * as clipStorage from "@/server/clips/storage";
 import {
+  ensurePaperPageIndex,
   ensurePaperPdfMetadata,
   openPaperPdf,
   PdfConflict,
@@ -33,6 +39,8 @@ import {
   storeAndParsePaperPdf,
 } from "@/server/pipeline/pdf";
 import * as pdfWorker from "@/server/pipeline/pdf-worker";
+import { plans } from "@/server/research/assistant/plan-service";
+import { drainWork } from "@/server/research/work/runner";
 import { librarySession } from "@/server/library-session";
 import { paperInput, type Paper } from "@/shared";
 import { annotationToken, replacementToken } from "@/shared/pdf-access";
@@ -709,4 +717,179 @@ it("maintains write-vs-replace lock ordering after lazy backfill", async () => {
   expect(repo.getPaper(id)?.metadata.pdfSha256).toBe(shaV1);
   expect(repo.getPaper(id)?.metadata.pdfVersion).toBe(1);
   expect(readdirSync(join(tempDataDir, "clips", id))).toHaveLength(1);
+});
+
+it("records pdfPageIndexVersion=2 on new uploads and safely backfills migrated legacy PDFs for reading plans and work items without altering pdfVersion, disk PDF, notes, or highlights", async () => {
+  const repo = repository();
+  const indexedTitle = "Fresh Physical Page Indexed Study";
+  const fresh = repo.addPaper(
+    paperInput.parse({
+      uniqueKey: `title:fresh-v2-${randomUUID()}`,
+      title: indexedTitle,
+      authors: ["A. Researcher"],
+      externalUrl: "https://example.org/fresh-v2",
+    }),
+  );
+  const { paper: storedFresh } = await storeAndParsePaperPdf(
+    repo,
+    fresh.id,
+    buildFixturePdf([indexedTitle, "We verify fresh physical pages cleanly."]),
+  );
+  expect(storedFresh.metadata.pdfPageIndexVersion).toBe(2);
+
+  // Migrated v0.14/v0.15 paper: intact disk PDF, pdfSha256 + pdfVersion=1, historical highlight & note, NO pdfPageIndexVersion.
+  const migratedTitle = "Migrated Valve Stability Investigation";
+  const migratedPdf = buildFixturePdf([
+    migratedTitle,
+    "We confirm that material ZIRCON41 maintains stable pressure.",
+  ]);
+  const migratedSha = sha256Hex(migratedPdf);
+  const migrated = seedLegacyPaper({
+    pdfBytes: migratedPdf,
+    withParsed: true,
+    metadata: { pdfSha256: migratedSha, pdfVersion: 1, pageCount: 2, venueAbbr: "SIGMOD" },
+  });
+  repo.db
+    .update(papers)
+    .set({ title: migratedTitle, authors: ["A. Researcher"], updatedAt: migrated.updatedAt })
+    .where(eq(papers.id, migrated.id))
+    .run();
+  const pdfStatBefore = lstatSync(migrated.pdfPath);
+  const pdfBytesBefore = readFileSync(migrated.pdfPath);
+  const tokenBefore = annotationToken(repo.getPaper(migrated.id)!)!;
+  const hl = repo.db
+    .insert(highlights)
+    .values({
+      paperId: migrated.id,
+      page: 2,
+      rects: [{ x: 0.1, y: 0.2, width: 0.4, height: 0.05 }],
+      text: "Historical highlight preserved",
+      color: "#facc15",
+      kind: "text",
+    })
+    .returning()
+    .get();
+  repo.db
+    .insert(notes)
+    .values({
+      paperId: migrated.id,
+      title: "Historical Note",
+      markdown: "Original historical note text.",
+    })
+    .run();
+
+  // 1. Work item (panel-unindexed scenario) lazily backfills pdfPageIndexVersion=2 and verifies quote.
+  vi.stubEnv("FOLIO_DISABLE_LLM", "1");
+  vi.stubEnv("FOLIO_DISABLE_SCHEDULERS", "1");
+  const createRes = await createWorkItemRoute(
+    new Request("http://localhost/api/work-items", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Library-Session": librarySession,
+      },
+      body: JSON.stringify({
+        requestId: `unindexed-${randomUUID()}`,
+        template: "evidence_table",
+        title: "Unindexed Evidence Check",
+        intent: "material ZIRCON41 pressure",
+        paperIds: [migrated.id],
+        doneCriteria: { requirePdfQuotePerPaper: true },
+      }),
+    }),
+  );
+  expect(createRes.status).toBe(201);
+  const workId = (await createRes.json()).item.id as string;
+  await drainWork(repo);
+  const workView = await (
+    await getWorkItemRoute(
+      new Request(`http://localhost/api/work-items/${workId}`, {
+        headers: { "X-Library-Session": librarySession },
+      }),
+      ctxFor(workId),
+    )
+  ).json();
+  expect(workView.item.state).toBe("delivered");
+  expect(workView.artifact.sources[0]).toMatchObject({
+    paperId: migrated.id,
+    page: 2,
+    status: "verified",
+  });
+  expect(workView.artifact.sources[0].quote).toContain("ZIRCON41");
+
+  const afterWork = repo.getPaper(migrated.id)!;
+  expect(afterWork.metadata.pdfPageIndexVersion).toBe(2);
+  expect(afterWork.metadata.pdfVersion).toBe(1);
+  expect(afterWork.metadata.pdfSha256).toBe(migratedSha);
+  expect(afterWork.metadata.venueAbbr).toBe("SIGMOD");
+  expect(afterWork.pdfPath).toBe(migrated.pdfPath);
+  expect(afterWork.updatedAt).toBe(migrated.updatedAt);
+  expect(annotationToken(afterWork)).toBe(tokenBefore);
+  expect(lstatSync(migrated.pdfPath).ino).toBe(pdfStatBefore.ino);
+  expect(readFileSync(migrated.pdfPath)).toEqual(pdfBytesBefore);
+  expect(repo.db.select().from(notes).where(eq(notes.paperId, migrated.id)).get()?.markdown).toBe(
+    "Original historical note text.",
+  );
+  expect(repo.db.select().from(highlights).where(eq(highlights.paperId, migrated.id)).all()).toHaveLength(1);
+  expect(repo.db.select().from(highlights).where(eq(highlights.paperId, migrated.id)).get()?.id).toBe(hl.id);
+
+  // 2. Reading plan lazily backfills another migrated paper that lacks pdfVersion, pdfSha256, and pdfPageIndexVersion.
+  const planTitle = "Legacy Pre-V15 Plan Paper";
+  const planPdf = buildFixturePdf([
+    planTitle,
+    "We measure legacy valve dynamics across three test benches.",
+  ]);
+  const legacyForPlan = seedLegacyPaper({
+    pdfBytes: planPdf,
+    withParsed: false,
+    metadata: {},
+  });
+  repo.db
+    .update(papers)
+    .set({
+      title: planTitle,
+      authors: ["A. Researcher"],
+      createdAt: new Date().toISOString(),
+      updatedAt: legacyForPlan.updatedAt,
+    })
+    .where(eq(papers.id, legacyForPlan.id))
+    .run();
+
+  const service = plans(repo, noteScope(repo), () => repo);
+  const planId = await service.create({
+    v: 2,
+    template: "reading_plan",
+    requestId: randomUUID(),
+    spec: { limit: 30, order: "saved_desc", groupBy: "question", recommendCount: 5 },
+  });
+  const planView = await service.read(planId);
+  expect(planView.cards.some((c) => c.paperId === legacyForPlan.id)).toBe(true);
+  const afterPlan = repo.getPaper(legacyForPlan.id)!;
+  expect(afterPlan.metadata.pdfPageIndexVersion).toBe(2);
+  expect(afterPlan.metadata.pdfVersion).toBe(1);
+  expect(afterPlan.metadata.pdfSha256).toBe(sha256Hex(planPdf));
+  expect(afterPlan.updatedAt).toBe(legacyForPlan.updatedAt);
+
+  // 3. Explicit pdfPageIndexVersion=0 or null, or tampered disk bytes, must NOT be backfilled.
+  for (const explicitVersion of [0, null] as const) {
+    const blocked = seedLegacyPaper({
+      pdfBytes: migratedPdf,
+      withParsed: true,
+      metadata: {
+        pdfSha256: migratedSha,
+        pdfVersion: 1,
+        pageCount: 2,
+        pdfPageIndexVersion: explicitVersion,
+      },
+    });
+    const out = await ensurePaperPageIndex(repo, repo.getPaper(blocked.id)!);
+    expect(out?.metadata.pdfPageIndexVersion).toBe(explicitVersion);
+  }
+  const tampered = seedLegacyPaper({
+    pdfBytes: pdfV2,
+    withParsed: true,
+    metadata: { pdfSha256: shaV1, pdfVersion: 1, pageCount: 2 },
+  });
+  const tamperedOut = await ensurePaperPageIndex(repo, repo.getPaper(tampered.id)!);
+  expect(tamperedOut?.metadata.pdfPageIndexVersion).toBeUndefined();
 });

@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { Repository } from "@/server/db";
 import { ownsNoteScope } from "@/server/db/note-scope";
 import { newPlan, planAction, planBinding, type PlanAction } from "@/shared/plan-http-v2";
+import {
+  ensurePaperPageIndex,
+  needsAttachmentBackfill,
+  needsPageIndexBackfill,
+} from "@/server/pipeline/pdf";
 import { fingerprintOf } from "./identity";
 import { freezePlan, openReadingPlan } from "./reading-plan";
 import {
@@ -56,8 +61,18 @@ export function plans(repo: Repository, scope: string, current: () => Repository
     const digest = fingerprintOf([scope, "create", command]);
     const prior = repeat(command.requestId, digest);
     if (prior) return prior;
-    const at = now(),
-      snapshot = freezePlan(repo, scope, at);
+    const at = now();
+    const recentIds = db
+      .prepare("SELECT id FROM papers WHERE created_at<=? ORDER BY created_at DESC,id LIMIT 30")
+      .pluck()
+      .all(new Date(at).toISOString()) as string[];
+    for (const paperId of recentIds) {
+      const p = repo.getPaper(paperId);
+      if (p && (needsAttachmentBackfill(p) || needsPageIndexBackfill(p))) {
+        await ensurePaperPageIndex(repo, p);
+      }
+    }
+    const snapshot = freezePlan(repo, scope, at);
     const { candidates, missing } = await localCandidates(repo, snapshot);
     const session = openReadingPlan(active, candidates, localDay(at), now, undefined, snapshot);
     await session.inspect();

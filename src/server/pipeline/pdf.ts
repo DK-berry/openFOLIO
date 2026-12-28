@@ -683,6 +683,134 @@ export async function ensurePaperPdfMetadata(
   }
 }
 
+export function needsPageIndexBackfill(paper: Paper): boolean {
+  if (paper.pdfStatus !== "ready" || !paper.pdfPath) return false;
+  // Only backfill legacy records that predate pdfPageIndexVersion. Explicit
+  // 0 (downgraded/untrusted) or null (failed physical alignment) stay closed.
+  if (paper.metadata.pdfPageIndexVersion !== undefined) return false;
+  if (
+    typeof paper.metadata.pdfSha256 !== "string" ||
+    !PDF_SHA256_RE.test(paper.metadata.pdfSha256)
+  ) {
+    return false;
+  }
+  return hasExistingPdfVersion(paper.metadata);
+}
+
+async function readVerifiedDiskPdf(
+  path: string,
+  expectedSha256: string,
+): Promise<{ buffer: Buffer; identity: string } | null> {
+  let file: Awaited<ReturnType<typeof openPaperPdf>> | undefined;
+  try {
+    file = await openPaperPdf(path);
+    const beforeStat = await file.stat({ bigint: true });
+    const before = fileStatIdentity(beforeStat);
+    if (!before) return null;
+    const size = Number(beforeStat.size);
+    const buffer = Buffer.allocUnsafeSlow(size);
+    let at = 0;
+    while (at < size) {
+      const { bytesRead } = await file.read(buffer, at, size - at, at);
+      if (!bytesRead) return null;
+      at += bytesRead;
+    }
+    const afterStat = await file.stat({ bigint: true });
+    const after = fileStatIdentity(afterStat);
+    if (!after || after !== before || BigInt(at) !== afterStat.size) return null;
+    if (!isValidPdfBuffer(buffer) || sha256Hex(buffer) !== expectedSha256) return null;
+    return { buffer, identity: after };
+  } catch {
+    return null;
+  } finally {
+    await file?.close().catch(() => undefined);
+  }
+}
+
+// Safely backfill physical page index version 2 on demand for migrated legacy
+// ready papers without modifying the on-disk PDF, notes, highlights, pdfVersion,
+// or updated_at.
+export async function ensurePaperPageIndex(
+  repo: Repository,
+  paper: PaperRow,
+): Promise<PaperRow | undefined> {
+  let current: PaperRow | undefined = paper;
+  if (needsAttachmentBackfill(current)) {
+    current = (await ensurePaperPdfMetadata(repo, current)) ?? current;
+  }
+  if (!current || !needsPageIndexBackfill(current)) return current;
+
+  const expectedSha256 = String(current.metadata.pdfSha256);
+  const path = resolvePaperPdfPath(current);
+  if (!path) return current;
+
+  const verified = await readVerifiedDiskPdf(path, expectedSha256);
+  if (!verified) return current;
+
+  const parsedMdPath = join(getParsedDir(), `${randomUUID()}.json`);
+  const stagedParsedPath = parsedMdPath + ".part";
+  let committed = false;
+  let previousParsedPath: string | null = null;
+
+  try {
+    const parsed = await withPdfBudget(
+      () => parsePhysicalPages(verified.buffer, current.id, true),
+      { bytes: verified.buffer.byteLength },
+    );
+    if (parsed.sha256 !== expectedSha256) return current;
+    const hasText = parsed.pages.some(({ text }) => Boolean(text.trim()));
+
+    await mkdir(getParsedDir(), { recursive: true });
+    ownedDirectory(getParsedDir());
+    await writeFile(stagedParsedPath, JSON.stringify(parsed), { flag: "wx", flush: true });
+    await rename(stagedParsedPath, parsedMdPath);
+
+    const updated = repo.db.transaction(
+      () => {
+        const live = repo.getPaper(current.id);
+        if (
+          !live ||
+          live.pdfStatus !== "ready" ||
+          live.pdfPath !== current.pdfPath ||
+          live.metadata.pdfSha256 !== expectedSha256 ||
+          pdfVersion(live) !== pdfVersion(current) ||
+          live.metadata.pdfPageIndexVersion !== undefined ||
+          diskPdfIdentity(live.pdfPath) !== verified.identity
+        ) {
+          return live;
+        }
+        const nextMetadata: Paper["metadata"] = {
+          ...live.metadata,
+          pdfPageIndexVersion: parsed.pageStatus ? null : 2,
+          pageCount: parsed.pageCount,
+          parser: parsed.parser,
+          parsedAt: parsed.extractedAt,
+          pdfTextStatus: hasText ? "extracted" : "no_text",
+        };
+        previousParsedPath = live.parsedMdPath;
+        repo.client
+          .prepare("UPDATE papers SET parsed_md_path = ?, metadata_json = ? WHERE id = ?")
+          .run(parsedMdPath, JSON.stringify(nextMetadata), live.id);
+        committed = true;
+        return repo.getPaper(live.id) ?? { ...live, parsedMdPath, metadata: nextMetadata };
+      },
+      { behavior: "immediate" },
+    );
+
+    if (committed && previousParsedPath && previousParsedPath !== parsedMdPath) {
+      cleanupPaperPdf(repo, { pdfPath: null, parsedMdPath: previousParsedPath });
+    }
+    return updated;
+  } catch (error) {
+    if (isBusy(error)) return repo.getPaper(current.id) ?? current;
+    return repo.getPaper(current.id) ?? current;
+  } finally {
+    if (!committed) {
+      await Promise.all([stagedParsedPath, parsedMdPath].map(discardPdfFile));
+    }
+  }
+}
+
 type PdfPublication = {
   previous?: Paper;
   preservePdf?: boolean;

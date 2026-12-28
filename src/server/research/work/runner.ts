@@ -1,6 +1,11 @@
 import { onResume, onStop, stopping, track } from "../../lifecycle";
 import type { DigestDeltaV1 } from "@/shared/work-items-v1";
 import type { Repository } from "../../db";
+import {
+  ensurePaperPageIndex,
+  needsAttachmentBackfill,
+  needsPageIndexBackfill,
+} from "../../pipeline/pdf";
 import { scheduleReaderEcho } from "../../reader-companion/echo";
 import { publish } from "./artifacts";
 import { extract, matches, material, revision, unmet, type Extracted } from "./evidence";
@@ -45,13 +50,21 @@ async function execute(repo: Repository, c: Claim, signal: AbortSignal): Promise
           : "核对 " + spec.paperIds.length + " 篇文献 · " + spec.columns.length + " 列",
         digest: hash(spec),
       };
-    case "retrieve":
+    case "retrieve": {
+      for (const paperId of spec.paperIds) {
+        signal.throwIfAborted();
+        const paper = repo.getPaper(paperId);
+        if (paper && (needsAttachmentBackfill(paper) || needsPageIndexBackfill(paper))) {
+          await ensurePaperPageIndex(repo, paper);
+        }
+      }
       return {
         summary: en
           ? (spec.watchId ? "Watch located" : "Library sources located")
           : (spec.watchId ? "已定位订阅" : "已定位文库来源"),
         output: current(repo, c),
       };
+    }
     case "extract": {
       const index = Number(c.step.split(":")[1]);
       const route = modelRoute(spec);
