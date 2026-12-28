@@ -5,7 +5,9 @@ import { id, type Paper } from "@/shared/domain";
 import type { ReaderEchoItemV1, ReaderEchoResponseV1 } from "@/shared/reader-companion-v1";
 import type { Repository } from "@/server/db";
 import { stopping } from "@/server/lifecycle";
-import { paperDetails, parsedPages, savedOneLiner, usableBrief } from "./material";
+import { material } from "@/server/research/work/evidence";
+import { sourceView, type SourceView } from "@/server/synthesis/source-view";
+import { paperDetails, savedOneLiner, usableBrief } from "./material";
 
 export const echoRequest = z.strictObject({
   paperId: id,
@@ -60,11 +62,26 @@ function summary(paper: Paper, output?: OutputContext) {
     alternate, paper.abstract].filter(Boolean).join(" ");
 }
 
-const annotations = `
-  SELECT paper_id AS paperId,'highlight' AS kind,id AS sourceId,page,
-         text || ' ' || coalesce(annotation,'') AS body FROM highlights WHERE paper_id=?
-  UNION ALL
-  SELECT paper_id,'note',id,NULL,title || ' ' || markdown FROM notes WHERE paper_id=?`;
+function projectedNoteBody(note: SourceView["notes"][number]): string | undefined {
+  // Never surface a stale or needs_review note whose projected body is empty.
+  if (note.evidenceStatus !== "personal" && !note.markdown) return undefined;
+  const body = [note.title, note.markdown].filter(Boolean).join(" ").trim();
+  return body || undefined;
+}
+
+async function verifiedPages(paper: Paper, view: SourceView) {
+  if (view.status === "stale" || view.status === "needs_review") return [];
+  const doc = await material(paper);
+  return doc.available ? doc.pages : [];
+}
+
+function hasTable(repo: Repository, name: string) {
+  return Boolean(
+    repo.client
+      .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
+      .get(name),
+  );
+}
 
 function createIndex(repo: Repository) {
   // A separate, disposable index keeps text and postings out of app.db,
@@ -79,69 +96,90 @@ function createIndex(repo: Repository) {
   const post = memory.prepare("INSERT INTO search(rowid,terms) VALUES (?,?)");
   const remove = memory.prepare("DELETE FROM search WHERE rowid IN (SELECT doc FROM anchors WHERE paperId=?)");
   const removeAnchors = memory.prepare("DELETE FROM anchors WHERE paperId=?");
-  const annotated = repo.client.prepare<[string, string, number], Document>(
-    annotations + " ORDER BY kind, sourceId LIMIT 24 OFFSET ?",
-  );
+
   function insert(doc: Document) {
     const tokens = terms(doc.body.slice(0, 64_000));
     if (!tokens.size) return;
     const row = add.run(doc.paperId, doc.kind, doc.sourceId, doc.page);
     post.run(row.lastInsertRowid, [...tokens.keys()].join(" "));
   }
-  function* documents(paperId: string) {
+
+  async function buildDocuments(paperId: string): Promise<Document[] | undefined> {
     const paper = repo.getPaper(paperId);
-    if (!paper) return;
-    const base = { paperId, kind: "paper_snippet" as const, sourceId: paperId };
-    yield { ...base, page: null, body: summary(paper) };
-    // Never hold a library statement or read lock across an event-loop turn.
-    for (let offset = 0; ; offset += 24) {
-      const batch = annotated.all(paperId, paperId, offset);
-      yield* batch;
-      if (batch.length < 24) break;
+    if (!paper) return [];
+    let view: SourceView;
+    try {
+      view = await sourceView(repo, paperId);
+    } catch {
+      // Source changed mid-read; retry cleanly on the next turn.
+      return undefined;
     }
-    for (const { page, text } of parsedPages(paper)) yield { ...base, page, body: text };
+    const docs: Document[] = [];
+    const base = { paperId, kind: "paper_snippet" as const, sourceId: paperId };
+    docs.push({ ...base, page: null, body: summary(paper) });
+    for (const note of view.notes) {
+      const body = projectedNoteBody(note);
+      if (body) docs.push({ paperId, kind: "note", sourceId: note.id, page: null, body });
+    }
+    for (const mark of view.highlights) {
+      const body = [mark.text, mark.annotation].filter(Boolean).join(" ").trim();
+      if (body) docs.push({ paperId, kind: "highlight", sourceId: mark.id, page: mark.page, body });
+    }
+    for (const { page, text } of await verifiedPages(paper, view)) {
+      docs.push({ ...base, page, body: text });
+    }
+    try {
+      view.check();
+    } catch {
+      return undefined;
+    }
+    return docs;
   }
 
   const dirty = new Set<string>();
-  let partial: { id: string; docs: Generator<Document> } | undefined;
-  // Yield within long PDFs too. Discard the iterator on edits and start that
-  // paper again from the current attachment on the next turn.
-  const batch = memory.transaction(() => {
-    const start = performance.now();
-    const completed: string[] = [];
-    let count = 0;
-    for (const paperId of dirty) {
-      if (!partial) {
-        remove.run(paperId);
-        removeAnchors.run(paperId);
-        partial = { id: paperId, docs: documents(paperId) };
-      }
-      for (;;) {
-        const doc = partial.docs.next();
-        if (doc.done) break;
-        insert(doc.value);
-        count++;
-        if (count >= 32 || (count >= 8 && performance.now() - start > 10)) return completed;
-      }
-      partial = undefined;
-      completed.push(paperId);
+  const generation = new Map<string, number>();
+  let partial: { id: string; gen: number; docs: Document[]; index: number; cleared: boolean } | undefined;
+
+  function markDirty(paperId: string) {
+    if (partial?.id === paperId) partial = undefined;
+    generation.set(paperId, (generation.get(paperId) ?? 0) + 1);
+    dirty.add(paperId);
+    scheduleReaderEcho(repo);
+  }
+
+  // Yield within long PDFs too. Discard the staged batch on edits and start
+  // that paper again from the current projected source on the next turn.
+  const insertSlice = memory.transaction((start: number, initialCount: number) => {
+    let count = initialCount;
+    if (!partial) return { count, yielded: false };
+    if (!partial.cleared) {
+      remove.run(partial.id);
+      removeAnchors.run(partial.id);
+      partial.cleared = true;
     }
-    return completed;
+    while (partial.index < partial.docs.length) {
+      insert(partial.docs[partial.index++]!);
+      count++;
+      if (count >= 32 || (count >= 8 && performance.now() - start > 10)) {
+        return { count, yielded: true };
+      }
+    }
+    const finished = partial;
+    partial = undefined;
+    if ((generation.get(finished.id) ?? 0) === finished.gen) dirty.delete(finished.id);
+    return { count, yielded: false };
   });
+
   // TEMP hooks are connection-local. A rollback can only cause a harmless
   // reread of committed state. Never rebuild during a source transaction.
   repo.client.function("reader_echo_changed", { directOnly: true }, (paperId: unknown) => {
-    if (typeof paperId === "string") {
-      if (partial?.id === paperId) partial = undefined;
-      dirty.add(paperId);
-      scheduleReaderEcho(repo);
-    }
+    if (typeof paperId === "string") markDirty(paperId);
     return null;
   });
   for (const table of ["papers", "highlights", "notes"]) {
     const key = table === "papers" ? "id" : "paper_id";
     const update = table === "papers"
-      ? "UPDATE OF title, abstract, brief_md, parsed_md_path, pdf_status, metadata_json" : "UPDATE";
+      ? "UPDATE OF title, abstract, brief_md, pdf_path, parsed_md_path, pdf_status, metadata_json" : "UPDATE";
     for (const [op, sql] of [["insert", "INSERT"], ["delete", "DELETE"], ["update", update]]) {
       repo.client.exec(`CREATE TEMP TRIGGER echo_${table}_${op} AFTER ${sql} ON main.${table}
         BEGIN
@@ -150,49 +188,101 @@ function createIndex(repo: Repository) {
         END`);
     }
   }
+  for (const table of ["artifact_note_receipts", "artifact_evidence", "research_artifact_sources"]) {
+    if (!hasTable(repo, table)) continue;
+    for (const [op, sql] of [["insert", "INSERT"], ["delete", "DELETE"], ["update", "UPDATE"]]) {
+      repo.client.exec(`CREATE TEMP TRIGGER echo_${table}_${op} AFTER ${sql} ON main.${table}
+        BEGIN
+          ${op === "insert" ? "" : "SELECT reader_echo_changed(OLD.paper_id);"}
+          ${op === "delete" ? "" : "SELECT reader_echo_changed(NEW.paper_id);"}
+        END`);
+    }
+  }
+  if (hasTable(repo, "artifact_note_receipts")) {
+    for (const [table, col] of [["research_artifacts", "id"], ["artifact_editions", "artifact_id"]] as const) {
+      if (!hasTable(repo, table)) continue;
+      for (const [op, sql] of [["insert", "INSERT"], ["delete", "DELETE"], ["update", "UPDATE"]]) {
+        repo.client.exec(`CREATE TEMP TRIGGER echo_${table}_${op} AFTER ${sql} ON main.${table}
+          BEGIN
+            ${op === "insert" ? "" : `SELECT reader_echo_changed(paper_id) FROM main.artifact_note_receipts WHERE artifact_id=OLD.${col};`}
+            ${op === "delete" ? "" : `SELECT reader_echo_changed(paper_id) FROM main.artifact_note_receipts WHERE artifact_id=NEW.${col};`}
+          END`);
+      }
+    }
+  }
+
   const next = repo.client.prepare<[number], { rowid: number; id: string }>(
     "SELECT rowid,id FROM papers WHERE rowid>? ORDER BY rowid LIMIT 24",
   );
   let version = repo.client.pragma("data_version", { simple: true });
   let cursor = 0, scanned = false;
-  function advance() {
-    if (repo.client.inTransaction) return dirty.size > 0 || !scanned;
-    const current = repo.client.pragma("data_version", { simple: true });
-    if (version !== current) {
-      // Imports or another writer may have bypassed this connection's hooks.
-      version = current;
-      cursor = 0;
-      scanned = false;
-      partial = undefined;
-      memory.exec("DELETE FROM anchors; INSERT INTO search(search) VALUES ('delete-all')");
-    }
-    if (!scanned && dirty.size < 24) {
-      const batch = next.all(cursor);
-      for (const row of batch) {
-        cursor = row.rowid;
-        dirty.add(row.id);
-      }
-      scanned = batch.length < 24;
-    }
-    if (dirty.size) {
-      try {
-        for (const id of batch()) dirty.delete(id);
-      } catch (error) {
-        // Keep the entire rolled-back batch queued if a source read failed.
+  let advancing: Promise<boolean> | undefined;
+
+  function advance(): Promise<boolean> {
+    if (advancing) return advancing;
+    const run = (async () => {
+      if (!repo.isOpen() || repo.client.inTransaction) return dirty.size > 0 || !scanned;
+      const current = repo.client.pragma("data_version", { simple: true });
+      if (version !== current) {
+        // Imports or another writer may have bypassed this connection's hooks.
+        version = current;
+        cursor = 0;
+        scanned = false;
         partial = undefined;
-        throw error;
+        dirty.clear();
+        memory.exec("DELETE FROM anchors; INSERT INTO search(search) VALUES ('delete-all')");
       }
-    }
-    return dirty.size > 0 || !scanned;
+      if (!scanned && dirty.size < 24) {
+        const rows = next.all(cursor);
+        for (const row of rows) {
+          cursor = row.rowid;
+          dirty.add(row.id);
+        }
+        scanned = rows.length < 24;
+      }
+      if (dirty.size) {
+        const start = performance.now();
+        let count = 0;
+        while (dirty.size) {
+          if (!repo.isOpen() || repo.client.inTransaction) return true;
+          if (!partial) {
+            const paperId = dirty.values().next().value!;
+            const gen = generation.get(paperId) ?? 0;
+            const docs = await buildDocuments(paperId);
+            if (!repo.isOpen()) return false;
+            if (!docs || (generation.get(paperId) ?? 0) !== gen || repo.client.inTransaction) {
+              return true;
+            }
+            partial = { id: paperId, gen, docs, index: 0, cleared: false };
+          }
+          try {
+            const step = insertSlice(start, count);
+            count = step.count;
+            if (step.yielded) return true;
+          } catch (error) {
+            partial = undefined;
+            throw error;
+          }
+          if (count >= 32 || (count >= 8 && performance.now() - start > 10)) break;
+        }
+      }
+      return dirty.size > 0 || !scanned;
+    })();
+    advancing = run.finally(() => {
+      advancing = undefined;
+    });
+    return advancing;
   }
+
   return {
     advance,
+    invalidate: markDirty,
     scheduled: false,
-    search: memory.prepare<[string, string], Anchor & { score: number }>(`
+    search: memory.prepare<[string, string, number], Anchor & { score: number }>(`
       SELECT paperId,kind,sourceId,page,-rank AS score
         FROM search JOIN anchors ON doc=search.rowid
        WHERE search MATCH ? AND paperId<>?
-       ORDER BY rank,doc LIMIT 16`),
+       ORDER BY rank,doc LIMIT 32 OFFSET ?`),
   };
 }
 
@@ -219,62 +309,92 @@ export function scheduleReaderEcho(repo: Repository) {
   setImmediate(() => {
     index.scheduled = false;
     if (!repo.isOpen() || stopping()) return;
-    try {
-      if (index.advance()) scheduleReaderEcho(repo);
-    } catch {
-      // A busy library can resume warming on the next reader request.
-    }
+    void index
+      .advance()
+      .then((more) => {
+        if (more && repo.isOpen() && !stopping()) scheduleReaderEcho(repo);
+      })
+      .catch(() => {
+        // A busy library can resume warming on the next reader request.
+      });
   }).unref();
 }
 
-function candidates(repo: Repository, source: string, words: string[], output?: OutputContext) {
+async function candidates(repo: Repository, source: string, words: string[], output?: OutputContext) {
   const index = indexFor(repo);
-  const warming = index.advance();
+  const warming = await index.advance();
   if (warming) scheduleReaderEcho(repo);
-  const hits = index.search.all(words.map((w) => `"${w}"`).join(" OR "), source);
+  const matchQuery = words.map((w) => `"${w}"`).join(" OR ");
   const items: ReaderEchoItemV1[] = [];
-  const pages = new Map<string, ReturnType<typeof parsedPages>>();
-  const annotation = repo.client.prepare<[string, string, string, string], Document>(
-    `SELECT * FROM (${annotations}) WHERE kind=? AND sourceId=?`,
-  );
-  for (const hit of hits) {
-    const { paperId, kind, sourceId, page } = hit;
-    const paper = repo.getPaper(paperId);
-    if (!paper) continue;
-    let text: string | undefined;
-    if (kind !== "paper_snippet")
-      text = annotation.get(paperId, paperId, kind, sourceId)?.body;
-    else if (!page) text = summary(paper, output);
-    else {
-      if (!pages.has(paperId)) pages.set(paperId, parsedPages(paper));
-      text = pages.get(paperId)?.find((p) => p.page === page)?.text;
+  const views = new Map<string, SourceView>();
+  const pages = new Map<string, Awaited<ReturnType<typeof verifiedPages>>>();
+
+  for (let offset = 0; items.length < 4 && offset < 256; offset += 32) {
+    const hits = index.search.all(matchQuery, source, offset);
+    for (const hit of hits) {
+      const { paperId, kind, sourceId, page } = hit;
+      const paper = repo.getPaper(paperId);
+      if (!paper) {
+        index.invalidate(paperId);
+        continue;
+      }
+      let view = views.get(paperId);
+      if (!view) {
+        view = await sourceView(repo, paperId);
+        views.set(paperId, view);
+      }
+      let text: string | undefined;
+      if (kind === "note") {
+        const note = view.notes.find((n) => n.id === sourceId);
+        text = note ? projectedNoteBody(note) : undefined;
+      } else if (kind === "highlight") {
+        const mark = view.highlights.find((h) => h.id === sourceId);
+        text = mark ? [mark.text, mark.annotation].filter(Boolean).join(" ").trim() || undefined : undefined;
+      } else if (!page) {
+        text = summary(paper, output);
+      } else {
+        if (!pages.has(paperId)) pages.set(paperId, await verifiedPages(paper, view));
+        text = pages.get(paperId)?.find((p) => p.page === page)?.text;
+      }
+      if (!text) {
+        index.invalidate(paperId);
+        continue;
+      }
+      const plain = text.normalize("NFKC").replace(/\s+/g, " ").trim();
+      const lower = plain.toLowerCase();
+      const matchedTerms = words.filter((w) => lower.includes(w));
+      if (!matchedTerms.length) continue;
+      const from = Math.max(0, lower.indexOf(matchedTerms[0]) - 65);
+      items.push({
+        id: `${kind}:${sourceId}:${page ?? 0}`, paperId, kind,
+        paperTitle: paper.title, ...paperDetails(repo, paper),
+        page: page ?? undefined, excerpt: plain.slice(from, from + 200),
+        matchedTerms, score: hit.score,
+      });
+      if (items.length === 4) break;
     }
-    if (!text) continue;
-    const plain = text.normalize("NFKC").replace(/\s+/g, " ").trim();
-    const lower = plain.toLowerCase();
-    const matchedTerms = words.filter((w) => lower.includes(w));
-    if (!matchedTerms.length) continue;
-    const from = Math.max(0, lower.indexOf(matchedTerms[0]) - 65);
-    items.push({
-      id: `${kind}:${sourceId}:${page ?? 0}`, paperId, kind,
-      paperTitle: paper.title, ...paperDetails(repo, paper),
-      page: page ?? undefined, excerpt: plain.slice(from, from + 200),
-      matchedTerms, score: hit.score,
-    });
-    if (items.length === 4) break;
+    if (hits.length < 32) break;
   }
+
+  for (const view of views.values()) view.check();
   return { items, ...(warming && { warming }) };
 }
 
-export function echo(
+export async function echo(
   repo: Repository, { paperId, page, query }: z.infer<typeof echoRequest>, output?: OutputContext,
-): ReaderEchoResponseV1 | undefined {
+): Promise<ReaderEchoResponseV1 | undefined> {
   const start = performance.now();
   const source = repo.getPaper(paperId);
   if (!source) return;
-  const text = query || parsedPages(source).find((p) => p.page === page)?.text || "";
+  let text = query ?? "";
+  if (!text) {
+    const view = await sourceView(repo, paperId);
+    const currentPages = await verifiedPages(source, view);
+    view.check();
+    text = currentPages.find((p) => p.page === page)?.text || "";
+  }
   const words = [...terms(text.slice(0, 16_384))]
     .sort((a, b) => b[1] - a[1]).slice(0, 16).map(([word]) => word);
-  const result = words.length ? candidates(repo, paperId, words, output) : { items: [] };
+  const result = words.length ? await candidates(repo, paperId, words, output) : { items: [] };
   return { paperId, page, ...result, elapsedMs: Math.round(performance.now() - start) };
 }
