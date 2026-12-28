@@ -67,6 +67,7 @@ export async function withPdfBudget<T>(
 type Inspection = {
   pageCount: number;
   firstPageText: string;
+  printedPage?: string;
   identifiers: string[];
 };
 

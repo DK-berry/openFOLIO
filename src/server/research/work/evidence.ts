@@ -25,14 +25,28 @@ function parsedIdentity(path: string | null) {
     return null;
   }
 }
+function identity(paper: Paper) {
+  return [
+    paper.id,
+    paper.title,
+    paper.authors,
+    paper.doi,
+    paper.arxivId,
+    paper.uniqueKey,
+    paper.externalUrl,
+    paper.oaPdfUrl,
+    paper.radarItemId,
+    paper.metadata.pdfCopy,
+    paper.metadata.pdfMatch,
+    paper.metadata.pdfBrowserMatch,
+  ];
+}
 // A fast local fence for writes and decisions. The portable digest stored with
 // the artifact uses content, so a restored attachment can still be checked.
 export function revision(paper: Paper | undefined) {
   return paper
     ? hash([
-        paper.id,
-        paper.title,
-        paper.doi,
+        identity(paper),
         paper.abstract,
         paper.publishedAt,
         paper.metadata.pdfSha256,
@@ -74,7 +88,7 @@ export async function material(paper: Paper | undefined) {
   const edition = version
     ? [version, paper?.metadata.pdfVersion, paper?.metadata.pdfPageIndexVersion]
     : version;
-  const digest = hash([paper?.title, abstract, edition, pdfStatus, pages]);
+  const digest = hash([paper && identity(paper), abstract, edition, pdfStatus, pages]);
   // Share only within this material read. A later verification or export
   // opens the physical file again. Never persist viewer text or paths.
   const layers = new Map<number, string>();

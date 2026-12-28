@@ -86,7 +86,27 @@ async function inspect() {
       const identifiers = ["prism:doi", "pdfx:doi", "dc:identifier"]
         .map((key) => metadata?.get(key))
         .filter((value) => typeof value === "string" && value.length <= 1024);
-      parentPort.postMessage({ pageCount, firstPageText, identifiers });
+      // The leading title must be at the top, but a conflicting DOI,
+      // rotated preprint stamp or byline can be outside that region.
+      let printedPage;
+      if (workerData.mode === "source-identity") {
+        let previous;
+        printedPage = items
+          .slice(0, 20000)
+          .map((item) => {
+            if (!("str" in item)) return "";
+            const jump =
+              previous &&
+              !previous.hasEOL &&
+              Math.abs(previous.transform[5] - item.transform[5]) >
+                Math.max(previous.height, item.height);
+            previous = item;
+            return (jump ? "\n" : "") + item.str.slice(0, 2000) + (item.hasEOL ? "\n" : "");
+          })
+          .join("")
+          .slice(0, 100000);
+      }
+      parentPort.postMessage({ pageCount, firstPageText, identifiers, printedPage });
     }
   } finally {
     await task.destroy();

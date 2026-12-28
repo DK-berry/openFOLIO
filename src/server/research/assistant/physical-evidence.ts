@@ -64,7 +64,7 @@ export async function confirmPhysicalQuote(
   ref: EvidenceRef | null,
   expectedBinding?: string,
 ): Promise<"verified" | "needs_review"> {
-  const anchor = await locatePhysicalQuote(paper, ref);
+  const anchor = await locatePhysicalQuote(paper, ref, expectedBinding !== undefined);
   return anchor && (expectedBinding === undefined || anchor.binding === expectedBinding)
     ? "verified"
     : "needs_review";

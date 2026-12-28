@@ -290,3 +290,48 @@ it("counts only surviving preview rows and never silently promotes an unseen six
   await expect(plan.submit(submission(preview.gate))).rejects.toThrow();
   expect(tasks()).toEqual([]);
 }, 45000);
+
+it("rejects conflicting title-page bylines, labels, publication IDs and alternate source URLs", async () => {
+  await attach();
+  const title = paper().title;
+  const apply = async (line: string) => {
+    await storeAndParsePaperPdf(
+      repo,
+      "a",
+      buildFixturePdf([title, page], undefined, {
+        1: "BT /F1 11 Tf 50 681 Td (" + line + ") Tj ET",
+      }),
+      observedOptions(paper()),
+    );
+    return (await start().inspect()).cards.length;
+  };
+  repo.db
+    .update(papers)
+    .set({ authors: ["Alex Green"], doi: "10.1234/alpha", arxivId: "2301.01234" })
+    .run();
+  expect(await apply("Alex Green")).toBe(1);
+  expect.soft(await apply("Blake Green")).toBe(0);
+  expect.soft(await apply("arXiv:2401.08910")).toBe(0);
+  expect.soft(await apply("doi:10.1234/beta")).toBe(0);
+  repo.db.update(papers).set({ oaPdfUrl: "https://arxiv.org/pdf/2401.08910" }).run();
+  expect(await apply("Alex Green")).toBe(0);
+}, 45000);
+it("loses every identity drift after preview even without changing attachment bytes", async () => {
+  await attach();
+  for (const fields of [
+    { authors: ["Other Scientist"] },
+    { doi: "10.1234/example" },
+    { arxivId: "2501.01234" },
+    { uniqueKey: "title:changed" },
+    { externalUrl: "https://example.test/revised" },
+    { oaPdfUrl: "https://example.test/other.pdf" },
+  ]) {
+    const plan = start(),
+      list = await plan.inspect();
+    const p = await plan.preview(review([list.cards[0].id]));
+    repo.db.update(papers).set(fields).run();
+    await expect(plan.submit(submission(p.gate))).rejects.toThrow("SOURCE_CHANGED");
+    expect((await plan.inspect()).count).toBe(0);
+  }
+  expect(tasks()).toEqual([]);
+}, 45000);

@@ -602,3 +602,19 @@ it("checks both the note and live evidence inside the write transaction", async 
   expect(await result(save(0))).toEqual(receipt);
   expect(mainNote(repo.db, "doc")?.markdown).toContain("Materials maintain stability");
 });
+
+it.each([
+  { authors: ["Updated Author"] },
+  { arxivId: "2301.00123" },
+  { externalUrl: "https://example.org/revised" },
+  { doi: "10.1234/beta" },
+  { oaPdfUrl: "https://example.org/revised.pdf" },
+])("withdraws both views on identity drift %j", async (fields) => {
+  attachment();
+  const id = await publishedTable(),
+    c = ctx(id);
+  repo.db.update(papers).set(fields).run();
+  expect((await result(getArtifact(req(), c))).artifact.sources[0].status).toBe("stale");
+  expect(await (await steward.get(req(), c)).text()).not.toContain("Materials maintain stability");
+  await result(steward.saveNote(req({ paperId: "doc" }), c), 409);
+});
