@@ -6,7 +6,7 @@ import {
   type ResearchMemory,
 } from "@/shared/research-memory";
 import { body, libraryEndpoint, getId, InvalidInput, type Context } from "../v7-http";
-import { memoryState, memories, addMemory } from "./memory";
+import { memoryState, memories, addMemory, reconcileFeedback } from "./memory";
 export const listMemory = (r?: Request) => libraryEndpoint(r, memoryState);
 export const createMemory = (r: Request) =>
   libraryEndpoint(
@@ -114,7 +114,10 @@ export const settings = (r: Request) =>
       repo.client
         .prepare("UPDATE memory_settings SET auto_learn=?,revision=revision+1")
         .run(Number(autoLearn));
-      if (!autoLearn) repo.client.prepare("DELETE FROM memory_feedback").run();
+      if (!autoLearn) {
+        repo.client.prepare("DELETE FROM memory_feedback").run();
+        reconcileFeedback(repo);
+      }
     })();
     return { ok: true, autoLearn };
   });
@@ -131,6 +134,11 @@ export const decide = (r: Request, c: Context) =>
     const db = repo.client;
     return db
       .transaction(() => {
+        const source = db.prepare(
+          "SELECT source FROM research_memory_suggestions WHERE id=? AND status='pending'",
+        ).pluck().get(id);
+        if (source === undefined) return;
+        if (source !== "manual" && source !== "steward_chat") reconcileFeedback(repo);
         const item = db
           .prepare(
             "SELECT category,content,reason,source FROM research_memory_suggestions WHERE id=? AND status='pending'",

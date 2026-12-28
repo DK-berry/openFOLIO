@@ -314,6 +314,14 @@ export function openRepository(filename: string, options: {
         CREATE INDEX IF NOT EXISTS radar_entries_item ON radar_entries (radar_item_id);
         CREATE INDEX IF NOT EXISTS radar_items_triage_feed ON radar_items (triage_status, ai_score DESC, published_at DESC);
         CREATE INDEX IF NOT EXISTS radar_items_doi ON radar_items (doi);
+        CREATE TABLE IF NOT EXISTS memory_feedback_directions (
+          feedback_id TEXT PRIMARY KEY REFERENCES memory_feedback(id) ON DELETE CASCADE,
+          direction_id TEXT NOT NULL REFERENCES directions(id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS memory_suggestion_directions (
+          suggestion_id TEXT PRIMARY KEY REFERENCES research_memory_suggestions(id) ON DELETE CASCADE,
+          direction_id TEXT NOT NULL REFERENCES directions(id) ON DELETE CASCADE
+        );
       `);
       migrateReaderAndGraph(client);
       migrateStewardTurns(client);

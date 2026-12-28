@@ -89,6 +89,8 @@ it("imports a six-migration database, maps legacy groups, rebuilds FTS, and neve
       "radar_feed_facts",
       "radar_feed_directions",
       "radar_search_keys",
+      "memory_feedback_directions",
+      "memory_suggestion_directions",
       "memory_suggestion_details",
       "paper_qa_turns",
       "workspace_state",
