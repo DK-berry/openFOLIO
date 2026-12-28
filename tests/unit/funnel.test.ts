@@ -1222,6 +1222,30 @@ it("saves the linked arXiv PDF on a DOI-only match and downloads on that same pa
   });
 });
 
+it.each([
+  ["address", "Alice Chen\nDepartment of Computing\nDOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["institution", "Bob Chen\nApplied Informatics Group", "PDF_UNVERIFIED"],
+  ["other-name", "Angela Chen", "PDF_UNVERIFIED"],
+] as const)("keeps the radar link provisional after a same-title rejection (%s)", async (tag, header, reason) => {
+  const repo = repository();
+  const doi = "10.5555/radar-byline-" + tag;
+  const fields = { title: "Language Transfer and Neural Retrieval", doi, authors: ["Alice Chen"], uniqueKey: "doi:" + doi };
+  const original = repo.addPaper(paperInput.parse({ ...fields, externalUrl: "https://doi.org/" + doi }));
+  const item = repo.addRadar(radarInput.parse({ ...fields, externalUrl: "https://arxiv.org/abs/2401.32003" }));
+  expect((await (await act(item.id, "save")).json()).paper.id).toBe(original.id);
+  const bytes = fixturePdf([fields.title, header, "Abstract"].join("\n"));
+  const fetched = vi.fn(async () => new Response(new Uint8Array(bytes)));
+  vi.stubGlobal("fetch", fetched);
+  const response = await upload(post({}), { params: Promise.resolve({ id: original.id }) });
+  expect(response.status).toBe(400);
+  expect(response.headers.get("X-OpenFOLIO-Reason")).toBe(reason);
+  expect(fetched).toHaveBeenCalledOnce();
+  expect(repo.getPaper(original.id)).toMatchObject({
+    oaPdfUrl: null, externalUrl: original.externalUrl, pdfPath: null, parsedMdPath: null,
+    pdfStatus: "failed", metadata: { pdfFailure: reason, radarPdfCandidate: true },
+  });
+});
+
 it("does not attach a linked preprint to a paper with a conflicting arXiv ID", async () => {
   const repo = repository();
   const doi = "10.5555/doi-link-conflict";

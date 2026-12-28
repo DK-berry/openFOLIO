@@ -1406,6 +1406,21 @@ const study = "Language Transfer and Neural Retrieval";
 it.each([
   ["toc", ["Conference Proceedings and Index", "Table of Contents", study, "A Author ........ 109"]],
   ["printed", [study, "A Author", "https://doi.org/10.5555/other-work", "Abstract"]],
+  ["affiliation", [study, "A Author", "Department of Economics, Example University",
+    "https://doi.org/10.5555/other-work", "Abstract"]],
+  ["affiliation-initial", [study, "B Author", "Affiliation: Example University", "Abstract"]],
+  ["masthead", ["Journal of Retrieval 12 (2025) 10-15 | DOI: 10.5555/other", study, "A Author", "Abstract"]],
+  ["wrapped", [study, "A Author", "School of Technology", "Department of Science",
+    "Correspondence: A Author, author@example.org", "https://doi.org/10.5555/", "other-work", "Abstract"]],
+  ["numbered-address", [study, "A Author", "[1] Department of Computer Science",
+    "Corresponding author: A Author", "DOI: 10.5555/another", "Abstract"]],
+  ["center", [study, "A Author", "Center for the study of Language",
+    "DOI: 10.5555/another", "Abstract"]],
+  ["no-heading", [study, "A Author", "Example University", "Article DOI: 10.5555/other-work",
+    "We examine document retrieval."]],
+  ["prose-author", [study, "B Researcher", "This work builds on A Author's earlier paper."]],
+  ["contact-only", [study, "B Researcher", "Correspondence: a.author@example.org", "Abstract"]],
+  ["doi-only-a-author", [study, "https://doi.org/10.5555/identity-doi-only-a-author", "Abstract"]],
   ["authors", [study, "B Researcher", "Abstract"]],
   ["initial", [study, "B Author", "Abstract"]],
   ["stamp", [study, "A Author", "arXiv:1810.04805v2 [cs.CL] 24 May 2019", "Abstract"]],
@@ -1414,10 +1429,11 @@ it.each([
   ["footnote", [study, "B Researcher", "For related data see", "https://doi.org/10.5555/identity-footnote"]],
   ["reference", ["A completely different study", "References", study, "A Author"]],
   ["no-doi", ["Unrelated file", "B Author", "Abstract"]],
+  ["no-doi-conflict", ["DOI: 10.5555/one", study, "A Author", "DOI: 10.5555/two", "Abstract"]],
   ["unconfirmed", [study]],
 ])("does not publish an unverified remote copy (%s)", async (tag, lines) => {
   const repo = repository();
-  const doi = tag === "no-doi" ? undefined : "10.5555/identity-" + tag;
+  const doi = tag.startsWith("no-doi") ? undefined : "10.5555/identity-" + tag;
   const { id } = repo.addPaper(paperInput.parse({
     title: study, authors: ["A Author"], doi, uniqueKey: "title:check-" + tag,
     externalUrl: "https://example.org/article", oaPdfUrl: "https://arxiv.org/pdf/1706.03762",
@@ -1427,6 +1443,110 @@ it.each([
   await expect(downloadAndParsePaperPdf(repo, id, { fetchImpl: async () =>
     new Response(new Uint8Array(bytes)) })).rejects.toThrow();
   expect(repo.getPaper(id)).toMatchObject({ pdfStatus: "failed", pdfPath: null, parsedMdPath: null });
+});
+
+it.each([
+  ["prose", "We compare our results with the data available at"],
+  ["footnote", "For related data see"],
+  ["related", "Related work: Smith et al. (2021)"],
+  ["source", "Source: https://doi.org/10.5555/a-cited-work"],
+  ["citation", "[1] B Researcher, Comparison of methods (2022)."],
+  ["inline", "Abstract: Based on the analysis reported in"],
+  ["section", "1. Introduction"],
+  ["reference", "References"],
+  ["related-work", "Prior work (see DOI: 10.5555/previous)"],
+  ["numbered", "2. References"],
+])("ignores another article DOI after the byline (%s)", async (tag, boundary) => {
+  const repo = repository();
+  const doi = "10.5555/boundary-" + tag;
+  const { id } = repo.addPaper(paperInput.parse({
+    title: study, authors: ["A Author"], doi, uniqueKey: "doi:" + doi,
+    externalUrl: "https://doi.org/" + doi, oaPdfUrl: "https://example.org/paper.pdf",
+  }));
+  const bytes = buildFixturePdf([[study, "A Author", boundary, "https://doi.org/10.5555/elsewhere"].join("\n")]);
+  const { paper } = await downloadAndParsePaperPdf(repo, id, { fetchImpl: async () =>
+    new Response(new Uint8Array(bytes)) });
+  expect(paper.metadata.pdfSha256).toBe(sha256Hex(bytes));
+});
+
+it.each([
+  ["initial", "A. Chen", true],
+  ["initial-record", "Alice Chen", true],
+  ["inverted", "Chen, Alice", true],
+  ["inverted-initial", "Chen A.", true],
+  ["several", "Bo Wu, Alice Chen and Clara Field", true],
+  ["inverted-list", "Wu, Bo; Chen, A. and Field, Clara", true],
+  ["middle", "Alice M. Chen", true],
+  ["affiliation", "Bob Chen\nApplied Informatics Group", false],
+  ["different", "Angela Chen", false],
+  ["different-inverted", "Chen, Angela", false],
+  ["other-person", "Alice Li, Bob Chen", false],
+  ["conjunction", "Bob Chen and Alice Li", false],
+  ["other-initial", "A. Li & B. Chen", false],
+  ["other-inverted", "Chen, Bob; Li, Alice", false],
+  ["same-name-in-affiliation", "Bob Chen\nAlice Chen Research Center", false],
+] as const)("verifies the given name and surname within one author unit (%s)", async (tag, names, matches) => {
+  const repo = repository();
+  const doi = "10.5555/byline-" + tag;
+  const { id } = repo.addPaper(paperInput.parse({
+    title: study, authors: [tag === "initial-record" ? "A. Chen" : "Alice Chen"], doi, uniqueKey: "doi:" + doi,
+    externalUrl: "https://doi.org/" + doi, oaPdfUrl: "https://example.org/paper.pdf",
+  }));
+  const bytes = buildFixturePdf([[study, names, "Abstract", "Alice Chen reports other findings."].join("\n")]);
+  const result = downloadAndParsePaperPdf(repo, id, { fetchImpl: async () => new Response(new Uint8Array(bytes)) });
+  if (matches) {
+    expect((await result).paper.metadata.pdfSha256).toBe(sha256Hex(bytes));
+  } else {
+    await expect(result).rejects.toMatchObject({ reason: "PDF_UNVERIFIED" });
+    expect(repo.getPaper(id)).toMatchObject({ pdfStatus: "failed", pdfPath: null, parsedMdPath: null });
+  }
+});
+
+it.each([
+  ["noauthors", study, [], false],
+  ["authorless-printed", study, [], true],
+  ["short-title", "Methods", ["Alice Chen"], true],
+] as const)("keeps %s unverified without a corroborating identifier", async (tag, title, authors, printed) => {
+  const repo = repository();
+  const doi = "10.5555/no-evidence-" + tag;
+  const { id } = repo.addPaper(paperInput.parse({
+    title, authors, doi, uniqueKey: "doi:" + doi,
+    externalUrl: "https://doi.org/" + doi, oaPdfUrl: "https://example.org/paper.pdf",
+  }));
+  const bytes = buildFixturePdf([[title, "Alice Chen", printed ? "DOI: " + doi : "", "Abstract"].join("\n")]);
+  await expect(downloadAndParsePaperPdf(repo, id, { fetchImpl: async () =>
+    new Response(new Uint8Array(bytes)) })).rejects.toMatchObject({ reason: "PDF_UNVERIFIED" });
+  expect(repo.getPaper(id)).toMatchObject({ pdfStatus: "failed", pdfPath: null, parsedMdPath: null });
+});
+
+it.each([
+  ["other-doi", "Alice Chen\nAffiliation: Example University\nhttps://doi.org/10.5555/other-work"],
+  ["other-name", "Angela Chen"],
+])("checks the article header before committing the last trusted preprint (%s)", async (tag, header) => {
+  const repo = repository();
+  const doi = "10.5555/evidence-" + tag;
+  const urls = [0, 1, 2].map(n => "https://arxiv.org/pdf/2401.3200" + n + ".pdf");
+  const { id } = repo.addPaper(paperInput.parse({
+    title: study, authors: ["Alice Chen"], doi, uniqueKey: "doi:" + doi,
+    externalUrl: "https://doi.org/" + doi, oaPdfUrl: urls[0],
+    metadata: { source: "paper_search", openAccessPdfAlternatives: urls.slice(1).map(url => ({ doi, url })) },
+  }));
+  const wrong = buildFixturePdf([[study, header, "Abstract"].join("\n")]);
+  const right = buildFixturePdf([["arXiv:2401.32002v2 [cs.CL] 24 May 2024",
+    "Language Transfer and", "Neural Retrieval", "A. Chen", "Example University",
+    "Correspondence: author@example.org", "DOI: 10.5555/evidence-", tag, "Abstract", "Related work: doi:10.5555/other."].join("\n")]);
+  const seen: string[] = [];
+  const { paper } = await downloadAndParsePaperPdf(repo, id, { fetchImpl: async u => {
+    seen.push(String(u));
+    if (String(u) === urls[0]) return new Response(null, { status: 503 });
+    return new Response(new Uint8Array(String(u) === urls[1] ? wrong : right));
+  } });
+  expect(seen).toEqual(urls);
+  expect(paper.metadata.pdfCopy).toEqual({ host: "arxiv.org", stage: "preprint", arxiv: "2401.32002v2" });
+  expect(paper.metadata.pdfSha256).toBe(sha256Hex(right));
+  expect(readParsedDocument(paper)?.sha256).toBe(sha256Hex(right));
+  const downloads = repo.db.select().from(jobs).all().filter(job => job.payload.paperId === id);
+  expect(downloads).toMatchObject([{ status: "succeeded", payload: { url: urls[2], sha256: sha256Hex(right) } }]);
 });
 
 it("skips damaged and misidentified copies but ignores DOIs in prose and references", async () => {
