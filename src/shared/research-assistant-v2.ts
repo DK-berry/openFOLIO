@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { id, label } from "./domain";
+import { arxivIdentifier, doiId, id, label, paper } from "./domain";
 import { patrolTime } from "./v4";
 import type { CreateWorkItemRequestV1 } from "./work-items-v1";
 
@@ -50,3 +50,57 @@ export const researchRequestV2 = z.discriminatedUnion("template", [
 export type FieldWatchSpec = z.infer<typeof fieldWatchSpec>;
 export type ResearchRequestV2 = z.infer<typeof researchRequestV2>;
 export type CreateResearchWork = CreateWorkItemRequestV1 | z.input<typeof researchRequestV2>;
+
+export const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
+export const subject = z.strictObject({ kind: z.enum(["paper", "radar"]), id });
+export const scopePreview = z
+  .strictObject({
+    zone: timeZone,
+    localTime: patrolTime,
+    scheduledDay: z.iso.date(),
+    matched: z.int().nonnegative(),
+    excluded: z.strictObject({
+      identity: z.int().nonnegative(),
+      read: z.int().nonnegative(),
+      archived: z.int().nonnegative(),
+      duplicate: z.int().nonnegative(),
+      delivered: z.int().nonnegative(),
+      baseline: z.int().nonnegative(),
+      outside: z.int().nonnegative(),
+      unknown: z.int().nonnegative(),
+    }),
+    items: z.array(subject),
+    scopeDigest: fingerprint,
+    previewDigest: fingerprint,
+  })
+  .refine(
+    (s) => s.items.length + Object.values(s.excluded).reduce((sum, n) => sum + n, 0) === s.matched,
+  );
+export type ScopePreview = z.infer<typeof scopePreview>;
+
+const frozenPaper = z
+  .strictObject({
+    kind: z.literal("paper"),
+    id,
+    title: paper.shape.title,
+    readStatus: paper.shape.readStatus,
+    createdAt: paper.shape.createdAt,
+    doi: doiId.optional(),
+    arxivId: arxivIdentifier.optional(),
+    stamp: fingerprint,
+  })
+  .readonly();
+
+export const recentSelection = z
+  .strictObject({
+    libraryScope: id,
+    asOf: z.iso.datetime(),
+    papers: z
+      .array(frozenPaper)
+      .max(30)
+      .refine((rows) => new Set(rows.map((p) => p.id)).size === rows.length)
+      .readonly(),
+    selectionDigest: fingerprint,
+  })
+  .readonly();
+export type RecentSelection = z.infer<typeof recentSelection>;
