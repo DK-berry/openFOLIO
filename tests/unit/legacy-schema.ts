@@ -1,7 +1,17 @@
 import type Database from "better-sqlite3";
 
+function dropReadingPlans(db: Database.Database) {
+  db.exec(`
+    DROP TABLE IF EXISTS reading_plan_rows_v2;
+    DROP TABLE IF EXISTS reading_plan_receipts_v2;
+    DROP TABLE IF EXISTS reading_plan_requests_v2;
+    DROP TABLE IF EXISTS reading_plans_v2;
+  `);
+}
+
 // Reverse the generation marker only. Locale is independent of library data.
 export function beforeLocale(db: Database.Database) {
+  dropReadingPlans(db);
   db.exec(`
     DROP TABLE engine_generation;
     CREATE TABLE engine_generation (
@@ -15,6 +25,7 @@ export function beforeLocale(db: Database.Database) {
 
 // Restore the last spatial release in disposable fixtures.
 export function beforePlatform(db: Database.Database) {
+  dropReadingPlans(db);
   db.exec(`
     DROP TABLE IF EXISTS platform_due;
     DROP TABLE engine_generation;
@@ -29,6 +40,7 @@ export function beforePlatform(db: Database.Database) {
 
 // Reverse only the 0.12 additive schema in disposable test fixtures.
 export function beforeBoard(db: Database.Database) {
+  dropReadingPlans(db);
   db.exec(`
     DROP TABLE desk_board_ops;
     DROP TABLE desk_board_state;

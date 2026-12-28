@@ -209,4 +209,15 @@ export const planView = z
       (v.previewState === "open" ||
         (!v.permit && !v.canUndoDraft && !v.eligibility.some((e) => e.selectable || e.selected))),
   );
+export const planSummary = z.strictObject({
+  id: z.uuid(),
+  seq: positive,
+  phase: z.enum(["open", "delivered", "cancelled"]),
+});
+export type PlanSummary = z.infer<typeof planSummary>;
+export const planList = z.strictObject({
+  v: z.literal(2),
+  items: z.array(planSummary).max(100),
+});
+export type PlanList = z.infer<typeof planList>;
 export type PlanView = z.infer<typeof planView>;

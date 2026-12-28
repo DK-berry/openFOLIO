@@ -21,10 +21,10 @@ export type RequestOptions = {
 };
 
 const LIBRARY_PROTECTED_PATH_RE =
-  /^\/api\/(papers|radar|collections|steward|work-items|work-artifacts|reader|watches|library-views|directions|tasks|reminders|scholars|news|memory|backfill|profile|jobs|venues|desktop\/(?:diagnostics|storage-ledger)|gallery|desk)(?:[/?#]|$)/;
+  /^\/api\/(papers|radar|collections|steward|work-items|work-artifacts|reader|reading-plans|watches|library-views|directions|tasks|reminders|scholars|news|memory|backfill|profile|jobs|venues|desktop\/(?:diagnostics|storage-ledger)|gallery|desk)(?:[/?#]|$)/;
 
 const LONG_RUNNING_PATH_RE =
-  /\/(?:pdf|download|import|sync|enrich|enrich-all|start|recommend|chat|events|caption|caption-batch|organize|refresh|test|backup|restore)(?:[/?#]|$)/i;
+  /\/(?:pdf|download|import|sync|enrich|enrich-all|start|recommend|chat|events|caption|caption-batch|organize|refresh|test|backup|restore|reading-plans)(?:[/?#]|$)/i;
 
 export const DEFAULT_API_TIMEOUT_MS = 30_000;
 
@@ -145,6 +145,12 @@ export function decodeFault(
   return { status, code, reason: headers?.get("X-OpenFOLIO-Reason") ?? legacy };
 }
 
+const CLIENT_ONLY_FAULT_CODES = new Set([
+  "CONFLICT",
+  "INVALID_INPUT",
+  "NOT_FOUND",
+]);
+
 export const errors = (locale: Locale = documentLocale()) =>
   createT<Spec>(locale, locale === "en-US" ? en : zh);
 export function formatFault(
@@ -153,6 +159,7 @@ export function formatFault(
 ): string {
   const messages = locale === "en-US" ? en : zh;
   for (const item of [reason, code]) {
+    if (status >= 500 && item && CLIENT_ONLY_FAULT_CODES.has(item)) continue;
     if (item && /^[A-Z_]+$/.test(item) && Object.hasOwn(messages, item))
       return messages[item as keyof Spec];
   }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { id } from "@/shared/domain";
-import { newPlan, planAction } from "@/shared/plan-http-v2";
+import { newPlan, planAction, planList } from "@/shared/plan-http-v2";
 import { researchFailure, type ResearchFailure } from "@/shared/research-work-v2";
 import { repository } from "@/server/db";
 import { noteScope } from "@/server/db/note-scope";
@@ -17,6 +17,7 @@ const messages = {
   SCOPE_CHANGED: "work.scopeChanged",
   BUSY: "work.busy",
   SELECTION_CHANGED: "work.selectionChanged",
+  INTERNAL_ERROR: "work.internalError",
 } as const;
 function problem(status: number, code: keyof typeof messages, reason: string = code) {
   const failure: ResearchFailure = researchFailure.parse({
@@ -66,7 +67,7 @@ async function route(request: Request, context?: Context) {
         const item = service.byRequest(requestId);
         if (!item) return problem(404, "NOT_FOUND");
         result = await service.read(item);
-      } else result = { v: 2, items: service.list() };
+      } else result = planList.parse({ v: 2, items: service.list() });
     }
     return Response.json(result, {
       headers: { "Cache-Control": "no-store", "X-Plan-Scope": scope },
@@ -87,7 +88,7 @@ async function route(request: Request, context?: Context) {
         return problem(409, "CONFLICT");
     }
     // No exception text, SQL, identifiers or local paths in the response.
-    return problem(500, "CONFLICT", "INTERNAL_ERROR");
+    return problem(500, "INTERNAL_ERROR");
   }
 }
 export const collection = (request: Request) => route(request);
