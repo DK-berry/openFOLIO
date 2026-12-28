@@ -1,3 +1,4 @@
+import { attributionOf } from "../research/work/body-excerpts";
 import { asc, eq } from "drizzle-orm";
 import type { Repository } from "../db";
 import { highlights, revisionedNotes } from "../db/schema";
@@ -170,14 +171,20 @@ export async function sourceView(repo: Repository, paperId: string, includeText 
   if (!stale && !uncertain && paper && (marks.length || includeText)) {
     const doc = await material(paper);
     for (const m of marks.slice(0, 30)) {
-      if (m.text.trim() && (await doc.supportsPage(m.page, m.text))) verified.push(m);
+      if (
+        m.text.trim() &&
+        attributionOf(m.text) === "current" &&
+        (await doc.supportsPage(m.page, m.text))
+      )
+        verified.push(m);
     }
     if (includeText) {
       for (const [page, quotes] of doc.body()) {
         if (page > 3 || snippets.length >= 12) break;
         for (const quote of [...quotes].slice(0, 12)) {
           if (snippets.length >= 12) break;
-          if (await doc.supportsPage(page, quote)) snippets.push({ page, quote });
+          if (attributionOf(quote) === "current" && (await doc.supportsPage(page, quote)))
+            snippets.push({ page, quote });
         }
       }
     }

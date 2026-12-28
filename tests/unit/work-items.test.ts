@@ -720,3 +720,26 @@ it.each([
     expect(view.artifact.markdown).not.toContain("reduce bias");
   },
 );
+
+it.each([
+  "According to Rivera (2022), retention fell by 2.75%.",
+  "Patel and Wang (2021) measured retention and found no effect.",
+])("distinguishes a located passage from authorship in both exports: %s", async (quote) => {
+  const view = await tableForBody([quote], "retention");
+  expect(view.item.state).toBe("needs_you");
+  expect(view.artifact.sources[0]).toMatchObject({
+    page: 2,
+    quote,
+    status: "needs_review",
+    reason: expect.stringMatching(/他文|cited/i),
+  });
+  const id = ctx(view.artifact.artifactId);
+  for (const r of [
+    await download(req(undefined, "?format=csv"), id),
+    await steward.download(req(undefined, "?format=md"), id),
+  ]) {
+    const rendered = await r.text();
+    expect(rendered).toContain(quote);
+    expect(rendered).toMatch(/他文|cited/i);
+  }
+});

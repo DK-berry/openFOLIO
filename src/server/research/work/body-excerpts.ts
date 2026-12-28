@@ -82,3 +82,40 @@ export function bodyExcerpts(pages: readonly { page: number; text: string }[], t
   }
   return result;
 }
+
+// Physical location and grammatical attribution are separate checks. Only a
+// clear first-person comparison is eligible when another study is named.
+export function attributionOf(text: string): "current" | "cited" | "uncertain" {
+  const line = text.normalize("NFKC").trim();
+  const date = /\((?:1[5-9]|20)\d{2}[a-z]?\)/iu;
+  const authorYear = /\([^()\n]{1,70}[,， ]\s*(?:1[5-9]|20)\d{2}[a-z]?\)/iu;
+  if (!date.test(line) && !authorYear.test(line)) return "current";
+  if (
+    /^(?:compared (?:with|to)|unlike|in contrast to)\b[^,;]{1,120},\s*(?:we|our (?:results|study|analysis))\b/iu.test(
+      line,
+    ) ||
+    /^(?:与|相比于|相较于)[^,;]{1,80},\s*(?:我们|本研究|本文)/u.test(line)
+  )
+    return "current";
+  if (/^(?:according to\b|as (?:reported|observed|shown) by\b|根据|据)/iu.test(line))
+    return "cited";
+  const match = date.exec(line);
+  if (match) {
+    const byline = line.slice(0, match.index).trim();
+    if (
+      /^(?:\p{Lu}[\p{L}\p{M}’'-]+(?:\s+(?:and\s+|&\s+)?\p{Lu}[\p{L}\p{M}’'-]+){0,5}|[\p{Script=Han}、]{2,16})$/u.test(
+        byline,
+      )
+    )
+      return "cited";
+  }
+  return "uncertain";
+}
+
+export function attributionReason(text: string | undefined, en: boolean) {
+  const relation = text && attributionOf(text);
+  if (relation === "cited")
+    return en ? "Cited work. Not a finding of this paper." : "转述他文，不能作为本文结论";
+  if (relation === "uncertain")
+    return en ? "Authorship unclear. Check the original passage." : "原句归属待核，请对照原页";
+}

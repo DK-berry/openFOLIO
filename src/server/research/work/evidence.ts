@@ -14,7 +14,7 @@ import { chatJson, type ResolvedAiConfig } from "../../ai/provider";
 import type { Repository } from "../../db";
 import { physicalPageText, sourceIdentity, verifyAttachment } from "../../db/reading-source";
 import { readParsedDocument } from "../../pipeline/pdf";
-import { bodyExcerpts } from "./body-excerpts";
+import { attributionOf, attributionReason, bodyExcerpts } from "./body-excerpts";
 import { hash, type Spec } from "./store";
 import { publicText, publicJson } from "./public-text";
 
@@ -155,7 +155,8 @@ function unique(text: string, quote: string) {
 export async function matches(source: CellSourceV1, doc: Material) {
   if (source.sourceKind === "missing")
     return source.status !== "verified" && !source.quote && !source.page;
-  if (!source.quote) return false;
+  if (!source.quote || (source.status === "verified" && attributionOf(source.quote) !== "current"))
+    return false;
   return source.sourceKind === "pdf_quote"
     ? !!source.page &&
         !!doc.body().get(source.page)?.has(source.quote) &&
@@ -199,7 +200,7 @@ function candidates(doc: Material, column: WorkColumnSpecV1, intent: string, gen
       // Default PDF columns have no user-defined label. Mere presence on
       // the page does not connect a statement to the requested topic.
       if (p.page && generic && !goalHits) continue;
-      const score = hits * 16 + goalHits;
+      const score = hits * 16 + goalHits - (attributionOf(s) === "current" ? 0 : 1000);
       if (found.length >= 3 && score <= found[2].score) continue;
       const excerpt = p.page ? s : quotePreview(s, 300);
       if (!excerpt || quoteIndex(text, excerpt) < 0) continue;
@@ -280,11 +281,16 @@ export async function extract(repo: Repository, spec: Spec, index: number, meter
   }));
   // Verify before a candidate can enter either a provider request or a
   // deliverable. A failed page cannot be silently replaced by a fallback.
+  const reviewOnly = new Map<string, Segment>();
   for (const column of columns) {
     const offered = column.options.slice(0, meter ? 3 : 1);
     column.options = [];
     for (const option of offered) {
       if (option.page && !(await doc.supportsPage(option.page, option.text))) continue;
+      if (attributionOf(option.text) !== "current") {
+        if (!reviewOnly.has(column.columnId)) reviewOnly.set(column.columnId, option);
+        continue;
+      }
       column.options.push(option);
     }
   }
@@ -319,20 +325,23 @@ export async function extract(repo: Repository, spec: Spec, index: number, meter
   for (const [i, { columnId, options }] of columns.entries()) {
     const choice = choices?.find((c) => c.columnId === columnId);
     const selected = choice ? options[choice.index] : undefined;
-    const best = selected ?? options[0];
+    const candidate = selected ?? options[0];
+    const best = candidate ?? reviewOnly.get(columnId);
     const sourceKind = !best ? "missing" : best.page ? "pdf_quote" : "abstract";
     const ordinal = index * spec.columns.length + i;
     // Never trust a user-supplied label as proof that a column is generic.
     const generic = columnId === "evidence" && spec.defaultEvidenceColumn === true;
     const status =
-      conflict || (!best && doc.pages.length > 0)
+      conflict || (!candidate && (!!best || doc.pages.length > 0))
         ? "needs_review"
         : !best
           ? "missing"
-          : selected || generic || (!choices && best.relevant)
+          : selected || generic || (!choices && candidate?.relevant)
             ? "verified"
             : "needs_review";
-    const reason = evidenceGap(status, sourceKind, !!spec.doneCriteria.requirePdfQuotePerPaper, en);
+    const reason =
+      attributionReason(best?.text, en) ??
+      evidenceGap(status, sourceKind, !!spec.doneCriteria.requirePdfQuotePerPaper, en);
     sources.push({
       ordinal,
       paperId,

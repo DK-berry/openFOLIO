@@ -1,3 +1,4 @@
+import { attributionReason } from "./body-excerpts";
 import type { OutputContext } from "@/i18n/core/locale";
 import type { CellSourceV1, DigestDeltaV1, EvidenceTableArtifactV1 } from "@/shared/work-items-v1";
 import type { Repository } from "../../db";
@@ -231,7 +232,10 @@ async function checkedSource(
     doc.proof(source) === ref.input_digest &&
     doc.stamp === revision(repo.getPaper(ref.paper_id))
   ) {
-    if (source.reason) source.reason = evidenceGap(source.status, source.sourceKind, true, en);
+    if (source.reason)
+      source.reason =
+        attributionReason(source.quote, en) ??
+        evidenceGap(source.status, source.sourceKind, true, en);
     return source;
   }
   source.status = paper ? "stale" : "source_removed";
@@ -249,8 +253,7 @@ export async function sourceById(
 ) {
   const en = output?.locale === "en-US";
   const ref = repo.client.prepare(evidenceSql + " AND e.ordinal=?").get(id, ordinal) as
-    | SourceRecord
-    | undefined;
+    SourceRecord | undefined;
   if (ref) {
     const result = await checkedSource(repo, ref, await material(repo.getPaper(ref.paper_id)), en);
     const latest = repo.client.prepare(evidenceSql + " AND e.ordinal=?").get(id, ordinal);
