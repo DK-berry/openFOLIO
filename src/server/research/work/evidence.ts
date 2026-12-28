@@ -14,6 +14,7 @@ import { chatJson, type ResolvedAiConfig } from "../../ai/provider";
 import type { Repository } from "../../db";
 import { physicalPageText, sourceIdentity, verifyAttachment } from "../../db/reading-source";
 import { readParsedDocument } from "../../pipeline/pdf";
+import { bodyExcerpts } from "./body-excerpts";
 import { hash, type Spec } from "./store";
 import { publicText, publicJson } from "./public-text";
 
@@ -140,7 +141,11 @@ export async function material(paper: Paper | undefined) {
       layer?.slice(Math.max(0, at - 120), at + (s.quote?.length ?? 0) + 120),
     ]);
   }
-  return { stamp, digest, available, pdfStatus, abstract, pages, supportsPage, proof };
+  // Also apply the selection boundary to previously delivered evidence.
+  // Old heading fragments cannot pass merely because the bytes still match.
+  let excerpts: ReturnType<typeof bodyExcerpts> | undefined;
+  const body = () => (excerpts ??= bodyExcerpts(pages, paper?.title ?? ""));
+  return { stamp, digest, available, pdfStatus, abstract, pages, supportsPage, proof, body };
 }
 type Material = Awaited<ReturnType<typeof material>>;
 function unique(text: string, quote: string) {
@@ -152,7 +157,9 @@ export async function matches(source: CellSourceV1, doc: Material) {
     return source.status !== "verified" && !source.quote && !source.page;
   if (!source.quote) return false;
   return source.sourceKind === "pdf_quote"
-    ? !!source.page && doc.supportsPage(source.page, source.quote)
+    ? !!source.page &&
+        !!doc.body().get(source.page)?.has(source.quote) &&
+        doc.supportsPage(source.page, source.quote)
     : source.sourceKind === "abstract" && quoteIndex(pageText(doc.abstract), source.quote) >= 0;
 }
 function terms(value: string) {
@@ -168,21 +175,33 @@ function terms(value: string) {
   }
   return [...words];
 }
-function candidates(doc: Material, column: WorkColumnSpecV1, intent: string) {
+function candidates(doc: Material, column: WorkColumnSpecV1, intent: string, generic: boolean) {
   const words = terms(column.label + " " + (column.guidance ?? ""));
-  const goal = terms(intent);
+  const goal = terms(intent).filter(
+    (k) => !/^(?:the|and|for|with|that|this|are|was|were|from|our)$/u.test(k),
+  );
   const pages: Segment[] = doc.pages.length ? doc.pages : [{ text: doc.abstract }];
   const found: Array<Segment & { score: number; relevant: boolean }> = [];
   for (const p of pages.slice(0, 300)) {
     const text = pageText(p.text.slice(0, 48000));
-    for (const piece of text.split(/(?<=[.?!。？！])\s*/u, 200)) {
+    const pieces = p.page
+      ? (doc.body().get(p.page) ?? [])
+      : text.split(/(?<=[.!?])\s+|(?<=[。！？])/u, 200);
+    for (const piece of pieces) {
       const s = piece.trim();
       if (!s || publicText(s) !== s) continue;
       const lower = s.toLowerCase();
       const hits = words.filter((k) => lower.includes(k)).length;
-      const score = hits * 16 + goal.filter((k) => lower.includes(k)).length;
+      const tokens = new Set(lower.match(/[\p{L}\p{N}]+/gu));
+      const goalHits = goal.filter((k) =>
+        /\p{Script=Han}/u.test(k) ? lower.includes(k) : tokens.has(k),
+      ).length;
+      // Default PDF columns have no user-defined label. Mere presence on
+      // the page does not connect a statement to the requested topic.
+      if (p.page && generic && !goalHits) continue;
+      const score = hits * 16 + goalHits;
       if (found.length >= 3 && score <= found[2].score) continue;
-      const excerpt = quotePreview(s, 300);
+      const excerpt = p.page ? s : quotePreview(s, 300);
       if (!excerpt || quoteIndex(text, excerpt) < 0) continue;
       found.push({
         text: excerpt,
@@ -219,6 +238,8 @@ export function evidenceGap(
   if (status === "stale")
     return en ? "Source or attachment changed. Check again." : "原文或附件已变化，请重新核对";
   if (status === "missing") return en ? "No source text available" : "暂无可核对的原文";
+  if (status === "needs_review" && sourceKind === "missing")
+    return en ? "No verifiable passage found. Check the source." : "未找到可核验的原句，请核对来源";
   if (status === "needs_review")
     return en ? "Check whether the excerpt supports this column" : "本地摘录与本列的相关性待核对";
   if (sourceKind === "abstract" && requirePdf)
@@ -255,7 +276,7 @@ export async function extract(repo: Repository, spec: Spec, index: number, meter
     columnId: c.id,
     label: c.label,
     guidance: c.guidance,
-    options: conflict ? [] : candidates(doc, c, spec.intent),
+    options: conflict ? [] : candidates(doc, c, spec.intent, spec.defaultEvidenceColumn === true),
   }));
   // Verify before a candidate can enter either a provider request or a
   // deliverable. A failed page cannot be silently replaced by a fallback.
@@ -303,13 +324,14 @@ export async function extract(repo: Repository, spec: Spec, index: number, meter
     const ordinal = index * spec.columns.length + i;
     // Never trust a user-supplied label as proof that a column is generic.
     const generic = columnId === "evidence" && spec.defaultEvidenceColumn === true;
-    const status = conflict
-      ? "needs_review"
-      : !best
-        ? "missing"
-        : selected || generic || (!choices && best.relevant)
-          ? "verified"
-          : "needs_review";
+    const status =
+      conflict || (!best && doc.pages.length > 0)
+        ? "needs_review"
+        : !best
+          ? "missing"
+          : selected || generic || (!choices && best.relevant)
+            ? "verified"
+            : "needs_review";
     const reason = evidenceGap(status, sourceKind, !!spec.doneCriteria.requirePdfQuotePerPaper, en);
     sources.push({
       ordinal,

@@ -1,3 +1,5 @@
+import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
+import { observedOptions } from "../fixtures/observed-pdf";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
 import { buildFixturePdf } from "../fixtures/reader-pdf";
@@ -651,3 +653,70 @@ it("does not save a pending evidence gap before the user chooses delivery with g
   expect((await save()).status).toBe(200);
   expect(mainNote(repo.db, "doc")?.markdown).toContain("Material stability");
 });
+
+async function tableForBody(lines: string[], intent: string) {
+  const title = "A study of material stability";
+  repo.db.update(papers).set({ title }).run();
+  const layout = lines
+    .map((line, i) => `BT /F1 10 Tf 50 ${697 - 22 * i} Td (${line}) Tj ET`)
+    .join("\n");
+  await storeAndParsePaperPdf(
+    repo,
+    "doc",
+    buildFixturePdf([title, ""], undefined, { 2: layout }),
+    observedOptions(repo.getPaper("doc")!),
+  );
+  const { item } = await result(create(req({ ...input, intent })), 201);
+  await drainWork(repo);
+  return result(read(req(), ctx(item.id)));
+}
+
+it("uses the complete body observation including decimals and the DOI on the correct page in both exports", async () => {
+  const sentence = "We measured a 2.75% reduction using dataset 10.5555/data.v1.2.";
+  const view = await tableForBody(
+    [
+      "Results",
+      sentence,
+      "References",
+      "[1] Citation: We measured a reduction using dataset 10.5555/other.",
+    ],
+    "dataset reduction",
+  );
+  expect(view.item.state).toBe("delivered");
+  expect(view.artifact.sources[0]).toMatchObject({
+    paperId: "doc",
+    quote: sentence,
+    page: 2,
+    status: "verified",
+  });
+  const id = ctx(view.artifact.artifactId);
+  for (const response of [
+    await download(req(undefined, "?format=csv"), id),
+    await steward.download(req(undefined, "?format=md"), id),
+  ]) {
+    const rendered = await response.text();
+    expect(rendered).toContain(sentence);
+    expect(rendered).toMatch(/PDF (?:第 2 页|p\. 2)/);
+    expect(rendered).not.toContain("10.5555/other");
+  }
+});
+
+it.each([
+  ["References", "[1] Author. Materials reduce bias."],
+  ["Results", "We counted the participants.", "Bibliography", "[1] Materials reduce bias."],
+  ["[4] Smith et al. Materials reduce bias. DOI: 10.5555/study."],
+  ["Previous studies found that materials reduce bias."],
+  ["Results", "We measured a change in velocity."],
+  ["Materials reduce bias by 1.2% in this incomplete sentence"],
+])(
+  "requires review when the only match is absent, truncated or attributed to others: %s",
+  async (...lines) => {
+    const view = await tableForBody(lines, "Materials reduce bias");
+    const source = view.artifact.sources[0];
+    expect(view.item.state).toBe("needs_you");
+    expect(source.status).not.toBe("verified");
+    expect(source.quote).toBeUndefined();
+    expect(source.page).toBeUndefined();
+    expect(view.artifact.markdown).not.toContain("reduce bias");
+  },
+);
