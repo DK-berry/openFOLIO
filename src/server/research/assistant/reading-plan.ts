@@ -22,6 +22,12 @@ import { planPreview, decide } from "./decision";
 
 type Active = () => { repo: Repository; libraryScope: string };
 type Anchor = NonNullable<Awaited<ReturnType<typeof locatePhysicalQuote>>>;
+const action = z.strictObject({
+  gateId: z.uuid(),
+  previewDigest: z.string().regex(/^[0-9a-f]{64}$/u),
+  requestId: draftCommand.shape.requestId,
+});
+const editAction = draftCommand.extend(action.shape);
 const member = z
   .strictObject({
     id: z.uuid(),
@@ -103,6 +109,17 @@ export function openReadingPlan(
   let gate: ResearchGate | undefined;
   let accepted: z.infer<typeof confirmation> = [];
   let plan: ReadingDraft | undefined;
+  const requests = new Set<string>();
+  let gateRevision = 0;
+  function checkAction(input: z.infer<typeof action>, current: ResearchGate) {
+    if (
+      input.gateId !== current.gateId ||
+      input.previewDigest !== current.previewDigest ||
+      requests.has(input.requestId) ||
+      now() >= Date.parse(current.expiresAt)
+    )
+      throw Error("CONFLICT");
+  }
   let undoReceipt: ReturnType<typeof editDraft>["receipt"] | undefined;
   let closed = false,
     busy = false;
@@ -258,16 +275,25 @@ export function openReadingPlan(
     draft: ReadingDraft,
     review: z.infer<typeof confirmation>,
     receipt?: typeof undoReceipt,
+    change?: z.infer<typeof action>,
   ) {
     const { binding, impact } = previewBinding(choices, draft, review);
     if (!draft.rows.length) throw Error("NO_ELIGIBLE_SOURCES");
+    if (change) {
+      if (!gate) throw Error("CONFLICT");
+      checkAction(change, gate);
+      requests.add(change.requestId);
+    }
     gate = {
       ...binding,
       gateId: randomUUID(),
-      revision: 1,
+      revision: ++gateRevision,
       itemId,
       state: "open",
-      expiresAt: new Date(now() + 300000).toISOString(),
+      expiresAt:
+        change && gate && draft.planRev === plan?.planRev
+          ? gate.expiresAt
+          : new Date(now() + 300000).toISOString(),
     };
     plan = draft;
     accepted = review;
@@ -291,6 +317,17 @@ export function openReadingPlan(
   return {
     inspect: () =>
       serial(async () => {
+        if (gate && now() >= Date.parse(gate.expiresAt)) {
+          // Expired cards cannot be used to mint a fresh gate.
+          for (const source of sources) {
+            if (expired.has(source.id)) continue;
+            seen.delete(source.id);
+            source.id = randomUUID();
+          }
+          gate = undefined;
+          accepted = [];
+          undoReceipt = undefined;
+        }
         const { valid, gaps } = await read();
         const cards = valid.map((v) => v.card);
         const remaining = accepted.filter((g) =>
@@ -307,16 +344,29 @@ export function openReadingPlan(
         if (remaining.length !== accepted.length) gate = undefined;
         return structuredClone({ cards, gaps, includedPaperIds, count, shortfall: 5 - count });
       }),
-    preview: (input: unknown) =>
+    preview: (input: unknown, supersede?: unknown) =>
       serial(async () => {
+        const change = supersede === undefined ? undefined : action.parse(supersede);
+        if ((gate && !change) || (!gate && change)) throw Error("CONFLICT");
+        if (change && gate) checkAction(change, gate);
         const groups = confirmation.parse(input);
         const { choices } = await refresh(groups);
-        return issue(choices, createDraft(choices, today), groups);
+        // row1 is local to this exact plan generation. The gate and
+        // digest bind every row to the source, original page and order.
+        return issue(
+          choices,
+          createDraft(choices, today, (plan?.planRev ?? 0) + 1),
+          groups,
+          undefined,
+          change,
+        );
       }),
     edit: (input: unknown) =>
       serial(async () => {
         if (!plan || !gate) throw Error("PREVIEW_REQUIRED");
-        const command = draftCommand.parse(input);
+        const { gateId, previewDigest, ...command } = editAction.parse(input);
+        const change = { gateId, previewDigest, requestId: command.requestId };
+        checkAction(change, gate);
         // Changing the question or source requires returning to review.
         if (
           command.ops.some(
@@ -326,13 +376,21 @@ export function openReadingPlan(
           throw Error("REVIEW_REQUIRED");
         const { choices } = await refresh(accepted);
         const next = editDraft(snapshot, choices, plan, command);
-        return issue(choices, next.draft, accepted, next.receipt);
+        return issue(choices, next.draft, accepted, next.receipt, change);
       }),
-    undo: () =>
+    undo: (input?: unknown) =>
       serial(async () => {
         if (!plan || !gate || !undoReceipt) throw Error("CONFLICT");
+        const change = action.parse(input);
+        checkAction(change, gate);
         const { choices } = await refresh(accepted);
-        return issue(choices, undoEdit(snapshot, choices, plan, undoReceipt), accepted);
+        return issue(
+          choices,
+          undoEdit(snapshot, choices, plan, undoReceipt),
+          accepted,
+          undefined,
+          change,
+        );
       }),
     submit: (input: unknown) =>
       serial(async () => {
@@ -340,6 +398,7 @@ export function openReadingPlan(
           draft = plan;
         if (!stored || !draft) throw Error("PREVIEW_REQUIRED");
         const command = researchDecision.parse(input);
+        checkAction(command, stored);
         if (command.gateId !== stored.gateId || command.choice !== "apply_selected")
           throw Error("CONFLICT");
         const { choices, valid } = await refresh(accepted);

@@ -61,6 +61,9 @@ function review(ids: string[]) {
     members: [{ id, role: "author_goal", direction: "question" }],
   }));
 }
+function binding(gate: { gateId: string; previewDigest: string }, requestId: string) {
+  return { gateId: gate.gateId, previewDigest: gate.previewDigest, requestId };
+}
 function submission(gate: unknown) {
   const { gateId, revision, planRev, draftRev, previewDigest } = gate as Record<string, unknown>;
   return {
@@ -117,14 +120,14 @@ it("runs a source-bound preview, edit, undo and explicit task commit with no cli
   expect(tasks()).toEqual([]);
   await expect(plan.submit({ ...submission(p.gate), source: ref("a", 1) })).rejects.toThrow();
   const edited = await plan.edit({
-    requestId: "move",
+    ...binding(p.gate, "move"),
     planRev: 1,
     expectedDraftRev: 1,
     ops: [{ op: "update", rowId: "row1", note: "check experiment" }],
   });
   expect(edited.draft.rows[0].note).toBe("check experiment");
   await expect(plan.submit(submission(p.gate))).rejects.toThrow();
-  const restored = await plan.undo();
+  const restored = await plan.undo(binding(edited.gate, "undo"));
   expect(restored.draft.rows[0].note).toBe("");
   const accept = submission(restored.gate);
   Object.assign(restored.draft.rows[0].source, { page: 1 });
@@ -242,7 +245,9 @@ it("rejects an expired gate, and rolls back both selected writes if a later inse
   const first = await plan.preview(accepted);
   at += 300000;
   await expect(plan.submit(submission(first.gate))).rejects.toThrow();
-  const p = await plan.preview(accepted);
+  const refreshed = await plan.inspect();
+  await expect(plan.preview(accepted)).rejects.toThrow();
+  const p = await plan.preview(review(refreshed.cards.map((c) => c.id)));
   repo.client.exec(
     "CREATE TEMP TRIGGER reject_second BEFORE INSERT ON research_tasks WHEN (SELECT count(*) FROM research_tasks)>0 BEGIN SELECT RAISE(ABORT,'second'); END",
   );
@@ -440,4 +445,38 @@ it("follows older DOI to preprint bridges while leaving a title-only twin separa
   const preview = await twin.preview(review([(await twin.inspect()).cards[0].id]));
   expect(await twin.submit(submission(preview.gate))).toEqual({ created: 1, reused: 0 });
   expect(tasks()).toHaveLength(2);
+}, 45000);
+
+it("fences edits, replacement previews and undo by generation and one-use request", async () => {
+  await attach();
+  await attach("b");
+  let at = Date.now();
+  const session = openReadingPlan(active, [ref(), ref("b")], "2026-01-30", () => at);
+  const [a, b] = (await session.inspect()).cards;
+  const preview = await session.preview(review([a.id]));
+  const change = {
+    ...binding(preview.gate, "edit1"),
+    planRev: 1,
+    expectedDraftRev: 1,
+    ops: [{ op: "update", rowId: "row1", note: "from A" }],
+  };
+  const edited = await session.edit(change);
+  await expect(session.edit(change)).rejects.toThrow();
+  const revert = binding(edited.gate, "undo1");
+  await expect(session.preview(review([b.id]), binding(preview.gate, "stale"))).rejects.toThrow();
+  const fresh = await session.preview(review([b.id]), binding(edited.gate, "replace"));
+  expect(fresh.draft.planRev).toBeGreaterThan(1);
+  await expect(session.edit(change)).rejects.toThrow();
+  const next = { ...change, ...binding(fresh.gate, "edit2"), planRev: fresh.draft.planRev };
+  await expect(session.edit({ ...next, requestId: "edit1" })).rejects.toThrow();
+  const second = await session.edit(next);
+  await expect(session.undo(revert)).rejects.toThrow();
+  await expect(session.undo()).rejects.toThrow();
+  await expect(session.undo(binding(second.gate, "edit1"))).rejects.toThrow();
+  at += 300000;
+  await expect(session.undo(binding(second.gate, "undo2"))).rejects.toThrow();
+  await expect(
+    session.edit({ ...next, ...binding(second.gate, "late"), expectedDraftRev: 2 }),
+  ).rejects.toThrow();
+  expect(tasks()).toEqual([]);
 }, 45000);
