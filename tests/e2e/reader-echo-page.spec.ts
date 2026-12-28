@@ -17,6 +17,43 @@ async function upload(page: Page, pages: string[]) {
   return (await response.json()).paper.id as string;
 }
 
+test("resizing the reader publishes a complete selectable text layer in one insertion", async ({ page }) => {
+  test.setTimeout(90_000);
+  const id = await upload(page, [
+    "Opening observation. " + "Measurements and controls. ".repeat(20) + "Final observation.",
+    "Appendix.",
+  ]);
+  await page.setViewportSize({ width: 1440, height: 840 });
+  await page.goto(`/reader/${id}`);
+  const layer = page.locator('[data-pdf-page="1"] [class*="textLayer"]').first();
+  await expect(layer).toContainText("Final observation.", { timeout: 20_000 });
+  await layer.evaluate((el) => {
+    new MutationObserver((changes) => {
+      for (const change of changes) {
+        if (change.addedNodes.length) el.setAttribute("data-inserted", String(change.addedNodes.length));
+      }
+    }).observe(el, { childList: true });
+  });
+  await page.setViewportSize({ width: 1024, height: 840 });
+  await expect(layer).toHaveAttribute("data-inserted", /[1-9]/);
+  await expect(layer).toContainText("Final observation.");
+  const result = await layer.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return {
+      inserted: Number(el.getAttribute("data-inserted")),
+      count: el.childNodes.length,
+      selected: selection.toString(),
+    };
+  });
+  expect(result.count).toBeGreaterThan(1);
+  expect(result.inserted).toBe(result.count);
+  expect(result.selected).toContain("Final observation.");
+});
+
 test("parallel from an echo locates unique PDF text and leaves the left reader in place", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 840 });

@@ -244,16 +244,25 @@ export const PdfPage = memo(function PdfPage({
         readyCanvas.current = surface;
 
         textBox.replaceChildren();
-        textBox.style.setProperty(
+        // PDF.js alternates measuring glyphs with appending spans. Stage the
+        // layer off-document so those reads don't force layout after every write.
+        const staged = document.createElement("div");
+        staged.style.setProperty(
           "--total-scale-factor",
           String(viewport.scale * viewport.userUnit),
         );
         textLayer = new pdfjs.TextLayer({
           textContentSource: pdfPage.streamTextContent(),
-          container: textBox,
+          container: staged,
           viewport,
         });
         await textLayer.render();
+        if (cancelled) return;
+        textBox.style.cssText = staged.style.cssText;
+        textBox.dataset.mainRotation = String(viewport.rotation);
+        const content = document.createRange();
+        content.selectNodeContents(staged);
+        textBox.append(content.extractContents());
       } catch {
         if (!cancelled) setFailedScale(scale);
       } finally {
