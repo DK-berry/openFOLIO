@@ -12,7 +12,8 @@ import { LazyScope } from "@/i18n/client/lazy-scope";
 import { useT } from "@/i18n/client/use-t";
 import type { Translator } from "@/i18n/core/types";
 import type { Spec as MemorySpec } from "@/i18n/messages/memory/spec";
-import { request } from "../api";
+import { ApiFault, LibraryChanged, request } from "../api";
+import { notifySuggestionChange } from "./suggestion-updates";
 import { useToast } from "../ui/feedback";
 import styles from "./memory.module.css";
 
@@ -52,7 +53,7 @@ export type MemorySuggestionBarProps = {
   suggestions: readonly MemorySuggestion[];
   onResolved?: (
     suggestionId: string,
-    decision: "accept" | "dismiss",
+    decision: "accept" | "dismiss" | "unavailable",
     memory?: ResearchMemory,
   ) => void;
 };
@@ -73,11 +74,13 @@ function MemorySuggestionBarBody({
   const t = useT("memory");
   const toast = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [sessionChanged, setSessionChanged] = useState(false);
   const [editing, setEditing] = useState<{ id: string; content: string } | null>(
     null,
   );
 
   if (suggestions.length === 0) return null;
+  if (sessionChanged) return <p role="alert">{t("suggestionCheckLibrary")}</p>;
 
   async function decide(
     suggestion: MemorySuggestion,
@@ -115,8 +118,27 @@ function MemorySuggestionBarBody({
             : t("suggestionAcceptedToast")
           : t("suggestionDismissedToast"),
       );
+      notifySuggestionChange();
       onResolved?.(suggestion.id, decision, result.memory);
-    } catch {
+    } catch (err) {
+      if (
+        err instanceof LibraryChanged ||
+        (err instanceof ApiFault && err.fault.reason === "LIBRARY_CHANGED")
+      ) {
+        setSessionChanged(true);
+        return;
+      }
+      if (
+        err instanceof ApiFault &&
+        err.fault.status === 404 &&
+        err.fault.code === "NOT_FOUND"
+      ) {
+        setEditing((cur) => (cur?.id === suggestion.id ? null : cur));
+        toast(t("suggestionUnavailableToast"));
+        notifySuggestionChange();
+        onResolved?.(suggestion.id, "unavailable");
+        return;
+      }
       toast(t("suggestionFailedToast"), true);
     } finally {
       setBusyId(null);

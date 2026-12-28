@@ -27,6 +27,7 @@ import {
   getMemoryCategoryLabel,
   MemorySuggestionBar,
 } from "./memory-suggestion-bar";
+import { notifySuggestionChange, suggestionUpdates } from "./suggestion-updates";
 import styles from "./memory.module.css";
 
 const memoryStateSchema = z.object({
@@ -63,6 +64,14 @@ function MemoryManagerBody({
   const t = useT("memory");
   const toast = useToast();
   const { data, error, mutate } = useResource("/api/memory", memoryStateSchema);
+  const hasSuggestions = Boolean(data?.suggestions.length);
+  useEffect(() => {
+    if (!hasSuggestions) return;
+    const channel = suggestionUpdates();
+    const refresh = () => void mutate();
+    channel?.addEventListener("message", refresh);
+    return () => channel?.removeEventListener("message", refresh);
+  }, [hasSuggestions, mutate]);
 
   const sourceLabels: Record<ResearchMemory["source"], string> = {
     manual: t("sourceManual"),
@@ -134,7 +143,8 @@ function MemoryManagerBody({
         "PUT",
         { autoLearn: !data.autoLearn },
       );
-      await mutate({ ...data, autoLearn: next.autoLearn }, false);
+      notifySuggestionChange();
+      await mutate();
       toast(
         next.autoLearn
           ? t("autoLearnEnabledToast")

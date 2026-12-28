@@ -64,6 +64,8 @@ const messages = {
   suggestionAcceptedToast: "Research preference saved",
   suggestionDismissedToast: "Suggestion dismissed",
   suggestionFailedToast: "Could not process suggestion. Please try again.",
+  suggestionUnavailableToast: "This suggestion is no longer available. No changes were made.",
+  suggestionCheckLibrary: "Could not verify the current library. Reload the page to review suggestions.",
   suggestionsRegionAria: "Suggested memories to confirm",
   headingSubtopicDownrank: "Suggested subtopic downrank",
   headingReduceSimilar: "Suggest seeing fewer like this",

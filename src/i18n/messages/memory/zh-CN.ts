@@ -64,6 +64,8 @@ const messages = {
   suggestionAcceptedToast: "已记住这项科研偏好",
   suggestionDismissedToast: "已保留现状并忽略该建议",
   suggestionFailedToast: "处理记忆建议失败，请重试",
+  suggestionUnavailableToast: "这条建议已失效或已处理，本次操作未生效。",
+  suggestionCheckLibrary: "无法确认当前文库。请刷新页面后再处理建议。",
   suggestionsRegionAria: "待确认新记忆建议",
   headingSubtopicDownrank: "建议降低子主题权重",
   headingReduceSimilar: "建议减少此类推送",

@@ -55,6 +55,8 @@ export type Spec = {
   suggestionAcceptedToast: Record<never, never>;
   suggestionDismissedToast: Record<never, never>;
   suggestionFailedToast: Record<never, never>;
+  suggestionUnavailableToast: Record<never, never>;
+  suggestionCheckLibrary: Record<never, never>;
   suggestionsRegionAria: Record<never, never>;
   headingSubtopicDownrank: Record<never, never>;
   headingReduceSimilar: Record<never, never>;

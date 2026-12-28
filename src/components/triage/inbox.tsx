@@ -56,6 +56,7 @@ import { fetchPaperPdf, pdfUploadError } from "../library/pdf-transfer";
 import { ApiFault, LibraryChanged, request, useResource } from "../api";
 import { notifyArtifactSourceChanged } from "../steward/artifact-copy";
 import { useDesk } from "../desk/provider";
+import { notifySuggestionChange } from "../memory/suggestion-updates";
 import { readReturnPoint, saveReturnPoint, forgetReturnPoint } from "../reader/return-point";
 import { ToolbarPortal } from "../layout/toolbar-portal";
 import { useSyncJobs } from "../sync/sync-context";
@@ -790,6 +791,9 @@ export function Inbox({
         },
       );
 
+      if (action === "restore" || previous === "dismissed") {
+        notifySuggestionChange();
+      }
       patchRadar(item.id, {
         triageStatus: updated.item.triageStatus,
         savedPaper: updated.paper,
