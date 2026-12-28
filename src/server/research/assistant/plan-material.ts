@@ -1,17 +1,9 @@
 import type { Repository } from "@/server/db";
-import type { Paper } from "@/shared";
 import { attachmentIds } from "@/server/papers/attachment-identity";
 import { material } from "../work/evidence";
 import { attributionOf } from "../work/body-excerpts";
 import type { EvidenceRef, RecentSelection } from "@/shared/research-assistant-v2";
 import type { PlanView } from "@/shared/plan-http-v2";
-
-// Until the shared heading reader is connected, quarantine the whole class
-// affected by its known counterexamples. Never infer an ID from the page here.
-export function requiresSharedReader(paper: Paper) {
-  const ids = attachmentIds(paper);
-  return ids.dois.length > 0 || ids.preprints.length > 0;
-}
 
 export async function localCandidates(repo: Repository, frozen: RecentSelection) {
   const candidates: EvidenceRef[] = [];
@@ -26,10 +18,6 @@ export async function localCandidates(repo: Repository, frozen: RecentSelection)
     }
     if (attachmentIds(paper).conflict) {
       gap("identity_conflict");
-      continue;
-    }
-    if (requiresSharedReader(paper)) {
-      gap("reader_unavailable");
       continue;
     }
     if (paper.metadata.pdfPageIndexVersion !== 2) {

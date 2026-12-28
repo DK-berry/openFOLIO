@@ -84,6 +84,48 @@ layouts.push(
   ["F03", [university, date, "Article " + conflict, "Abstract"], false],
   ["F04", [university, date, "DOI: " + doi, "Abstract"], true, "This is the target work."],
   ["F05", [university, date, "DOI: " + doi, "Abstract."], true],
+  [
+    "G01",
+    [
+      university,
+      date,
+      "DOI: " + doi,
+      "Introduction",
+      "[1] Smith et al. 2025. Related DOI: " + other,
+      "Abstract",
+    ],
+    true,
+  ],
+  [
+    "G02",
+    [
+      university,
+      date,
+      conflict,
+      "Introduction",
+      "[1] Smith et al. 2025. Related DOI: " + doi,
+      "Abstract",
+    ],
+    false,
+  ],
+  [
+    "H01",
+    [university, "Cite this article: https://doi.org/" + other, "Abstract"],
+    false,
+    "Results of this study.",
+  ],
+  [
+    "H02",
+    [university, "Cite this article: https://doi.org/" + doi, "Abstract"],
+    true,
+    "Results of this study.",
+  ],
+  [
+    "H03",
+    [university, "Here we cite prior work: https://doi.org/" + other, "Abstract"],
+    true,
+    "Results of this study.",
+  ],
 );
 it.each(layouts)(
   "%s local attachment to approval, exports and persisted note",

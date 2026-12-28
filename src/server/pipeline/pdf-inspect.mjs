@@ -68,6 +68,24 @@ async function inspect() {
       const identifiers = ["prism:doi", "pdfx:doi", "dc:identifier"]
         .map((key) => metadata?.get(key))
         .filter((value) => typeof value === "string" && value.length <= 1024);
+      // Preserve text runs as well as the flattened heading. A PDF can
+      // position each author separately with just a space between columns.
+      const textRows = [];
+      let row = [];
+      let fullText = "";
+      for (const item of items.slice(0, 20_000)) {
+        if (!("str" in item)) continue;
+        const part = item.str.slice(0, 2000);
+        fullText += part + (item.hasEOL ? "\n" : "");
+        if (fullText.length <= 8192) {
+          if (part.trim()) row.push(part.trim());
+          if (item.hasEOL) {
+            if (row.length > 1) textRows.push(row);
+            row = [];
+          }
+        }
+        if (fullText.length >= 100_000) break;
+      }
       if (workerData.mode === "source-identity") {
         // Some PDFs emit a footer before the title without an intervening
         // EOL. Only formal source verification restricts the heading to the
@@ -103,27 +121,9 @@ async function inspect() {
           })
           .join("")
           .slice(0, 100_000);
-        parentPort.postMessage({ pageCount, firstPageText, identifiers, printedPage });
+        parentPort.postMessage({ pageCount, firstPageText, identifiers, printedPage, textRows });
       } else {
-        // Preserve text runs as well as the flattened heading. A PDF can
-        // position each author separately with just a space between columns.
-        const textRows = [];
-        let row = [];
-        let text = "";
-        for (const item of items.slice(0, 20_000)) {
-          if (!("str" in item)) continue;
-          const part = item.str.slice(0, 2000);
-          text += part + (item.hasEOL ? "\n" : "");
-          if (text.length <= 8192) {
-            if (part.trim()) row.push(part.trim());
-            if (item.hasEOL) {
-              if (row.length > 1) textRows.push(row);
-              row = [];
-            }
-          }
-          if (text.length >= 100_000) break;
-        }
-        const firstPageText = text.slice(0, 100_000);
+        const firstPageText = fullText.slice(0, 100_000);
         parentPort.postMessage({ pageCount, firstPageText, identifiers, textRows });
       }
     }

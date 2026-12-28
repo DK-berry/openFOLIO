@@ -14,7 +14,7 @@ import {
   type PlanState,
 } from "./plan-store";
 import { localCandidates } from "./plan-material";
-import { availability, readPlan, restricted } from "./plan-view";
+import { availability, readPlan } from "./plan-view";
 
 function localDay(at: number) {
   const d = new Date(at);
@@ -114,11 +114,10 @@ export function plans(repo: Repository, scope: string, current: () => Repository
       if (action.kind === "discard") {
         next.phase = "cancelled";
       } else {
-        if (restricted(repo, c)) throw Error("SOURCE_CHANGED");
         switch (action.kind) {
           case "refresh": {
             const info = await session.inspect();
-            const status = availability(repo, session, c, info, now()).status;
+            const status = availability(session, c, info, now()).status;
             const checkpoint = session.checkpoint();
             if (status !== "open") {
               checkpoint.gate = undefined;
@@ -157,7 +156,7 @@ export function plans(repo: Repository, scope: string, current: () => Repository
             if (action.selectedIds.some((a) => !g.selectableIds.includes(a)))
               throw Error("CONFLICT");
             const info = await session.inspect(false);
-            const status = availability(repo, session, c, info, now()).status;
+            const status = availability(session, c, info, now()).status;
             if (status !== "open")
               throw Error(status === "source_changed" ? "SOURCE_CHANGED" : "CONFLICT");
             if (action.selectedIds.length)

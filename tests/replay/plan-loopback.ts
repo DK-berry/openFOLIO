@@ -181,7 +181,7 @@ async function main() {
         .get(),
     );
   try {
-    const ids = ["a", "b", "c", "d", "e", "f", "doi", "bad"];
+    const ids = ["a", "b", "c", "d", "e", "f", "doi", "wrong_doi", "bad"];
     for (const [i, id] of ids.entries()) {
       const title = "Measurement of valve flow series " + id;
       repo.db
@@ -193,9 +193,30 @@ async function main() {
           externalUrl: "https://example.org/" + id,
           createdAt: new Date(at - 5000 - i).toISOString(),
           ...(id === "doi" && { doi: "10.5555/numbered" }),
+          ...(id === "wrong_doi" && { doi: "10.5555/expected-work", authors: ["Alice Chen"] }),
         })
         .run();
-      if (id !== "bad")
+      if (id === "wrong_doi") {
+        await storeAndParsePaperPdf(
+          repo,
+          id,
+          buildFixturePdf(
+            [title, "Run started. We forecast valve flow for series " + id + ". Run finished."],
+            undefined,
+            {
+              1: [
+                "Alice Chen [1]",
+                "[1] Northbridge University, Boston, USA",
+                "Cite this article: https://doi.org/10.5555/other-work",
+                "Abstract",
+              ]
+                .map((s, idx) => `BT /F1 11 Tf 50 ${697 - 22 * idx} Td (${s}) Tj ET`)
+                .join("\n"),
+            },
+          ),
+          observedOptions(repo.getPaper(id)!),
+        );
+      } else if (id !== "bad") {
         await storeAndParsePaperPdf(
           repo,
           id,
@@ -205,6 +226,7 @@ async function main() {
           ]),
           observedOptions(repo.getPaper(id)!),
         );
+      }
     }
     createTask(repo, {
       kind: "reading",
@@ -220,8 +242,10 @@ async function main() {
     let v = await s.open();
     report("first", v);
     console.log("gaps", JSON.stringify(v.gaps));
-    assert.equal(v.cards.length, 6);
-    assert(v.gaps.some((g) => g.paperId === "doi" && g.reason === "reader_unavailable"));
+    assert.equal(v.cards.length, 7);
+    assert(v.cards.some((c) => c.paperId === "doi"));
+    assert(v.gaps.some((g) => g.paperId === "wrong_doi" && g.reason === "identity_conflict"));
+    assert(v.gaps.some((g) => g.paperId === "bad" && g.reason === "no_original"));
     const a = preview(v, [["a"], ["b"], ["c"], ["d"], ["e"], ["f"]]);
     await s.reject(v, {
       ...a,

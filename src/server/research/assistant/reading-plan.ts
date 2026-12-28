@@ -15,14 +15,14 @@ import { material, revision } from "../work/evidence";
 import { freezeRecent, restoreRecent } from "./selection";
 import { fingerprintOf } from "./identity";
 import { verifyEvidence, type LocalMaterial } from "./evidence";
-import { locatePhysicalQuote, confirmPhysicalQuote } from "./physical-evidence";
+import { inspectPhysicalQuote, type PhysicalQuoteAnchor } from "./physical-evidence";
 import { readingWorks, projectTasks } from "./reading-works";
 import { recommend } from "./plan";
 import { createDraft, editDraft, undoEdit } from "./draft";
 import { planPreview, decide } from "./decision";
 
 type Active = () => { repo: Repository; libraryScope: string };
-type Anchor = NonNullable<Awaited<ReturnType<typeof locatePhysicalQuote>>>;
+type Anchor = PhysicalQuoteAnchor;
 const lifetime = 300_000;
 // Only repeat read projections may reuse a physical observation in the
 // same repository instance. Never use this cache for review or submission.
@@ -219,14 +219,15 @@ export function openReadingPlan(
     const proofs = observed.get(repo) ?? new Set<string>();
     const proof = (a: Anchor) => fingerprintOf([libraryScope, stamp, checked, a]);
     if (anchor) {
-      if (
-        !(projection && proofs.has(proof(anchor))) &&
-        (await confirmPhysicalQuote(paper, checked, anchor.binding)) !== "verified"
-      )
-        return "page_mismatch";
+      if (!(projection && proofs.has(proof(anchor)))) {
+        const recheck = await inspectPhysicalQuote(paper, checked, true);
+        if (!recheck.ok) return recheck.reason;
+        if (recheck.anchor.binding !== anchor.binding) return "page_mismatch";
+      }
     } else {
-      anchor = (await locatePhysicalQuote(paper, checked, true)) ?? undefined;
-      if (!anchor) return "page_mismatch";
+      const located = await inspectPhysicalQuote(paper, checked, true);
+      if (!located.ok) return located.reason;
+      anchor = located.anchor;
       seen.set(id, anchor);
     }
     if (proofs.size >= 120) proofs.clear();

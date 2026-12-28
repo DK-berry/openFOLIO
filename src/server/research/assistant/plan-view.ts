@@ -2,18 +2,10 @@ import type { Repository } from "@/server/db";
 import { planView, type PlanView } from "@/shared/plan-http-v2";
 import { delivery, loadPlan } from "./plan-store";
 import { openReadingPlan, type PlanCheckpoint } from "./reading-plan";
-import { requiresSharedReader } from "./plan-material";
 
 type Session = ReturnType<typeof openReadingPlan>;
 type Inspection = Awaited<ReturnType<Session["inspect"]>>;
-export function restricted(repo: Repository, c: PlanCheckpoint) {
-  return c.sources.some((s) => {
-    const p = repo.getPaper(s.ref.paperId);
-    return p && requiresSharedReader(p);
-  });
-}
 export function availability(
-  repo: Repository,
   session: Session,
   c: PlanCheckpoint,
   info: Inspection,
@@ -31,7 +23,7 @@ export function availability(
     }
   }
   let status: PlanView["previewState"] = c.plan ? "expired" : "absent";
-  if (approved.size !== supported.size || restricted(repo, c)) status = "source_changed";
+  if (approved.size !== supported.size) status = "source_changed";
   else if (c.gate && now < Date.parse(c.gate.expiresAt)) {
     try {
       session.verifyImpact();
@@ -59,11 +51,11 @@ export async function readPlan(
   const info = await session.inspect(false);
   if (loadPlan(repo.client, scope, id).seq !== state.seq) throw Error("CONFLICT");
   const time = now();
-  const { approved, supported, status } = availability(repo, session, c, info, time);
+  const { approved, supported, status } = availability(session, c, info, time);
   const previewState = state.phase === "open" ? status : state.phase;
   const open = previewState === "open";
   const permit = open ? state.content.permit : null;
-  const hidden = restricted(repo, c) || state.phase === "cancelled";
+  const hidden = state.phase === "cancelled";
   const cards = hidden ? [] : info.cards;
   const gaps = [...missing, ...info.gaps];
   const present = new Set(cards.map((a) => a.paperId));
