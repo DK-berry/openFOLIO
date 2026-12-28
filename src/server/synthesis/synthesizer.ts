@@ -340,6 +340,55 @@ function normalizeCritiques(raw: unknown, defaults: string[]) {
   return result;
 }
 
+function parsePageSpan(spec: string): { pages: number[]; invalid: boolean } {
+  const pages: number[] = [];
+  let invalid = false;
+  for (const part of spec.split(/\s*(?:,|、|and|&)\s*/i)) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const range = /^(\d+)\s*(?:[-–—~]|to|至|到)\s*(\d+)$/i.exec(trimmed);
+    if (range) {
+      const start = Number.parseInt(range[1]!, 10);
+      const end = Number.parseInt(range[2]!, 10);
+      if (start <= 0 || end <= 0 || end < start || end - start > 50) {
+        invalid = true;
+      } else {
+        for (let page = start; page <= end; page++) pages.push(page);
+      }
+      continue;
+    }
+    if (/^\d+$/.test(trimmed)) {
+      const page = Number.parseInt(trimmed, 10);
+      if (page <= 0) invalid = true;
+      else pages.push(page);
+    } else {
+      invalid = true;
+    }
+  }
+  return { pages, invalid };
+}
+
+function hasUnsupportedPageClaim(answerMd: string, verifiedPages: Set<number>): boolean {
+  const normalized = answerMd.normalize("NFKC");
+  const patterns = [
+    /第\s*(\d+(?:\s*(?:[-–—~至到、,])\s*\d+)*)\s*页/gu,
+    /页码\s*[:：]?\s*(\d+(?:\s*(?:[-–—~至到、,])\s*\d+)*)(?!\.\d)/gu,
+    /(?<![A-Za-z0-9_.])(?:page|pg\.?)\s*[:#]?\s*(\d+(?:\s*(?:[-–—~]|to)\s*\d+)?)(?!\.\d)(?![A-Za-z0-9_])/giu,
+    /(?<![A-Za-z0-9_.])pages\s*[:#]?\s*(\d+(?:\s*(?:[-–—~]|to|and|&|,)\s*\d+)*)(?!\.\d)(?![A-Za-z0-9_])/giu,
+    /(?<![A-Za-z0-9_.])p\.\s*(\d+(?:\s*[-–—~]\s*\d+)?)(?!\.\d)(?![A-Za-z0-9_])/giu,
+    /(?<![A-Za-z0-9_.])pp\.\s*(\d+(?:\s*(?:[-–—~]|to|and|&|,)\s*\d+)*)(?!\.\d)(?![A-Za-z0-9_])/giu,
+  ];
+  for (const pattern of patterns) {
+    for (const match of normalized.matchAll(pattern)) {
+      const { pages, invalid } = parsePageSpan(match[1] ?? "");
+      if (invalid || !pages.length || pages.some((page) => !verifiedPages.has(page))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function extractInlineCitations(answerMd: string, evidence: Evidence[]) {
   const found: Array<{ paperId: string; page: number | null }> = [];
   for (const match of answerMd.matchAll(/\[([^\]]{2,180})\]/g)) {
@@ -629,7 +678,16 @@ export async function synthesize(
       }
       // Do not strip the citation but keep the unsupported claim in prose.
       const inlinePages = answerMd.match(/\[[^\]\n]*?,\s*p\.?\s*\d+[^\]\n]*\]/gi) ?? [];
-      if (unsupported || inlinePages.length > inlineCitations.filter(c => c.page !== null).length) {
+      const verifiedPages = new Set(
+        citations
+          .map((citation) => citation.page)
+          .filter((page): page is number => typeof page === "number"),
+      );
+      if (
+        unsupported ||
+        inlinePages.length > inlineCitations.filter(c => c.page !== null).length ||
+        hasUnsupportedPageClaim(answerMd, verifiedPages)
+      ) {
         return offlineSynthesis(input.question, evidence, critiques, input.style, en);
       }
       const reviewerCritiques = normalizeCritiques(
