@@ -384,6 +384,6 @@ it.each(["run_evidence_synthesis", "extract_research_matrix"])(
     expect(packets).toHaveLength(2);
     expect(packets[1]).toContain(name);
     expect(result.assistantMessage.content).not.toContain("Obsolete nested answer.");
-    expect(result.toolCalls[0].toolResult.ok).toBe(false);
+    expect(result.toolCalls[0].toolResult).toMatchObject({ ok: false });
   },
 );
