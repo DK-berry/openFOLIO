@@ -85,6 +85,13 @@
       "when": 1797490015000,
       "tag": "0015_v015_generation",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1797490016000,
+      "tag": "0016_v016_reading_plans",
+      "breakpoints": true
     }
   ]
 }

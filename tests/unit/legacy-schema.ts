@@ -9,6 +9,20 @@ function dropReadingPlans(db: Database.Database) {
   `);
 }
 
+// Reverse the 0.16 reading-plan tables and generation marker.
+export function beforeV016(db: Database.Database) {
+  dropReadingPlans(db);
+  db.exec(`
+    DROP TABLE engine_generation;
+    CREATE TABLE engine_generation (
+      id INTEGER PRIMARY KEY CHECK(id=1),
+      generation TEXT NOT NULL CHECK(generation='v0.15')
+    );
+    INSERT INTO engine_generation VALUES(1,'v0.15');
+    DELETE FROM __drizzle_migrations WHERE created_at > 1797490015000;
+  `);
+}
+
 // Reverse the 0.15 generation marker only. v0.15 adds no business-table DDL.
 export function beforeV015(db: Database.Database) {
   dropReadingPlans(db);

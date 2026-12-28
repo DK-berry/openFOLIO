@@ -666,7 +666,7 @@ fn upgrade_only_proposes_an_unpublished_directory_in_this_generation() {
     let root = std::env::temp_dir().join(random());
     let id = "0123456789abcdef0123456789abcdef";
     let restored = "restored-00000000-0000-4000-8000-000000000000";
-    for version in ["v0.10", "v0.11", "v0.12", "v0.13", "v0.14"] {
+    for version in ["v0.10", "v0.11", "v0.12", "v0.13", "v0.14", "v0.15"] {
         let previous = root.join(version);
         fs::create_dir_all(previous.join("entry")).unwrap();
         fs::write(previous.join("entry/current"), id).unwrap();
@@ -679,12 +679,12 @@ fn upgrade_only_proposes_an_unpublished_directory_in_this_generation() {
     // launch the new engine with a writable path into the old selection.
     let (base, data) = library::plan(&root).unwrap();
     assert_eq!(base, data);
-    assert_eq!(base.parent().unwrap(), root.join("v0.15"));
+    assert_eq!(base.parent().unwrap(), root.join("v0.16"));
     let name = base.file_name().unwrap().to_str().unwrap();
     assert_eq!(name.len(), 32);
     assert!(name.bytes().all(|c| c.is_ascii_hexdigit()));
-    assert!(!root.join("v0.15").exists());
-    for version in ["v0.10", "v0.11", "v0.12", "v0.13", "v0.14"] {
+    assert!(!root.join("v0.16").exists());
+    for version in ["v0.10", "v0.11", "v0.12", "v0.13", "v0.14", "v0.15"] {
         let previous = root.join(version);
         assert_eq!(
             fs::read_to_string(previous.join("entry/current")).unwrap(),
@@ -710,11 +710,11 @@ fn restored_library_is_selected_only_with_a_local_database() {
     fs::write(root.join("active-library"), "../invalid").unwrap();
     let (base, initial) = library::plan(&root).unwrap();
     assert_eq!(initial, base);
-    assert_eq!(base.parent().unwrap(), root.join("v0.15"));
+    assert_eq!(base.parent().unwrap(), root.join("v0.16"));
     fs::create_dir_all(&base).unwrap();
-    fs::create_dir(root.join("v0.15/entry")).unwrap();
+    fs::create_dir(root.join("v0.16/entry")).unwrap();
     assert!(library::plan(&root).is_err());
-    let current = root.join("v0.15/entry/current");
+    let current = root.join("v0.16/entry/current");
     fs::write(&current, "../invalid").unwrap();
     assert!(library::plan(&root).is_err());
     fs::write(&current, base.file_name().unwrap().to_str().unwrap()).unwrap();

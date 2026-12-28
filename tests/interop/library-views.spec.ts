@@ -376,7 +376,7 @@ test("legacy upgrade, local authorization, restart and deletion preserve papers 
   if (prior) {
     const originalRoot = /^0\.1[01234]\./.test(original.version)
       ? dirname(dirname(original.directory)) : original.directory;
-    expect(upgraded.directory).toBe(join(originalRoot, "v0.15", basename(upgraded.directory)));
+    expect(upgraded.directory).toBe(join(originalRoot, "v0.16", basename(upgraded.directory)));
     expect(basename(upgraded.directory)).toMatch(/^[a-f0-9]{32}$/);
     for (const paper of expected.rows) {
       for (const [field, dir] of [["pdfPath", "pdfs"], ["parsedMdPath", "parsed"]]) {

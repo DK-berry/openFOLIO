@@ -64,6 +64,15 @@ export const spatialColumns = {
   desk_board_ops: "request_id action result_json created_at",
 };
 export const spatialTables = Object.keys(spatialColumns);
+export const readingPlanColumns = {
+  reading_plans_v2: "scope id seq phase payload digest",
+  reading_plan_requests_v2: "scope request_id plan_id seq digest kind",
+  reading_plan_receipts_v2:
+    "scope plan_id receipt_id request_id rows_digest undone_by created_at undone_at",
+  reading_plan_rows_v2:
+    "scope receipt_id ordinal row_id paper_id task_id action task_revision stamp outcome",
+};
+export const readingPlanTables = Object.keys(readingPlanColumns);
 
 const preDesk = { managed: false, strictEntities: false, work: false, spatial: false };
 const preBoard = { desk_entries: ["clip_id"] };
@@ -79,6 +88,10 @@ const platform = {
 };
 
 const scheduled = { ...platform, required: { ...board, platform_due: "name due_at" } };
+const readingPlans = {
+  ...scheduled,
+  required: { ...scheduled.required, ...readingPlanColumns },
+};
 
 // Oldest to newest. Unknown lengths (including incomplete releases) never
 // inherit capabilities by inequality. Only the final generation is writable.
@@ -124,6 +137,7 @@ export const SchemaCapabilityRegistry: readonly SchemaCapability[] = [
   { ...scheduled, generation: "v0.13", prefix: 14 },
   { ...scheduled, generation: "v0.14", prefix: 15 },
   { ...scheduled, generation: "v0.15", prefix: 16 },
+  { ...readingPlans, generation: "v0.16", prefix: 17 },
 ];
 export const currentGeneration = SchemaCapabilityRegistry.at(-1)!.generation;
 export const managedGenerations = SchemaCapabilityRegistry.filter(

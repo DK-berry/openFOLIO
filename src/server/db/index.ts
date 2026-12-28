@@ -1,4 +1,3 @@
-import { prepareReadingPlans } from "./plan-schema";
 import { radarTarget } from "@/server/papers/radar-evidence";
 import { revise } from "../papers/review";
 import { prepareDesk } from "./desk-schema";
@@ -322,7 +321,6 @@ export function openRepository(filename: string, options: {
       migratePaperCollections(client);
       migrateDeadlines(client);
       prepareDesk(client);
-      prepareReadingPlans(client);
       initializeReadModel(client);
       reconcileRanks(client);
       if(!options.bare)reconcilePresetScholars(db);

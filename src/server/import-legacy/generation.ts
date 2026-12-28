@@ -5,6 +5,7 @@ import { requireSafe } from "./storage";
 
 import {
   currentGeneration,
+  readingPlanTables,
   SchemaCapabilityRegistry,
   spatialColumns,
   spatialTables,
@@ -54,6 +55,9 @@ export function generationLedger(db: Database.Database, generation?: string) {
     requireSafe(fields.split(" ").every((field) => names.has(field)));
   }
   if (!schema.required.platform_due) requireSafe(!has.get("platform_due"));
+  if (!schema.required.reading_plans_v2) {
+    requireSafe(!readingPlanTables.some((table) => has.get(table)));
+  }
   if (schema.work) {
     requireSafe(
       db.prepare("SELECT generation FROM engine_generation WHERE id=1").pluck().get() ===
