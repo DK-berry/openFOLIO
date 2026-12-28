@@ -333,3 +333,46 @@ test("quick reading and local import never confirm a hidden tracking draft", asy
   await expect(dialog).toBeHidden();
   expect(writes).toEqual([]);
 });
+
+test("a failed PDF keeps the same results and saves only explicit choices", async ({ page, request }) => {
+  const ids: string[] = [];
+  const choices: string[] = [];
+  const pair = ["Coastal survey", "Second coastal survey"].map((title, i) => ({
+    uniqueKey: "title:survey-" + i, title, authors: [], inLibrary: false,
+    inRadar: false, matchedDirectionIds: [], abstract: "Coastal water samples.",
+    ...(i === 0 ? { openAccessPdfUrl: "https://example.org/paper.pdf" } : {}),
+  }));
+  await page.route("**/api/papers/search**", async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: { results: pair, unavailableSources: [] } });
+    const data = route.request().postDataJSON();
+    choices.push(data.title);
+    // Save metadata locally. Simulate a failed source without contacting a publisher.
+    const response = await route.fetch({ postData: { ...data, downloadOaPdf: false } });
+    const saved = await response.json();
+    ids.push(saved.paper.id);
+    return route.fulfill({ json: { ...saved, pdfQueuedOrReady: choices.length === 1 } });
+  });
+  await page.route(/\/api\/papers\/[^/?]+$/, async (route) => {
+    if (!ids.some((id) => route.request().url().endsWith(id))) return route.continue();
+    const response = await route.fetch();
+    return route.fulfill({ json: { ...await response.json(), pdfStatus: "failed" } });
+  });
+  try {
+    await page.goto("/directions");
+    const query = page.locator("[data-first-paper-input]");
+    await query.fill("coastal ecology");
+    await page.locator("[data-first-paper-search-btn]").click();
+    const rows = page.locator("[data-first-paper-item]");
+    await rows.first().getByRole("button").click();
+    await expect(rows.first().locator("[data-first-paper-record]")).toBeVisible();
+    await expect(query).toHaveValue("coastal ecology");
+    expect(choices).toEqual([pair[0].title]);
+    await rows.nth(1).getByRole("button").click();
+    await expect(rows.nth(1).locator("[data-first-paper-record]")).toBeVisible();
+    await expect(rows).toHaveCount(2);
+    expect(choices).toEqual(pair.map((r) => r.title));
+  } finally {
+    for (const id of ids) await request.delete("/api/papers/import?id=" + id);
+  }
+});

@@ -1,4 +1,9 @@
 export type Spec = {
+  finderSaveRecord: Record<never, never>;
+  finderRecord: Record<never, never>;
+  finderWaiting: Record<never, never>;
+  finderAbstract: Record<never, never>;
+  finderMissing: Record<never, never>;
   completionFailed: Record<never, never>;
   interests: Record<never, never>;
   model: Record<never, never>;

@@ -16,8 +16,8 @@ import {
 import { LazyScope } from "@/i18n/client/lazy-scope";
 import { useFormat } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
-import { PAPER_COUNT_URL } from "@/shared";
-import { libraryFetch, readResponseJson, formatHttpErrorMessage } from "../api";
+import { PAPER_COUNT_URL, paper } from "@/shared";
+import { libraryFetch, readResponseJson, formatHttpErrorMessage, request } from "../api";
 import {
   paperSearchAddResponse,
   paperSearchResponse,
@@ -34,6 +34,7 @@ export type FirstPaperFinderProps = {
   initialQuery?: string;
   autoSearch?: boolean;
   compact?: boolean;
+  onSearch?: () => void;
   onBeforeNavigate?: () => Promise<void> | void;
 };
 
@@ -50,6 +51,7 @@ function FirstPaperFinderBody({
   autoSearch = false,
   compact = false,
   onBeforeNavigate,
+  onSearch,
 }: FirstPaperFinderProps) {
   const t = useT("onboarding");
   const fmt = useFormat();
@@ -67,6 +69,11 @@ function FirstPaperFinderBody({
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [openingKey, setOpeningKey] = useState<string | null>(null);
 
+  const [records, setRecords] = useState<Partial<Record<string, {
+    id: string;
+    state: "finderMissing" | "finderAbstract" | "finderWaiting";
+  }>>>({});
+  const openingRef = useRef<AbortController | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const seqRef = useRef(0);
   const autoRanRef = useRef(false);
@@ -74,10 +81,12 @@ function FirstPaperFinderBody({
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      openingRef.current?.abort();
     };
   }, []);
 
   async function runSearch(raw: string) {
+    if (openingRef.current) return;
     const cleaned = extractRecommendQuery(raw);
     if (cleaned.length < 2) {
       setError(t("finderMinChars"));
@@ -88,6 +97,9 @@ function FirstPaperFinderBody({
     abortRef.current = controller;
     const seq = ++seqRef.current;
 
+    onSearch?.();
+    setCandidates(null);
+    setRecords({});
     setSearching(true);
     setError(null);
     try {
@@ -134,8 +146,8 @@ function FirstPaperFinderBody({
     if (!autoSearch || autoRanRef.current) return;
     const cleaned = extractRecommendQuery(initialQuery);
     if (cleaned.length < 2) return;
-    autoRanRef.current = true;
     const frame = requestAnimationFrame(() => {
+      autoRanRef.current = true;
       void runSearch(cleaned);
     });
     return () => cancelAnimationFrame(frame);
@@ -143,11 +155,16 @@ function FirstPaperFinderBody({
   }, [autoSearch, initialQuery]);
 
   async function saveAndOpen(item: PaperSearchCandidate) {
-    if (openingKey) return;
+    if (openingRef.current) return;
+    const controller = new AbortController();
+    openingRef.current = controller;
+    const { signal } = controller;
     setOpeningKey(item.uniqueKey);
     try {
       const response = await libraryFetch("/api/papers/search", {
         method: "POST",
+        signal,
+        timeoutMs: 30_000,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: item.title,
@@ -176,13 +193,48 @@ function FirstPaperFinderBody({
         );
       }
       const saved = paperSearchAddResponse.parse(parsedJson.value);
-      await mutate(PAPER_COUNT_URL);
-      await onBeforeNavigate?.();
-      toast(t("finderOpenedToast"));
-      router.push(`/reader/${saved.paper.id}`);
+      void mutate(PAPER_COUNT_URL);
+      const id = saved.paper.id;
+      let current = saved.paper;
+      // A queued import can initially have status "none". Keep the result
+      // list mounted while checking just this attachment, never retry the POST.
+      const deadline = Date.now() + 30_000;
+      if (saved.pdfQueuedOrReady) {
+        try {
+          while (
+            current.pdfStatus !== "ready" && current.pdfStatus !== "failed" &&
+            Date.now() < deadline
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 900));
+            signal.throwIfAborted();
+            current = await request("/api/papers/" + encodeURIComponent(id), paper,
+              "GET", undefined, { signal, timeoutMs: 5000 });
+          }
+        } catch {
+          // The paper was saved. A temporary status failure should still
+          // leave the user a way to open its record or choose another result.
+        }
+      }
+      if (signal.aborted) return;
+      if (current.pdfStatus === "ready" && current.pdfPath) {
+        await onBeforeNavigate?.();
+        toast(t("finderOpenedToast"));
+        router.push(`/reader/${encodeURIComponent(id)}`);
+        return;
+      }
+      const waiting = saved.pdfQueuedOrReady && current.pdfStatus !== "failed";
+      setRecords((previous) => ({
+        ...previous,
+        [item.uniqueKey]: {
+          id,
+          state: waiting ? "finderWaiting" : current.abstract ? "finderAbstract" : "finderMissing",
+        },
+      }));
     } catch (err) {
-      toast(err instanceof Error ? err.message : t("finderOpenFailed"), true);
+      if (!signal.aborted)
+        toast(err instanceof Error ? err.message : t("finderOpenFailed"), true);
     } finally {
+      openingRef.current = null;
       setOpeningKey(null);
     }
   }
@@ -215,6 +267,7 @@ function FirstPaperFinderBody({
           data-first-paper-input="true"
           placeholder={t("finderPlaceholder")}
           maxLength={300}
+          disabled={openingKey !== null}
           value={query}
           onChange={(e) => setQueryDraft(e.target.value)}
         />
@@ -331,6 +384,7 @@ function FirstPaperFinderBody({
               item.year ? String(item.year) : null,
               authorLine || null,
             ].filter(Boolean);
+            const record = records[item.uniqueKey];
             const isOpening = openingKey === item.uniqueKey;
 
             return (
@@ -343,7 +397,8 @@ function FirstPaperFinderBody({
                 <div className={styles.resultBody}>
                   <span className={styles.resultTitle}>{item.title}</span>
                   <div className={styles.resultMeta}>
-                    {hasOaPdf && (
+                    {record && <span role="status">{t(record.state)}</span>}
+                    {hasOaPdf && !record && (
                       <span className={styles.oaBadge}>
                         <FileText size={11} aria-hidden="true" />
                         {t("finderOaPdfBadge")}
@@ -355,24 +410,39 @@ function FirstPaperFinderBody({
                   </div>
                 </div>
                 <div className={styles.resultAction}>
-                  <button
-                    type="button"
-                    className={hasOaPdf ? "primary" : "secondary"}
-                    disabled={openingKey !== null}
-                    data-first-paper-read-btn="true"
-                    onClick={() => void saveAndOpen(item)}
-                  >
-                    {isOpening ? (
-                      <LoaderCircle
-                        size={13}
-                        className="animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <ArrowUpRight size={13} aria-hidden="true" />
-                    )}
-                    {isOpening ? t("finderOpening") : t("finderReadNow")}
-                  </button>
+                  {record ? (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={openingKey !== null}
+                      data-first-paper-record="true"
+                      onClick={() => {
+                        void onBeforeNavigate?.();
+                        router.push(`/reader/${encodeURIComponent(record.id)}`);
+                      }}
+                    >
+                      {t("finderRecord")}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={hasOaPdf ? "primary" : "secondary"}
+                      disabled={openingKey !== null}
+                      data-first-paper-read-btn="true"
+                      onClick={() => void saveAndOpen(item)}
+                    >
+                      {isOpening ? (
+                        <LoaderCircle
+                          size={13}
+                          className="animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <ArrowUpRight size={13} aria-hidden="true" />
+                      )}
+                      {isOpening ? t("finderOpening") : hasOaPdf ? t("finderReadNow") : t("finderSaveRecord")}
+                    </button>
+                  )}
                 </div>
               </li>
             );

@@ -721,18 +721,19 @@ function OnboardingModalBody({
                   </button>
                 )}
               </div>
-              <button
-                type="button"
-                className="primary"
-                hidden={showFirstPaperFinder}
-                disabled={showFirstPaperFinder || rec.busy || savingStep3 || selectedCount === 0 || !venuesRes.data}
-                data-onboarding-finish="true"
-                onClick={() => void applyTracked()}
-              >
-                {savingStep3
-                  ? t("progress")
-                  : t("start", { total: selectedCount })}
-              </button>
+              {!showFirstPaperFinder && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={rec.busy || savingStep3 || selectedCount === 0 || !venuesRes.data}
+                  data-onboarding-finish="true"
+                  onClick={() => void applyTracked()}
+                >
+                  {savingStep3
+                    ? t("progress")
+                    : t("start", { total: selectedCount })}
+                </button>
+              )}
             </>
           )}
         </div>

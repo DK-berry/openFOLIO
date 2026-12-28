@@ -1057,6 +1057,7 @@ export function Tracking({ sources }: { sources: boolean }) {
   const [editing, setEditing] = useState<Entry | "create">();
   const [deleting, setDeleting] = useState<Entry>();
   const [formError, setFormError] = useState("");
+  const [finderActive, setFinderActive] = useState(false);
   const [pending, setPending] = useState(false);
   const [backfillingVenueId, setBackfillingVenueId] = useState<string | null>(
     null,
@@ -1905,7 +1906,7 @@ export function Tracking({ sources }: { sources: boolean }) {
             >
               {addButton}
             </Empty>
-            {hasZeroLibraryPapers && <FirstPaperFinder compact />}
+            {(hasZeroLibraryPapers || finderActive) && <FirstPaperFinder compact onSearch={() => setFinderActive(true)} />}
           </div>
         </div>
       ) : (
@@ -1943,7 +1944,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                     </button>
                   ))}
                 </div>
-                {hasZeroLibraryPapers && <FirstPaperFinder compact />}
+                {(hasZeroLibraryPapers || finderActive) && <FirstPaperFinder compact onSearch={() => setFinderActive(true)} />}
               </section>
             )}
 
