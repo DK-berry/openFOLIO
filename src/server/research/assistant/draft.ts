@@ -11,7 +11,7 @@ import { type recommend, validateGroups } from "./plan";
 type Choices = ReturnType<typeof recommend>;
 
 // Pass a local calendar date, not the machine's current UTC day.
-export function createDraft(choices: Choices, today: string): ReadingDraft {
+export function createDraft(choices: Choices, today: string, planRev = 1): ReadingDraft {
   const day = new Date(z.iso.date().parse(today));
   const rows = choices.picks.map(({ source, questionId }, i) => {
     do {
@@ -27,6 +27,7 @@ export function createDraft(choices: Choices, today: string): ReadingDraft {
   });
   return readingDraft.parse({
     v: 2,
+    planRev,
     draftRev: 1,
     selectionDigest: choices.selectionDigest,
     groups: choices.groups,
@@ -63,7 +64,8 @@ export function editDraft(
 ) {
   const command = draftCommand.parse(input);
   const previous = readingDraft.parse(current);
-  if (previous.draftRev !== command.expectedDraftRev) throw Error("CONFLICT");
+  if (previous.planRev !== command.planRev || previous.draftRev !== command.expectedDraftRev)
+    throw Error("CONFLICT");
   const next = readingDraft.parse(previous);
   const { rows, groups } = next;
   for (const op of command.ops) {

@@ -8,7 +8,7 @@ const choices = recommend(snapshot, groups, docs, quotes);
 const draft = createDraft(choices, "2025-04-04");
 const now = Date.parse("2025-04-04T09:00Z");
 const owner = { libraryScope: "scope", itemId: "work", planRev: 1 };
-const preview = planPreview(snapshot, choices, draft);
+const preview = planPreview(snapshot, choices, draft, { libraryScope: "scope", tasks: [] }).binding;
 const gate = {
   ...owner,
   ...preview,
@@ -61,9 +61,12 @@ it("binds an approval to one local item, plan, preview, allowed rows, and expiry
     expect(() => decide(gate, current, { ...decision, ...change })).toThrow();
   }
   expect(() => decide({ ...gate, state: "resolved" }, current, decision)).toThrow();
-  expect(() => planPreview(snapshot, recommend(snapshot, groups, [], quotes), draft)).toThrow(
-    "SOURCE_CHANGED",
-  );
+  expect(() =>
+    planPreview(snapshot, recommend(snapshot, groups, [], quotes), draft, {
+      libraryScope: "scope",
+      tasks: [],
+    }),
+  ).toThrow("SOURCE_CHANGED");
 });
 
 it("replays a previously committed receipt without re-authorizing an action", () => {

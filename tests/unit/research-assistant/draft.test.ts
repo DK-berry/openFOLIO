@@ -13,6 +13,7 @@ const choices = recommend(
 const original = createDraft(choices, "2025-04-04");
 const edit = {
   requestId: "edit-1",
+  planRev: 1,
   expectedDraftRev: 1,
   ops: [
     { op: "replace", rowId: "row1", paperId: "58" },
@@ -44,6 +45,7 @@ it("edits a local draft, rebinds the source on replacement, and undoes as a new 
   expect(draft.groups[0].question).toBe("Which evidence helps?");
   expect(original.rows[0].source).toEqual(quotes[0]);
   expect(draft.draftRev).toBe(2);
+  expect(() => editDraft(snapshot, choices, original, { ...edit, planRev: 2 })).toThrow("CONFLICT");
   const restored = undoEdit(snapshot, choices, draft, receipt);
   expect(restored).toEqual({ ...original, draftRev: 3 });
   expect(() => editDraft(snapshot, choices, restored, { ...edit, expectedDraftRev: 2 })).toThrow(

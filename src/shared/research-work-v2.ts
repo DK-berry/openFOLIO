@@ -45,6 +45,15 @@ const selection = z.strictObject({
   selectionDigest: fingerprint,
 });
 
+const impact = z
+  .array(
+    z.discriminatedUnion("action", [
+      z.strictObject({ rowId: id, action: z.literal("create") }),
+      z.strictObject({ rowId: id, action: z.literal("reuse"), taskId: id }),
+    ]),
+  )
+  .max(5);
+
 // Read projection only. A frozen selection, attachment material, receipts
 // and library affinity are server state and must not be echoed by clients.
 export const researchSnapshot = z
@@ -55,7 +64,12 @@ export const researchSnapshot = z
       calendar,
       scope: scopePreview,
     }),
-    view.extend({ template: z.literal("reading_plan"), selection, draft: readingDraft.optional() }),
+    view.extend({
+      template: z.literal("reading_plan"),
+      selection,
+      draft: readingDraft.optional(),
+      impact: impact.optional(),
+    }),
   ])
   .refine((s) => {
     const gate = s.openGates[0];
@@ -80,9 +94,13 @@ export const researchSnapshot = z
         (c.endsAtExclusive === null) === (c.lastSlot === null)
       );
     }
-    if (!s.draft) return !gate;
+    if (!s.draft) return !gate && !s.impact;
     const { rows, groups, draftRev, selectionDigest } = s.draft;
     if (
+      (gate && !s.impact) ||
+      (s.impact &&
+        (s.impact.length !== rows.length || s.impact.some((e, i) => e.rowId !== rows[i].rowId))) ||
+      s.planRev !== s.draft.planRev ||
       selectionDigest !== s.selection.selectionDigest ||
       groups.flatMap((g) => g.paperIds).length !== s.selection.count
     )

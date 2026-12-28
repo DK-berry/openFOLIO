@@ -153,6 +153,7 @@ export const readingDraft = z
   .strictObject({
     v: z.literal(2),
     selectionDigest: fingerprint,
+    planRev: z.int().positive(),
     draftRev: z.int().positive(),
     groups: questionGroups,
     rows: z.array(readingRow).max(5),
@@ -170,6 +171,7 @@ export type ReadingDraft = z.infer<typeof readingDraft>;
 const row = z.strictObject({ rowId: id });
 export const draftCommand = z.strictObject({
   requestId: id,
+  planRev: z.int().positive(),
   expectedDraftRev: z.int().positive(),
   ops: z
     .array(

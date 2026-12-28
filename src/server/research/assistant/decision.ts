@@ -2,6 +2,7 @@ import { researchDecision, researchGate, type ResearchGate } from "@/shared/rese
 import type { FieldWatchSpec, ReadingDraft, RecentSelection } from "@/shared/research-assistant-v2";
 import { watchCalendar } from "./calendar";
 import { previewField, type ScopeInput } from "./scope";
+import { taskImpact, type TaskProjection } from "./effects";
 import { validateDraft } from "./draft";
 import { fingerprintOf } from "./identity";
 import type { recommend } from "./plan";
@@ -10,13 +11,19 @@ export function planPreview(
   snapshot: RecentSelection,
   choices: ReturnType<typeof recommend>,
   draft: ReadingDraft,
+  current: TaskProjection,
 ) {
   const plan = validateDraft(snapshot, choices, draft);
+  const impact = taskImpact(snapshot.libraryScope, plan, current);
   return {
-    template: "reading_plan" as const,
-    draftRev: plan.draftRev,
-    selectableIds: plan.rows.map((r) => r.rowId),
-    previewDigest: fingerprintOf([snapshot.libraryScope, plan]),
+    impact,
+    binding: {
+      planRev: plan.planRev,
+      template: "reading_plan" as const,
+      draftRev: plan.draftRev,
+      selectableIds: plan.rows.map((r) => r.rowId),
+      previewDigest: fingerprintOf([snapshot.libraryScope, plan, impact]),
+    },
   };
 }
 

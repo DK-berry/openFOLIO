@@ -31,7 +31,10 @@ it("requires opt-in and retains the V1 transforms without executing a work item"
 it("projects only gates belonging to the current snapshot, without the local scope identifier", () => {
   const choices = recommend(snapshot, groups, docs, quotes);
   const draft = createDraft(choices, "2025-04-04");
-  const binding = planPreview(snapshot, choices, draft);
+  const { binding, impact } = planPreview(snapshot, choices, draft, {
+    libraryScope: "scope",
+    tasks: [],
+  });
   const base = { v: 2, id: "item", state: "needs_you", planRev: 1, latestSeq: 42 };
   const gate = {
     ...binding,
@@ -43,7 +46,7 @@ it("projects only gates belonging to the current snapshot, without the local sco
     state: "open",
   };
   const selection = { asOf: snapshot.asOf, count: 30, selectionDigest: snapshot.selectionDigest };
-  const view = { ...base, template: "reading_plan", selection, draft, openGates: [gate] };
+  const view = { ...base, template: "reading_plan", selection, draft, impact, openGates: [gate] };
   expect(researchSnapshot.parse(view)).toEqual(view);
   expect(readSnapshot(view, Date.parse(gate.expiresAt) - 1)).toEqual(view);
   expect(readSnapshot(view, Date.parse(gate.expiresAt)).openGates).toEqual([]);
@@ -52,6 +55,8 @@ it("projects only gates belonging to the current snapshot, without the local sco
     { planRev: 2 },
     { selection: snapshot },
     { state: "cancelled" },
+    { impact: undefined },
+    { impact: impact.slice(1) },
     { draft: { ...draft, draftRev: 2 } },
     { openGates: [{ ...gate, itemId: "else" }] },
     { openGates: [{ ...gate, selectableIds: ["outside"] }] },
