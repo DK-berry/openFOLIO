@@ -269,3 +269,39 @@ it("keeps independent spans for author aim, prior work and negative result in on
     "如何",
   );
 });
+
+it("leaves a newer consent offer valid after an older response arrives", async () => {
+  const { session, send, allow, ids } = fixture();
+  let finish!: (result: unknown) => void;
+  send.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const first = session.run(allow());
+  const later = session.prepare([...ids].reverse());
+  finish(response(send.mock.calls[0][0]));
+  expect((await first).mode).toBe("local");
+  const accepted = await session.run({
+    choice: "allow_once",
+    ticket: later.ticket,
+    digest: later.digest,
+  });
+  expect(accepted.mode).toBe("suggested");
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("preserves a human comparison beside a suggestion until an explicit change or undo", async () => {
+  const { session, allow, ids } = fixture();
+  const human = session.compare({
+    revision: 1,
+    ids,
+    question: "Different outcomes?",
+    relation: "related",
+  });
+  const next = await session.run(allow());
+  expect(next.preview.pairs.map((p) => p.origin)).toEqual(["user", "model"]);
+  expect(next.preview.pairs[0]).toEqual(human.pairs[0]);
+  expect(session.undo(next.preview.revision).pairs).toEqual(human.pairs);
+});

@@ -207,7 +207,13 @@ export function openQuestionReview(
       items.some((i) => ["prior", "method", "setting"].includes(i.role))
     )
       throw Error("UNSUPPORTED_ROLE");
-    const keep = state.pairs.filter((old) => !old.ids.every((id) => link.ids.includes(id)));
+    // A comparison grant permits a suggestion, never replacement of a
+    // user judgement. An explicit local edit supersedes both.
+    const keep = state.pairs.filter(
+      (old) =>
+        (link.origin === "model" && old.origin === "user") ||
+        !old.ids.every((id) => link.ids.includes(id)),
+    );
     return update(expected, { ...state, pairs: [...keep, link] });
   }
   type Offer = {
@@ -219,12 +225,16 @@ export function openQuestionReview(
     revision: number;
   };
   let ticket: Offer | undefined;
+  // Consuming a ticket clears it. Keep its generation until superseded,
+  // including when the next ticket has itself already been consumed.
+  let generation = 0;
   function prepare(input: unknown) {
     verify();
     const packet: PairPacket = { v: 1, excerpts: pair(input) };
     const provider = adapter?.provider ?? "disabled";
     const expiresAt = now() + 60000;
     const digest = fingerprintOf([snapshot.selectionDigest, revision, provider, packet, expiresAt]);
+    generation++;
     ticket = { ticket: randomUUID(), digest, expiresAt, provider, packet, revision };
     return structuredClone(ticket);
   }
@@ -233,6 +243,7 @@ export function openQuestionReview(
   async function run(input: unknown) {
     const consent = grant.parse(input);
     const offer = ticket;
+    const issued = generation;
     if (
       !offer ||
       offer.ticket !== consent.ticket ||
@@ -267,6 +278,7 @@ export function openQuestionReview(
     verify();
     if (
       !enabled() ||
+      issued !== generation ||
       controller.signal.aborted ||
       revision !== offer.revision ||
       offer.expiresAt <= now() ||
