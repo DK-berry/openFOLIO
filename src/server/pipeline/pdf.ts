@@ -1,4 +1,5 @@
-import { incompatible } from "@/shared/identifiers";
+import { radarPdfCandidate } from "../papers/attachment-identity";
+import { identifiers, incompatible } from "@/shared/identifiers";
 import { onStop, track } from "../lifecycle";
 import { recordDiagnostic } from "../diagnostics";
 import { wakeWatches } from "../research/work/outbox";
@@ -364,6 +365,7 @@ type StagedPdf = { path: string; sha256: string; bytes: number };
 
 async function stagePdf(
   input: Buffer | ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
 ): Promise<StagedPdf> {
   const dir = getPdfsDir();
   await mkdir(dir, { recursive: true });
@@ -390,6 +392,7 @@ async function stagePdf(
           },
         }),
         createWriteStream(path, { flags: "wx", flush: true }),
+        { signal },
       );
     }
     return { path, sha256: hash.digest("hex"), bytes };
@@ -500,7 +503,8 @@ type PdfPublication = {
   create?: PaperInput;
   verifyDownload?: "browser" | "publisher" | "connector" | "open";
   expectedDoi?: string;
-  publicSource?: string;
+  publicSource?: { requested: string; actual: string };
+  promoteUrl?: string;
   radarId?: string;
   downloadId?: string;
   signal?: AbortSignal;
@@ -581,11 +585,12 @@ async function publishPaperPdf(
       const buffer = await readStagedPdf(staged);
       if (!isValidPdfBuffer(buffer)) throw new PdfError("文件内容不是有效的 PDF 文档");
       if (!previous && !create) throw new PdfError("未找到论文记录");
-      const identity = verifyDownload && previous
+      const verified = verifyDownload && previous
         ? await verifyBrowserPdf(buffer, {
-          title: previous.title, doi: previous.doi ?? expectedDoi ?? null,
+          ...previous, doi: identifiers(previous).doi ?? expectedDoi ?? null,
         }, options.publicSource)
         : undefined;
+      const identity = verified?.match;
       const pageCount = identity ? undefined : (await inspectPdf(buffer, "validate")).pageCount;
       checkReplacement(previous);
       const parsed = await extractPdfPages(buffer, paperId, {
@@ -624,6 +629,13 @@ async function publishPaperPdf(
           pdfVersion(latest) !== pdfVersion(previous))
           throw new PdfConflict();
         checkReplacement(latest);
+        if (downloadId && previous && latest &&
+            (previous.title !== latest.title || previous.doi !== latest.doi ||
+             previous.arxivId !== latest.arxivId || previous.externalUrl !== latest.externalUrl ||
+             previous.radarItemId !== latest.radarItemId || previous.oaPdfUrl !== latest.oaPdfUrl ||
+             JSON.stringify(previous.authors) !== JSON.stringify(latest.authors)))
+          throw new PdfConflict();
+        options.signal?.throwIfAborted();
 
         // Page-coordinate annotations belong to the original bytes. Check
         // inside the write lock, including annotations added during parsing.
@@ -632,6 +644,7 @@ async function publishPaperPdf(
           throw new PdfConflict();
         const fields = {
           pdfStatus: "ready" as const,
+          ...(options.promoteUrl && { oaPdfUrl: options.promoteUrl }),
           pdfPath,
           parsedMdPath,
           metadata: {
@@ -645,6 +658,7 @@ async function publishPaperPdf(
             parsedAt: parsed.extractedAt,
             pdfError: null,
             pdfFailure: null,
+            radarPdfCandidate: false,
             pdfMatch: verifyDownload === "open" ? (identity ?? null) : null,
             pdfBrowserMatch: verifyDownload === "browser" ? (identity ?? null) : null,
           },
@@ -787,7 +801,7 @@ async function downloadPdfAttempt(
     }
     if (publicAttempts) {
       const key = pdfRequestKey(target.href);
-      if (publicAttempts.has(key)) throw new PdfSourceError("PDF_UNAVAILABLE", "PDF 来源重复");
+      if (publicAttempts.size >= 9 || publicAttempts.has(key)) throw new PdfSourceError("PDF_UNAVAILABLE", "PDF 来源重复");
       publicAttempts.add(key);
     }
     const trustedOrigin = publicAttempts ? undefined : trustedPdfOrigin(target);
@@ -874,7 +888,7 @@ async function downloadPdfAttempt(
       throw new PdfTooLarge();
     }
     if (!response.body) throw new PdfSourceError("PDF_NOT_PDF", "远端 PDF 响应为空");
-    const staged = await stagePdf(response.body).catch((error) => {
+    const staged = await stagePdf(response.body, signal).catch((error) => {
       if (pdfFailureReason(error) === "PDF_UNAVAILABLE")
         throw new PdfSourceError("PDF_UNAVAILABLE", "下载 PDF 时连接中断");
       throw error;
@@ -1064,6 +1078,9 @@ export async function downloadAndParsePaperPdf(
   }
 
   const candidates = deriveOaPdfCandidates(existing, options?.overrideUrl);
+  const linkedUrl = !candidates.length && existing.radarItemId
+    ? radarPdfCandidate(existing, repo.getRadar(existing.radarItemId)) : undefined;
+  if (linkedUrl) candidates.push(linkedUrl);
   const doi = candidates.length ? undefined : elsevierDoi(existing.doi);
   const elsevier: ElsevierDownload | undefined = doi
     ? { browser: "not_attempted" }
@@ -1073,7 +1090,7 @@ export async function downloadAndParsePaperPdf(
   }
 
   const jobRow = claimDownload(repo, paperId, candidates[0], elsevier);
-  const publicAttempts = !elsevier && existing.metadata.source === "paper_search" ? new Set<string>() : undefined;
+  const publicAttempts = !elsevier && (linkedUrl || existing.metadata.source === "paper_search") ? new Set<string>() : undefined;
   if (publicAttempts) {
     const mirrors = oaLocations(existing.doi, candidates[0], existing.metadata.openAccessPdfAlternatives);
     const choices = [candidates[0]!, ...mirrors.map((location) => location.url), ...candidates.slice(1)];
@@ -1098,13 +1115,14 @@ export async function downloadAndParsePaperPdf(
         throw new PdfSourceError("PDF_MISSING", "未找到与 DOI 对应的 ScienceDirect 文章编号");
       candidates.push(resolved.url);
     }
-    const publish = async (downloaded: { staged: StagedPdf; url: string }) => {
+    const publish = async (downloaded: { staged: StagedPdf; url: string }, candidate: string) => {
       if (elsevier) elsevier.identity = "rejected";
       const finalUrl = publicUrl(downloaded.url);
       return await publishPaperPdf(repo, paperId, downloaded.staged, {
         previous: existing,
-        verifyDownload: elsevier ? "publisher" : publicAttempts && existing.doi ? "open" : undefined,
-        publicSource: publicAttempts ? downloaded.url : undefined,
+        verifyDownload: elsevier ? "publisher" : "open",
+        publicSource: { requested: candidate, actual: downloaded.url },
+        promoteUrl: linkedUrl === candidate ? linkedUrl : undefined,
         downloadId: jobRow.id,
         signal,
         onPublished(parsed, identity) {
@@ -1153,14 +1171,16 @@ export async function downloadAndParsePaperPdf(
       for (const attempt of attempts) {
         try {
           const downloaded = await downloadPdfAttempt(
-            options?.fetchImpl, attempt, baseHeaders, signal, elsevier, publicAttempts,
+            options?.fetchImpl, attempt, baseHeaders,
+            publicAttempts ? AbortSignal.any([signal, AbortSignal.timeout(18_000)]) : signal,
+            elsevier, publicAttempts,
           );
-          return await publish(downloaded);
+          return await publish(downloaded, candidateUrl);
         } catch (err) {
           // A new source may fix a refused or mismatched document. It can't
           // repair a disk, a lost lease or a competing publication.
           if (signal.aborted || !(err instanceof PdfSourceError ||
-              (publicAttempts && err instanceof PdfVerificationError))) throw err;
+              (!elsevier && (err instanceof PdfVerificationError || (err instanceof PdfInspectionError && !err.timeout))))) throw err;
           lastError = err;
         }
       }

@@ -19,7 +19,7 @@ const messages = {
   PDF_CONFLICT: "The PDF differs from the existing copy. The original and its annotations are unchanged. Import the other version separately.",
   PDF_TOO_LARGE: "Choose a PDF no larger than 50 MiB.",
   PDF_INVALID: "PDF upload failed. Check that the file is a valid PDF.",
-  PDF_UNVERIFIED: "Couldn’t verify this paper by DOI or first-page title. Choose the matching PDF.",
+  PDF_UNVERIFIED: "Couldn’t verify that the PDF matches this paper. Check your copy, then choose Upload PDF in the reader.",
   PDF_DOI_MISMATCH: "The DOI does not match this paper or the PDF has no readable first page.",
   INVALID_JSON: "Invalid JSON.",
   FORBIDDEN_LOCAL: "Open the local app to continue.",

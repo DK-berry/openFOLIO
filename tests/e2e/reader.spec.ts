@@ -42,7 +42,7 @@ test("hands one article from the regular browser to a verified PDF attachment", 
     });
     await expect(
       page.getByText(
-        "无法从 PDF 的 DOI 或首页标题核对这篇论文，请选择对应的论文 PDF",
+        "无法确认下载的 PDF 属于这篇论文。请核对文件后在阅读器中选择「上传本地 PDF」。",
       ),
     ).toBeVisible();
     await file.setInputFiles({

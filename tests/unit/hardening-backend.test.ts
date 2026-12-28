@@ -78,6 +78,7 @@ import {
   listMatrix,
   updateMatrixRow,
 } from "@/server/synthesis/matrix";
+import { fixturePdf } from "../fixtures/polish-r2-pdf";
 import { buildFixturePdf } from "../fixtures/reader-pdf";
 
 let root: string;
@@ -123,6 +124,7 @@ const paper = (suffix = "fixture") =>
     .values({
       uniqueKey: "title:" + suffix,
       title,
+      authors: ["Example Author"],
       externalUrl: "https://example.org/paper",
     })
     .returning()
@@ -445,7 +447,7 @@ it("claims downloads across connections, redacts persisted output and recovers i
     ).rejects.toThrow("正在下载");
     expect(fetchImpl).toHaveBeenCalledOnce();
     gate.resolve(
-      new Response(new Uint8Array(pdf), {
+      new Response(new Uint8Array(fixturePdf("Evidence for robust\nadaptive system design\nExample Author")), {
         headers: { "content-type": "application/pdf" },
       }),
     );

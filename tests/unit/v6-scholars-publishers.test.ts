@@ -1136,7 +1136,7 @@ it.each(["application/pdf", "text/html"])(
     await saveManualPublisherSession("elsevier", {
       cookieHeader: "sid=private-value",
     });
-    const pdf = fixturePdf("Browser download").toString("utf8");
+    const pdf = fixturePdf("Browser download\nExample").toString("utf8");
     page.evaluate
       .mockResolvedValueOnce("Publisher home")
       .mockResolvedValueOnce(type === "application/pdf" ? [Buffer.from(pdf).toString("base64")] : null);

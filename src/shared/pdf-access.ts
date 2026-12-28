@@ -108,7 +108,7 @@ export function deriveOaPdfUrl(
 
 // Offer exactly the sources the local download pipeline can attempt.
 // Publisher access is conditional and must not be labelled open access.
-export function pdfAccess(paper: Pick<Paper, "oaPdfUrl" | "arxivId" | "externalUrl" | "doi">) {
-  if (deriveOaPdfUrl(paper)) return "open";
+export function pdfAccess(paper: Pick<Paper, "oaPdfUrl" | "arxivId" | "externalUrl" | "doi"> & Partial<Pick<Paper, "metadata">>) {
+  if (deriveOaPdfUrl(paper) || paper.metadata?.radarPdfCandidate === true) return "open";
   return elsevierDoi(paper.doi) ? "publisher" : null;
 }

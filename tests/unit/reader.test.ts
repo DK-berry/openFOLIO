@@ -75,10 +75,11 @@ function buildFixturePdf(pages: string[], doi?: string): Buffer {
     const contentObjNum = 4 + i * 2;
     pageObjNums.push(pageObjNum);
 
-    const words = pages[i]!.split(/\s+/);
+    const words = pages[i]!.split(/(\n)|[^\S\n]+/).filter(Boolean);
     const wrapped: string[] = [];
     let current = "";
     for (const word of words) {
+      if (word === "\n") { wrapped.push(current); current = ""; continue; }
       if (current && current.length + 1 + word.length > 62) {
         wrapped.push(current);
         current = word;
@@ -264,6 +265,7 @@ it("downloads OA PDF with SHA-256 verification and records failures cleanly", as
     }),
   );
 
+  const samplePdf = buildFixturePdf([created.title + "\nSample Author One, Sample Author Two", "Cross-domain evaluation"]);
   const okFetch = vi.fn().mockResolvedValue(
     new Response(new Uint8Array(samplePdf), {
       status: 200,
@@ -364,7 +366,7 @@ it("derives arXiv PDF URLs from abs links, falls back across candidates, and rep
       }),
     )
     .mockResolvedValueOnce(
-      new Response(new Uint8Array(samplePdf), {
+      new Response(new Uint8Array(buildFixturePdf([fallbackPaper.title + "\nLin Mei"])), {
         status: 200,
         headers: { "content-type": "application/pdf" },
       }),
@@ -419,7 +421,7 @@ it("derives arXiv PDF URLs from abs links, falls back across candidates, and rep
   expect(PDF_ACCESS_ERROR).toContain("无法判断访问权限");
 
   const retry = downloadAndParsePaperPdf(repo, paywalledPaper.id, {
-    fetchImpl: async () => new Response(new Uint8Array(samplePdf), {
+    fetchImpl: async () => new Response(new Uint8Array(buildFixturePdf([paywalledPaper.title], paywalledPaper.doi!)), {
       headers: { "content-type": "application/pdf" },
     }),
   });
@@ -1396,4 +1398,49 @@ it("requires both a matching repository cover DOI and the actual second-page hea
   await expect(download(doi, "A different article")).rejects.toThrow();
   const verified = await download(doi, title);
   expect(verified.paper.metadata.pdfMatch).toBe("doi");
+});
+
+const study = "Language Transfer and Neural Retrieval";
+it.each([
+  ["toc", ["Conference Proceedings and Index", "Table of Contents", study, "A Author ........ 109"]],
+  ["printed", [study, "A Author", "https://doi.org/10.5555/other-work", "Abstract"]],
+  ["authors", [study, "B Researcher", "Abstract"]],
+  ["initial", [study, "B Author", "Abstract"]],
+  ["stamp", [study, "A Author", "arXiv:1810.04805v2 [cs.CL] 24 May 2019", "Abstract"]],
+  ["reference", ["A completely different study", "References", study, "A Author"]],
+  ["no-doi", ["Unrelated file", "B Author", "Abstract"]],
+  ["unconfirmed", [study]],
+])("does not publish an unverified remote copy (%s)", async (tag, lines) => {
+  const repo = repository();
+  const doi = tag === "no-doi" ? undefined : "10.5555/identity-" + tag;
+  const { id } = repo.addPaper(paperInput.parse({
+    title: study, authors: ["A Author"], doi, uniqueKey: "title:check-" + tag,
+    externalUrl: "https://example.org/article", oaPdfUrl: "https://arxiv.org/pdf/1706.03762",
+    metadata: { source: tag === "authors" ? "manual_import" : "paper_search" },
+  }));
+  const bytes = buildFixturePdf([lines.join("\n")]);
+  await expect(downloadAndParsePaperPdf(repo, id, { fetchImpl: async () =>
+    new Response(new Uint8Array(bytes)) })).rejects.toThrow();
+  expect(repo.getPaper(id)).toMatchObject({ pdfStatus: "failed", pdfPath: null, parsedMdPath: null });
+});
+
+it("skips damaged and misidentified copies but ignores DOIs in prose and references", async () => {
+  const repo = repository();
+  const doi = "10.5555/retry-content";
+  const urls = ["broken", "toc", "right"].map(n => "https://example.org/" + n + ".pdf");
+  const { id } = repo.addPaper(paperInput.parse({
+    title: study, authors: ["A Author"], doi, uniqueKey: "doi:" + doi,
+    externalUrl: "https://doi.org/" + doi, oaPdfUrl: urls[0],
+    metadata: { source: "paper_search", openAccessPdfAlternatives: urls.slice(1).map(url => ({ doi, url })) },
+  }));
+  const right = buildFixturePdf([[study, "A Author", "Abstract", "Based on doi:10.5555/other.",
+    "References", "https://doi.org/10.5555/another"].join("\n")]);
+  const seen: string[] = [];
+  const { paper } = await downloadAndParsePaperPdf(repo, id, { fetchImpl: async u => {
+    seen.push(String(u));
+    return new Response(new Uint8Array(seen.length === 1 ? Buffer.from("%PDF-1.7\nx\n%%EOF") :
+      seen.length === 2 ? buildFixturePdf(["Table of Contents\n" + study + "\nA Author"]) : right));
+  } });
+  expect(seen).toEqual(urls);
+  expect(paper.metadata.pdfSha256).toBe(sha256Hex(right));
 });

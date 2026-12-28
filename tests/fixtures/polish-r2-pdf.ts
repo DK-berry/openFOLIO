@@ -3,7 +3,7 @@ export function fixturePdf(text?: string) {
   const stream =
     text === undefined
       ? "q 100 0 0 100 50 50 cm /Scan Do Q\n"
-      : `BT /F1 14 Tf 50 720 Td (${escaped}) Tj ET\n`;
+      : `BT /F1 14 Tf 50 720 Td (${escaped?.replaceAll("\n", ") Tj 0 -24 Td (")}) Tj ET\n`;
   const object =
     text === undefined
       ? "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length 3 >>\nstream\n80>\nendstream"

@@ -1,79 +1,102 @@
 import { extractPageInWorker, inspectPdf } from "./pdf-worker";
 import { PdfVerificationError } from "./pdf";
-import { normalizeArxivId, normalizeDoi } from "@/server/connectors/dedupe";
+import { normalizeArxivId, normalizeDoi } from "@/shared/identifiers";
+import { attachmentIds } from "../papers/attachment-identity";
 import type { Paper } from "@/shared";
 
-function normalizeTitle(title: string) {
-  return title
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "");
+function compact(text: string) {
+  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function unverified(): never {
+  throw new PdfVerificationError("PDF_UNVERIFIED", "无法确认 PDF 是这篇论文，请核对后手动上传");
+}
+
+// Limit printed metadata to the article heading. A bibliography or a DOI
+// mentioned by an author in running text cannot establish document identity.
+function headingOf(page: string) {
+  const heading = page.slice(0, 2000)
+    .split(/^\s*(?:a\s*b\s*s\s*t\s*r\s*a\s*c\s*t\b|摘要|references\b|bibliography\b|参考文献|(?:1\.?\s+)?introduction\b)/im)[0]!;
+  if (/(?:table\s+of\s+contents|^\s*(?:contents|目\s*录)\s*$|\.{4,}\s*\d+\s*$)/im.test(heading))
+    unverified();
+  return heading;
+}
+
+function titleEnd(heading: string, expected: string) {
+  const lines = heading.split("\n");
+  const title = compact(expected);
+  if (!title) return;
+  // Allow a publisher masthead or permission notice before a wrapped title.
+  for (let start = 0; start < Math.min(6, lines.length); start++) {
+    let text = "";
+    for (let i = start; i < lines.length; i++) {
+      text += compact(lines[i]!);
+      if (text === title) return lines.slice(i + 1).join("\n");
+      if (!title.startsWith(text)) break;
+    }
+  }
+}
+
+// PDF fonts can represent accents as separate glyphs. Compare whole family
+// names, tolerating affiliation numbers, punctuation and diacritics.
+function authorWords(text: string) {
+  return text.normalize("NFKD").toLowerCase().replace(/[\p{M}ˇ˘´`¸]/gu, "")
+    .match(/\p{L}+/gu) ?? [];
 }
 
 export async function verifyBrowserPdf(
   bytes: Buffer,
-  paper: Pick<Paper, "doi" | "title">,
-  publicSource?: string,
-): Promise<"doi" | "title"> {
+  paper: Pick<Paper, "doi" | "title" | "authors" | "arxivId" | "externalUrl" | "uniqueKey">,
+  source?: { requested: string; actual: string },
+) {
   const { firstPageText, identifiers, pageCount } = await inspectPdf(bytes, "identity");
-  const documentDois = identifiers.flatMap((value) => normalizeDoi(value) ?? []);
-
   const expectedDoi = normalizeDoi(paper.doi);
-  if (expectedDoi && documentDois.length) {
-    if (
-      documentDois.every((doi) => doi === expectedDoi) &&
-      firstPageText.trim()
-    )
-      return "doi";
-    throw new PdfVerificationError(
-      "PDF_DOI_MISMATCH",
-      "PDF 内的 DOI 与这篇论文不匹配，或文件没有可读取的首页正文",
-    );
-  }
-
-  // Match a full title in the first-page heading, including titles wrapped
-  // over multiple lines. A mention in the abstract or references is not proof.
-  const expectedTitle = normalizeTitle(paper.title);
+  const documentDois = identifiers.flatMap(value => normalizeDoi(value) ?? []);
   let page = firstPageText;
   let cover = false;
-  if (publicSource) {
-    // PDF.js may join the vertical arXiv stamp to the first title line.
-    const arxivId = normalizeArxivId(publicSource);
-    const stamp = /^\s*arXiv:(\S+)\s+\[[^\]\n]+\]\s+\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+/i.exec(page);
-    if (arxivId && stamp && normalizeArxivId(stamp[1]) === arxivId)
-      page = page.slice(stamp[0].length);
-    // Repository cover sheets cite the deposited article. The citation
-    // alone is insufficient: require its DOI and the next page's title.
-    const front = page.slice(0, 1200);
-    if (expectedDoi && pageCount > 1 && /Version:\s*Accepted\s+Version/i.test(front)) {
-      const links = front.match(/https?:\/\/(?:dx\.)?doi\.org\/\S+/gi) ?? [];
-      if (links.length !== 1 || normalizeDoi(links[0]) !== expectedDoi)
-        throw new PdfVerificationError("PDF_UNVERIFIED", "未能核对机构封面的 DOI");
-      page = await extractPageInWorker(bytes, 2);
-      cover = true;
-    }
-  }
-  const heading =
-    page
-      .slice(0, 2000)
-      .split(/^\s*a\s*b\s*s\s*t\s*r\s*a\s*c\s*t\b/im)[0] ?? "";
-  const lines = heading.split("\n").map(normalizeTitle).filter(Boolean);
-  if (
-    expectedTitle.length >= 12 &&
-    lines.some((_, index) => {
-      let candidate = "";
-      for (const line of lines.slice(index)) {
-        candidate += line;
-        if (candidate === expectedTitle) return true;
-        if (!expectedTitle.startsWith(candidate)) break;
-      }
-      return false;
-    })
-  )
-    return cover ? "doi" : "title";
+  const ids = attachmentIds(paper, { externalUrl: source?.requested, oaPdfUrl: source?.actual });
+  if (ids.conflict) unverified();
 
-  throw new PdfVerificationError(
-    "PDF_UNVERIFIED",
-    "无法从 PDF 的 DOI 或首页标题核对这篇论文，请选择对应的论文 PDF",
-  );
+  // The rotated arXiv stamp can be at either end of the extracted text.
+  const stamps = [...page.matchAll(/\barXiv:\s*(\S+)\s+\[[^\]\n]+\]\s+\d{1,2}\s+[A-Za-z]{3}\s+\d{4}/gi)];
+  const stamp = stamps[0]?.[1];
+  if (stamps.some(m => !normalizeArxivId(m[1]) ||
+      normalizeArxivId(m[1]) !== (ids.preprint ?? normalizeArxivId(stamp)))) unverified();
+  for (const match of stamps) page = page.replace(match[0], "");
+
+  if (source && /Version:\s*Accepted\s+Version/i.test(page.slice(0, 1200))) {
+    const links = page.slice(0, 1200).match(/https?:\/\/(?:dx\.)?doi\.org\/\S+/gi) ?? [];
+    if (!expectedDoi || pageCount < 2 || links.length !== 1 || normalizeDoi(links[0]) !== expectedDoi)
+      unverified();
+    page = await extractPageInWorker(bytes, 2);
+    cover = true;
+  }
+  const heading = headingOf(page);
+  const metadataMatch = !!expectedDoi && documentDois.includes(expectedDoi);
+  const printed = heading.matchAll(/^\s*(?:doi\s*:?\s*)?(?:https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/\S+)\s*$/gim);
+  for (const m of printed) {
+    const doi = normalizeDoi(m[1]);
+    if (doi) documentDois.push(doi);
+  }
+  if (expectedDoi && documentDois.some(doi => doi !== expectedDoi))
+    throw new PdfVerificationError("PDF_DOI_MISMATCH", "PDF 内的 DOI 与这篇论文不匹配");
+  const confirmedDoi = !!expectedDoi && documentDois.includes(expectedDoi);
+  const byline = titleEnd(heading, paper.title);
+  if (!page.trim() || (!confirmedDoi && compact(paper.title).length < 12)) unverified();
+  if ((source || !metadataMatch) && byline === undefined) unverified();
+  if (source && !confirmedDoi && !cover) {
+    const names = authorWords(byline!.slice(0, 900));
+    const matches = paper.authors.some(name => {
+      const family = authorWords(name.split(",")[0]!).at(-1);
+      if (!family) return false;
+      const given = authorWords(name.includes(",") ? name.split(",")[1]! : name).at(0);
+      if (!given || given === family) return names.includes(family);
+      const initial = given[0]!;
+      return names.some((word, i) => word === family &&
+        (names[i - 1]?.startsWith(initial) || names[i + 1]?.startsWith(initial) ||
+          names.slice(Math.max(0, i - 3), i).includes(given)));
+    });
+    if (paper.authors.length ? !matches : !(stamp && ids.preprint)) unverified();
+  }
+  return { match: confirmedDoi || cover ? "doi" as const : "title" as const, stamp, cover };
 }
