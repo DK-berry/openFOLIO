@@ -2,7 +2,7 @@ import { outputContext } from "@/i18n/server/request";
 import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { highlights } from "@/server/db/schema";
-import { writeAnnotation } from "@/server/db/annotation-write";
+import { writePreparedAnnotation } from "@/server/db/annotation-write";
 import { authorizeClipReader } from "@/server/clips/access";
 import { scheduleCaption } from "@/server/gallery/captions";
 import {
@@ -102,35 +102,51 @@ export function POST(request: Request, context: Context) {
       });
       const bytes = Buffer.from(await input.image.arrayBuffer());
       parse(z.string(), clipExtension(bytes));
-      const image = await prepareClip(bytes);
-      const imagePath = storeClip(paperId, image.bytes);
+      let imagePath: string | undefined;
       let created;
       try {
-        created = await writeAnnotation(repo, paperId, input, (tx) => {
-          const saved = highlight.parse(
-            tx
-              .insert(highlights)
-              .values({
-                paperId,
-                page: input.page,
-                rects: input.rects,
-                color: input.color,
-                annotation: input.annotation,
-                text: input.label,
-                kind: "area",
-                imagePath,
-              })
-              .returning()
-              .get(),
-          );
-          repo.client.prepare(`
-            INSERT INTO figure_clip_meta(highlight_id,width,height,byte_size,mime_type,updated_at)
-            VALUES(?,?,?,?,?,?)`
-          ).run(saved.id, image.width, image.height, image.bytes.length, image.mimeType, saved.updatedAt);
-          return saved;
-        });
+        created = await writePreparedAnnotation(
+          repo,
+          paperId,
+          input,
+          async (checkCurrent) => {
+            const image = await prepareClip(bytes);
+            checkCurrent();
+            imagePath = storeClip(paperId, image.bytes);
+            return {
+              imagePath,
+              width: image.width,
+              height: image.height,
+              byteSize: image.bytes.length,
+              mimeType: image.mimeType,
+            };
+          },
+          (tx, clip) => {
+            const saved = highlight.parse(
+              tx
+                .insert(highlights)
+                .values({
+                  paperId,
+                  page: input.page,
+                  rects: input.rects,
+                  color: input.color,
+                  annotation: input.annotation,
+                  text: input.label,
+                  kind: "area",
+                  imagePath: clip.imagePath,
+                })
+                .returning()
+                .get(),
+            );
+            repo.client.prepare(`
+              INSERT INTO figure_clip_meta(highlight_id,width,height,byte_size,mime_type,updated_at)
+              VALUES(?,?,?,?,?,?)`
+            ).run(saved.id, clip.width, clip.height, clip.byteSize, clip.mimeType, saved.updatedAt);
+            return saved;
+          },
+        );
       } catch (error) {
-        removeClip(paperId, imagePath);
+        if (imagePath) removeClip(paperId, imagePath);
         throw error;
       }
       // Pre-session native clients can still save a local crop, but cannot
