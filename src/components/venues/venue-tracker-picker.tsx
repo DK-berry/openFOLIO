@@ -9,6 +9,11 @@ import { LazyScope } from "@/i18n/client/lazy-scope";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import { libraryFetch, request } from "../api";
+import {
+  extractRecommendQuery,
+  isGenericFallbackRows,
+  localizeRecommendEvidence,
+} from "../onboarding/topic-direction";
 import styles from "./recommend.module.css";
 
 export type RecommendRow = {
@@ -58,6 +63,7 @@ export function useVenueRecommend() {
   const { locale } = useLocale();
   const en = locale === "en-US";
   const [rows, setRows] = useState<RecommendRow[]>([]);
+  const [isFallback, setIsFallback] = useState(false);
   const [progress, setProgress] = useState<RecommendProgress | null>(null);
   const [liveElapsedMs, setLiveElapsedMs] = useState(0);
   const [status, setStatus] = useState<{
@@ -84,6 +90,7 @@ export function useVenueRecommend() {
     controllerRef.current?.abort();
     setBusy(false);
     setRows([]);
+    setIsFallback(false);
     setProgress(null);
     setLiveElapsedMs(0);
     setStatus(null);
@@ -101,19 +108,21 @@ export function useVenueRecommend() {
         });
         return false;
       }
+      const queryTopic = extractRecommendQuery(trimmed);
       controllerRef.current?.abort();
       const stop = new AbortController();
       controllerRef.current = stop;
       setBusy(true);
       setLiveElapsedMs(0);
       setRows([]);
+      setIsFallback(false);
       setStatus(null);
       setProgress({ step: 1, elapsedMs: 0 });
       try {
         const res = await libraryFetch("/api/desktop/recommend", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ topic: trimmed }),
+          body: JSON.stringify({ topic: queryTopic }),
           signal: stop.signal,
         });
         if (!res.ok || !res.body) throw Error("request_failed");
@@ -155,8 +164,23 @@ export function useVenueRecommend() {
             }));
             if (ev.rows) {
               done = true;
-              setRows(ev.rows.map((r) => ({ ...r, enabled: r.verified })));
-              if (!ev.generated) {
+              const genericFallback =
+                !ev.generated && isGenericFallbackRows(trimmed, ev.rows);
+              setIsFallback(genericFallback);
+              setRows(
+                ev.rows.map((r) => ({
+                  ...r,
+                  enabled: genericFallback ? false : r.verified,
+                })),
+              );
+              if (genericFallback) {
+                setStatus({
+                  tone: "info",
+                  text: en
+                    ? "No venues directly matched this topic in the open catalog. General starter examples are shown unselected below — try broader English discipline terms or search for a first paper directly."
+                    : "未在公开目录中找到与该主题直接匹配的刊会；下方为跨学科通用示例刊会（默认未勾选），建议改用更通用的英文学科词重试，或直接检索首篇论文。",
+                });
+              } else if (!ev.generated) {
                 setStatus({
                   tone: "info",
                   text: en
@@ -211,6 +235,7 @@ export function useVenueRecommend() {
   return {
     rows,
     setRows,
+    isFallback,
     progress,
     liveElapsedMs,
     status,
@@ -447,7 +472,11 @@ function RecommendProgressCardBody({
             )}
           </span>
           <div className={styles.stepContent}>
-            <span className={styles.stepTitle}>{t("step2Title")}</span>
+            <span className={styles.stepTitle}>
+              {progress.mode === "catalog"
+                ? t("step2TitleCatalog")
+                : t("step2Title")}
+            </span>
             <span className={styles.stepDetail}>{step2Detail}</span>
           </div>
         </li>
@@ -523,6 +552,7 @@ function VenueCandidateListBody({
   verificationMs,
 }: VenueCandidateListProps) {
   const t = useT("venues");
+  const { locale } = useLocale();
   const [filter, setFilter] = useState<VenueRowFilter>("all");
 
   const stats = useMemo(() => {
@@ -673,9 +703,14 @@ function VenueCandidateListBody({
                       {t("manualIssnPill")}
                     </span>
                   ) : r.verified ? (
-                    <span className={styles.verifiedPill} title={r.evidence}>
+                    <span
+                      className={styles.verifiedPill}
+                      title={localizeRecommendEvidence(r.evidence, locale)}
+                    >
                       <Check size={11} aria-hidden="true" />
-                      {t("verifiedEvidencePill", { evidence: r.evidence })}
+                      {t("verifiedEvidencePill", {
+                        evidence: localizeRecommendEvidence(r.evidence, locale),
+                      })}
                     </span>
                   ) : (
                     <span className={styles.unverifiedHint}>

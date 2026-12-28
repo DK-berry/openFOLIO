@@ -147,6 +147,7 @@ const messages = {
   stepsListAria: "刊会推荐实时步骤",
   step1Title: "第 1 步：读取网络与代理",
   step2Title: "第 2 步：大模型分析研究方向",
+  step2TitleCatalog: "第 2 步：匹配公开目录与索引",
   step3Title: "第 3 步：并发核验刊会",
   step3TitleCount: "（已核验 {verified}/{total}）",
   latestVerifiedPrefix: "最新核验：{title}",
@@ -167,6 +168,10 @@ const messages = {
   verifiedEvidencePill: "已核验 · {evidence}",
   unverifiedHint: "暂未自动查到 ISSN，仍可手动开启追踪",
   issnPlaceholder: "补填 ISSN",
+  genericFallbackNotice:
+    "未在公开目录中找到与该主题直接匹配的刊会；下方为跨学科通用示例刊会（默认未勾选），建议改用更通用的英文学科词重试，或直接检索首篇论文。",
+  syncAfterTrackBtn: "立即拉取最新论文",
+  syncingAfterTrackBtn: "正在拉取…",
 } as const satisfies Catalog<Spec>;
 
 export type Check = Assert<Exact<Spec, typeof messages>>;

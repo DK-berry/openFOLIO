@@ -1,0 +1,287 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const ZERO_KEY_DESKTOP_STATE = {
+  desktop: true,
+  onboardingCompleted: false,
+  totalPapersCount: 0,
+  app: { version: "0.14.0", build: "test" },
+  selection: { mode: "api", model: "", effort: "low" },
+  accounts: [
+    { id: "agy", installed: false, authorized: false, version: null, modelCount: 0 },
+    { id: "codex", installed: false, authorized: false, version: null, modelCount: 0 },
+    { id: "gemini", installed: false, authorized: false, version: null, modelCount: 0 },
+    { id: "claude", installed: false, authorized: false, version: null, modelCount: 0 },
+  ],
+  proxy: { system: null, effective: null, override: "" },
+};
+
+const TWELVE_STARTER_FALLBACK = [
+  { abbr: "CSUR", title: "ACM Computing Surveys", kind: "journal", issn: "0360-0300", verified: true, evidence: "内置目录" },
+  { abbr: "Lancet", title: "The Lancet", kind: "journal", issn: "0140-6736", verified: true, evidence: "内置目录" },
+  { abbr: "PRL", title: "Physical Review Letters", kind: "journal", issn: "0031-9007", verified: true, evidence: "内置目录" },
+  { abbr: "Proc IEEE", title: "Proceedings of the IEEE", kind: "journal", issn: "0018-9219", verified: true, evidence: "内置目录" },
+  { abbr: "AER", title: "American Economic Review", kind: "journal", issn: "0002-8282", verified: true, evidence: "内置目录" },
+  { abbr: "Ann Stat", title: "The Annals of Statistics", kind: "journal", issn: "0090-5364", verified: true, evidence: "内置目录" },
+  { abbr: "AIJ", title: "Artificial Intelligence", kind: "journal", issn: "0004-3702", verified: true, evidence: "内置目录" },
+  { abbr: "Cell", title: "Cell", kind: "journal", issn: "0092-8674", verified: true, evidence: "内置目录" },
+  { abbr: "Science", title: "Science", kind: "journal", issn: "0036-8075", verified: true, evidence: "内置目录" },
+  { abbr: "J Mater Sci", title: "Journal of Materials Science", kind: "journal", issn: "0022-2461", verified: true, evidence: "内置目录" },
+  { abbr: "ASR", title: "American Sociological Review", kind: "journal", issn: "0003-1224", verified: true, evidence: "内置目录" },
+  { abbr: "ES&T", title: "Environmental Science & Technology", kind: "journal", issn: "0013-936X", verified: true, evidence: "内置目录" },
+];
+
+async function assertCleanLayout(page: Page, label: string) {
+  await expect(page.locator("kbd"), `${label}: zero <kbd>`).toHaveCount(0);
+  await expect(
+    page.locator("[aria-keyshortcuts]"),
+    `${label}: zero aria-keyshortcuts`,
+  ).toHaveCount(0);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow, `${label}: zero horizontal overflow`).toBeLessThanOrEqual(2);
+}
+
+test.describe("v0.15.0 First-Run Onboarding, Directions & First Paper Contracts", () => {
+  test("Zero-key fast-track skips model wall, creates enabled direction, triggers sync, and handles fallback/offline cleanly", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+
+    const createdDirections: Array<{ name?: string; keywords?: string[]; enabled?: boolean }> = [];
+    const recommendTopics: string[] = [];
+    let syncTriggered = false;
+
+    await page.route("**/api/desktop", async (route) => {
+      if (route.request().method() === "GET") {
+        await route.fulfill({ status: 200, json: ZERO_KEY_DESKTOP_STATE });
+        return;
+      }
+      await route.fulfill({ status: 200, json: { ok: true } });
+    });
+
+    await page.route("**/api/desktop/recommend", async (route) => {
+      const payload = route.request().postDataJSON() as { topic: string };
+      recommendTopics.push(payload.topic);
+      if (payload.topic.includes("zzzzxqkv")) {
+        const sse = [
+          `event: progress\ndata: ${JSON.stringify({ step: 1, elapsedMs: 20, proxy: false })}\n\n`,
+          `event: progress\ndata: ${JSON.stringify({ step: 2, elapsedMs: 50, mode: "catalog" })}\n\n`,
+          `event: progress\ndata: ${JSON.stringify({ step: 4, elapsedMs: 140, generated: 0, checked: 12, verified: 12, total: 12, verificationMs: 90, rows: TWELVE_STARTER_FALLBACK })}\n\n`,
+        ].join("");
+        await route.fulfill({
+          status: 200,
+          headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+          body: sse,
+        });
+        return;
+      }
+      if (payload.topic.includes("offline-sim")) {
+        await route.abort("internetdisconnected");
+        return;
+      }
+      const rows = [
+        {
+          abbr: "RSE",
+          title: "Remote Sensing of Environment",
+          kind: "journal",
+          issn: "0034-4257",
+          sourceId: "S141808269",
+          verified: true,
+          evidence: "OpenAlex",
+        },
+        {
+          abbr: "UC",
+          title: "Urban Climate",
+          kind: "journal",
+          issn: "2212-0955",
+          sourceId: "S2764446061",
+          verified: true,
+          evidence: "OpenAlex",
+        },
+      ];
+      const sse = [
+        `event: progress\ndata: ${JSON.stringify({ step: 1, elapsedMs: 20, proxy: false })}\n\n`,
+        `event: progress\ndata: ${JSON.stringify({ step: 2, elapsedMs: 60, mode: "catalog" })}\n\n`,
+        `event: progress\ndata: ${JSON.stringify({ step: 4, elapsedMs: 220, generated: 0, checked: 2, verified: 2, total: 2, verificationMs: 160, rows })}\n\n`,
+      ].join("");
+      await route.fulfill({
+        status: 200,
+        headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+        body: sse,
+      });
+    });
+
+    await page.route("**/api/directions", async (route) => {
+      if (route.request().method() === "POST") {
+        const body = route.request().postDataJSON() as {
+          name?: string;
+          slug?: string;
+          keywords?: string[];
+          enabled?: boolean;
+        };
+        createdDirections.push(body);
+        await route.fulfill({
+          status: 201,
+          json: {
+            id: "dir-created-1",
+            name: body.name ?? "Topic",
+            slug: body.slug ?? "topic",
+            color: "#007aff",
+            keywords: body.keywords ?? [],
+            exclude: [],
+            rubricPrompt: "",
+            weight: 1,
+            enabled: body.enabled ?? true,
+          },
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.route("**/api/radar/sync", async (route) => {
+      syncTriggered = true;
+      await route.fulfill({
+        status: 202,
+        json: { jobId: "job-first-sync", stream: "latest" },
+      });
+    });
+
+    await page.setViewportSize({ width: 1180, height: 760 });
+    await page.goto("/triage");
+
+    const modal = page.locator('[data-onboarding-modal="true"]');
+    await expect(modal).toBeVisible();
+    await expect(modal.locator('[data-onboarding-no-key-hint="true"]')).toBeVisible();
+    await assertCleanLayout(page, "onboarding-step1-1180");
+
+    // 1. Gibberish topic via fast-match: generic fallback must NOT auto-select 12 unrelated journals
+    await modal.getByLabel("引导研究方向").fill("zzzzxqkv99123nonexistent");
+    await modal.locator('[data-onboarding-fast-match="true"]').click();
+    await expect(modal).toHaveAttribute("data-onboarding-step", "3");
+    await expect(modal.locator('[data-venue-candidate-row="true"]')).toHaveCount(12);
+    await expect(
+      modal.locator('[data-venue-candidate-row="true"][data-enabled="true"]'),
+    ).toHaveCount(0);
+    await expect(modal).toContainText("未在公开目录中找到与该主题直接匹配的刊会");
+
+    // 2. Offline recovery card
+    await modal.getByRole("button", { name: "返回调整" }).click();
+    await modal.getByRole("button", { name: "上一步" }).click();
+    await modal.getByLabel("引导研究方向").fill("offline-sim-topic");
+    await modal.locator('[data-onboarding-fast-match="true"]').click();
+    await expect(modal.locator('[data-onboarding-offline-fallback="true"]')).toBeVisible();
+    await expect(modal).toContainText("先去文库导入本地 PDF");
+
+    // 3. Mixed zh/en topic via zero-key fast-track: extracts English query, creates enabled direction, triggers sync
+    await modal.getByRole("button", { name: "返回调整" }).click();
+    await modal.getByRole("button", { name: "上一步" }).click();
+    await modal
+      .getByLabel("引导研究方向")
+      .fill("城市热岛效应与遥感监测 / Urban heat island remote sensing");
+    await modal.locator('[data-onboarding-fast-match="true"]').click();
+
+    await expect(modal.locator('[data-venue-candidate-row="true"]')).toHaveCount(2);
+    expect(recommendTopics.at(-1)).toBe("Urban heat island remote sensing");
+    await expect(modal.locator('[data-onboarding-direction-card="true"]')).toBeVisible();
+    await expect(modal.locator('[data-onboarding-create-direction="true"]')).toBeChecked();
+    await expect(modal.locator('[data-onboarding-direction-keywords="true"]')).toHaveValue(
+      /remote sensing/i,
+    );
+    await assertCleanLayout(page, "onboarding-step3-1180");
+
+    await modal.locator('[data-onboarding-finish="true"]').click();
+    await expect(modal).toBeHidden();
+
+    expect(createdDirections).toHaveLength(1);
+    expect(createdDirections[0]?.enabled).toBe(true);
+    expect(createdDirections[0]?.keywords?.length).toBeGreaterThan(0);
+    await expect.poll(() => syncTriggered).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test("EN /directions localizes starter preset with zero Chinese leakage and FirstPaperFinder prioritizes OA PDF", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+
+    await page.setViewportSize({ width: 1180, height: 760 });
+    await page.goto("/directions");
+    await page.locator('[data-locale-option="en-US"]').click();
+    await expect(page.locator("html")).toHaveAttribute("data-locale", "en-US");
+    try {
+      await page.route("**/api/papers/search**", async (route) => {
+        if (route.request().method() === "GET") {
+          await route.fulfill({
+            status: 200,
+            json: {
+              results: [
+                {
+                  uniqueKey: "doi:10.1000/no-oa",
+                  title: "Closed Access Marine Study",
+                  authors: ["J. Doe"],
+                  venueName: "Closed Journal",
+                  year: 2025,
+                  inLibrary: false,
+                  inRadar: false,
+                  matchedDirectionIds: [],
+                },
+                {
+                  uniqueKey: "doi:10.1000/open-oa",
+                  title: "Open Access Microplastics Ecology Review",
+                  authors: ["A. Rivera", "M. Lin"],
+                  venueName: "Marine Ecology Progress",
+                  year: 2026,
+                  openAccessPdfUrl: "https://example.org/open-paper.pdf",
+                  inLibrary: false,
+                  inRadar: false,
+                  matchedDirectionIds: [],
+                },
+              ],
+              unavailableSources: [],
+            },
+          });
+          return;
+        }
+        await route.continue();
+      });
+
+      await expect(page.locator('[data-directions-quickstart="true"]')).toBeVisible();
+      await expect(page.getByText("Reproducible Research")).toBeVisible();
+
+      // Zero Chinese leakage anywhere on main content in EN mode
+      const mainText = await page.locator("main").innerText();
+      expect(/\p{Script=Han}/u.test(mainText), `EN /directions leaked Han: ${mainText}`).toBe(
+        false,
+      );
+
+      // FirstPaperFinder inside /directions works even in web mode (desktop: false) and sorts OA PDF first
+      const finder = page.locator('[data-first-paper-finder="true"]');
+      await expect(finder).toBeVisible();
+      await finder.locator('[data-first-paper-input="true"]').fill("marine microplastics");
+      await finder.locator('[data-first-paper-search-btn="true"]').click();
+
+      const items = finder.locator('[data-first-paper-item="true"]');
+      await expect(items).toHaveCount(2);
+      await expect(items.first()).toHaveAttribute("data-has-oa-pdf", "true");
+      await expect(items.first()).toContainText("Open-access PDF");
+      await assertCleanLayout(page, "directions-en-1180");
+
+      // Dark mode at 1440x900
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => {
+        window.dispatchEvent(
+          new CustomEvent("folio:set-theme", { detail: { theme: "dark" } }),
+        );
+      });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+      await assertCleanLayout(page, "directions-en-dark-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.locator('[data-locale-option="system"]').click().catch(() => {});
+    }
+  });
+});

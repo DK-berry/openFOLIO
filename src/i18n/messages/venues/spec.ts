@@ -120,6 +120,7 @@ export type Spec = {
   stepsListAria: Record<never, never>;
   step1Title: Record<never, never>;
   step2Title: Record<never, never>;
+  step2TitleCatalog: Record<never, never>;
   step3Title: Record<never, never>;
   step3TitleCount: { verified: number; total: number };
   latestVerifiedPrefix: { title: string };
@@ -140,4 +141,7 @@ export type Spec = {
   verifiedEvidencePill: { evidence: string };
   unverifiedHint: Record<never, never>;
   issnPlaceholder: Record<never, never>;
+  genericFallbackNotice: Record<never, never>;
+  syncAfterTrackBtn: Record<never, never>;
+  syncingAfterTrackBtn: Record<never, never>;
 };

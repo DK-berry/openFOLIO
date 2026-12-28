@@ -12,6 +12,7 @@ import {
   Play,
   Plus,
   Presentation,
+  RefreshCw,
   Rss,
   Search,
   Trash2,
@@ -22,6 +23,8 @@ import useSWR from "swr";
 import {
   direction,
   directionList,
+  PAPER_COUNT_URL,
+  paperCount,
   patrolStatus,
   venue,
   venueCoverageResponse,
@@ -50,6 +53,12 @@ import {
   useToast,
 } from "./ui/feedback";
 import { Select } from "./ui/select";
+import { FirstPaperFinder } from "./onboarding/first-paper-finder";
+import {
+  deriveDirectionDraft,
+  localizeStarterDirection,
+  parseKeywordInput,
+} from "./onboarding/topic-direction";
 
 type Entry = Venue | Direction;
 
@@ -1007,11 +1016,20 @@ export function Tracking({ sources }: { sources: boolean }) {
   const path = sources ? "/api/venues" : "/api/directions";
   const labelName = sources ? t("entityVenue") : t("entityDirection");
   const Icon = sources ? LibraryBig : Compass;
-  const { startVenueBackfill, isSyncingBackfill } = useSyncJobs();
+  const {
+    startLatestSync,
+    isSyncingLatest,
+    startVenueBackfill,
+    isSyncingBackfill,
+  } = useSyncJobs();
 
   const { data, error, mutate } = useResource<Entry[]>(
     path,
     sources ? venueList : directionList,
+  );
+  const savedPapersRes = useResource(
+    sources ? null : PAPER_COUNT_URL,
+    paperCount,
   );
   const coverageRes = useSWR(
     sources ? "/api/venues/coverage" : null,
@@ -1816,6 +1834,74 @@ export function Tracking({ sources }: { sources: boolean }) {
   // Directions
   const directionsData = data as Direction[];
   const enabledDirs = directionsData.filter((d) => d.enabled).length;
+  const hasZeroLibraryPapers =
+    savedPapersRes.data !== undefined && savedPapersRes.data.total === 0;
+
+  const starterDirectionTemplates = [
+    {
+      name: t("templateClimateName"),
+      keywords: t("templateClimateKeywords"),
+    },
+    {
+      name: t("templateEconomicsName"),
+      keywords: t("templateEconomicsKeywords"),
+    },
+    {
+      name: t("templateImagingName"),
+      keywords: t("templateImagingKeywords"),
+    },
+    {
+      name: t("templateEnergyName"),
+      keywords: t("templateEnergyKeywords"),
+    },
+  ];
+
+  async function applyStarterTemplate(template: {
+    name: string;
+    keywords: string;
+  }) {
+    if (pending) return;
+    setPending(true);
+    try {
+      const draft = deriveDirectionDraft(template.name);
+      const keywords = parseKeywordInput(template.keywords);
+      const existing = directionsData.find(
+        (d) =>
+          d.slug.toLowerCase() === draft.slug.toLowerCase() ||
+          d.name.trim().toLowerCase() === template.name.toLowerCase(),
+      );
+      if (existing) {
+        await request(`/api/directions/${existing.id}`, direction, "PATCH", {
+          enabled: true,
+          keywords: [...new Set([...existing.keywords, ...keywords])],
+        });
+      } else {
+        await request("/api/directions", direction, "POST", {
+          name: template.name,
+          slug: draft.slug,
+          keywords,
+          exclude: [],
+          rubricPrompt: "",
+          weight: 1,
+          enabled: true,
+        });
+      }
+      await mutate();
+      const online =
+        typeof navigator === "undefined" || navigator.onLine !== false;
+      if (online && !isSyncingLatest) {
+        void startLatestSync();
+        toast(t("directionsCreatedAndSyncing", { name: template.name }));
+      } else {
+        toast(t("savedEntity", { entity: labelName }));
+      }
+    } catch (e) {
+      const raw = e instanceof Error ? e.message : t("actionFailed");
+      toast(friendlyTrackingError(raw, t), true);
+    } finally {
+      setPending(false);
+    }
+  }
 
   return (
     <>
@@ -1826,16 +1912,57 @@ export function Tracking({ sources }: { sources: boolean }) {
       </ToolbarPortal>
 
       {directionsData.length === 0 ? (
-        <Empty
-          icon={<Icon size={44} className="accent" />}
-          title={t("emptyDirectionsTitle")}
-          description={t("emptyDirectionsDesc")}
-        >
-          {addButton}
-        </Empty>
+        <div className="settings-scroll">
+          <div className="settings-container">
+            <Empty
+              icon={<Icon size={44} className="accent" />}
+              title={t("emptyDirectionsTitle")}
+              description={t("emptyDirectionsDesc")}
+            >
+              {addButton}
+            </Empty>
+            {hasZeroLibraryPapers && <FirstPaperFinder compact />}
+          </div>
+        </div>
       ) : (
         <div className="settings-scroll">
           <div className="settings-container">
+            {enabledDirs === 0 && (
+              <section
+                className="settings-card p-4 flex flex-col gap-3"
+                aria-label={t("directionsQuickStartAria")}
+                data-directions-quickstart="true"
+              >
+                <div className="flex flex-col gap-1">
+                  <strong className="text-[14px] font-semibold">
+                    {t("directionsZeroActiveTitle")}
+                  </strong>
+                  <p className="text-[12.5px] muted leading-relaxed">
+                    {t("directionsZeroActiveDesc")}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[12px] muted">
+                    {t("directionsQuickTemplatesLabel")}
+                  </span>
+                  {starterDirectionTemplates.map((tpl) => (
+                    <button
+                      key={tpl.name}
+                      type="button"
+                      className="chip-toggle inline-flex items-center gap-1"
+                      disabled={pending}
+                      data-direction-template={tpl.name}
+                      onClick={() => void applyStarterTemplate(tpl)}
+                    >
+                      <Plus size={12} aria-hidden="true" />
+                      {tpl.name}
+                    </button>
+                  ))}
+                </div>
+                {hasZeroLibraryPapers && <FirstPaperFinder compact />}
+              </section>
+            )}
+
             <div className="settings-group-title">
               <span>
                 {t("enabledDirectionsCount", {
@@ -1843,16 +1970,37 @@ export function Tracking({ sources }: { sources: boolean }) {
                   total: directionsData.length,
                 })}
               </span>
+              {enabledDirs > 0 && (
+                <button
+                  type="button"
+                  className="chip-toggle inline-flex items-center gap-1.5"
+                  disabled={isSyncingLatest}
+                  data-directions-sync-btn="true"
+                  onClick={() => void startLatestSync()}
+                >
+                  <RefreshCw
+                    size={12}
+                    className={isSyncingLatest ? "animate-spin" : undefined}
+                    aria-hidden="true"
+                  />
+                  {isSyncingLatest
+                    ? t("directionsSyncingBtn")
+                    : t("directionsSyncNowBtn")}
+                </button>
+              )}
             </div>
 
             <ul className="settings-card">
               {directionsData.map((entry) => {
-                const focusSummary = extractFocusSummary(entry.rubricPrompt);
+                const localized = localizeStarterDirection(entry, locale);
+                const focusSummary = extractFocusSummary(
+                  localized.rubricPrompt,
+                );
                 const isExpanded = Boolean(expandedDirs[entry.id]);
                 const visibleKeywords = isExpanded
-                  ? entry.keywords
-                  : entry.keywords.slice(0, 5);
-                const hiddenCount = Math.max(0, entry.keywords.length - 5);
+                  ? localized.keywords
+                  : localized.keywords.slice(0, 5);
+                const hiddenCount = Math.max(0, localized.keywords.length - 5);
 
                 return (
                   <li className="settings-row" key={entry.id}>
@@ -1862,7 +2010,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                         className="text-left w-full"
                         onClick={() => setEditing(entry)}
                       >
-                        <strong>{entry.name}</strong>
+                        <strong>{localized.name}</strong>
                         {focusSummary && (
                           <small className="mt-0.5 line-clamp-1">
                             {focusSummary}
@@ -1870,7 +2018,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                         )}
                       </button>
 
-                      {entry.keywords.length > 0 ? (
+                      {localized.keywords.length > 0 ? (
                         <div className="chip-list">
                           {visibleKeywords.map((kw) => (
                             <span key={kw} className="chip-subtle">
@@ -1900,7 +2048,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                     <button
                       type="button"
                       role="switch"
-                      aria-label={t("trackItemAria", { name: entry.name })}
+                      aria-label={t("trackItemAria", { name: localized.name })}
                       aria-checked={entry.enabled}
                       disabled={pending}
                       className="switch"
@@ -1912,7 +2060,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                     />
                     <button
                       type="button"
-                      aria-label={t("editItemAria", { name: entry.name })}
+                      aria-label={t("editItemAria", { name: localized.name })}
                       className="icon"
                       onClick={() => setEditing(entry)}
                     >
@@ -1920,7 +2068,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                     </button>
                     <button
                       type="button"
-                      aria-label={t("deleteItemAria", { name: entry.name })}
+                      aria-label={t("deleteItemAria", { name: localized.name })}
                       className="icon"
                       disabled={pending}
                       onClick={() => setDeleting(entry)}

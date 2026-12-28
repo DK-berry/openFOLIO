@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronDown, Compass, Sparkles, X } from "lucide-react";
+import { ChevronDown, Compass, RefreshCw, Sparkles, X } from "lucide-react";
 import { type Venue } from "@/shared";
 import { LazyScope } from "@/i18n/client/lazy-scope";
 import { useT } from "@/i18n/client/use-t";
 import { useDesktop } from "../settings/desktop";
+import { useSyncJobs } from "../sync/sync-context";
 import {
   RecommendProgressCard,
   RecommendStatusNotice,
@@ -33,6 +34,7 @@ export function Recommend(props: RecommendProps) {
 function RecommendBody({ venues, refresh, onOpenOnboarding }: RecommendProps) {
   const t = useT("venues");
   const { data } = useDesktop();
+  const { startLatestSync, isSyncingLatest } = useSyncJobs();
   const [topic, setTopic] = useState("");
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(() => venues.length === 0);
@@ -191,7 +193,31 @@ function RecommendBody({ venues, refresh, onOpenOnboarding }: RecommendProps) {
             />
           )}
 
-          {rec.status && <RecommendStatusNotice status={rec.status} />}
+          {rec.status && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex-1 min-w-0">
+                <RecommendStatusNotice status={rec.status} />
+              </div>
+              {rec.status.tone === "ok" && (
+                <button
+                  type="button"
+                  className="primary shrink-0"
+                  disabled={isSyncingLatest}
+                  data-recommend-sync-now="true"
+                  onClick={() => void startLatestSync()}
+                >
+                  <RefreshCw
+                    size={13}
+                    className={isSyncingLatest ? "animate-spin" : undefined}
+                    aria-hidden="true"
+                  />
+                  {isSyncingLatest
+                    ? t("syncingAfterTrackBtn")
+                    : t("syncAfterTrackBtn")}
+                </button>
+              )}
+            </div>
+          )}
 
           {rec.rows.length > 0 && (
             <>

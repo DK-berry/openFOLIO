@@ -302,6 +302,113 @@
   margin-top: 2px;
 }
 
+.noKeyHint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.directionSetupBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.directionSetupRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.directionSetupRow input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--button);
+  flex-shrink: 0;
+}
+
+.directionKeywordsRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.directionKeywordsLabel {
+  font-size: 11.5px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.directionKeywordsInput {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  outline: none;
+}
+
+.directionKeywordsInput:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.offlineFallbackCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+  flex-shrink: 0;
+}
+
+.finderToggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.finderToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--accent);
+  background: transparent;
+  cursor: pointer;
+}
+
+.finderToggleBtn:hover {
+  background: var(--tint);
+}
+
 /* Fixed Bottom Action Bar */
 .footer {
   flex-shrink: 0;
@@ -349,6 +456,13 @@
   }
   .stepSubtitle {
     font-size: 12px;
+  }
+  .directionSetupBox {
+    padding: 7px 10px;
+    gap: 5px;
+  }
+  .directionKeywordsRow {
+    display: none;
   }
   .footer {
     padding: 10px 16px;

@@ -158,6 +158,7 @@ const messages = {
   stepsListAria: "Live venue recommendation steps",
   step1Title: "Step 1: Check network & proxy",
   step2Title: "Step 2: Analyze research topic",
+  step2TitleCatalog: "Step 2: Match open catalog & indices",
   step3Title: "Step 3: Verify venues concurrently",
   step3TitleCount: " ({verified}/{total} verified)",
   latestVerifiedPrefix: "Latest: {title}",
@@ -178,6 +179,10 @@ const messages = {
   verifiedEvidencePill: "Verified · {evidence}",
   unverifiedHint: "ISSN not auto-matched; you can still track manually",
   issnPlaceholder: "Enter ISSN",
+  genericFallbackNotice:
+    "No venues directly matched this topic in the open catalog. General starter examples are shown unselected below — try broader English discipline terms or search for a first paper directly.",
+  syncAfterTrackBtn: "Fetch latest papers now",
+  syncingAfterTrackBtn: "Fetching…",
 } as const satisfies Catalog<Spec>;
 
 export type Check = Assert<Exact<Spec, typeof messages>>;

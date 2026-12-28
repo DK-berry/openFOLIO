@@ -4,10 +4,12 @@ import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useSWRConfig } from "swr";
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   CircleAlert,
   ShieldCheck,
@@ -19,7 +21,13 @@ import {
   OPENFOLIO_SLOGAN_EN,
   OpenFolioMark,
 } from "../brand/openfolio-mark";
-import { type Venue, venueList } from "@/shared";
+import {
+  direction,
+  directionList,
+  type Direction,
+  type Venue,
+  venueList,
+} from "@/shared";
 import type { Selection } from "@/server/desktop/runtime";
 import { libraryFetch, request, useResource } from "../api";
 import { stewardModelsResponse } from "../steward/chat-contract";
@@ -28,6 +36,7 @@ import {
   DesktopAiPanel,
   type DesktopAiSelectionDraft,
 } from "../settings/desktop-ai-panel";
+import { useSyncJobs } from "../sync/sync-context";
 import {
   RecommendProgressCard,
   RecommendStatusNotice,
@@ -36,6 +45,8 @@ import {
   useVenueRecommend,
 } from "../venues/venue-tracker-picker";
 import { useToast } from "../ui/feedback";
+import { FirstPaperFinder } from "./first-paper-finder";
+import { deriveDirectionDraft, parseKeywordInput } from "./topic-direction";
 import styles from "./onboarding-modal.module.css";
 
 export function OnboardingModal(
@@ -74,15 +85,21 @@ function OnboardingModalBody({
   ] as const;
 
   const toast = useToast();
+  const router = useRouter();
   const { mutate: mutateGlobal } = useSWRConfig();
+  const { startLatestSync, isSyncingLatest } = useSyncJobs();
   const desktopRes = useDesktop();
   const venuesRes = useResource("/api/venues", venueList);
+  const directionsRes = useResource("/api/directions", directionList);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [topic, setTopic] = useState(initialTopic);
   const [savingStep2, setSavingStep2] = useState(false);
   const [step2Error, setStep2Error] = useState<string | null>(null);
   const [savingStep3, setSavingStep3] = useState(false);
   const [replaceStarterVenues, setReplaceStarterVenues] = useState(true);
+  const [createDirectionAndSync, setCreateDirectionAndSync] = useState(true);
+  const [directionKeywordsText, setDirectionKeywordsText] = useState("");
+  const [showFirstPaperFinder, setShowFirstPaperFinder] = useState(false);
   const draftRef = useRef<DesktopAiSelectionDraft | null>(null);
   const rec = useVenueRecommend();
 
@@ -123,6 +140,47 @@ function OnboardingModalBody({
 
   if (!open || !desktopRes.data?.desktop) return null;
   const desktop = desktopRes.data;
+  const hasInstalledCli = desktop.accounts.some((a) => a.installed);
+
+  function enterStep3AndMatch(rawTopic: string) {
+    const derived = deriveDirectionDraft(rawTopic);
+    setDirectionKeywordsText(derived.keywords.join(", "));
+    setShowFirstPaperFinder(false);
+    setStep(3);
+    void rec.start(rawTopic);
+  }
+
+  async function ensureTopicDirection(): Promise<string | null> {
+    const derived = deriveDirectionDraft(topic);
+    if (!derived.name) return null;
+    const customKeywords = parseKeywordInput(directionKeywordsText);
+    const keywords =
+      customKeywords.length > 0 ? customKeywords : derived.keywords;
+    const existingDirs: Direction[] = directionsRes.data ?? [];
+    const existing = existingDirs.find(
+      (d) =>
+        d.slug.toLowerCase() === derived.slug.toLowerCase() ||
+        d.name.trim().toLowerCase() === derived.name.toLowerCase(),
+    );
+    if (existing) {
+      await request(`/api/directions/${existing.id}`, direction, "PATCH", {
+        enabled: true,
+        keywords: [...new Set([...existing.keywords, ...keywords])],
+      });
+    } else {
+      await request("/api/directions", direction, "POST", {
+        name: derived.name,
+        slug: derived.slug,
+        keywords,
+        exclude: [],
+        rubricPrompt: "",
+        weight: 1,
+        enabled: true,
+      });
+    }
+    await directionsRes.mutate();
+    return derived.name;
+  }
 
   async function saveDraftAndRunMatch(useCatalogOnly: boolean) {
     setStep2Error(null);
@@ -235,8 +293,7 @@ function OnboardingModalBody({
       }
     }
 
-    setStep(3);
-    void rec.start(topic);
+    enterStep3AndMatch(topic);
   }
 
   async function applyTracked() {
@@ -255,9 +312,29 @@ function OnboardingModalBody({
         });
         return;
       }
+      let createdDirectionName: string | null = null;
+      if (createDirectionAndSync) {
+        createdDirectionName = await ensureTopicDirection().catch(() => null);
+      }
       await markOnboardingDone();
-      await venuesRes.mutate();
-      toast(t("tracked", { total: result.count }));
+      await Promise.all([venuesRes.mutate(), directionsRes.mutate()]);
+      const online =
+        typeof navigator === "undefined" || navigator.onLine !== false;
+      const shouldStartSync =
+        createDirectionAndSync && online && !isSyncingLatest;
+      if (shouldStartSync) {
+        void startLatestSync();
+      }
+      toast(
+        createdDirectionName && shouldStartSync
+          ? t("trackedWithDirection", {
+              total: result.count,
+              direction: createdDirectionName,
+            })
+          : shouldStartSync
+            ? t("trackedAndSyncing", { total: result.count })
+            : t("tracked", { total: result.count }),
+      );
       onCompleted?.(result.count);
       onClose();
     } catch {
@@ -349,8 +426,21 @@ function OnboardingModalBody({
                 value={topic}
                 maxLength={400}
                 onChange={(e) => setTopic(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && topic.trim().length >= 2) {
+                    e.preventDefault();
+                    if (hasInstalledCli) setStep(2);
+                    else enterStep3AndMatch(topic);
+                  }
+                }}
               />
             </label>
+
+            {!hasInstalledCli && (
+              <p className={styles.noKeyHint} data-onboarding-no-key-hint="true">
+                {t("noKeyHint")}
+              </p>
+            )}
 
             <div className={styles.examplesGrid}>
               {topicExamples.map((ex) => (
@@ -423,32 +513,116 @@ function OnboardingModalBody({
 
             {rec.status && <RecommendStatusNotice status={rec.status} />}
 
-            {rec.rows.length > 0 && (
-              <>
-                <VenueCandidateList
-                  rows={rec.rows}
-                  onPatch={rec.patchRow}
-                  onBulkSelect={rec.bulkSelect}
-                  variant="modal"
-                  verificationMs={rec.progress?.verificationMs}
-                />
-                {isColdStart && (
-                  <label
-                    className={styles.replaceStarterOption}
-                    data-replace-starter-wrap="true"
+            {!rec.busy && rec.status?.tone === "error" && (
+              <div
+                className={styles.offlineFallbackCard}
+                data-onboarding-offline-fallback="true"
+              >
+                <span>{t("offlineFallbackHint")}</span>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    dismissOnboarding();
+                    router.push("/library");
+                  }}
+                >
+                  {t("openLibraryOffline")}
+                </button>
+              </div>
+            )}
+
+            {!rec.busy && rec.status?.tone !== "error" && (
+              <div className={styles.finderToggleRow}>
+                <button
+                  type="button"
+                  className={styles.finderToggleBtn}
+                  aria-expanded={showFirstPaperFinder}
+                  data-onboarding-toggle-finder="true"
+                  onClick={() => setShowFirstPaperFinder((prev) => !prev)}
+                >
+                  <BookOpen size={14} aria-hidden="true" />
+                  {showFirstPaperFinder
+                    ? t("hideFirstPaperToggle")
+                    : t("findFirstPaperToggle")}
+                </button>
+              </div>
+            )}
+
+            {showFirstPaperFinder ? (
+              <FirstPaperFinder
+                initialQuery={topic}
+                autoSearch
+                compact
+                onBeforeNavigate={async () => {
+                  if (createDirectionAndSync) {
+                    await ensureTopicDirection().catch(() => null);
+                  }
+                  await markOnboardingDone();
+                  onClose();
+                }}
+              />
+            ) : (
+              rec.rows.length > 0 && (
+                <>
+                  <VenueCandidateList
+                    rows={rec.rows}
+                    onPatch={rec.patchRow}
+                    onBulkSelect={rec.bulkSelect}
+                    variant="modal"
+                    verificationMs={rec.progress?.verificationMs}
+                  />
+                  <div
+                    className={styles.directionSetupBox}
+                    data-onboarding-direction-card="true"
                   >
-                    <input
-                      type="checkbox"
-                      checked={replaceStarterVenues}
-                      data-replace-starter-venues="true"
-                      onChange={(e) =>
-                        setReplaceStarterVenues(e.target.checked)
-                      }
-                    />
-                    <span>{t("only")}</span>
-                  </label>
-                )}
-              </>
+                    <label className={styles.directionSetupRow}>
+                      <input
+                        type="checkbox"
+                        checked={createDirectionAndSync}
+                        data-onboarding-create-direction="true"
+                        onChange={(e) =>
+                          setCreateDirectionAndSync(e.target.checked)
+                        }
+                      />
+                      <span>{t("directionSyncToggle")}</span>
+                    </label>
+                    {createDirectionAndSync && (
+                      <div className={styles.directionKeywordsRow}>
+                        <span className={styles.directionKeywordsLabel}>
+                          {t("directionKeywordsLabel")}
+                        </span>
+                        <input
+                          aria-label={t("directionKeywordsLabel")}
+                          data-onboarding-direction-keywords="true"
+                          className={styles.directionKeywordsInput}
+                          placeholder={t("directionKeywordsPlaceholder")}
+                          value={directionKeywordsText}
+                          onChange={(e) =>
+                            setDirectionKeywordsText(e.target.value)
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                  {isColdStart && (
+                    <label
+                      className={styles.replaceStarterOption}
+                      data-replace-starter-wrap="true"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={replaceStarterVenues}
+                        data-replace-starter-venues="true"
+                        onChange={(e) =>
+                          setReplaceStarterVenues(e.target.checked)
+                        }
+                      />
+                      <span>{t("only")}</span>
+                    </label>
+                  )}
+                </>
+              )
             )}
           </div>
         )}
@@ -464,16 +638,53 @@ function OnboardingModalBody({
               >
                 {t("skip")}
               </button>
-              <button
-                type="button"
-                className="primary"
-                disabled={topic.trim().length < 2}
-                data-onboarding-next="1"
-                onClick={() => setStep(2)}
-              >
-                {t("next")}
-                <ArrowRight size={14} aria-hidden="true" />
-              </button>
+              <div className={styles.footerGroup}>
+                {hasInstalledCli ? (
+                  <>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={topic.trim().length < 2}
+                      data-onboarding-fast-match="true"
+                      onClick={() => enterStep3AndMatch(topic)}
+                    >
+                      {t("fastMatch")}
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={topic.trim().length < 2}
+                      data-onboarding-next="1"
+                      onClick={() => setStep(2)}
+                    >
+                      {t("next")}
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={topic.trim().length < 2}
+                      data-onboarding-next="1"
+                      onClick={() => setStep(2)}
+                    >
+                      {t("next")}
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={topic.trim().length < 2}
+                      data-onboarding-fast-match="true"
+                      onClick={() => enterStep3AndMatch(topic)}
+                    >
+                      {t("fastMatch")}
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+              </div>
             </>
           )}
 
