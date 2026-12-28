@@ -13,6 +13,8 @@ import { revision, material } from "@/server/research/work/evidence";
 import { freezeRecent } from "@/server/research/assistant/selection";
 import { verifyEvidence, type LocalMaterial } from "@/server/research/assistant/evidence";
 import { confirmPhysicalQuote } from "@/server/research/assistant/physical-evidence";
+import { openReadingPlan } from "@/server/research/assistant/reading-plan";
+import { noteScope } from "@/server/db/note-scope";
 import { recommend } from "@/server/research/assistant/plan";
 import { pageText, quoteIndex } from "@/shared/reader-source";
 import { anchor } from "@/shared/desk";
@@ -184,6 +186,18 @@ async function check(root: string, cache: string) {
       }
     }
 
+    // Location is a separate step from deciding a paper supports a goal.
+    // Real excerpts carry no implied approval and cannot generate tasks.
+    const libraryScope = noteScope(repo);
+    const review = await openReadingPlan(
+      () => ({ repo, libraryScope }),
+      refs,
+      "2026-01-01",
+    ).inspect();
+    assert.equal(review.count, 0);
+    assert.equal(review.shortfall, 5);
+    assert.deepEqual(review.gaps, []);
+    assert.equal(review.cards.length, refs.length);
     // One synthetic partition exercises the evidence count only. This is
     // independent of the offline question grouping evaluation.
     const all = [
@@ -214,6 +228,11 @@ async function check(root: string, cache: string) {
       JSON.stringify(
         {
           report,
+          preflight: {
+            available: review.cards.map((c) => c.paperId),
+            gaps: review.gaps,
+            approved: review.count,
+          },
           embeddedFormFeeds: parsed.pages[7].text.split("\f").length - 1,
           available: sparse.picks.length,
           missing: sparse.shortfall,

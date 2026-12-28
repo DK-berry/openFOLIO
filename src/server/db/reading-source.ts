@@ -4,7 +4,7 @@ import type { Paper } from "@/shared";
 import type { Anchor } from "@/shared/desk";
 import { pageText } from "@/shared/reader-source";
 import { InvalidInput } from "../http";
-import { verifyBrowserPdf } from "../pipeline/pdf-identity";
+import { verifyResearchPdf } from "../pipeline/pdf-identity";
 import { extractPageInWorker, withPdfBudget } from "../pipeline/pdf-worker";
 import {
   MAX_PDF_BYTES,
@@ -168,7 +168,7 @@ export function physicalPageText(
       }
       if (createHash("sha256").update(bytes).digest("hex") !== version)
         changed();
-      if (matchPaper) await verifyBrowserPdf(bytes, paper);
+      if (matchPaper) await verifyResearchPdf(bytes, paper);
       const layer = await extractPageInWorker(bytes, page, expectedPages).catch(() => {
         throw unmatched();
       });

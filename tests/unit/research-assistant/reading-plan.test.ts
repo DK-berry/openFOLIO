@@ -250,3 +250,27 @@ it("rejects an expired gate, and rolls back both selected writes if a later inse
   ).rejects.toThrow("second");
   expect(tasks()).toEqual([]);
 }, 45000);
+
+it("reads a title above a footer emitted first, never a mention under a different heading", async () => {
+  await attach();
+  const planFor = async (heading: string) => {
+    await storeAndParsePaperPdf(
+      repo,
+      "a",
+      buildFixturePdf(["", page], undefined, {
+        1:
+          "BT /F1 9 Tf 50 25 Td (Journal footer) Tj ET\nBT /F1 14 Tf 50 732 Td " +
+          heading +
+          " ET\n",
+      }),
+      observedOptions(paper()),
+    );
+    return start().inspect();
+  };
+  expect(
+    (await planFor("(An unrelated document) Tj 0 -20 Td (Valve discharge study a) Tj")).cards,
+  ).toEqual([]);
+  const match = await planFor("(Valve discharge study a) Tj");
+  expect(match.cards).toHaveLength(1);
+  expect(match.count).toBe(0);
+}, 30000);

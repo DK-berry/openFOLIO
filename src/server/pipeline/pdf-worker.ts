@@ -72,7 +72,7 @@ type Inspection = {
 
 function runWorker<T>(
   bytes: Buffer,
-  mode: "validate" | "identity" | "builtin" | "page" | "count",
+  mode: "validate" | "identity" | "source-identity" | "builtin" | "page" | "count",
   page?: number,
   expectedPages?: number,
 ) {
@@ -107,7 +107,7 @@ function runWorker<T>(
   }).finally(() => cleanup?.());
 }
 
-export function inspectPdf(bytes: Buffer, mode: "validate" | "identity" | "count") {
+export function inspectPdf(bytes: Buffer, mode: "validate" | "identity" | "source-identity" | "count") {
   return runWorker<Inspection>(bytes, mode);
 }
 

@@ -7,8 +7,7 @@ async function inspect() {
   // Inspection never renders to a canvas. Avoid enumerating installed fonts
   // when PDF.js finds its optional native canvas dependency on the host.
   process.env.DISABLE_SYSTEM_FONTS_LOAD = "1";
-  const { getDocument, VerbosityLevel } =
-    await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { getDocument, VerbosityLevel } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   // Load the handler explicitly so PDF.js finds it in the production bundle.
   await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
 
@@ -66,13 +65,22 @@ async function inspect() {
         document.getPage(1),
       ]);
       const { items } = await firstPage.getTextContent();
+      // Some PDFs emit a footer before the title without an intervening
+      // EOL. Only formal source verification restricts the heading to the
+      // upper part of a regular upright page. Do not alter upload checks,
+      // page text, or byte identity.
+      const [, bottom, , top] = firstPage.view;
       const firstPageText = items
         .slice(0, 20_000)
-        .map((item) =>
-          "str" in item
-            ? item.str.slice(0, 2000) + (item.hasEOL ? "\n" : "")
-            : "",
+        .filter(
+          (item) =>
+            workerData.mode !== "source-identity" ||
+            (firstPage.rotate === 0 &&
+              "str" in item &&
+              item.transform[5] >= bottom + (top - bottom) * 0.6 &&
+              item.transform[5] <= top),
         )
+        .map((item) => ("str" in item ? item.str.slice(0, 2000) + (item.hasEOL ? "\n" : "") : ""))
         .join("")
         .slice(0, 100_000);
       const identifiers = ["prism:doi", "pdfx:doi", "dc:identifier"]
