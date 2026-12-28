@@ -343,3 +343,15 @@ it("stops a model loop when memory changes after the first request", async () =>
   expect(String(capture.mock.calls[0][1]?.body)).toContain(marker);
   expect(capture).toHaveBeenCalledOnce();
 });
+
+it("does not transmit a forgotten preference repeated in an assistant's explicit rationale", async () => {
+  const id = await create();
+  const text = "Remember that I prefer " + marker + "; the ablation used seed 41.";
+  const echo = "Based on your preference for " + marker + ", I selected papers.";
+  await sent("echo", text, echo);
+  await api.forgetMemory(request("DELETE"), context(id));
+  const captured = await sent("echo");
+  expect(captured.history.some((m) => m.content === echo)).toBe(true);
+  expect(captured.old).toContain("seed 41");
+  expect(JSON.stringify(captured.messages)).not.toContain(marker);
+});

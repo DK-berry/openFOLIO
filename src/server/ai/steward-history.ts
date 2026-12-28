@@ -16,6 +16,14 @@ const value = (s: string) =>
     .replace(/[;；.!。！]+$/u, "")
     .trim();
 
+// Split a new subject and finite verb, keeping preference continuations
+// such as "include ..." together with the original declaration.
+function observation(text: string) {
+  return /^(?:the|a|an|we|they|these|those|this|that|our)\s+(?:\S+\s+){0,8}(?:[a-z]+ed|was|were|is|are|has|had|found|gave|saw|took)\b/iu.test(
+    text,
+  );
+}
+
 function* spans(text: string) {
   let fence: string | undefined;
   for (const line of text.split(/(?<=\n)/u)) {
@@ -36,6 +44,7 @@ function* spans(text: string) {
         if (
           raw &&
           (localTask.test(start) ||
+            observation(start) ||
             quoted.test(start) ||
             /^(?:compare\b|calculate\b|see\b|比较|计算|原文|引用)/iu.test(start))
         ) {
@@ -80,6 +89,16 @@ function rememberEchoes(declared: Set<string>, body: string) {
   }
 }
 
+// Only strip a labelled premise when its entire value was declared in
+// this history. Keep the independent clause and any following evidence.
+function recall(raw: string, declared: Set<string>) {
+  const cue =
+    /^(\s*(?:[-*]\s+)?)(?:based on|given|following|in line with)\s+your (?:reading )?preference for\s+([^\n]+?)(?:[,，:：]\s*|$)/iu.exec(
+      raw,
+    ) ?? /^(\s*(?:[-*]\s+)?)(?:基于|根据|按照)你对(.+?)的偏好(?:[,，:：]\s*|$)/u.exec(raw);
+  if (cue && declared.has(value(cue[2]))) return cue[1] + raw.slice(cue[0].length);
+}
+
 function isEcho(part: string, declared: Set<string>) {
   if (!part) return false;
   if (
@@ -112,7 +131,11 @@ export function stewardHistory(rows: readonly Row[], currentId: string): Visible
           rememberEchoes(declared, body);
           continue;
         }
-      } else if (isEcho(part, declared)) continue;
+      } else if (part) {
+        if (isEcho(part, declared)) continue;
+        kept += recall(raw, declared) ?? raw;
+        continue;
+      }
       kept += raw;
     }
     if (kept.trim() && !(kept !== content && /^\s*\d+\.\s*$/u.test(kept)))

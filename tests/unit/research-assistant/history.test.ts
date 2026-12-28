@@ -86,3 +86,25 @@ it.each([
   expect(requestedMemory(text)).toBeUndefined();
   expect(project(text)).toEqual([text.trim(), "Next"]);
 });
+
+it.each([
+  "the ablation used seed 41.",
+  "the control group received saline.",
+  "a second model used three layers.",
+  "we observed no difference.",
+])("separates a new subject following a semicolon: %s", (fact) => {
+  const declaration = "Remember that I prefer Coastal; " + fact;
+  expect(requestedMemory(declaration)).toBe("I prefer Coastal;");
+  expect(project(declaration)).toEqual([fact, "Next"]);
+});
+
+it("withdraws a recalled value without suppressing a study or an independent quotation", () => {
+  const user = "Remember that I prefer Coastal.";
+  const fact = "the study included 97 sites.";
+  const qualified = "Based on your preference for Coastal, " + fact;
+  expect(project(user, qualified)).toEqual([fact, "Next"]);
+  const control = "Based on your preference for random sampling, " + fact;
+  expect(project(user, control)).toContain(control);
+  expect(project(user, "> " + qualified)).toContain("> " + qualified);
+  expect(project(user, "", qualified)).toEqual([qualified]);
+});
