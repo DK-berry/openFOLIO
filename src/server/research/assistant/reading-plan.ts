@@ -423,6 +423,34 @@ export function openReadingPlan(
         throw Error("SOURCE_CHANGED");
     }
   }
+  function verifyImpact() {
+    verifyCurrent();
+    if (!plan || !gate) throw Error("PREVIEW_REQUIRED");
+    const current = projectTasks(
+      repo,
+      libraryScope,
+      plan.rows.map((row) => row.source.paperId),
+      works,
+    );
+    if (fingerprintOf([current]) !== taskDigest) throw Error("IMPACT_CHANGED");
+  }
+  async function gateStillOpen() {
+    if (!gate || now() >= Date.parse(gate.expiresAt)) return false;
+    try {
+      verifyImpact();
+    } catch (e) {
+      if (
+        e instanceof Error &&
+        ["IMPACT_CHANGED", "SOURCE_CHANGED", "PREVIEW_REQUIRED"].includes(e.message)
+      )
+        return false;
+      throw e;
+    }
+    const acceptedIds = new Set(accepted.flatMap((g) => g.members.map((m) => m.id)));
+    if (!acceptedIds.size) return false;
+    const { gaps } = await read(sources.filter((s) => acceptedIds.has(s.id)));
+    return gaps.length === 0;
+  }
   async function prepare(input: unknown) {
     const stored = gate,
       draft = plan;
@@ -473,17 +501,7 @@ export function openReadingPlan(
   return {
     checkpoint,
     verifyCurrent,
-    verifyImpact() {
-      verifyCurrent();
-      if (!plan || !gate) throw Error("PREVIEW_REQUIRED");
-      const current = projectTasks(
-        repo,
-        libraryScope,
-        plan.rows.map((row) => row.source.paperId),
-        works,
-      );
-      if (fingerprintOf([current]) !== taskDigest) throw Error("IMPACT_CHANGED");
-    },
+    verifyImpact,
     prepare,
     inspect: (renew = true) =>
       serial(async () => {
@@ -530,8 +548,9 @@ export function openReadingPlan(
     preview: (input: unknown, supersede?: unknown) =>
       serial(async () => {
         const change = supersede === undefined ? undefined : action.parse(supersede);
-        if ((gate && !change) || (!gate && change)) throw Error("CONFLICT");
-        if (change && gate) checkAction(change, gate);
+        const liveGate = gate && (await gateStillOpen()) ? gate : undefined;
+        if ((liveGate && !change) || (!liveGate && change)) throw Error("CONFLICT");
+        if (change && liveGate) checkAction(change, liveGate);
         const groups = bindCards(input);
         const { choices } = await refresh(groups);
         const draft = createDraft(choices, today, (plan?.planRev ?? 0) + 1);
