@@ -198,3 +198,30 @@ it.each([
     else await expect(result).rejects.toMatchObject({ reason: "PDF_DOI_MISMATCH" });
   }
 });
+
+it("checks every printed name in a space-separated arXiv byline against its own text run", async () => {
+  const authors = ["Jamie River", "Mary-Anne Wu", "Peter Lee", "Jane Browne"];
+  const record = { ...paper, arxivId: "2401.32003", authors };
+  const stamp = "arXiv:2401.32003v2 [cs.CL] 24 May 2025";
+  const inspect = vi.spyOn(worker, "inspectPdf");
+  function read(runs: string[], label = stamp, heading = authors.join(" "), actual = url) {
+    inspect.mockResolvedValue({
+      firstPageText: [title, heading, "Abstract", label].join("\n"),
+      identifiers: [], pageCount: 2, textRows: [runs],
+    });
+    return verifyBrowserPdf(Buffer.alloc(0), record, { ...source, actual });
+  }
+
+  await expect(read(authors)).resolves.toMatchObject({ match: "title" });
+  for (const invalid of [
+    () => read([authors.join(" ")]),
+    () => read(["Jamie River Mary-Anne", "Wu", "Peter Lee", "Jane Browne"]),
+    () => read([...authors].reverse()),
+    () => read(authors, ""),
+    () => read(authors, stamp.replace("32003", "32004")),
+    () => read(authors, stamp, "Someone Else"),
+    () => read(authors, stamp, authors.join(" "), "https://example.org/foo.pdf"),
+  ]) await expect(invalid()).rejects.toMatchObject({ reason: "PDF_UNVERIFIED" });
+  await expect(read(authors, stamp, authors.join(" ") + "\nArticle DOI: " + other))
+    .rejects.toMatchObject({ reason: "PDF_DOI_MISMATCH" });
+});

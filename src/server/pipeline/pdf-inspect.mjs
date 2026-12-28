@@ -52,19 +52,29 @@ async function inspect() {
         document.getPage(1),
       ]);
       const { items } = await firstPage.getTextContent();
-      const firstPageText = items
-        .slice(0, 20_000)
-        .map((item) =>
-          "str" in item
-            ? item.str.slice(0, 2000) + (item.hasEOL ? "\n" : "")
-            : "",
-        )
-        .join("")
-        .slice(0, 100_000);
+      // Preserve text runs as well as the flattened heading. A PDF can
+      // position each author separately with just a space between columns.
+      const textRows = [];
+      let row = [];
+      let text = "";
+      for (const item of items.slice(0, 20_000)) {
+        if (!("str" in item)) continue;
+        const part = item.str.slice(0, 2000);
+        text += part + (item.hasEOL ? "\n" : "");
+        if (text.length <= 8192) {
+          if (part.trim()) row.push(part.trim());
+          if (item.hasEOL) {
+            if (row.length > 1) textRows.push(row);
+            row = [];
+          }
+        }
+        if (text.length >= 100_000) break;
+      }
+      const firstPageText = text.slice(0, 100_000);
       const identifiers = ["prism:doi", "pdfx:doi", "dc:identifier"]
         .map((key) => metadata?.get(key))
         .filter((value) => typeof value === "string" && value.length <= 1024);
-      parentPort.postMessage({ pageCount, firstPageText, identifiers });
+      parentPort.postMessage({ pageCount, firstPageText, identifiers, textRows });
     }
   } finally {
     await task.destroy();

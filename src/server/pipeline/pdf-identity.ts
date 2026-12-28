@@ -62,7 +62,7 @@ export async function verifyBrowserPdf(
   paper: Pick<Paper, "doi" | "title" | "authors" | "arxivId" | "externalUrl" | "uniqueKey">,
   source?: { requested: string; actual: string },
 ) {
-  const { firstPageText, identifiers, pageCount } = await inspectPdf(bytes, "identity");
+  const { firstPageText, identifiers, pageCount, textRows } = await inspectPdf(bytes, "identity");
   const expectedDoi = normalizeDoi(paper.doi);
   const documentDois = identifiers.flatMap(value => normalizeDoi(value) ?? []);
   let page = firstPageText;
@@ -116,7 +116,19 @@ export async function verifyBrowserPdf(
   if ((source || !metadataMatch) && byline === undefined) unverified();
   if (source && !metadataMatch && !cover) {
     const people = byline!.flatMap(bylineNames);
-    const matches = paper.authors.some(name => matchesAuthor(people, name));
+    // Never split a flattened line on spaces to guess name boundaries.
+    // Require an independently stamped arXiv match and the complete ordered
+    // byline, each full name occupying a separate printed text run.
+    const id = normalizeArxivId(arxivId);
+    const matches = paper.authors.some(name => matchesAuthor(people, name)) || (
+      id && id === normalizeArxivId(stamp) && id === normalizeArxivId(source.requested) &&
+      id === normalizeArxivId(source.actual) && paper.authors.length > 1 &&
+      byline![0] === paper.authors.join(" ") &&
+      paper.authors.every(name => authorWords(name).filter(word => word.length > 1).length >= 2 &&
+        !contact.test(name) && !institution.test(name) && !identifier.test(name)) &&
+      textRows?.some(row => row.length === paper.authors.length &&
+        row.every((run, index) => run === paper.authors[index]))
+    );
     if (paper.authors.length ? !matches : !(stamp && ids.preprint)) unverified();
   }
   return { match: metadataMatch || cover ? "doi" as const : "title" as const, stamp, cover };

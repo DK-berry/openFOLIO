@@ -68,6 +68,7 @@ type Inspection = {
   pageCount: number;
   firstPageText: string;
   identifiers: string[];
+  textRows?: string[][];
 };
 
 function runWorker<T>(
