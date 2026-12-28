@@ -135,6 +135,10 @@ describe("paper search and add", () => {
       { venueName: "Experimental Systems With Archives", doi },
     ]);
     expect((await lookup("Different venue")).results).toEqual([]);
+    const { paper } = addSearchedPaper(repo,
+      paperSearchAddInput.parse({ title, doi, venueName: known[0]!.venueName }));
+    expect(paper.metadata.venueName).toBe(venue);
+    expect(paper.metadata.venueId).toBeUndefined();
   });
 
   it("handles NeurIPS aliases, rejects confusable names and reports missing coverage", async () => {
@@ -149,6 +153,11 @@ describe("paper search and add", () => {
       })) });
     });
     const lookup = (venue: string) => searchPapers(repo, paperSearchQuery.parse({ q: "机器学习", venue }));
+    expect((await lookup("NeurIPS")).results).toHaveLength(3);
+    repo.addVenue(venueInput.parse({
+      abbr: "NeurIPS", fullName: "Neural Information Processing Systems", kind: "conference",
+      connectorType: "openalex", connectorConfig: {},
+    }));
     expect((await lookup("NeurIPS")).results).toHaveLength(3);
     expect(await lookup("Machine Learning")).toMatchObject({ results: [], venueStatus: "partial" });
     expect((await lookup("机器学习学报")).results).toHaveLength(1);

@@ -273,6 +273,12 @@ function venueMatch(actual?: string, expected?: string) {
   return 0;
 }
 
+function matchingVenues(venues: Venue[], scope?: ReturnType<typeof searchVenue>) {
+  if (scope === undefined) return venues;
+  if (!scope) return [];
+  return venues.filter((v) => scope.accepts(v.fullName, sourceIssns(v.connectorConfig?.issn)));
+}
+
 function findVenue(name: string | undefined, venues: Venue[]) {
   const ranked = venues
     .filter((venue) => venue.enabled)
@@ -653,6 +659,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
   });
   if (!rows.length) return empty();
 
+  const eligible = matchingVenues(venues, scope);
   const directions = repo.listDirections();
   const library = repo.db
     .select({ ...identityFields(papers), radarItemId: papers.radarItemId })
@@ -685,7 +692,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
       const metadata = resultMetadata(
         row,
         directions,
-        findVenue(row.venueName, venues),
+        findVenue(row.venueName, eligible),
       );
       const paper = findPaper(row, metadata);
       const linked = radarById.get(paper?.radarItemId ?? "");
@@ -721,9 +728,12 @@ export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
       const match = findWork(tx.select(radarIdentityFields).from(radarItems).all(), draft, true);
       const radar = match && !tx.select({ id: papers.id }).from(papers)
         .where(or(eq(papers.radarItemId, match.id), eq(papers.uniqueKey, match.uniqueKey))).get() ? match : undefined;
-      const venue =
-        findVenue(input.venueName, venues) ??
-        venues.find(({ id }) => id === radar?.venueId);
+      // The search response carries a display name. Resolve it again here
+      // before persisting a local id, including after a venue edit.
+      const scope = input.venueName ? searchVenue(input.venueName, venues) : undefined;
+      const eligible = matchingVenues(venues, scope);
+      const venue = findVenue(input.venueName, eligible) ??
+        eligible.find((v) => v.id === radar?.venueId);
       const matched = resultMetadata(input, repo.listDirections(), venue);
       const alternatives = oaLocations(matched.doi, matched.oaPdfUrl, input.openAccessPdfAlternatives);
       const paper = tx

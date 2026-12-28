@@ -36,8 +36,12 @@ for (const [abbr, full] of Object.entries(SEMANTIC_SCHOLAR_VENUE_ALIASES)) {
 export function searchVenue(value: string, venues: Venue[]) {
   const input = venueText(value);
   const [explicit] = sourceIssns(value);
-  const records = [...known, ...venues.map((v) =>
-    record(v.fullName, [v.abbr], sourceIssns(v.connectorConfig?.issn)))];
+  const records = [...known, ...venues.map((v) => {
+    const title = venueText(v.fullName);
+    const abbr = venueText(v.abbr);
+    const equivalent = known.find((r) => r.keys.has(title) && r.keys.has(abbr));
+    return record(equivalent?.name ?? v.fullName, [v.abbr, v.fullName], sourceIssns(v.connectorConfig?.issn));
+  })];
   const matches = records.filter(({ keys, ids }) => explicit ? ids.includes(explicit) : keys.has(input));
   const fullNames = new Set(matches.map(({ name }) => venueText(name)));
   if (!explicit && fullNames.size > 1) return null;
