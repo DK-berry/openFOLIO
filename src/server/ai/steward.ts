@@ -40,6 +40,7 @@ import { fields, id, label, type StewardMessage } from "@/shared";
 import type { Repository } from "@/server/db";
 import { getNews } from "../news";
 import { researchContext } from "./research-context";
+import { stewardHistory } from "./steward-history";
 import { getNewsPreferences } from "../news/personalization";
 import { venueReport } from "../pipeline/coverage";
 import {
@@ -1937,8 +1938,9 @@ export function createSteward(
           ) {
             reply = await runPlan();
           } else if (model) {
-            const context = db
+            const visible = db
               .select({
+                id: stewardMessages.id,
                 role: stewardMessages.role,
                 content: stewardMessages.content,
               })
@@ -1952,11 +1954,8 @@ export function createSteward(
               .orderBy(sql`rowid DESC`)
               .limit(25)
               .all()
-              .reverse()
-              .map(({ role, content }): Message => ({
-                role: role === "user" ? "user" : "assistant",
-                content,
-              }));
+              .reverse();
+            const context = stewardHistory(visible, userMessage.id);
             const systemPrompt = stewardText(chineseSystemPrompt, englishSystemPrompt);
             const activeSystemPrompt = focusedPaper
               ? `${systemPrompt}\n\n${buildPaperContextPrompt(focusedPaper)}`

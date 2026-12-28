@@ -21,6 +21,7 @@ import {
 } from "./steward";
 import { createArtifact, toolSources } from "../synthesis/artifacts";
 import { suggestMemory } from "./memory";
+import { requestedMemory } from "./steward-history";
 import {
   digest as hash,
   applyDirections,
@@ -496,14 +497,13 @@ async function execute(
       controller.signal.aborted || turn.modelInfo?.executionMode === "error";
     steps[steps.length - 1].status = failed ? "failed" : "done";
     plan();
-    const preference = /^(?:请)?记住(?:我)?[，。：:\s]*(.{1,300})$/u.exec(message)
-      ?? /^(?:please )?remember(?: that)?[,:.\s]+(.{1,300})$/iu.exec(message);
+    const preference = requestedMemory(message);
     if (preference && !failed) {
       const suggestion = suggestMemory(
         repo,
         {
           category: "direction",
-          content: preference[1],
+          content: preference,
           reason: stewardText("来自本轮对话中明确提出的偏好", "Preference explicitly stated in this conversation"),
         },
         "steward_chat",

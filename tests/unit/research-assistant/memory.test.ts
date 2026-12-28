@@ -1,4 +1,5 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -116,54 +117,165 @@ it("rejects late undo after restart and purges expired soft deletions on memory 
   expect(repo.client.prepare("SELECT 1 FROM research_memories WHERE id=?").get(id)).toBeUndefined();
 });
 
-// Capture the actual serialized context before transport. No provider or network.
-async function deletedConversation() {
-  const id = await create();
-  const config = {
-    provider: "openai" as const,
-    providerLabel: "offline",
-    modelLabel: "offline",
-    model: "fixture",
-    apiKey: "test-placeholder",
-    baseUrl: "https://offline.invalid/v1",
-  };
+type Sent = { role: string; content: string };
+const config = {
+  provider: "openai" as const,
+  providerLabel: "offline",
+  modelLabel: "offline",
+  model: "fixture",
+  apiKey: "test-placeholder",
+  baseUrl: "https://offline.invalid/v1",
+};
+
+async function sent(
+  conversationId: string,
+  current = "Describe the reading modes.",
+  reply = "Local control answer.",
+) {
   vi.spyOn(provider, "resolveAiConfig").mockReturnValue(config);
-  const capture = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }));
-  const previous = createSteward(repo, { conversationId: "previous", model: null });
-  await previous.turn("For later reference, " + marker);
-  expect(previous.history().messages.some((m) => m.content.includes(marker))).toBe(true);
-  expect((await api.forgetMemory(request("DELETE"), context(id))).status).toBe(200);
-  select("one");
-  const read = async (conversationId: string) => {
-    capture.mockClear();
-    await createSteward(repo, { conversationId, model: config, request: capture }).turn(
-      "Please describe the available reading modes.",
+  const capture = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(
+      Response.json({ choices: [{ message: { role: "assistant", content: reply } }] }),
     );
-    expect(capture).toHaveBeenCalledOnce();
-    return JSON.parse(String(capture.mock.calls[0][1]?.body)).messages as {
-      role: string;
-      content: string;
-    }[];
-  };
-  return { fresh: await read("fresh"), prior: await read("previous") };
-}
-
-it("keeps deleted memory out of system data and a new conversation", async () => {
-  const { fresh, prior } = await deletedConversation();
-  expect(fresh.some((m) => m.content.includes(marker))).toBe(false);
-  expect(prior[0].role).toBe("system");
-  expect(prior[0].content).not.toContain(marker);
-});
-
-// Known X4 gap: the visible-message tail is still passed to the next turn.
-// Remove .fails when the history policy changes. The preceding control
-// independently verifies this fixture reaches the transport boundary.
-it.fails("does not reintroduce forgotten content through old chat history", async () => {
-  const { prior } = await deletedConversation();
-  expect(
-    prior
-      .filter((m) => m.role === "user")
+  const steward = createSteward(repo, { conversationId, model: config, request: capture });
+  await steward.turn(current);
+  expect(capture).toHaveBeenCalledOnce();
+  const messages = JSON.parse(String(capture.mock.calls[0][1]?.body)).messages as Sent[];
+  return {
+    messages,
+    history: steward.history().messages,
+    old: messages
+      .slice(1, -1)
       .map((m) => m.content)
       .join("\n"),
-  ).not.toContain(marker);
+  };
+}
+
+it("keeps history readable while removing preference statements and their echoes on the first request after forget", async () => {
+  const id = await create();
+  const instruction = "For later reference, " + marker;
+  const reply = "I will remember " + marker + ". Keep the original figures.";
+  const before = await sent("previous", instruction, reply);
+  expect(before.messages[0].content).toContain(marker);
+  expect(before.messages.at(-1)?.content).toBe(instruction);
+  expect((await api.forgetMemory(request("DELETE"), context(id))).status).toBe(200);
+  const after = await sent("previous");
+  expect(after.history.map((m) => m.content)).toEqual(expect.arrayContaining([instruction, reply]));
+  expect(after.old).toContain("Keep the original figures.");
+  expect(JSON.stringify(after.messages)).not.toContain(marker);
+  expect(JSON.stringify((await sent("fresh")).messages)).not.toContain(marker);
+});
+
+it("preserves unrelated sentences, paper citations, code and explicit current input, including identical text", async () => {
+  const id = await create();
+  const quote = "Paper p. 8 quotes “" + marker + "”.";
+  const current = "Please remember that " + marker;
+  const mixed =
+    "我偏好" +
+    marker +
+    "。比较两种方法。\n" +
+    quote +
+    "\n> I prefer " +
+    marker +
+    "\n```\nRemember " +
+    marker +
+    "\n```";
+  await sent("mixed", mixed, "根据你的偏好，" + marker + "。表格见第 9 页。");
+  await api.forgetMemory(request("DELETE"), context(id));
+  const after = await sent("mixed", current);
+  expect(after.old).toContain("比较两种方法。");
+  expect(after.old).toContain("表格见第 9 页。");
+  expect(after.old).toContain(quote);
+  expect(after.old).toContain("> I prefer " + marker);
+  expect(after.old).toContain("Remember " + marker);
+  expect(after.old).not.toContain("我偏好");
+  expect(after.old).not.toContain("根据你的偏好");
+  expect(after.messages.at(-1)?.content).toBe(current);
+});
+
+it("uses live, source-specific memory across disable, re-enable, deletion and same-library undo", async () => {
+  const id = await create();
+  const preference = "Please remember that " + marker;
+  await sent("same", preference, "Noted: " + marker);
+  const s = suggestMemory(
+    repo,
+    { category: "method", content: marker, reason: "example" },
+    "steward_chat",
+  );
+  const accepted = await api.decide(request("POST", { decision: "accept" }), context(s.id));
+  const other = (await accepted.json()).memory;
+  expect(other.id).not.toBe(id);
+  const enabled = async (value: boolean, rev: number) =>
+    api.patchMemory(request("PATCH", { enabled: value, expectedRevision: rev }), context(id));
+  expect((await enabled(false, 1)).status).toBe(200);
+  const partial = await sent("same");
+  expect(partial.old).not.toContain(marker);
+  expect(partial.messages[0].content).toContain("method");
+  expect(partial.messages[0].content).not.toContain("reading_style");
+  await api.forgetMemory(request("DELETE"), context(other.id));
+  expect(JSON.stringify((await sent("same")).messages)).not.toContain(marker);
+  vi.setSystemTime(Date.now() + 5999);
+  expect((await api.restoreMemory(request("POST", { id: other.id }))).status).toBe(200);
+  expect((await sent("same")).messages[0].content).toContain(marker);
+  expect((await enabled(true, 2)).status).toBe(200);
+  await api.forgetMemory(request("DELETE"), context(other.id));
+  const active = (await sent("same")).messages[0].content;
+  expect(active).toContain("reading_style");
+  expect(active).toContain(marker);
+  select("two");
+  expect(JSON.stringify((await sent("same")).messages)).not.toContain(marker);
+  select("one");
+  expect((await sent("same")).messages[0].content).toContain(marker);
+});
+
+it("keeps the old preference out of a new process after undo expiry and physical memory cleanup", async () => {
+  const id = await create();
+  await sent("restart", "请记住我偏好" + marker, "已记住你的偏好：" + marker + "。");
+  await api.forgetMemory(request("DELETE"), context(id));
+  vi.setSystemTime(Date.now() + 6001);
+  expect((await api.restoreMemory(request("POST", { id }))).status).toBe(409);
+  expect(memoryState(repo).items).toEqual([]);
+  repo.close();
+  writeFileSync(join(root, "test-root"), "synthetic");
+  const out = execFileSync(
+    process.execPath,
+    ["--require", "tsx/cjs", "tests/replay/steward-reopen.ts"],
+    {
+      encoding: "utf8",
+      timeout: 30000,
+      env: {
+        PATH: process.env.PATH,
+        NODE_ENV: "test",
+        HOME: root,
+        TMPDIR: root,
+        FOLIO_DATA_DIR: root,
+        FOLIO_DISABLE_LLM: "1",
+        FOLIO_DISABLE_SCHEDULERS: "1",
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
+    },
+  );
+  const result = JSON.parse(out);
+  expect(JSON.stringify(result.history)).toContain(marker);
+  expect(JSON.stringify(result.messages)).not.toContain(marker);
+}, 40000);
+
+it("keeps ordinary reference cues and neighbouring citations without replaying a mixed preference", async () => {
+  const id = await create();
+  const paper = "For later reference, see Figure 2 in the paper.";
+  const line = "论文原文为「" + marker + "」。";
+  const note = "I remember the paper's proof.";
+  await sent(
+    "source",
+    paper + "\n我偏好" + marker + "；" + line,
+    note + "\nUser preference: " + marker,
+  );
+  await api.forgetMemory(request("DELETE"), context(id));
+  const { old } = await sent("source");
+  expect(old).toContain(paper);
+  expect(old).toContain(line);
+  expect(old).toContain(note);
+  expect(old).not.toContain("User preference:");
+  expect(old).not.toContain("我偏好");
 });
