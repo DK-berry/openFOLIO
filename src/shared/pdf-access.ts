@@ -1,5 +1,12 @@
+import { z } from "zod";
 import type { Paper } from "./domain";
 import { elsevierDoi } from "./elsevier-doi";
+
+export const pdfCopy = z.object({
+  host: z.string().max(253),
+  arxiv: z.string().max(128).optional(),
+  stage: z.enum(["preprint", "accepted", "published", "unknown"]),
+});
 
 export const pdfFailureReasons = [
   "PDF_DENIED", "PDF_UNAVAILABLE", "PDF_NOT_PDF", "PDF_LOCAL", "PDF_MISSING",
@@ -108,7 +115,7 @@ export function deriveOaPdfUrl(
 
 // Offer exactly the sources the local download pipeline can attempt.
 // Publisher access is conditional and must not be labelled open access.
-export function pdfAccess(paper: Pick<Paper, "oaPdfUrl" | "arxivId" | "externalUrl" | "doi">) {
-  if (deriveOaPdfUrl(paper)) return "open";
+export function pdfAccess(paper: Pick<Paper, "oaPdfUrl" | "arxivId" | "externalUrl" | "doi"> & Partial<Pick<Paper, "metadata">>) {
+  if (deriveOaPdfUrl(paper) || paper.metadata?.radarPdfCandidate === true) return "open";
   return elsevierDoi(paper.doi) ? "publisher" : null;
 }

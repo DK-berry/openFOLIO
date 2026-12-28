@@ -1,3 +1,4 @@
+import { validIssn } from "@/shared/issn";
 import { normalizeDoi } from "@/shared/identifiers";
 import { evidenceList } from "@/shared/publication-status";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import {
   year,
 } from "@/shared";
 
+const copyVersion = z.enum(["publishedVersion", "acceptedVersion", "submittedVersion"]);
 const publication = {
   evidence: evidenceList.optional(),
   title: label.refine((value) => /[\p{L}\p{N}]/u.test(value)),
@@ -31,10 +33,12 @@ const publication = {
     )
     .optional(),
   venueName: label.optional(),
+  venueIssns: z.array(z.string().refine(validIssn)).max(8).optional(),
   year: year.optional(),
   url: httpUrl.optional(),
   openAccessPdfUrl: httpUrl.optional(),
-  openAccessPdfAlternatives: z.array(z.strictObject({ doi: z.string().max(512), url: httpUrl })).max(2).optional(),
+  openAccessPdfVersion: copyVersion.optional(),
+  openAccessPdfAlternatives: z.array(z.strictObject({ doi: z.string().max(512), url: httpUrl, version: copyVersion.optional() })).max(2).optional(),
   citationCount: count.optional(),
 };
 

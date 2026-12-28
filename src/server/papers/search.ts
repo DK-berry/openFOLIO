@@ -2,8 +2,8 @@ import { cleanAcademicTitle, cleanAcademicAbstract } from "@/shared/abstract-str
 import { eq, or } from "drizzle-orm";
 import { identifiers, incompatible, matchesWork } from "@/shared/identifiers";
 import { arxivRelation, combineEvidence, openAlexEvidence, subjectOf } from "@/shared/publication-status";
-import { oaLocations } from "./oa-locations";
-import { searchVenue, sourceIssns, venueText } from "./search-venue";
+import { copyVersion, copyVersions, oaLocations, pdfLocationKey } from "./oa-locations";
+import { searchVenue, sharesIssn, sourceIssns, venueText } from "./search-venue";
 import { exactTitle, findWork, identityFields, resolvePaper, strong } from "./identity";
 import { offerChanges } from "./review";
 import { radarEvidence } from "./radar-evidence";
@@ -68,7 +68,7 @@ type Candidate = Omit<
   | "inRadar"
   | "existingRadarId"
   | "matchedDirectionIds"
-> & { venueIssns?: string[] };
+>;
 function doiOf(value?: string | null) {
   return paperSearchAddInput.shape.doi.safeParse(value ?? undefined).success
     ? normalizeDoi(value)
@@ -157,13 +157,15 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
     (primary.is_oa === true ? link(primary.pdf_url) : undefined) ??
     (openAccess.is_oa === true && /\.pdf(?:$|[?#])/i.test(String(openAccess.oa_url))
       ? link(openAccess.oa_url) : undefined);
-  const versions = ["publishedVersion", "acceptedVersion", "submittedVersion"];
   const candidates = items(row.locations).map(upstreamRecord)
     .filter((location) => location.is_oa === true && location.pdf_url)
-    .map(({ version, pdf_url }) => ({ doi, url: pdf_url, rank: versions.indexOf(String(version)) }))
+    .map(({ version, pdf_url }) => ({ doi, url: pdf_url, version, rank: copyVersions.findIndex(v => v === version) }))
     .sort((a, b) => (a.rank < 0 ? 3 : a.rank) - (b.rank < 0 ? 3 : b.rank));
   const openAccessPdfUrl = preferred ?? oaLocations(doi, undefined, candidates)[0]?.url;
   const alternatives = oaLocations(doi, openAccessPdfUrl, candidates);
+  const version = openAccessPdfUrl && copyVersion([bestOa, primary, ...items(row.locations).map(upstreamRecord)]
+    .find(l => l.is_oa !== false && l.version && typeof l.pdf_url === "string" &&
+      pdfLocationKey(l.pdf_url) === pdfLocationKey(openAccessPdfUrl))?.version);
   return {
     title,
     evidence: doi ? openAlexEvidence(row, doi, new Date().toISOString()) : undefined,
@@ -182,6 +184,7 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
     year: year.safeParse(row.publication_year).data,
     url: link(primary.landing_page_url) ?? link(row.doi) ?? link(row.id),
     openAccessPdfUrl,
+    ...(version && { openAccessPdfVersion: version }),
     ...(alternatives.length && { openAccessPdfAlternatives: alternatives }),
     citationCount: z.int().nonnegative().safeParse(row.cited_by_count).data,
   };
@@ -273,10 +276,26 @@ function venueMatch(actual?: string, expected?: string) {
   return 0;
 }
 
-function matchingVenues(venues: Venue[], scope?: ReturnType<typeof searchVenue>) {
-  if (scope === undefined) return venues;
-  if (!scope) return [];
-  return venues.filter((v) => scope.accepts(v.fullName, sourceIssns(v.connectorConfig?.issn)));
+function localVenue(row: Candidate, venues: Venue[], radarId?: string | null) {
+  const ids = row.venueIssns;
+  if (ids) {
+    // [] records a disagreement between sources. Never fall back to the
+    // local name or a radar association after such a disagreement.
+    if (!ids.length) return;
+    const matching = venues.filter(v => v.enabled && sharesIssn(ids, sourceIssns(v.connectorConfig?.issn)));
+    const [v] = matching;
+    if (!v || matching.length !== 1) return;
+    const scope = searchVenue(sourceIssns(v.connectorConfig?.issn)[0]!, venues);
+    if (!scope?.accepts(row.venueName, ids)) return;
+    if (row.venueName && ![v.fullName, v.abbr].some(name => venueMatch(row.venueName, name) === 2))
+      return;
+    return v;
+  }
+  if (!row.venueName) return venues.find(v => v.id === radarId);
+  const scope = searchVenue(row.venueName, venues);
+  if (!scope) return;
+  return findVenue(row.venueName, venues.filter(v =>
+    !sourceIssns(v.connectorConfig?.issn).length && scope.accepts(v.fullName)));
 }
 
 function findVenue(name: string | undefined, venues: Venue[]) {
@@ -315,6 +334,21 @@ const bilingualTerms = [
   ["图神经网络", "圖神經網路", "graph neural network", "gnn"],
   ["大模型", "大语言模型", "大型语言模型", "大語言模型", "large language model", "llm", "llms"],
 ];
+// Keep broad single words scoped to exact queries. Substituting 学习
+// inside a longer expression would change its meaning.
+const scopedTerms = [
+  ...bilingualTerms,
+  ["学习", "學習", "learning"],
+  ["市场", "市場", "market"],
+];
+
+function scopedTopic(query: string) {
+  if (!/\p{Script=Han}/u.test(query)) return;
+  const group = scopedTerms.find(words => words.includes(query));
+  const english = group?.find(word => !/\p{Script=Han}/u.test(word));
+  return group && english ? { group, english } : undefined;
+}
+
 const searchStopWords = new Set(["a", "an", "and", "are", "for", "in", "of", "on", "the", "to", "using", "with", "query"]);
 const hanWords = new Intl.Segmenter("zh", { granularity: "word" });
 const han = /\p{Script=Han}/u;
@@ -364,8 +398,9 @@ function rank(
   venue: string | undefined,
 ) {
   const name = normalizeTitle(query.author);
+  const alternate = query.venue && scopedTopic(query.q)?.english;
   return (
-    titleMatch(row.title, title) +
+    Math.max(titleMatch(row.title, title), alternate ? titleMatch(row.title, alternate) : 0) +
     (venue ? (venueMatch(row.venueName, venue) || -1) * 45 : 0) +
     (query.year ? (row.year === query.year ? 50 : row.year ? -45 : -15) : 0) +
     (name && row.authors.some((author) => normalizeTitle(author).includes(name))
@@ -401,6 +436,12 @@ function mergeCandidates(rows: Candidate[], query: Query, venue?: string) {
         (a, b) => rank(b, query, title, venue) - rank(a, query, title, venue),
       );
       const merged = { ...preferred!, evidence: combineEvidence(...group.map(row => row.evidence)) };
+      const sets = group.flatMap(row => row.venueIssns?.length ? [row.venueIssns] : []);
+      if (sets.length) {
+        const combined = sourceIssns(...sets);
+        merged.venueIssns = combined.length <= 8 && sets.every(a => sets.every(b => sharesIssn(a, b)))
+          ? combined : [];
+      }
       for (const row of others) {
         if ((row.abstract?.length ?? 0) > (merged.abstract?.length ?? 0))
           merged.abstract = row.abstract;
@@ -421,10 +462,17 @@ function mergeCandidates(rows: Candidate[], query: Query, venue?: string) {
         merged.doi ??= row.doi;
         merged.arxivId ??= row.arxivId;
         merged.url ??= row.url;
-        merged.openAccessPdfUrl ??= row.openAccessPdfUrl;
+        if (!merged.openAccessPdfUrl && row.openAccessPdfUrl) {
+          merged.openAccessPdfUrl = row.openAccessPdfUrl;
+          merged.openAccessPdfVersion = row.openAccessPdfVersion;
+        }
       }
-      const locations = oaLocations(merged.doi, merged.openAccessPdfUrl, group.flatMap((row) =>
-        row.openAccessPdfAlternatives ?? []));
+      // A different source's first choice is also a fallback. Carry the
+      // version with its own URL and never borrow a URL by title alone.
+      const locations = oaLocations(merged.doi, merged.openAccessPdfUrl, [
+        ...group.map(row => ({ doi: row.doi, url: row.openAccessPdfUrl, version: row.openAccessPdfVersion })),
+        ...group.flatMap(row => row.openAccessPdfAlternatives ?? []),
+      ]);
       if (locations.length) merged.openAccessPdfAlternatives = locations;
       else delete merged.openAccessPdfAlternatives;
       return merged;
@@ -485,6 +533,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
   const scope = query.venue ? searchVenue(query.venue, venues) : undefined;
   if (scope === null) return { results: [], unavailableSources: [], venueStatus: "ambiguous" as const };
   const venueName = scope?.name;
+  const equivalent = scope ? scopedTopic(query.q) : undefined;
   const doi = doiOf(query.q);
   const arxivId = arxivOf(query.q);
   const lookupDoi = doi ?? (arxivId && `10.48550/arXiv.${arxivId}`);
@@ -515,7 +564,8 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
   if (!lookupDoi) {
     openAlex.searchParams.set("search", query.q);
     openAlex.searchParams.set("per_page", limit);
-    crossref.searchParams.set("query.bibliographic", query.q);
+    // Keep the native query on the other sources, with one request each.
+    crossref.searchParams.set("query.bibliographic", equivalent?.english ?? query.q);
     crossref.searchParams.set("rows", limit);
     s2.searchParams.set("query", query.q);
     s2.searchParams.set("limit", limit);
@@ -630,6 +680,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
           if (scope && !scope.accepts(row.venueName, venueIssns)) continue;
           const valid = paperSearchPublication.safeParse({
             ...publication,
+            ...(venueIssns?.length && { venueIssns }),
             authors: row.authors
               .filter((author) => author.length <= 512)
               .slice(0, 300),
@@ -659,7 +710,6 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
   });
   if (!rows.length) return empty();
 
-  const eligible = matchingVenues(venues, scope);
   const directions = repo.listDirections();
   const library = repo.db
     .select({ ...identityFields(papers), radarItemId: papers.radarItemId })
@@ -673,7 +723,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
   const papersByRadar = new Map(
     library.map((entry) => [entry.radarItemId, entry]),
   );
-  const terms = topicTerms(query.q.replace(/\barxiv\b|\bpreprints?\b|预印本/gi, " "));
+  const terms = equivalent ? [equivalent.group] : topicTerms(query.q.replace(/\barxiv\b|\bpreprints?\b|预印本/gi, " "));
   const title = normalizeTitle(query.q);
   const results = mergeCandidates(rows, query, venueName)
     .filter((row) => !query.year || row.year === undefined || row.year === query.year)
@@ -692,7 +742,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
       const metadata = resultMetadata(
         row,
         directions,
-        findVenue(row.venueName, eligible),
+        localVenue(row, venues),
       );
       const paper = findPaper(row, metadata);
       const linked = radarById.get(paper?.radarItemId ?? "");
@@ -728,12 +778,8 @@ export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
       const match = findWork(tx.select(radarIdentityFields).from(radarItems).all(), draft, true);
       const radar = match && !tx.select({ id: papers.id }).from(papers)
         .where(or(eq(papers.radarItemId, match.id), eq(papers.uniqueKey, match.uniqueKey))).get() ? match : undefined;
-      // The search response carries a display name. Resolve it again here
-      // before persisting a local id, including after a venue edit.
-      const scope = input.venueName ? searchVenue(input.venueName, venues) : undefined;
-      const eligible = matchingVenues(venues, scope);
-      const venue = findVenue(input.venueName, eligible) ??
-        eligible.find((v) => v.id === radar?.venueId);
+      // Resolve again at save time in case the local catalog changed.
+      const venue = localVenue(input, venues, radar?.venueId);
       const matched = resultMetadata(input, repo.listDirections(), venue);
       const alternatives = oaLocations(matched.doi, matched.oaPdfUrl, input.openAccessPdfAlternatives);
       const paper = tx
@@ -755,10 +801,12 @@ export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
           importance: input.importance,
           metadata: {
             source: "paper_search",
+            ...(input.openAccessPdfVersion && { openAccessPdfVersion: input.openAccessPdfVersion }),
             ...(alternatives.length && { openAccessPdfAlternatives: alternatives }),
             publicationEvidence: combineEvidence(input.evidence, radar && radarEvidence(tx, radar.id))
               .filter(item => item.subject === subjectOf({ ...matched, doi: matched.doi ?? null, arxivId: matched.arxivId ?? null })),
             ...(input.venueName && { venueName: input.venueName }),
+            ...(input.venueIssns && { venueIssns: sourceIssns(input.venueIssns) }),
             ...(venue && { venueId: venue.id, venueAbbr: venue.abbr }),
           },
         })

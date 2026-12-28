@@ -38,8 +38,6 @@ const jsonReq = (body: unknown, method = "POST", url = "http://localhost") =>
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
-const SAMPLE_PDF = fixturePdf("Publisher PDF fixture");
-
 let currentDir = "";
 let rootDir = "";
 
@@ -774,7 +772,7 @@ it("attaches saved institutional cookies to matching publisher PDF downloads and
       }),
     );
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(new Uint8Array(SAMPLE_PDF), {
+      new Response(new Uint8Array(fixturePdf(paper.title + "\n" + paper.authors.join(", "))), {
         status: 200,
         headers: { "content-type": "application/pdf" },
       }),
@@ -798,7 +796,7 @@ it("attaches saved institutional cookies to matching publisher PDF downloads and
         title: "DOI Redirect PDF",
         authors: ["Sample Author One"],
         externalUrl: "https://doi.org/10.1000/doi-redirect",
-        oaPdfUrl: "https://doi.org/10.1000/redirect.pdf",
+        oaPdfUrl: "https://doi.org/10.1000/doi-redirect",
       }),
     );
     const redirectFetch = vi
@@ -813,7 +811,7 @@ it("attaches saved institutional cookies to matching publisher PDF downloads and
         }),
       )
       .mockResolvedValueOnce(
-        new Response(new Uint8Array(SAMPLE_PDF), {
+        new Response(new Uint8Array(fixturePdf(redirectPaper.title + "\n" + redirectPaper.authors.join(", "))), {
           status: 200,
           headers: { "content-type": "application/pdf" },
         }),
@@ -823,7 +821,7 @@ it("attaches saved institutional cookies to matching publisher PDF downloads and
     });
     expect(redirectFetch).toHaveBeenCalledTimes(2);
     expect(redirectFetch.mock.calls[0]![0]).toBe(
-      "https://doi.org/10.1000/redirect.pdf",
+      "https://doi.org/10.1000/doi-redirect",
     );
     expect(redirectFetch.mock.calls[1]![0]).toBe(
       "https://www.sciencedirect.com/science/article/pii/S111/pdf",
@@ -843,7 +841,7 @@ it("attaches saved institutional cookies to matching publisher PDF downloads and
       }),
     );
     const openFetch = vi.fn().mockResolvedValue(
-      new Response(new Uint8Array(SAMPLE_PDF), {
+      new Response(new Uint8Array(fixturePdf(openPaper.title + "\n" + openPaper.authors.join(", "))), {
         status: 200,
         headers: { "content-type": "application/pdf" },
       }),
@@ -882,7 +880,7 @@ it("uses the saved institutional proxy prefix when fetching publisher PDFs", asy
       }),
     );
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(new Uint8Array(SAMPLE_PDF), {
+      new Response(new Uint8Array(fixturePdf(paper.title + "\n" + paper.authors.join(", "))), {
         status: 200,
         headers: { "content-type": "application/pdf" },
       }),

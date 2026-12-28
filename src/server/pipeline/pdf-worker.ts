@@ -21,7 +21,7 @@ function admit() {
 }
 
 export class PdfInspectionError extends Error {
-  constructor(timeout?: "startup" | "processing") {
+  constructor(readonly timeout?: "startup" | "processing" | "capacity") {
     super(timeout === "startup" ? "PDF 解析器启动超时，请稍后重试"
       : timeout === "processing" ? "PDF 内容解析超时，请检查文件后重试"
       : "无法读取 PDF 内容，文件可能已损坏、超出解析限制或受密码保护");
@@ -34,7 +34,7 @@ export async function withPdfBudget<T>(
 ) {
   signal?.throwIfAborted();
   if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > capacity || budget.queue.length >= 6)
-    throw new PdfInspectionError();
+    throw new PdfInspectionError("capacity");
   await new Promise<void>((resolve, reject) => {
     const waiter = {
       bytes,

@@ -15,6 +15,22 @@ export function sourceIssns(...fields: unknown[]) {
     .replace(/^(\d{4})(\d{3}[X\d])$/, "$1-$2")).filter(validIssn))];
 }
 
+// Print / electronic pairs corroborated by the corresponding Crossref
+// records. Keep these separate from names and local abbreviations.
+const editions = [
+  ["0885-6125", "1573-0565"],
+  ["0002-8282", "1944-7981"],
+];
+
+export function sharesIssn(a: string[], b: string[]) {
+  return a.some(id => b.includes(id) ||
+    editions.some(pair => pair.includes(id) && pair.some(alias => b.includes(alias))));
+}
+
+function separate(a: string[], b: string[]) {
+  return a.length > 0 && b.length > 0 && !sharesIssn(a, b);
+}
+
 type RecordName = { name: string; keys: Set<string>; ids: string[] };
 
 function record(name: string, aliases: string[], ids: string[]): RecordName {
@@ -42,23 +58,27 @@ export function searchVenue(value: string, venues: Venue[]) {
     const equivalent = known.find((r) => r.keys.has(title) && r.keys.has(abbr));
     return record(equivalent?.name ?? v.fullName, [v.abbr, v.fullName], sourceIssns(v.connectorConfig?.issn));
   })];
-  const matches = records.filter(({ keys, ids }) => explicit ? ids.includes(explicit) : keys.has(input));
+  const matches = records.filter(({ keys, ids }) => explicit ? sharesIssn([explicit], ids) : keys.has(input));
   const fullNames = new Set(matches.map(({ name }) => venueText(name)));
-  if (!explicit && fullNames.size > 1) return null;
+  if (!explicit && (fullNames.size > 1 || matches.some(a => matches.some(b => separate(a.ids, b.ids))))) return null;
 
   const name = matches[0]?.name ?? (explicit ? undefined : value);
   const ids = explicit ? [explicit] : sourceIssns(matches.flatMap((r) => r.ids));
   const aliases = new Set(matches.flatMap((r) => [...r.keys]));
   if (name) aliases.add(venueText(name));
   for (const other of records) {
-    if (!fullNames.has(venueText(other.name)))
+    if (!fullNames.has(venueText(other.name)) || separate(ids, other.ids))
       for (const key of other.keys) aliases.delete(key);
   }
   return {
     name,
     ids,
     accepts(actual?: string, sourceIds: string[] = []) {
-      if (ids.length && sourceIds.length) return ids.some((id) => sourceIds.includes(id));
+      if (ids.length && sourceIds.length) {
+        if (!sharesIssn(ids, sourceIds)) return false;
+        return !records.some(r => separate(ids, r.ids) && sharesIssn(r.ids, sourceIds));
+      }
+      if (explicit) return false;
       return !!actual && aliases.has(venueText(actual));
     },
   };

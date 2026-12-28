@@ -808,7 +808,7 @@ it("audits dedupe and coarse drops, preserves triage on refresh, saves and downl
   expect(await (await act(id, "save")).json()).toMatchObject({
     paper: { id: saved.paper.id },
   });
-  const fetch = vi.fn(async () => new Response(pdf));
+  const fetch = vi.fn(async () => new Response(new Uint8Array(fixturePdf(paper.title + "\nLiu"))));
   vi.stubGlobal("fetch", fetch);
   const concurrent = await Promise.all([
     act(id, "save_and_queue_pdf"),
@@ -863,7 +863,7 @@ it("undo never removes a pre-existing or edited paper", async () => {
   ).not.toHaveProperty("undoPaperId");
   expect(
     repo.listPapers().find((p) => p.uniqueKey === prior.uniqueKey),
-  ).toMatchObject({ metadata: { custom: true }, oaPdfUrl: paper.oaPdfUrl });
+  ).toMatchObject({ metadata: { custom: true, radarPdfCandidate: true }, oaPdfUrl: null });
   const id = find(added.uniqueKey);
   const { undoPaperId } = await (await act(id, "save")).json();
   repo.updatePaper(undoPaperId, { readStatus: "reading" });
@@ -1211,7 +1211,7 @@ it("saves the linked arXiv PDF on a DOI-only match and downloads on that same pa
   const item = repo.addRadar(radarInput.parse({ ...fields, externalUrl: "https://arxiv.org/abs/1706.03762v7" }));
   const saved = await (await act(item.id, "save")).json();
   expect(saved.paper.id).toBe(paper.id);
-  const fetched = vi.fn(async () => new Response(pdf));
+  const fetched = vi.fn(async () => new Response(new Uint8Array(fixturePdf(fields.title + "\narXiv:1706.03762v7 [cs.CL] 2 Aug 2023"))));
   vi.stubGlobal("fetch", fetched);
   const downloaded = await upload(post({}), { params: Promise.resolve({ id: paper.id }) });
   expect(downloaded.status).toBe(200);
@@ -1219,6 +1219,39 @@ it("saves the linked arXiv PDF on a DOI-only match and downloads on that same pa
   expect(repo.getPaper(paper.id)).toMatchObject({
     externalUrl: paper.externalUrl, oaPdfUrl: "https://arxiv.org/pdf/1706.03762v7.pdf",
     pdfStatus: "ready", radarItemId: item.id,
+  });
+});
+
+it.each([
+  ["address", "Alice Chen\nDepartment of Computing\nDOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["numbered", "Alice Chen [1]\n[1] Northbridge Research, Boston, USA\nArticle DOI: 10.5555/other-work", "PDF_DOI_MISMATCH"],
+  ["many", "Chen, A. [1,2] and R. Lee [3]\n[1] Arbor\nBoston, USA\n[2] Waveline\n[3] Quay\nArticle DOI:\n10.5555/other", "PDF_DOI_MISMATCH"],
+  ["no-label", "Alice Chen\n[1] Northbridge, Boston, USA\nDOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["unresolved", "Alice Chen [1]\n[2] Northbridge (2021)\nArticle DOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["history", "Alice Chen [1]\n[1] Northbridge\nThis article was accepted in May 2025.\nArticle DOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["history-doi", "Alice Chen [1]\n[1] Northbridge University, Boston, USA\nThis article was accepted on May 12, 2025.\nDOI: 10.5555/other-work", "PDF_DOI_MISMATCH"],
+  ["cite-this", "Alice Chen [1]\n[1] Northbridge University, Boston, USA\nCite this article: https://doi.org/10.5555/other-work", "PDF_DOI_MISMATCH"],
+  ["ambiguous", "Alice Chen\n[1] Northbridge, Boston (2021)\nArticle DOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["address-name", "Bob Chen [1]\n[1] Northbridge\nAlice Chen, Boston, USA", "PDF_UNVERIFIED"],
+  ["institution", "Bob Chen\nApplied Informatics Group", "PDF_UNVERIFIED"],
+  ["other-name", "Angela Chen", "PDF_UNVERIFIED"],
+] as const)("keeps the radar link provisional after a same-title rejection (%s)", async (tag, header, reason) => {
+  const repo = repository();
+  const doi = "10.5555/radar-byline-" + tag;
+  const fields = { title: "Language Transfer and Neural Retrieval", doi, authors: ["Alice Chen"], uniqueKey: "doi:" + doi };
+  const original = repo.addPaper(paperInput.parse({ ...fields, externalUrl: "https://doi.org/" + doi }));
+  const item = repo.addRadar(radarInput.parse({ ...fields, externalUrl: "https://arxiv.org/abs/2401.32003" }));
+  expect((await (await act(item.id, "save")).json()).paper.id).toBe(original.id);
+  const bytes = fixturePdf([fields.title, header, "Abstract"].join("\n"));
+  const fetched = vi.fn(async () => new Response(new Uint8Array(bytes)));
+  vi.stubGlobal("fetch", fetched);
+  const response = await upload(post({}), { params: Promise.resolve({ id: original.id }) });
+  expect(response.status).toBe(400);
+  expect(response.headers.get("X-OpenFOLIO-Reason")).toBe(reason);
+  expect(fetched).toHaveBeenCalledOnce();
+  expect(repo.getPaper(original.id)).toMatchObject({
+    oaPdfUrl: null, externalUrl: original.externalUrl, pdfPath: null, parsedMdPath: null,
+    pdfStatus: "failed", metadata: { pdfFailure: reason, radarPdfCandidate: true },
   });
 });
 
@@ -1234,3 +1267,53 @@ it("does not attach a linked preprint to a paper with a conflicting arXiv ID", a
   expect(repo.getPaper(paper.id)).toEqual(paper);
   expect(repo.getRadar(item.id)?.triageStatus).toBe("new");
 });
+
+it.each([
+  ["self", { arxivId: "1706.03762", oaPdfUrl: "https://arxiv.org/pdf/1810.04805" }],
+  ["doi", { externalUrl: "https://doi.org/10.5555/unrelated" }],
+  ["key", { uniqueKey: "arxiv:1810.04805" }],
+])("rejects conflicting identifiers on a new radar record (%s)", async (tag, extra) => {
+  const repo = repository();
+  const doi = "10.5555/radar-new-" + tag;
+  const item = repo.addRadar(radarInput.parse({
+    title: "Radar download fixture", uniqueKey: "doi:" + doi, authors: [], doi,
+    externalUrl: "https://arxiv.org/abs/1706.03762", ...extra,
+  }));
+  expect((await act(item.id, "save")).status).toBe(409);
+  expect(repo.getRadar(item.id)?.triageStatus).toBe("new");
+  expect(repo.listPapers().some(p => p.doi === doi)).toBe(false);
+});
+
+it.each(["wrong-link", "wrong-title", "wrong-response", "has-pdf"])(
+  "does not promote an unverified link to a DOI record (%s)", async tag => {
+    const repo = repository();
+    const doi = "10.5555/radar-" + tag;
+    const title = "Attention Is All You Need";
+    const fields = { title, doi, authors: [], uniqueKey: "doi:" + doi };
+    const original = repo.addPaper(paperInput.parse({ ...fields, externalUrl: "https://doi.org/" + doi }));
+    const ctx = { params: Promise.resolve({ id: original.id }) };
+    if (tag === "has-pdf") {
+      const form = new FormData();
+      form.set("file", new File([new Uint8Array(fixturePdf(title))], "a.pdf"));
+      expect((await upload(new Request("https://localhost", { method: "POST", body: form }), ctx)).status).toBe(200);
+    }
+    const before = repo.getPaper(original.id)!;
+    const item = repo.addRadar(radarInput.parse({
+      ...fields, title: tag === "wrong-title" ? "Other article about BERT" : title,
+      externalUrl: tag === "wrong-response" ? "https://arxiv.org/abs/1706.03762" : "https://arxiv.org/abs/1810.04805",
+      ...(tag === "has-pdf" && { oaPdfUrl: "https://arxiv.org/pdf/1810.04805" }),
+    }));
+    const saved = await act(item.id, "save");
+    expect(saved.status).toBe(tag === "wrong-title" ? 409 : 200);
+    if (tag === "wrong-title") expect(repo.getPaper(original.id)).toEqual(before);
+    if (tag.startsWith("wrong") && tag !== "wrong-title") {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array(fixturePdf("Other article about BERT")))));
+      const rejected = await upload(post({}), ctx);
+      expect(rejected.status).toBe(400);
+      expect(rejected.headers.get("X-OpenFOLIO-Reason")).toBe("PDF_UNVERIFIED");
+    }
+    expect(repo.getPaper(original.id)).toMatchObject({
+      oaPdfUrl: null, externalUrl: before.externalUrl, pdfPath: before.pdfPath, parsedMdPath: before.parsedMdPath,
+    });
+  },
+);

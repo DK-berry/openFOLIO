@@ -3,7 +3,7 @@ import { radarTarget } from "@/server/papers/radar-evidence";
 import { rememberFeedback } from "@/server/ai/memory";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { identifiers, matchesWork, normalizeArxivId } from "@/shared/identifiers";
+import { attachmentIds, radarPdfCandidate, sameRadarTitle } from "@/server/papers/attachment-identity";
 import { body, getId, InvalidInput, respond, type Context } from "@/server/http";
 import { harvestAuthorsOnPaperSaved } from "@/server/social/enrich";
 import { refreshScholarGraphInBackground } from "@/server/social/graph";
@@ -87,7 +87,10 @@ export function POST(request: Request, context: Context) {
           tx.delete(papers).where(eq(papers.id, paper.id)).run();
         }
         if (triageStatus === "saved") {
-          const { key: uniqueKey, evidence } = radarTarget(tx, original);
+          const { key: uniqueKey, evidence, paper: prior } = radarTarget(tx, original);
+          if (attachmentIds(original, prior ?? {}).conflict ||
+              (prior && deriveOaPdfUrl(original) && !sameRadarTitle(original.title, prior.title)))
+            throw new InvalidInput("雷达与文献标识冲突，请先核对版本", undefined, 409);
           const {
             title,
             authors,
@@ -144,29 +147,18 @@ export function POST(request: Request, context: Context) {
               .from(papers)
               .where(eq(papers.uniqueKey, uniqueKey))
               .get()!;
-            // A DOI can coexist with a preprint URL. Resolve the URL only
-            // for the same work and never connect conflicting preprint IDs.
-            const preprints = new Set([paper, original].flatMap((record) => [
-              identifiers(record).arxivId,
-              normalizeArxivId(record.externalUrl),
-              normalizeArxivId(record.oaPdfUrl),
-            ]).filter(Boolean));
-            if (preprints.size > 1)
-              throw new InvalidInput("雷达与文献标识冲突，请先核对版本", undefined, 409);
-            const linkedPdf = !paper.pdfPath && !deriveOaPdfUrl(paper) && matchesWork(paper, original)
-              ? deriveOaPdfUrl(original) : null;
-            const availablePdf = paper.oaPdfUrl ?? oaPdfUrl ?? linkedPdf;
+            const pending = !!radarPdfCandidate(paper, original);
             if (
               paper.radarItemId !== radarItemId ||
-              (importance !== undefined && paper.importance !== importance) ||
-              paper.oaPdfUrl !== availablePdf
+              Boolean(paper.metadata.radarPdfCandidate) !== pending ||
+              (importance !== undefined && paper.importance !== importance)
             )
               paper = tx
                 .update(papers)
                 .set({
                   radarItemId,
                   importance,
-                  oaPdfUrl: availablePdf,
+                  metadata: { ...paper.metadata, radarPdfCandidate: pending },
                   directionIds: paper.directionIds.length
                     ? paper.directionIds
                     : matchedDirectionIds,
@@ -228,7 +220,7 @@ export function POST(request: Request, context: Context) {
     // share the pipeline's job and return the same final paper.
     const pending = downloads.get(paper.id);
     if (pending) return { ...baseResult!, paper: await pending };
-    if (!deriveOaPdfUrl(paper) && !elsevierDoi(paper.doi)) {
+    if (!deriveOaPdfUrl(paper) && !radarPdfCandidate(paper, result.item) && !elsevierDoi(paper.doi)) {
       if (paper.pdfStatus === "queued") {
         const updated = repo.db
           .update(papers)

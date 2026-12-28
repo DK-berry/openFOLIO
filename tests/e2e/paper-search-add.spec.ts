@@ -389,3 +389,45 @@ test("an ambiguous local abbreviation stops at the actual search API before cont
     await request.delete("/api/venues/" + id);
   }
 });
+
+test("adding a search result retains both source ISSNs without switching to a namesake", async ({
+  page, request,
+}) => {
+  const venueName = "Machine Learning";
+  const venueIssns = ["0885-6125", "1573-0565"];
+  const other = await request.post("/api/venues", { data: {
+    abbr: "OTHERML", fullName: venueName, kind: "journal",
+    connectorType: "openalex", connectorConfig: { issn: "1234-5679" },
+  } });
+  expect(other.status()).toBe(201);
+  const { id } = await other.json();
+  let addedId: string | undefined;
+  try {
+    const doi = "10.5555/issns-" + Date.now();
+    await page.route("**/api/papers/search?*", route => route.fulfill({ json: {
+      unavailableSources: ["Semantic Scholar"],
+      results: [{ venueName, venueIssns, title: "A test of machine learning", authors: [], doi, year: 2025,
+        uniqueKey: "doi:" + doi, inLibrary: false, inRadar: false, matchedDirectionIds: [] }],
+    } }));
+    await page.goto("/library");
+    await page.getByRole("button", { name: "添加论文", exact: true }).first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("[name=venue]").fill(venueIssns[0]!);
+    const q = dialog.locator("[name=q]");
+    await q.fill("learning");
+    await q.press("Enter");
+    await expect(dialog.getByText("A test of machine learning")).toBeVisible();
+    const posted = page.waitForResponse(r => r.url().endsWith("/api/papers/search") && r.request().method() === "POST");
+    await dialog.getByRole("button", { name: "加入文库", exact: true }).click();
+    const response = await posted;
+    expect(response.status()).toBe(201);
+    addedId = (await response.json()).paper.id;
+    expect(response.request().postDataJSON().venueIssns).toEqual(venueIssns);
+    const saved = await (await request.get("/api/papers/" + addedId)).json();
+    expect(saved.metadata.venueIssns).toEqual(venueIssns);
+    expect(saved.metadata.venueId).not.toBe(id);
+  } finally {
+    if (addedId) await request.delete("/api/papers/" + addedId);
+    await request.delete("/api/venues/" + id);
+  }
+});

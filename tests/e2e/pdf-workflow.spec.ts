@@ -474,3 +474,46 @@ test("a failed background download offers manual upload in both languages on the
     await page.getByRole("button", { name: "中文", exact: true }).click();
   }
 });
+
+test("the reader distinguishes the actual copy and edition from the local PDF revision", async ({ page, request }) => {
+  const saved = await request.post("/api/papers/import", { multipart: {
+    title: "Copy test " + randomUUID(), file: {
+      name: "source.pdf", mimeType: "application/pdf", buffer: buildFixturePdf(["Test source"]),
+    },
+  } });
+  const { paper } = await saved.json();
+  const path = "/api/papers/" + paper.id;
+  let copy = {};
+  await page.route("**" + path + "*", async route => {
+    if (new URL(route.request().url()).pathname !== path) return route.continue();
+    const response = await route.fetch();
+    const body = await response.json();
+    body.metadata.pdfCopy = copy;
+    await route.fulfill({ response, json: body });
+  });
+  try {
+    for (const en of [false, true]) {
+      await page.goto("/library");
+      await page.getByRole("button", { name: en ? "EN" : "中文", exact: true }).click();
+      await expect(page.locator("html")).toHaveAttribute("lang", en ? "en" : "zh-CN");
+      for (const [stage, label] of [
+        ["preprint", en ? "Preprint" : "预印本"],
+        ["accepted", en ? "Accepted manuscript" : "接收稿"],
+        ["published", en ? "Published version" : "出版版"],
+        ["unknown", en ? "Version unknown" : "版本未知"],
+      ] as const) {
+        copy = stage === "preprint" ? { stage, host: "arxiv.org", arxiv: "2403.19040v2" }
+          : { stage, host: "repository.example.org" };
+        await page.goto("/reader/" + paper.id);
+        const hint = page.locator("[data-pdf-copy]");
+        await expect(hint).toContainText(label);
+        await expect(hint).toContainText(stage === "preprint" ? "2403.19040v2" : "repository.example.org");
+        await expect(hint).toContainText(en ? "Page numbers may differ" : "页码可能");
+      }
+    }
+  } finally {
+    await page.goto("/library");
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await request.delete(path);
+  }
+});

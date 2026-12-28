@@ -295,6 +295,11 @@ export type Spec = {
   qaFormatError: Record<never, never>;
   ttftMs: { ms: number };
   ttftSec: { sec: string };
+  copyAccepted: Record<never, never>;
+  copyPreprint: Record<never, never>;
+  copyPublished: Record<never, never>;
+  copyUnknown: Record<never, never>;
+  copyPages: Record<never, never>;
   pdfVerifiedLabel: Record<never, never>;
   readStatusAria: Record<never, never>;
   pdfInteractionAria: Record<never, never>;

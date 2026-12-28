@@ -20,7 +20,7 @@ const messages = {
   PDF_CONFLICT: "PDF 版本不同，已保留原件和批注。请将不同版本单独导入。",
   PDF_TOO_LARGE: "PDF 文件大小不能超过 50 MiB。",
   PDF_INVALID: "上传 PDF 失败，请确认文件是有效的 PDF",
-  PDF_UNVERIFIED: "无法从 PDF 的 DOI 或首页标题核对这篇论文，请选择对应的论文 PDF",
+  PDF_UNVERIFIED: "无法确认下载的 PDF 属于这篇论文。请核对文件后在阅读器中选择「上传本地 PDF」。",
   PDF_DOI_MISMATCH: "PDF 内的 DOI 与这篇论文不匹配，或文件没有可读取的首页正文",
   INVALID_JSON: "无法解析 JSON",
   FORBIDDEN_LOCAL: "请在本机应用内操作",
