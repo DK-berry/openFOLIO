@@ -124,6 +124,7 @@ export function ImportModal({
 
     setSearchError("");
     setSearching(true);
+    if (query.has("venue")) setSearchResult(undefined);
     try {
       const response = await libraryFetch(`/api/papers/search?${query}`, {
         cache: "no-store",
@@ -415,7 +416,9 @@ export function ImportModal({
                 )}
                 {searchResult.results.length === 0 && (
                   <p className={modal.empty} role="status">
-                    {t("noSearchResults")}
+                    {t(searchResult.venueStatus === "ambiguous" ? "venueAmbiguous"
+                      : searchResult.venueStatus === "unavailable" ? "venueUnavailable"
+                      : searchResult.venueStatus === "partial" ? "venuePartial" : "noSearchResults")}
                   </p>
                 )}
                 <ul className={modal.resultList}>

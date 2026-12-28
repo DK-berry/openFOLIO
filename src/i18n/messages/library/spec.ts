@@ -222,6 +222,9 @@ export type Spec = {
   searchingAria: Record<never, never>;
   updatingResults: Record<never, never>;
   sourcesUnavailable: { sources: string };
+  venueAmbiguous: Record<never, never>;
+  venuePartial: Record<never, never>;
+  venueUnavailable: Record<never, never>;
   noSearchResults: Record<never, never>;
   citationsCount: { count: number };
   inRadarBadge: Record<never, never>;

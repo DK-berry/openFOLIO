@@ -57,6 +57,7 @@ export const paperSearchCandidate = z.strictObject({
 
 export const paperSearchResponse = z.strictObject({
   results: z.array(paperSearchCandidate),
+  venueStatus: z.enum(["ambiguous", "partial", "unavailable"]).optional(),
   unavailableSources: z.array(
     z.enum(["OpenAlex", "Crossref", "Semantic Scholar", "arXiv"]),
   ),

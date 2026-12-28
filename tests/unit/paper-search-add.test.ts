@@ -75,6 +75,87 @@ describe("paper search and add", () => {
     vi.unstubAllEnvs();
   });
 
+  it("filters each source by journal before deduplication even during outages", async () => {
+    repo.addVenue(venueInput.parse({
+      abbr: "SCT", fullName: "Systems & Control", kind: "journal",
+      connectorType: "openalex", connectorConfig: { issn: "1234-5679" },
+    }));
+    const urls: URL[] = [];
+    const fetcher = mockSources((url) => {
+      urls.push(url);
+      if (url.host !== "api.openalex.org") throw new Error("timeout");
+      return Response.json({ results: [
+        ["Book of Systems and Control", "0002-8282"],
+        ["Systems & Control", "0002-8282"],
+        ["Other book"],
+        ["SCT"],
+        ["Systems and Control"],
+        ["Syst. Control", "12345679"],
+        [undefined, "1234-5679"],
+      ].map(([display_name, issn], index) => ({
+        ...openalexPaper, title: "Index Layouts " + index, doi: "10.5555/record-" + index,
+        primary_location: { source: { display_name, issn: issn && [issn] } },
+      })) });
+    });
+    const lookup = (venue?: string) =>
+      searchPapers(repo, paperSearchQuery.parse({ q: "Index Layouts", venue, year: "2026" }));
+    for (const name of ["SCT", "Systems and Control", "1234-5679"]) {
+      const { results, unavailableSources } = await lookup(name);
+      expect(results.map((r) => r.doi).sort()).toEqual([3, 4, 5, 6].map((i) => "10.5555/record-" + i));
+      expect(results.every((r) => r.venueName === "Systems & Control")).toBe(true);
+      expect(unavailableSources).toEqual(["Semantic Scholar", "Crossref"]);
+    }
+    expect(urls.find((u) => u.host === "api.openalex.org")?.searchParams.get("filter"))
+      .toContain("primary_location.source.issn:1234-5679");
+    expect(urls.find((u) => u.host === "api.crossref.org")?.searchParams.get("filter"))
+      .toContain("issn:1234-5679");
+    expect((await lookup()).results).toHaveLength(7);
+    expect((await lookup("Machine Learning")).results).toHaveLength(0);
+    expect(fetcher).toHaveBeenCalledTimes(15);
+  });
+
+  it("does not leak a wrong venue through the same DOI, title, or a shared abbreviation", async () => {
+    repo.addVenue(venueInput.parse({
+      abbr: "ESWA", fullName: "Experimental Systems With Archives", kind: "journal",
+      connectorType: "openalex", connectorConfig: { issn: "1234-5679" },
+    }));
+    const network = mockSources((url) => {
+      if (url.host === "api.openalex.org") return Response.json(openalexPaper);
+      if (url.host === "api.crossref.org")
+        return Response.json({ message: { ...crossrefPaper, ISSN: ["1234-5679"] } });
+      return Response.json({ ...s2Paper, venue: "ESWA" });
+    });
+    const lookup = (venue: string) => searchPapers(repo, paperSearchQuery.parse({ q: doi, venue }));
+    expect(await lookup("eswa")).toMatchObject({ results: [], venueStatus: "ambiguous" });
+    expect(network).not.toHaveBeenCalled();
+    const known = (await lookup(venue)).results;
+    expect(known).toHaveLength(1);
+    expect(known[0]?.openAccessPdfUrl).toBeUndefined();
+    expect((await lookup("Experimental Systems With Archives")).results).toMatchObject([
+      { venueName: "Experimental Systems With Archives", doi },
+    ]);
+    expect((await lookup("Different venue")).results).toEqual([]);
+  });
+
+  it("handles NeurIPS aliases, rejects confusable names and reports missing coverage", async () => {
+    mockSources((url) => {
+      if (url.host !== "api.openalex.org") return new Response(null, { status: 503 });
+      return Response.json({ results: [
+        "Advances in Neural Information Processing Systems", "NeurIPS", "NIPS",
+        "Journal of Machine Learning Research", "Machine Learning: Applications", "机器学习学报",
+      ].map((display_name, i) => ({
+        ...openalexPaper, title: "Machine Learning " + i, doi: "10.5555/alias-" + i,
+        primary_location: { source: { display_name } },
+      })) });
+    });
+    const lookup = (venue: string) => searchPapers(repo, paperSearchQuery.parse({ q: "机器学习", venue }));
+    expect((await lookup("NeurIPS")).results).toHaveLength(3);
+    expect(await lookup("Machine Learning")).toMatchObject({ results: [], venueStatus: "partial" });
+    expect((await lookup("机器学习学报")).results).toHaveLength(1);
+    mockSources(() => new Response(null, { status: 429 }));
+    expect(await lookup("Machine Learning")).toMatchObject({ results: [], venueStatus: "unavailable" });
+  });
+
   it("looks up a DOI in parallel and keeps the most complete metadata", async () => {
     const started = Promise.withResolvers<void>();
     const requests: URL[] = [];
@@ -161,11 +242,11 @@ describe("paper search and add", () => {
         ).toBe(venue.toLowerCase());
         expect(url.searchParams.get("query.author")).toBe("Alice Green");
         expect(url.searchParams.get("filter")).toBe(
-          "from-pub-date:2026-01-01,until-pub-date:2026-12-31",
+          "from-pub-date:2026-01-01,until-pub-date:2026-12-31,issn:0957-4174",
         );
         return Response.json({ message: { items: [crossrefPaper] } });
       }
-      expect(url.searchParams.get("filter")).toBe("publication_year:2026");
+      expect(url.searchParams.get("filter")).toBe("publication_year:2026,primary_location.source.issn:0957-4174");
       return Response.json({
         results: [
           {
