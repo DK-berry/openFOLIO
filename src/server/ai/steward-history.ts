@@ -16,13 +16,11 @@ const value = (s: string) =>
     .replace(/[;；.!。！]+$/u, "")
     .trim();
 
-// Split a new subject and finite verb, keeping preference continuations
-// such as "include ..." together with the original declaration.
-function observation(text: string) {
-  return /^(?:the|a|an|we|they|these|those|this|that|our)\s+(?:\S+\s+){0,8}(?:[a-z]+ed|was|were|is|are|has|had|found|gave|saw|took)\b/iu.test(
-    text,
-  );
-}
+// A semicolon ends the declaration by default. Only an explicit follow-on
+// preference instruction shares its source span. Do not infer a verb from
+// a word ending or require a study to use a particular subject.
+const continuation =
+  /^(?:(?:(?:and|also|please)\s+)*(?:include|exclude|enable|disable|prefer|avoid|always|never)\b|(?:也|还|并|同时)(?:要|请|需|希望|偏好|喜欢|启用|禁用))/iu;
 
 function* spans(text: string) {
   let fence: string | undefined;
@@ -35,19 +33,20 @@ function* spans(text: string) {
       else if (delimiter?.startsWith(fence)) fence = undefined;
       continue;
     }
-    for (const { segment } of sentences.segment(line)) {
-      // Keep a semicolon continuation in its declaration. Use the same
-      // exclusions for a separate task, fact or quotation as for a lead.
+    // Segment a same-length mask so a semicolon or sentence break inside a
+    // quotation/code span cannot create a new declaration or echo. All
+    // transmitted and stored text is still sliced from the original line.
+    const mask = line.replace(
+      /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|\x60[^\x60]*\x60/gu,
+      (quote) => "Q".repeat(quote.length),
+    );
+    for (const { segment, index } of sentences.segment(mask)) {
+      let cursor = index;
       let raw = "";
-      for (const clause of segment.split(/(?<=[;；])/u)) {
-        const start = clause.trimStart();
-        if (
-          raw &&
-          (localTask.test(start) ||
-            observation(start) ||
-            quoted.test(start) ||
-            /^(?:compare\b|calculate\b|see\b|比较|计算|原文|引用)/iu.test(start))
-        ) {
+      for (const piece of segment.split(/(?<=[;；])/u)) {
+        const clause = line.slice(cursor, cursor + piece.length);
+        cursor += piece.length;
+        if (raw && !continuation.test(clause.trimStart())) {
           yield { raw, part: raw.trim().replace(/^[-*]\s+/u, "") };
           raw = "";
         }
@@ -89,27 +88,44 @@ function rememberEchoes(declared: Set<string>, body: string) {
   }
 }
 
-// Only strip a labelled premise when its entire value was declared in
-// this history. Keep the independent clause and any following evidence.
+// Look for the preference label inside an assistant premise, independent
+// of its introductory words. Match an entire previously declared value,
+// never a substring in a quotation, a code span or a study observation.
 function recall(raw: string, declared: Set<string>) {
-  const cue =
-    /^(\s*(?:[-*]\s+)?)(?:based on|given|following|in line with)\s+your (?:reading )?preference for\s+([^\n]+?)(?:[,，:：]\s*|$)/iu.exec(
-      raw,
-    ) ?? /^(\s*(?:[-*]\s+)?)(?:基于|根据|按照)你对(.+?)的偏好(?:[,，:：]\s*|$)/u.exec(raw);
-  if (cue && declared.has(value(cue[2]))) return cue[1] + raw.slice(cue[0].length);
+  const indent = raw.match(/^\s*(?:[-*]\s+)?/u)![0];
+  const part = raw.slice(indent.length);
+  const label =
+    /\byour (?:reading )?preference (?:for|is)\s+|\byou prefer\s+|你的?(?:阅读)?偏好(?:是|为|[，,：:])\s*|你对/iu.exec(
+      part,
+    );
+  if (!label || !declared.size) return;
+  const lead = part.slice(0, label.index);
+  if (/[;；:“‘「『>"'\x60]/u.test(lead)) return;
+  const split = Math.max(lead.lastIndexOf(","), lead.lastIndexOf("，"));
+  const tail = part.slice(label.index + label[0].length);
+  for (const boundary of tail.matchAll(/[,，:：]\s*|$/gu)) {
+    if (boundary.index > 304) break;
+    let premise = value(tail.slice(0, boundary.index));
+    if (label[0] === "你对") {
+      if (!premise.endsWith("的偏好")) continue;
+      premise = premise.slice(0, -3).trim();
+    }
+    if (!premise || !declared.has(premise)) continue;
+    const rest = tail.slice(boundary.index + boundary[0].length);
+    const prefix = split < 0 ? "" : lead.slice(0, rest ? split + 1 : split);
+    return indent + prefix + (prefix && rest ? " " : "") + rest;
+  }
 }
 
 function isEcho(part: string, declared: Set<string>) {
-  if (!part) return false;
-  if (
-    /^(?:user preference\s*[:：]|you prefer\b|your (?:reading )?preference is\b|(?:根据|按|依照)?你的?(?:阅读)?偏好|已记住你的)/iu.test(
-      part,
-    )
-  )
-    return true;
-  const body = part.replace(acknowledgement, "");
-  if (acknowledgement.test(part) && preference.test(body)) return true;
-  return declared.has(value(body));
+  if (!part || quoted.test(part)) return false;
+  const ack = acknowledgement.exec(part);
+  const body = part.slice(ack?.[0].length ?? 0);
+  // Older conversations can have explicit acknowledgements without the
+  // original declaration. A bare matching word is not an acknowledgement.
+  if (/^user preference\s*[:：]/iu.test(body)) return true;
+  if (ack && preference.test(body)) return true;
+  return !!(ack || preference.test(body)) && declared.has(value(body));
 }
 
 // No substring replacement. Historical rows without provenance cannot prove

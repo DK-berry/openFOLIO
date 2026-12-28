@@ -108,3 +108,60 @@ it("withdraws a recalled value without suppressing a study or an independent quo
   expect(project(user, "> " + qualified)).toContain("> " + qualified);
   expect(project(user, "", qualified)).toEqual([qualified]);
 });
+
+it.each([
+  "the ablation uses 41 samples.",
+  "n = 41 in each arm.",
+  "both groups receive saline.",
+  "对照组共有四十一人。",
+  "样本数为 41。",
+])("keeps independent semicolon observations in both projections: %s", (fact) => {
+  const first = "Remember that I prefer Coastal;";
+  expect(requestedMemory(first + " " + fact)).toBe("I prefer Coastal;");
+  expect(project(first + " " + fact)).toEqual([fact, "Next"]);
+});
+
+it.each([
+  "Per your preference for Coastal, ",
+  "Taking into account your reading preference for Coastal, ",
+  "You prefer Coastal, ",
+  "结合你对Coastal的偏好，",
+  "你的阅读偏好是Coastal，",
+])("uses the declared value and speaker to remove a premise: %s", (lead) => {
+  const fact = "we measured a reduction of 0.3%.";
+  const declaration = "Remember that I prefer Coastal.";
+  const line = lead + fact;
+  expect(project(declaration, line, line)).toEqual([fact, line]);
+  const other = line.replace("Coastal", "Coastal settings");
+  expect(project(declaration, other)).toEqual([other, "Next"]);
+  expect(project(declaration, "The paper says “" + line + "”")).toEqual([
+    "The paper says “" + line + "”",
+    "Next",
+  ]);
+  expect(project(declaration, "> " + line)).toEqual(["> " + line, "Next"]);
+  expect(project(declaration, "`" + line + "`")).toEqual(["`" + line + "`", "Next"]);
+});
+
+it("retains independent text with an identical bare value and an unlabelled occurrence", () => {
+  const declaration = "Remember that I prefer Coastal.";
+  expect(project(declaration, "Coastal. The trial is in Coastal.")).toEqual([
+    "Coastal. The trial is in Coastal.",
+    "Next",
+  ]);
+});
+
+it("keeps multi-clause citations, protects adjacent facts and matches the whole labelled value", () => {
+  const declaration = "Remember that I prefer Coastal.";
+  const paper = "The authors quote “Trial 1; I prefer Coastal. Appendix B.”";
+  expect(project(paper)).toEqual([paper, "Next"]);
+  expect(project(declaration, paper)).toEqual([paper, "Next"]);
+  expect(project(declaration, "针对你对Coastal的偏好。")).toEqual(["Next"]);
+  expect(project(declaration, "Your preference is Coastal; 41 were included.")).toEqual([
+    "41 were included.",
+    "Next",
+  ]);
+  expect(project(declaration, "We measured 41 cases, per your preference for Coastal.")).toEqual([
+    "We measured 41 cases",
+    "Next",
+  ]);
+});

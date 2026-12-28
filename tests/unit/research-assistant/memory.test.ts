@@ -355,3 +355,29 @@ it("does not transmit a forgotten preference repeated in an assistant's explicit
   expect(captured.old).toContain("seed 41");
   expect(JSON.stringify(captured.messages)).not.toContain(marker);
 });
+
+it.each([
+  [
+    "Remember that I prefer ",
+    "; the ablation uses 41 samples.",
+    "Per your preference for ",
+    ", the trial included 17 sites.",
+  ],
+  ["请记住我偏好", "；对照组共 41 人。", "考虑到你对", "的偏好，实验覆盖 17 个站点。"],
+])(
+  "projects only the recalled premise in the actual next request after %s",
+  async (lead, fact, cue, conclusion) => {
+    const id = await create();
+    const declared = lead + marker + fact;
+    const echo = cue + marker + conclusion;
+    await sent("boundary", declared, echo);
+    expect((await api.forgetMemory(request("DELETE"), context(id))).status).toBe(200);
+    const current = "Compare " + marker + " with Table 3.";
+    const result = await sent("boundary", current);
+    expect(result.messages.at(-1)?.content).toBe(current);
+    expect(JSON.stringify(result.messages.slice(0, -1))).not.toContain(marker);
+    expect(result.old).toContain("41");
+    expect(result.old).toContain("17");
+    expect(result.history.map((m) => m.content)).toEqual(expect.arrayContaining([declared, echo]));
+  },
+);
