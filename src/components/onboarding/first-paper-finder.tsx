@@ -22,7 +22,6 @@ import {
   paperSearchAddResponse,
   paperSearchResponse,
   type PaperSearchCandidate,
-  type PaperSearchAddResponse,
 } from "../library/paper-search-contract";
 import { useToast } from "../ui/feedback";
 import {
@@ -33,7 +32,10 @@ import styles from "./first-paper-finder.module.css";
 
 // A queued import may still have status "none" on the initial POST.
 // Only follow this attachment and never retry the save automatically.
-async function checkAttachment(saved: PaperSearchAddResponse, signal: AbortSignal) {
+async function checkAttachment(
+  saved: ReturnType<typeof paperSearchAddResponse.parse>,
+  signal: AbortSignal,
+) {
   let current = saved.paper;
   if (!saved.pdfQueuedOrReady) return current;
   const deadline = Date.now() + 30_000;
