@@ -3,18 +3,16 @@ import { z } from "zod";
 import { id } from "@/shared/domain";
 import { failure } from "@/server/http";
 import { repository } from "@/server/db";
-import { exportMatrix } from "@/server/synthesis";
+import { checkedMatrix, matrixToMarkdown, matrixToLatex } from "@/server/synthesis";
 
 const query = z.strictObject({
   format: z.enum(["markdown", "latex"]).default("markdown"),
   directionId: id.optional(),
 });
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
   const output = outputContext(request);
-  const parsed = query.safeParse(
-    Object.fromEntries(new URL(request.url).searchParams),
-  );
+  const parsed = query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!parsed.success) {
     return failure(
       400,
@@ -27,12 +25,8 @@ export function GET(request: Request) {
   }
   try {
     const format = parsed.data.format;
-    const text = exportMatrix(
-      repository(),
-      format,
-      parsed.data.directionId,
-      output,
-    );
+    const { rows, paperMeta } = await checkedMatrix(repository(), parsed.data.directionId);
+    const text = (format === "latex" ? matrixToLatex : matrixToMarkdown)(rows, paperMeta, output);
     return new Response(text, {
       status: 200,
       headers: {

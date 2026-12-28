@@ -1,3 +1,6 @@
+import { GET as listMatrix } from "@/app/api/matrix/route";
+import { GET as exportMatrix } from "@/app/api/matrix/export/route";
+import { POST as matrix } from "@/app/api/matrix/extract/route";
 import { POST as synthesis } from "@/app/api/synthesis/route";
 import * as provider from "@/server/ai/provider";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -192,4 +195,51 @@ it("does not accept page numbers without support or late replies after a note ch
   const bad = await (await review()).json();
   expect(bad.citations.some((c: { page?: number }) => c.page === 9)).toBe(false);
   expect((await review()).status).toBe(409);
+});
+const extract = (force = false) =>
+  matrix(req({ paperIds: ["p"], customColumns: ["Sample"], force }));
+it("binds the cached matrix to the inspected evidence, including custom cells and forced snippets", async () => {
+  await seed();
+  const sent = model((_, n) => ({
+    rows: [
+      {
+        paperId: "p",
+        methodZh: n === 1 ? quote : "Unavailable",
+        customValues: { Sample: n === 1 ? quote : "Unavailable" },
+      },
+    ],
+  }));
+  const first = await (await extract()).json();
+  expect(first.rows[0].methodZh).toBe(quote);
+  expect(JSON.parse(sent[0]).papers[0].parsedSnippet).toContain(quote);
+  repo.close();
+  open();
+  expect((await (await extract()).json()).extracted).toBe(0);
+  expect(sent).toHaveLength(1);
+  revoke();
+  const cached = await (await extract()).json();
+  expect(JSON.stringify(cached)).not.toContain(quote);
+  expect(cached.evidence[0].status).toBe("needs_review");
+  expect(await (await listMatrix(req())).text()).not.toContain(quote);
+  expect(
+    await (
+      await exportMatrix(new Request("http://localhost/api/matrix/export?format=markdown"))
+    ).text(),
+  ).not.toContain(quote);
+  const forced = await (await extract(true)).json();
+  expect(JSON.stringify(forced)).not.toContain(quote);
+  for (const prompt of sent.slice(1)) {
+    expect(prompt).not.toContain(quote);
+    expect(prompt).toContain("stale");
+  }
+  expect(sent.length).toBeGreaterThan(1);
+});
+it("does not publish a late matrix after the supporting source is withdrawn", async () => {
+  await seed();
+  model(() => {
+    repo.client.prepare("DELETE FROM artifact_evidence").run();
+    return { rows: [{ paperId: "p", methodZh: quote }] };
+  });
+  expect((await extract(true)).status).toBe(409);
+  expect(repo.client.prepare("SELECT count(*) FROM paper_matrix_rows").pluck().get()).toBe(0);
 });

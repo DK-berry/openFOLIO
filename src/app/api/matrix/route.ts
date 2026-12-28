@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { id } from "@/shared/domain";
 import { parse, respond } from "@/server/http";
-import { listMatrix, matrixListResponse } from "@/server/synthesis";
+import { checkedMatrix, matrixListResponse } from "@/server/synthesis";
 
 const query = z.strictObject({
   directionId: id.optional(),
@@ -13,6 +13,6 @@ export function GET(request: Request) {
       query,
       Object.fromEntries(new URL(request.url).searchParams),
     );
-    return listMatrix(repo, directionId);
+    return checkedMatrix(repo, directionId);
   });
 }

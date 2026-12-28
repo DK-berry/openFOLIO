@@ -1,3 +1,4 @@
+import { sourceStamp, changed } from "../synthesis/source-view";
 import { stewardOutput, stewardText } from "./steward-output";
 import { publicationStatus } from "@/shared/publication-status";
 import { resolvePaper } from "../papers/identity";
@@ -860,12 +861,13 @@ async function extractPromptedCells(
             names,
             title: paper.title,
             abstract: paper.abstract?.slice(0, 2500),
-            brief: paper.briefMd?.slice(0, 1500),
+
           },
         ]
       : [];
   });
   if (!batch.length) return;
+  const versions = batch.map(p => sourceStamp(repo,p.id));
   const result = await chatJson({
     role: "reader",
     system:
@@ -887,6 +889,7 @@ async function extractPromptedCells(
   if (!result) return;
   repo.db.transaction(
     () => {
+      if (batch.some((p,i)=>versions[i]!==sourceStamp(repo,p.id))) changed();
       const current = readCache<Cells>(repo, matrixValuesKey) ?? {};
       const active = readCache<Record<string, string>>(repo, promptsKey) ?? {};
       for (const { id, name, value } of result.data.cells) {
