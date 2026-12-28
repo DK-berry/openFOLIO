@@ -20,12 +20,21 @@ import {
 } from "@/shared/research-memory";
 import { LazyScope } from "@/i18n/client/lazy-scope";
 import { useT } from "@/i18n/client/use-t";
-import { downloadLibraryFile, libraryFetch, request, useResource } from "../api";
+import {
+  ApiFault,
+  LibraryChanged,
+  downloadLibraryFile,
+  libraryFetch,
+  request,
+  useResource,
+} from "../api";
+import { useDesk } from "../desk/provider";
 import { LoadError, Loading, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import {
   getMemoryCategoryLabel,
   MemorySuggestionBar,
+  useSuggestionDraft,
 } from "./memory-suggestion-bar";
 import { notifySuggestionChange, suggestionUpdates } from "./suggestion-updates";
 import styles from "./memory.module.css";
@@ -50,9 +59,10 @@ export type MemoryManagerProps = {
 };
 
 export function MemoryManager(props: MemoryManagerProps) {
+  const { session } = useDesk();
   return (
     <LazyScope ns="memory" fallback={<Loading />}>
-      <MemoryManagerBody {...props} />
+      <MemoryManagerBody key={session} {...props} />
     </LazyScope>
   );
 }
@@ -64,14 +74,27 @@ function MemoryManagerBody({
   const t = useT("memory");
   const toast = useToast();
   const { data, error, mutate } = useResource("/api/memory", memoryStateSchema);
-  const hasSuggestions = Boolean(data?.suggestions.length);
+  // A failed refresh replaces the controls with LoadError. Keep the draft
+  // here until the same session confirms which suggestion IDs still exist.
+  const draftState = useSuggestionDraft();
+  const [draft, setDraft] = draftState;
+  if (
+    draft &&
+    (error instanceof LibraryChanged ||
+      (error instanceof ApiFault && error.fault.status === 403) ||
+      (data && !data.suggestions.some((item) => item.id === draft.id)))
+  ) {
+    setDraft(null);
+  }
+
   useEffect(() => {
-    if (!hasSuggestions) return;
+    // A notification can supersede an in-flight first GET, even when the
+    // list was empty. SWR discards the older response after mutate().
     const channel = suggestionUpdates();
     const refresh = () => void mutate();
     channel?.addEventListener("message", refresh);
     return () => channel?.removeEventListener("message", refresh);
-  }, [hasSuggestions, mutate]);
+  }, [mutate]);
 
   const sourceLabels: Record<ResearchMemory["source"], string> = {
     manual: t("sourceManual"),
@@ -424,6 +447,7 @@ function MemoryManagerBody({
 
       <MemorySuggestionBar
         suggestions={data.suggestions}
+        draftState={draftState}
         onResolved={() => void mutate()}
       />
 

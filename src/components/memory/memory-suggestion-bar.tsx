@@ -49,8 +49,13 @@ const decideResponse = z.object({
   memory: researchMemory.optional(),
 });
 
+export function useSuggestionDraft() {
+  return useState<{ id: string; content: string } | null>(null);
+}
+
 export type MemorySuggestionBarProps = {
   suggestions: readonly MemorySuggestion[];
+  draftState?: ReturnType<typeof useSuggestionDraft>;
   onResolved?: (
     suggestionId: string,
     decision: "accept" | "dismiss" | "unavailable",
@@ -69,15 +74,15 @@ export function MemorySuggestionBar(props: MemorySuggestionBarProps) {
 
 function MemorySuggestionBarBody({
   suggestions,
+  draftState,
   onResolved,
 }: MemorySuggestionBarProps) {
   const t = useT("memory");
   const toast = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [sessionChanged, setSessionChanged] = useState(false);
-  const [editing, setEditing] = useState<{ id: string; content: string } | null>(
-    null,
-  );
+  const localDraft = useSuggestionDraft();
+  const [editing, setEditing] = draftState ?? localDraft;
 
   if (suggestions.length === 0) return null;
   if (sessionChanged) return <p role="alert">{t("suggestionCheckLibrary")}</p>;
@@ -125,6 +130,7 @@ function MemorySuggestionBarBody({
         err instanceof LibraryChanged ||
         (err instanceof ApiFault && err.fault.reason === "LIBRARY_CHANGED")
       ) {
+        setEditing(null);
         setSessionChanged(true);
         return;
       }
