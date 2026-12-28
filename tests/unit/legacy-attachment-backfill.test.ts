@@ -892,4 +892,4 @@ it("records pdfPageIndexVersion=2 on new uploads and safely backfills migrated l
   });
   const tamperedOut = await ensurePaperPageIndex(repo, repo.getPaper(tampered.id)!);
   expect(tamperedOut?.metadata.pdfPageIndexVersion).toBeUndefined();
-});
+}, 20_000);

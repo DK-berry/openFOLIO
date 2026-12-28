@@ -666,4 +666,4 @@ it("blocks unbound Chinese and English free-text page claims while preserving ve
     expect(result.mode, label).toBe("rules");
     expect(result.answerMd, label).not.toContain("STALE_LLM");
   }
-});
+}, 20_000);

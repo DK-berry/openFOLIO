@@ -275,7 +275,7 @@ export function describePdfCopy(
 }
 
 export async function verifyResearchPdf(bytes: Buffer, paper: Paper) {
-  const fail = (): never => unverified("无法核对 PDF 所属文献");
+  const fail: () => never = () => unverified("无法核对 PDF 所属文献");
   const { firstPageText, identifiers, printedPage, textRows } = await inspectPdf(
     bytes,
     "source-identity",
