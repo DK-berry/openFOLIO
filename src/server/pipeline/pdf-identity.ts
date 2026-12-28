@@ -1,12 +1,9 @@
+import { inspectPdfHeading } from "./pdf-heading";
 import { extractPageInWorker, inspectPdf } from "./pdf-worker";
 import { PdfVerificationError } from "./pdf";
 import { normalizeArxivId, normalizeDoi } from "@/shared/identifiers";
 import { attachmentIds } from "../papers/attachment-identity";
 import type { Paper } from "@/shared";
-
-function compact(text: string) {
-  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-}
 
 function unverified(): never {
   throw new PdfVerificationError("PDF_UNVERIFIED", "无法确认 PDF 是这篇论文，请核对后手动上传");
@@ -15,86 +12,6 @@ function unverified(): never {
 const institution = /\b(?:affiliations?|department|faculty|school|institute|university|laboratory|centre|center|group)\b|大学|学院|研究所/i;
 const contact = /@|\b(?:correspond\w*|e-?mail|orcid)\b|通讯作者/i;
 const identifier = /\b(?:doi|arxiv|https?)\b|\b10\.\d{4,9}\s*\//i;
-
-// Some articles have no separate Abstract line. Stop at running text or a
-// citation, but keep multiline addresses, dates and correspondence in scope.
-function startsBody(line: string) {
-  if (/^(?:(?:source|data availability)\s*:|(?:see|cf\.|based on|adapted from|for related|prior work)\s|参见|详见|本文|我们)/i.test(line))
-    return true;
-  if (contact.test(line) || institution.test(line) || /^(?:received|accepted|published|article doi|doi\b|journal\b)/i.test(line))
-    return false;
-  return /\bet al\.\s*\(?\d{4}\b/i.test(line)
-    || /^(?:we|this (?:work|study|paper|article)|our (?:study|results|analysis))\b/i.test(line)
-    || /\b(?:see also|available at|builds? on|based on|reported in|cited in)\b/i.test(line);
-}
-
-function numberedReference(entry: string) {
-  // A date alone can be part of an address. Require citation structure
-  // (author and title, or year/volume/pages) or prose using [n] as subject.
-  return /[,.]\s+.+\((?:19|20)\d{2}[a-z]?\)/i.test(entry)
-    || /\b(?:19|20)\d{2}\s*;\s*\d+(?:\(\d+\))?\s*:/i.test(entry)
-    || /^\p{Ll}+\s+(?:that|how|whether|a|an|the)\s/u.test(entry);
-}
-
-// The byline can end well before the bibliographic header does. A leading
-// [1] may refer back to a name, or start a reference in an unheaded article.
-function frontMatter(lines: string[]) {
-  const label = /\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]/g;
-  const labels = new Set<string>();
-  const byline: string[] = [];
-  // headingOf already cut off the abstract and explicit body sections.
-  // A possible reference or a publication-history sentence must not
-  // hide a standalone Article DOI field within this region.
-  const articleDoi = lines.findLastIndex(line => /^article\s+doi\b/i.test(line));
-  let readingNames = true;
-  let end = 0;
-  for (; end < lines.length; end++) {
-    const line = lines[end]!;
-    const first = line.match(label)?.[0];
-    const marker = first && line.startsWith(first) ? first : "";
-    const numbers = marker.match(/\d+/g) ?? [];
-    const linked = numbers.some(n => labels.has(n));
-    const entry = line.slice(marker.length).trim();
-    const body = startsBody(entry) || (marker !== "" && numberedReference(entry));
-    if (body && !linked && end > articleDoi) break;
-    // A label may be reused in the references. Consume the affiliation
-    // link once, and exclude its continuations from author matching.
-    for (const n of numbers) labels.delete(n);
-    if (marker || body) readingNames = false;
-    if (!readingNames) continue;
-    // A comma inside [1, 2] separates affiliations, not authors.
-    byline.push(line.replace(label, index => {
-      for (const n of index.match(/\d+/g)!) labels.add(n);
-      return " ";
-    }));
-  }
-  return { byline, fields: lines.slice(0, end) };
-}
-
-function headingOf(page: string, expected: string) {
-  const heading = page.slice(0, 8192).normalize("NFKC")
-    .split(/^\s*(?:\d+\.?\s+)?(?:a\s*b\s*s\s*t\s*r\s*a\s*c\s*t\b|摘要|references\b|bibliography\b|参考文献|(?:introduction|methods?|results?|related work|discussion)\s*(?:$|:)|正文|引言)/im)[0]!;
-  if (/(?:table\s+of\s+contents|^\s*(?:contents|目\s*录)\s*$|\.{4,}\s*\d+\s*$)/im.test(heading))
-    unverified();
-  // PDF line wrapping can split a DOI after the slash or a hyphen. Keep
-  // the suffix with the field so it cannot supply a name on its own.
-  const lines = heading.replace(/(\b10\.\d{4,9}[ \t]*\/(?:\S*-)?)\s*\n\s*(?=\S)/g, "$1")
-    .split("\n").map(line => line.trim()).filter(Boolean);
-  const title = compact(expected);
-  // Allow a publisher masthead or permission notice before a wrapped title.
-  for (let start = 0; title && start < Math.min(6, lines.length); start++) {
-    let text = "";
-    for (let i = start; i < lines.length; i++) {
-      text += compact(lines[i]!);
-      if (text === title) {
-        const { byline, fields } = frontMatter(lines.slice(i + 1));
-        return { metadata: [...lines.slice(0, start), ...fields].join("\n"), byline };
-      }
-      if (!title.startsWith(text)) break;
-    }
-  }
-  return { metadata: heading, byline: undefined };
-}
 
 // PDF fonts can represent accents as separate glyphs. Compare whole family
 // names, tolerating affiliation numbers, punctuation and diacritics.
@@ -172,26 +89,30 @@ export async function verifyBrowserPdf(
     page = await extractPageInWorker(bytes, 2);
     cover = true;
   }
-  const { metadata, byline } = headingOf(page, paper.title);
-  const shortStamps = metadata.matchAll(/^[ \t]*arXiv:[ \t]*(\S+)[ \t]*$/gim);
-  for (const line of shortStamps) {
-    const actual = normalizeArxivId(line[1]);
-    if (actual && (ids.preprint || stamp) && actual !== (ids.preprint ?? normalizeArxivId(stamp)))
-      unverified();
-  }
+  const { contents, titleLength, byline, fields } = inspectPdfHeading(page, paper.title);
+  if (contents) unverified();
   const metadataMatch = !!expectedDoi && documentDois.includes(expectedDoi);
-  // A printed DOI in the masthead can contradict the record. A matching
-  // link alone may be a citation and cannot overrule an unrelated byline.
-  const printed = metadata.matchAll(/\b(?:https?:\/\/(?:(?:dx|www)\.)?doi\.org\/)?10\.\d{4,9}\s*\/\s*\S+/gi);
-  for (const m of printed) {
-    const doi = normalizeDoi(m[0].replace(/\s/g, ""));
+  // A printed field can disprove a match but never replaces XMP evidence.
+  // Keep unresolved identifiers for conflict checks, even if the title,
+  // author and a different identifier all match.
+  const uncertain: string[] = [];
+  for (const field of fields) {
+    if (field.role === "citation") continue;
+    if (field.kind === "arxiv") {
+      const actual = normalizeArxivId(field.value);
+      if (actual && (ids.preprint || stamp) && actual !== (ids.preprint ?? normalizeArxivId(stamp)))
+        unverified();
+      continue;
+    }
+    const doi = normalizeDoi(field.value);
     if (!doi) unverified();
-    documentDois.push(doi);
+    if (field.role === "article") documentDois.push(doi);
+    else uncertain.push(doi);
   }
   if (expectedDoi && documentDois.some(doi => doi !== expectedDoi))
     throw new PdfVerificationError("PDF_DOI_MISMATCH", "PDF 内的 DOI 与这篇论文不匹配");
-  if (new Set(documentDois).size > 1) unverified();
-  if (!page.trim() || (!metadataMatch && compact(paper.title).length < 12)) unverified();
+  if (new Set([...documentDois, ...uncertain, ...(expectedDoi ? [expectedDoi] : [])]).size > 1) unverified();
+  if (!page.trim() || (!metadataMatch && titleLength < 12)) unverified();
   if ((source || !metadataMatch) && byline === undefined) unverified();
   if (source && !metadataMatch && !cover) {
     const people = byline!.flatMap(bylineNames);

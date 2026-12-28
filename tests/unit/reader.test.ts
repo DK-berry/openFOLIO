@@ -1529,6 +1529,7 @@ it.each([
 it.each([
   ["other-doi", "Alice Chen\nAffiliation: Example University\nhttps://doi.org/10.5555/other-work"],
   ["numbered", "Alice Chen [1]\n[1] Northbridge Research, Boston, USA\nArticle DOI: 10.5555/other-work"],
+  ["history", "Alice Chen [1]\n[1] Northbridge University, Boston, USA\nThis article was accepted on May 12, 2025.\nDOI: 10.5555/other-work"],
   ["other-name", "Angela Chen"],
 ])("checks the article header before committing the last trusted preprint (%s)", async (tag, header) => {
   const repo = repository();

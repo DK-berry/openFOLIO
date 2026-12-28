@@ -1229,6 +1229,7 @@ it.each([
   ["no-label", "Alice Chen\n[1] Northbridge, Boston, USA\nDOI: 10.5555/other", "PDF_DOI_MISMATCH"],
   ["unresolved", "Alice Chen [1]\n[2] Northbridge (2021)\nArticle DOI: 10.5555/other", "PDF_DOI_MISMATCH"],
   ["history", "Alice Chen [1]\n[1] Northbridge\nThis article was accepted in May 2025.\nArticle DOI: 10.5555/other", "PDF_DOI_MISMATCH"],
+  ["history-doi", "Alice Chen [1]\n[1] Northbridge University, Boston, USA\nThis article was accepted on May 12, 2025.\nDOI: 10.5555/other-work", "PDF_DOI_MISMATCH"],
   ["ambiguous", "Alice Chen\n[1] Northbridge, Boston (2021)\nArticle DOI: 10.5555/other", "PDF_DOI_MISMATCH"],
   ["address-name", "Bob Chen [1]\n[1] Northbridge\nAlice Chen, Boston, USA", "PDF_UNVERIFIED"],
   ["institution", "Bob Chen\nApplied Informatics Group", "PDF_UNVERIFIED"],
