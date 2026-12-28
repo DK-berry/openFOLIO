@@ -4,12 +4,16 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSWRConfig } from "swr";
+import { z } from "zod";
 import {
   ArrowUpRight,
   BookOpen,
   CircleAlert,
+  ExternalLink,
   FileText,
+  FileUp,
   LoaderCircle,
+  RefreshCw,
   Search,
   X,
 } from "lucide-react";
@@ -17,18 +21,93 @@ import { LazyScope } from "@/i18n/client/lazy-scope";
 import { useFormat } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import { PAPER_COUNT_URL, paper } from "@/shared";
-import { libraryFetch, readResponseJson, formatHttpErrorMessage, request } from "../api";
+import {
+  libraryFetch,
+  readResponseJson,
+  formatHttpErrorMessage,
+  request,
+} from "../api";
 import {
   paperSearchAddResponse,
   paperSearchResponse,
   type PaperSearchCandidate,
 } from "../library/paper-search-contract";
+import {
+  fetchPaperPdf,
+  pdfDownloadError,
+  pdfUploadError,
+} from "../library/pdf-transfer";
 import { useToast } from "../ui/feedback";
 import {
+  collectCandidateSourceLinks,
   extractRecommendQuery,
+  resolveFirstPaperRecordState,
   sortFirstPaperCandidates,
+  type FirstPaperRecordState,
 } from "./topic-direction";
 import styles from "./first-paper-finder.module.css";
+
+const localImportResult = z.strictObject({
+  paper,
+  created: z.boolean(),
+  parsedPagesCount: z.int().nonnegative(),
+});
+
+type SavedCandidateRecord = {
+  id: string;
+  state: FirstPaperRecordState;
+  canRetryPdf: boolean;
+  errorNote?: string;
+};
+
+type CachedFinderState = {
+  query: string;
+  candidates: PaperSearchCandidate[] | null;
+  unavailable: string[];
+  records: Partial<Record<string, SavedCandidateRecord>>;
+  scrollTop: number;
+};
+
+function storageKeyForFinder(): string | null {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return null;
+  }
+  const session = document.documentElement.dataset.librarySession || "default";
+  return `openfolio:first-paper-finder:${session}:${window.location.pathname}`;
+}
+
+function readCachedFinderState(): CachedFinderState | null {
+  const key = storageKeyForFinder();
+  if (!key) return null;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedFinderState>;
+    if (typeof parsed.query !== "string") return null;
+    return {
+      query: parsed.query,
+      candidates: Array.isArray(parsed.candidates) ? parsed.candidates : null,
+      unavailable: Array.isArray(parsed.unavailable) ? parsed.unavailable : [],
+      records:
+        parsed.records && typeof parsed.records === "object"
+          ? parsed.records
+          : {},
+      scrollTop: typeof parsed.scrollTop === "number" ? parsed.scrollTop : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedFinderState(state: CachedFinderState) {
+  const key = storageKeyForFinder();
+  if (!key) return;
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(state));
+  } catch {
+    // Ignore restricted sessionStorage environments
+  }
+}
 
 // A queued import may still have status "none" on the initial POST.
 // Only follow this attachment and never retry the save automatically.
@@ -39,16 +118,23 @@ async function checkAttachment(
   let current = saved.paper;
   if (!saved.pdfQueuedOrReady) return current;
   const deadline = Date.now() + 30_000;
-  while (current.pdfStatus !== "ready" && current.pdfStatus !== "failed" && Date.now() < deadline) {
+  while (
+    current.pdfStatus !== "ready" &&
+    current.pdfStatus !== "failed" &&
+    Date.now() < deadline
+  ) {
     await new Promise((resolve) => setTimeout(resolve, 900));
     signal.throwIfAborted();
     try {
       current = await request(
-        "/api/papers/" + encodeURIComponent(saved.paper.id), paper,
-        "GET", undefined, { signal, timeoutMs: 5000 },
+        "/api/papers/" + encodeURIComponent(saved.paper.id),
+        paper,
+        "GET",
+        undefined,
+        { signal, timeoutMs: 5000 },
       );
     } catch {
-      // Keep a way to open the saved record if the status check fails.
+      // Keep a way to retry or open the saved record if the status check fails.
       break;
     }
   }
@@ -59,6 +145,7 @@ export type FirstPaperFinderProps = {
   initialQuery?: string;
   autoSearch?: boolean;
   compact?: boolean;
+  active?: boolean;
   onSearch?: () => void;
   onBeforeNavigate?: () => Promise<void> | void;
 };
@@ -75,6 +162,7 @@ function FirstPaperFinderBody({
   initialQuery = "",
   autoSearch = false,
   compact = false,
+  active = true,
   onBeforeNavigate,
   onSearch,
 }: FirstPaperFinderProps) {
@@ -84,39 +172,119 @@ function FirstPaperFinderBody({
   const toast = useToast();
   const { mutate } = useSWRConfig();
 
-  const [queryDraft, setQueryDraft] = useState<string | null>(null);
+  const persistInSession = !initialQuery;
+  const [cachedInit] = useState<CachedFinderState | null>(() =>
+    persistInSession ? readCachedFinderState() : null,
+  );
+
+  const [queryDraft, setQueryDraft] = useState<string | null>(() =>
+    cachedInit ? cachedInit.query : null,
+  );
   const query = queryDraft ?? extractRecommendQuery(initialQuery);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<PaperSearchCandidate[] | null>(
-    null,
+    () => cachedInit?.candidates ?? null,
   );
-  const [unavailable, setUnavailable] = useState<string[]>([]);
+  const [unavailable, setUnavailable] = useState<string[]>(
+    () => cachedInit?.unavailable ?? [],
+  );
   const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const [openingKind, setOpeningKind] = useState<
+    "check" | "retry" | "upload" | null
+  >(null);
+  const [importingLocal, setImportingLocal] = useState(false);
+  const [records, setRecords] = useState<
+    Partial<Record<string, SavedCandidateRecord>>
+  >(() => cachedInit?.records ?? {});
 
-  const [records, setRecords] = useState<Partial<Record<string, {
-    id: string;
-    state: "finderMissing" | "finderAbstract" | "finderWaiting";
-  }>>>({});
+  const activeRef = useRef(active);
+  const intentSeqRef = useRef(0);
   const openingRef = useRef<AbortController | null>(null);
+  const savedDuringOpenRef = useRef<{
+    uniqueKey: string;
+    id: string;
+    canRetryPdf: boolean;
+  } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const seqRef = useRef(0);
   const autoRanRef = useRef(false);
+  const resultsListRef = useRef<HTMLUListElement | null>(null);
+  const scrollTopRef = useRef(cachedInit?.scrollTop ?? 0);
+  const localPdfInputRef = useRef<HTMLInputElement | null>(null);
+  const rowUploadInputRefs = useRef<Record<string, HTMLInputElement | null>>(
+    {},
+  );
+
+  // Sync active visibility & abort any pending auto-navigation when user switches away
+  useEffect(() => {
+    activeRef.current = active;
+    if (!active) {
+      intentSeqRef.current += 1;
+      openingRef.current?.abort();
+    }
+  }, [active]);
 
   useEffect(() => {
     return () => {
+      activeRef.current = false;
+      intentSeqRef.current += 1;
       abortRef.current?.abort();
       openingRef.current?.abort();
     };
   }, []);
 
+  // Restore scroll position when returning via browser Back on standalone /directions
+  useEffect(() => {
+    if (!persistInSession || !cachedInit?.scrollTop) return;
+    const frame = requestAnimationFrame(() => {
+      if (resultsListRef.current) {
+        resultsListRef.current.scrollTop = cachedInit.scrollTop;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [cachedInit, persistInSession]);
+
+  // Persist standalone finder state across /directions <-> /reader/[id] round trips
+  useEffect(() => {
+    if (!persistInSession) return;
+    writeCachedFinderState({
+      query,
+      candidates,
+      unavailable,
+      records,
+      scrollTop: scrollTopRef.current,
+    });
+  }, [persistInSession, query, candidates, unavailable, records]);
+
+  function cancelActiveOperation() {
+    intentSeqRef.current += 1;
+    const saved = savedDuringOpenRef.current;
+    openingRef.current?.abort();
+    openingRef.current = null;
+    savedDuringOpenRef.current = null;
+    setOpeningKey(null);
+    setOpeningKind(null);
+    if (saved) {
+      setRecords((previous) => ({
+        ...previous,
+        [saved.uniqueKey]: {
+          id: saved.id,
+          state: "finderCancelledCheck",
+          canRetryPdf: saved.canRetryPdf,
+        },
+      }));
+    }
+  }
+
   async function runSearch(raw: string) {
-    if (openingRef.current) return;
+    if (openingRef.current || importingLocal) return;
     const cleaned = extractRecommendQuery(raw);
     if (cleaned.length < 2) {
       setError(t("finderMinChars"));
       return;
     }
+    intentSeqRef.current += 1;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -125,6 +293,7 @@ function FirstPaperFinderBody({
     onSearch?.();
     setCandidates(null);
     setRecords({});
+    scrollTopRef.current = 0;
     setSearching(true);
     setError(null);
     try {
@@ -147,7 +316,11 @@ function FirstPaperFinderBody({
       const parsed = paperSearchResponse.parse(parsedJson.value);
       if (controller.signal.aborted || seq !== seqRef.current) return;
       if (!parsed.results.length && parsed.unavailableSources.length) {
-        setError(t("finderUnavailable", { sources: fmt.list(parsed.unavailableSources) }));
+        setError(
+          t("finderUnavailable", {
+            sources: fmt.list(parsed.unavailableSources),
+          }),
+        );
         return;
       }
       setCandidates(sortFirstPaperCandidates(parsed.results));
@@ -184,11 +357,19 @@ function FirstPaperFinderBody({
   }, [autoSearch, initialQuery]);
 
   async function saveAndOpen(item: PaperSearchCandidate) {
-    if (openingRef.current) return;
+    if (openingRef.current || importingLocal) return;
     const controller = new AbortController();
     openingRef.current = controller;
     const { signal } = controller;
+    const intent = ++intentSeqRef.current;
+    const canRetryPdf = Boolean(
+      (item.openAccessPdfUrl && /^https:\/\//i.test(item.openAccessPdfUrl)) ||
+        (item.openAccessPdfAlternatives &&
+          item.openAccessPdfAlternatives.length > 0),
+    );
+    savedDuringOpenRef.current = null;
     setOpeningKey(item.uniqueKey);
+    setOpeningKind("check");
     try {
       const response = await libraryFetch("/api/papers/search", {
         method: "POST",
@@ -227,28 +408,234 @@ function FirstPaperFinderBody({
       const saved = paperSearchAddResponse.parse(parsedJson.value);
       void mutate(PAPER_COUNT_URL);
       const id = saved.paper.id;
+      savedDuringOpenRef.current = { uniqueKey: item.uniqueKey, id, canRetryPdf };
+
       const current = await checkAttachment(saved, signal);
-      if (signal.aborted) return;
-      if (current.pdfStatus === "ready" && current.pdfPath) {
+      const nextState = resolveFirstPaperRecordState(
+        current,
+        saved.pdfQueuedOrReady,
+      );
+
+      // Guard against late background completion hijacking the user's current view
+      if (signal.aborted || !activeRef.current || intent !== intentSeqRef.current) {
+        setRecords((previous) => ({
+          ...previous,
+          [item.uniqueKey]: {
+            id,
+            state: nextState === "finderReady" ? "finderReady" : "finderCancelledCheck",
+            canRetryPdf,
+          },
+        }));
+        return;
+      }
+
+      if (nextState === "finderReady") {
+        setRecords((previous) => ({
+          ...previous,
+          [item.uniqueKey]: { id, state: "finderReady", canRetryPdf },
+        }));
         await onBeforeNavigate?.();
         toast(t("finderOpenedToast"));
         router.push(`/reader/${encodeURIComponent(id)}`);
         return;
       }
-      const waiting = saved.pdfQueuedOrReady && current.pdfStatus !== "failed";
+
+      setRecords((previous) => ({
+        ...previous,
+        [item.uniqueKey]: { id, state: nextState, canRetryPdf },
+      }));
+    } catch (err) {
+      if (
+        !signal.aborted &&
+        activeRef.current &&
+        intent === intentSeqRef.current
+      ) {
+        toast(err instanceof Error ? err.message : t("finderOpenFailed"), true);
+      }
+    } finally {
+      if (openingRef.current === controller) {
+        openingRef.current = null;
+        savedDuringOpenRef.current = null;
+        setOpeningKey(null);
+        setOpeningKind(null);
+      }
+    }
+  }
+
+  async function retrySavedPdf(
+    item: PaperSearchCandidate,
+    record: SavedCandidateRecord,
+  ) {
+    if (openingRef.current || importingLocal) return;
+    const controller = new AbortController();
+    openingRef.current = controller;
+    const intent = ++intentSeqRef.current;
+    savedDuringOpenRef.current = {
+      uniqueKey: item.uniqueKey,
+      id: record.id,
+      canRetryPdf: record.canRetryPdf,
+    };
+    setOpeningKey(item.uniqueKey);
+    setOpeningKind("retry");
+    try {
+      const result = await fetchPaperPdf(record.id);
+      if (
+        controller.signal.aborted ||
+        !activeRef.current ||
+        intent !== intentSeqRef.current
+      ) {
+        if (result.paper.pdfStatus === "ready" && result.paper.pdfPath) {
+          setRecords((previous) => ({
+            ...previous,
+            [item.uniqueKey]: { ...record, state: "finderReady", errorNote: undefined },
+          }));
+        }
+        return;
+      }
+      if (result.paper.pdfStatus === "ready" && result.paper.pdfPath) {
+        setRecords((previous) => ({
+          ...previous,
+          [item.uniqueKey]: { ...record, state: "finderReady", errorNote: undefined },
+        }));
+        await onBeforeNavigate?.();
+        toast(t("finderOpenedToast"));
+        router.push(`/reader/${encodeURIComponent(record.id)}`);
+        return;
+      }
+      const nextState = resolveFirstPaperRecordState(result.paper, false);
+      setRecords((previous) => ({
+        ...previous,
+        [item.uniqueKey]: { ...record, state: nextState, errorNote: undefined },
+      }));
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        !activeRef.current ||
+        intent !== intentSeqRef.current
+      ) {
+        return;
+      }
       setRecords((previous) => ({
         ...previous,
         [item.uniqueKey]: {
-          id,
-          state: waiting ? "finderWaiting" : current.abstract ? "finderAbstract" : "finderMissing",
+          ...record,
+          state: "finderUnavailablePdf",
+          errorNote: pdfDownloadError(err),
         },
       }));
-    } catch (err) {
-      if (!signal.aborted)
-        toast(err instanceof Error ? err.message : t("finderOpenFailed"), true);
     } finally {
-      openingRef.current = null;
-      setOpeningKey(null);
+      if (openingRef.current === controller) {
+        openingRef.current = null;
+        savedDuringOpenRef.current = null;
+        setOpeningKey(null);
+        setOpeningKind(null);
+      }
+    }
+  }
+
+  async function uploadForSavedRecord(
+    item: PaperSearchCandidate,
+    record: SavedCandidateRecord,
+    file: File,
+  ) {
+    if (openingRef.current || importingLocal) return;
+    const controller = new AbortController();
+    openingRef.current = controller;
+    const intent = ++intentSeqRef.current;
+    savedDuringOpenRef.current = {
+      uniqueKey: item.uniqueKey,
+      id: record.id,
+      canRetryPdf: record.canRetryPdf,
+    };
+    setOpeningKey(item.uniqueKey);
+    setOpeningKind("upload");
+    try {
+      const result = await fetchPaperPdf(record.id, file);
+      if (
+        controller.signal.aborted ||
+        !activeRef.current ||
+        intent !== intentSeqRef.current
+      ) {
+        if (result.paper.pdfStatus === "ready" && result.paper.pdfPath) {
+          setRecords((previous) => ({
+            ...previous,
+            [item.uniqueKey]: { ...record, state: "finderReady", errorNote: undefined },
+          }));
+        }
+        return;
+      }
+      if (result.paper.pdfStatus === "ready" && result.paper.pdfPath) {
+        setRecords((previous) => ({
+          ...previous,
+          [item.uniqueKey]: { ...record, state: "finderReady", errorNote: undefined },
+        }));
+        await onBeforeNavigate?.();
+        toast(t("finderOpenedToast"));
+        router.push(`/reader/${encodeURIComponent(record.id)}`);
+      }
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        !activeRef.current ||
+        intent !== intentSeqRef.current
+      ) {
+        return;
+      }
+      setRecords((previous) => ({
+        ...previous,
+        [item.uniqueKey]: {
+          ...record,
+          errorNote: pdfUploadError(err),
+        },
+      }));
+    } finally {
+      if (openingRef.current === controller) {
+        openingRef.current = null;
+        savedDuringOpenRef.current = null;
+        setOpeningKey(null);
+        setOpeningKind(null);
+      }
+    }
+  }
+
+  async function handleDirectLocalPdf(file: File) {
+    if (importingLocal || openingRef.current) return;
+    const intent = ++intentSeqRef.current;
+    setImportingLocal(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      const titleFromFile = file.name.replace(/\.pdf$/i, "").trim();
+      if (titleFromFile) form.set("title", titleFromFile);
+      const response = await libraryFetch("/api/papers/import", {
+        method: "POST",
+        body: form,
+      });
+      const parsedJson = await readResponseJson(response);
+      if (!response.ok || !parsedJson.ok) {
+        throw new Error(
+          formatHttpErrorMessage(
+            response.status,
+            parsedJson.ok ? parsedJson.value : undefined,
+            response.headers,
+          ),
+        );
+      }
+      const imported = localImportResult.parse(parsedJson.value);
+      void mutate(PAPER_COUNT_URL);
+      if (!activeRef.current || intent !== intentSeqRef.current) return;
+      await onBeforeNavigate?.();
+      toast(t("finderOpenedToast"));
+      router.push(`/reader/${encodeURIComponent(imported.paper.id)}`);
+    } catch (err) {
+      if (!activeRef.current || intent !== intentSeqRef.current) return;
+      toast(
+        err instanceof Error ? err.message : t("finderLocalPdfFailed"),
+        true,
+      );
+    } finally {
+      setImportingLocal(false);
     }
   }
 
@@ -256,6 +643,8 @@ function FirstPaperFinderBody({
     event.preventDefault();
     void runSearch(query);
   }
+
+  const busyAny = openingKey !== null || importingLocal;
 
   return (
     <section
@@ -271,6 +660,34 @@ function FirstPaperFinderBody({
           </strong>
           <span className={styles.subtitle}>{t("finderSubtitle")}</span>
         </div>
+        <div className={styles.headerActions}>
+          <input
+            ref={localPdfInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className={styles.hiddenFileInput}
+            data-first-paper-local-input="true"
+            onChange={(e) => {
+              const picked = e.target.files?.[0];
+              e.target.value = "";
+              if (picked) void handleDirectLocalPdf(picked);
+            }}
+          />
+          <button
+            type="button"
+            className={`secondary ${styles.localUploadBtn}`}
+            disabled={busyAny}
+            data-first-paper-local-upload="true"
+            onClick={() => localPdfInputRef.current?.click()}
+          >
+            {importingLocal ? (
+              <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <FileUp size={13} aria-hidden="true" />
+            )}
+            {importingLocal ? t("finderLocalPdfUploading") : t("finderLocalPdfBtn")}
+          </button>
+        </div>
       </div>
 
       <form className={styles.searchForm} onSubmit={handleSubmit}>
@@ -280,7 +697,7 @@ function FirstPaperFinderBody({
           data-first-paper-input="true"
           placeholder={t("finderPlaceholder")}
           maxLength={300}
-          disabled={openingKey !== null}
+          disabled={busyAny}
           value={query}
           onChange={(e) => setQueryDraft(e.target.value)}
         />
@@ -298,7 +715,7 @@ function FirstPaperFinderBody({
             type="submit"
             className="primary"
             data-first-paper-search-btn="true"
-            disabled={query.trim().length < 2 || openingKey !== null}
+            disabled={query.trim().length < 2 || busyAny}
           >
             <Search size={14} aria-hidden="true" />
             {t("finderSearchBtn")}
@@ -330,6 +747,7 @@ function FirstPaperFinderBody({
             <button
               type="button"
               className="secondary"
+              disabled={busyAny}
               onClick={() => void runSearch(query)}
             >
               {t("finderRetry")}
@@ -381,13 +799,18 @@ function FirstPaperFinderBody({
 
       {candidates && candidates.length > 0 && (
         <ul
+          ref={resultsListRef}
           className={styles.resultsList}
           aria-label={t("finderResultsAria")}
           data-first-paper-results="true"
+          onScroll={(e) => {
+            scrollTopRef.current = e.currentTarget.scrollTop;
+          }}
         >
           {candidates.map((item) => {
             const hasOaPdf = Boolean(
-              item.openAccessPdfUrl && /^https:\/\//i.test(item.openAccessPdfUrl),
+              item.openAccessPdfUrl &&
+                /^https:\/\//i.test(item.openAccessPdfUrl),
             );
             const authorLine =
               fmt.list(item.authors.slice(0, 3)) +
@@ -399,6 +822,7 @@ function FirstPaperFinderBody({
             ].filter(Boolean);
             const record = records[item.uniqueKey];
             const isOpening = openingKey === item.uniqueKey;
+            const sources = record ? collectCandidateSourceLinks(item) : [];
 
             return (
               <li
@@ -406,11 +830,23 @@ function FirstPaperFinderBody({
                 className={styles.resultItem}
                 data-first-paper-item="true"
                 data-has-oa-pdf={hasOaPdf ? "true" : "false"}
+                data-record-state={record?.state ?? ""}
               >
                 <div className={styles.resultBody}>
                   <span className={styles.resultTitle}>{item.title}</span>
                   <div className={styles.resultMeta}>
-                    {record && <span role="status">{t(record.state)}</span>}
+                    {record && (
+                      <span
+                        role="status"
+                        className={styles.recordStatus}
+                        data-state={
+                          record.state === "finderReady" ? "ready" : "warn"
+                        }
+                        data-first-paper-record-status="true"
+                      >
+                        {record.errorNote ?? t(record.state)}
+                      </span>
+                    )}
                     {hasOaPdf && !record && (
                       <span className={styles.oaBadge}>
                         <FileText size={11} aria-hidden="true" />
@@ -421,39 +857,148 @@ function FirstPaperFinderBody({
                       <span>{metaParts.join(" · ")}</span>
                     )}
                   </div>
+                  {record &&
+                    record.state !== "finderReady" &&
+                    sources.length > 0 && (
+                      <div
+                        className={styles.sourceLinks}
+                        data-first-paper-sources="true"
+                      >
+                        <span className={styles.sourcesLabel}>
+                          {t("finderSourcesLabel")}
+                        </span>
+                        {sources.map((src) => (
+                          <a
+                            key={src.url}
+                            href={src.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.sourceLink}
+                            data-first-paper-source-link="true"
+                          >
+                            {src.label}
+                            <ExternalLink size={10} aria-hidden="true" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
                 </div>
+
                 <div className={styles.resultAction}>
-                  {record ? (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={openingKey !== null}
-                      data-first-paper-record="true"
-                      onClick={() => {
-                        void onBeforeNavigate?.();
-                        router.push(`/reader/${encodeURIComponent(record.id)}`);
-                      }}
-                    >
-                      {t("finderRecord")}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className={hasOaPdf ? "primary" : "secondary"}
-                      disabled={openingKey !== null}
-                      data-first-paper-read-btn="true"
-                      onClick={() => void saveAndOpen(item)}
-                    >
-                      {isOpening ? (
+                  {isOpening ? (
+                    <>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled
+                        data-first-paper-checking="true"
+                      >
                         <LoaderCircle
                           size={13}
                           className="animate-spin"
                           aria-hidden="true"
                         />
-                      ) : (
+                        {openingKind === "retry"
+                          ? t("finderRetryingPdf")
+                          : openingKind === "upload"
+                            ? t("finderUploadingPdf")
+                            : t("finderOpening")}
+                      </button>
+                      <button
+                        type="button"
+                        className={`secondary ${styles.actionBtn}`}
+                        data-first-paper-cancel-check="true"
+                        onClick={cancelActiveOperation}
+                      >
+                        <X size={12} aria-hidden="true" />
+                        {t("finderCancelCheck")}
+                      </button>
+                    </>
+                  ) : record ? (
+                    record.state === "finderReady" ? (
+                      <button
+                        type="button"
+                        className={`primary ${styles.actionBtn}`}
+                        disabled={busyAny}
+                        data-first-paper-open-ready="true"
+                        onClick={() => {
+                          void onBeforeNavigate?.();
+                          router.push(
+                            `/reader/${encodeURIComponent(record.id)}`,
+                          );
+                        }}
+                      >
                         <ArrowUpRight size={13} aria-hidden="true" />
-                      )}
-                      {isOpening ? t("finderOpening") : hasOaPdf ? t("finderReadNow") : t("finderSaveRecord")}
+                        {t("finderOpenReader")}
+                      </button>
+                    ) : (
+                      <>
+                        {record.canRetryPdf && (
+                          <button
+                            type="button"
+                            className={`secondary ${styles.actionBtn}`}
+                            disabled={busyAny}
+                            data-first-paper-retry-pdf="true"
+                            onClick={() => void retrySavedPdf(item, record)}
+                          >
+                            <RefreshCw size={12} aria-hidden="true" />
+                            {t("finderRetryPdf")}
+                          </button>
+                        )}
+                        <input
+                          ref={(node) => {
+                            rowUploadInputRefs.current[item.uniqueKey] = node;
+                          }}
+                          type="file"
+                          accept="application/pdf,.pdf"
+                          className={styles.hiddenFileInput}
+                          data-first-paper-upload-input="true"
+                          onChange={(e) => {
+                            const picked = e.target.files?.[0];
+                            e.target.value = "";
+                            if (picked) {
+                              void uploadForSavedRecord(item, record, picked);
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className={`secondary ${styles.actionBtn}`}
+                          disabled={busyAny}
+                          data-first-paper-upload-btn="true"
+                          onClick={() =>
+                            rowUploadInputRefs.current[item.uniqueKey]?.click()
+                          }
+                        >
+                          <FileUp size={12} aria-hidden="true" />
+                          {t("finderUploadPdf")}
+                        </button>
+                        <button
+                          type="button"
+                          className={`secondary ${styles.actionBtn}`}
+                          disabled={busyAny}
+                          data-first-paper-record="true"
+                          onClick={() => {
+                            void onBeforeNavigate?.();
+                            router.push(
+                              `/reader/${encodeURIComponent(record.id)}`,
+                            );
+                          }}
+                        >
+                          {t("finderRecord")}
+                        </button>
+                      </>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      className={hasOaPdf ? "primary" : "secondary"}
+                      disabled={busyAny}
+                      data-first-paper-read-btn="true"
+                      onClick={() => void saveAndOpen(item)}
+                    >
+                      <ArrowUpRight size={13} aria-hidden="true" />
+                      {hasOaPdf ? t("finderReadNow") : t("finderSaveRecord")}
                     </button>
                   )}
                 </div>

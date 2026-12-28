@@ -409,6 +409,19 @@
   background: var(--tint);
 }
 
+.step3Pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.step3Pane[hidden] {
+  display: none;
+}
+
 /* Fixed Bottom Action Bar */
 .footer {
   flex-shrink: 0;

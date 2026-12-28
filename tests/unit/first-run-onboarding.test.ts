@@ -1,10 +1,12 @@
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
+  collectCandidateSourceLinks,
   deriveDirectionDraft,
   extractRecommendQuery,
   localizeStarterDirection,
   parseKeywordInput,
+  resolveFirstPaperRecordState,
   sortFirstPaperCandidates,
 } from "@/components/onboarding/topic-direction";
 import {
@@ -126,6 +128,78 @@ describe("v0.15.0 first-run topic, direction & fallback helpers", () => {
       { id: "d", openAccessPdfUrl: "https://europepmc.org/articles/pmc1/pdf" },
     ]);
     expect(sorted.map((x) => x.id)).toEqual(["b", "d", "a", "c"]);
+  });
+
+  it("maps backend PDF failure codes honestly and never marks unverified files ready", () => {
+    expect(
+      resolveFirstPaperRecordState(
+        { pdfStatus: "ready", pdfPath: "/tmp/a.pdf" },
+        true,
+      ),
+    ).toBe("finderReady");
+    expect(
+      resolveFirstPaperRecordState({ pdfStatus: "ready", pdfPath: null }, true),
+    ).toBe("finderWaiting");
+    expect(
+      resolveFirstPaperRecordState(
+        { pdfStatus: "failed", metadata: { pdfFailure: "PDF_DENIED" } },
+        true,
+      ),
+    ).toBe("finderDenied");
+    expect(
+      resolveFirstPaperRecordState(
+        { pdfStatus: "failed", metadata: { pdfFailure: "PDF_NOT_PDF" } },
+        true,
+      ),
+    ).toBe("finderNotPdf");
+    expect(
+      resolveFirstPaperRecordState(
+        { pdfStatus: "failed", metadata: { pdfFailure: "PDF_UNAVAILABLE" } },
+        true,
+      ),
+    ).toBe("finderUnavailablePdf");
+    expect(
+      resolveFirstPaperRecordState(
+        { pdfStatus: "failed", metadata: { pdfFailure: "PDF_TOO_LARGE" } },
+        true,
+      ),
+    ).toBe("finderTooLarge");
+    expect(
+      resolveFirstPaperRecordState(
+        { pdfStatus: "failed", metadata: { pdfFailure: "PDF_DOI_MISMATCH" } },
+        true,
+      ),
+    ).toBe("finderIdentityMismatch");
+    expect(
+      resolveFirstPaperRecordState(
+        { pdfStatus: "failed", abstract: "Summary text." },
+        false,
+      ),
+    ).toBe("finderAbstract");
+    expect(resolveFirstPaperRecordState({ pdfStatus: "none" }, false)).toBe(
+      "finderMissing",
+    );
+  });
+
+  it("collects deduplicated safe external source links capped at three", () => {
+    const links = collectCandidateSourceLinks({
+      url: "https://www.nature.com/articles/s1",
+      openAccessPdfUrl: "https://arxiv.org/pdf/2501.00001.pdf",
+      openAccessPdfAlternatives: [
+        { url: "https://arxiv.org/pdf/2501.00001.pdf" },
+        { url: "javascript:alert(1)" },
+        { url: "https://europepmc.org/articles/pmc1/pdf" },
+        { url: "https://extra.example.org/ignored.pdf" },
+      ],
+    });
+    expect(links).toEqual([
+      { url: "https://www.nature.com/articles/s1", label: "nature.com" },
+      { url: "https://arxiv.org/pdf/2501.00001.pdf", label: "arxiv.org" },
+      {
+        url: "https://europepmc.org/articles/pmc1/pdf",
+        label: "europepmc.org",
+      },
+    ]);
   });
 });
 
