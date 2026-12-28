@@ -17,6 +17,40 @@ async function upload(page: Page, pages: string[]) {
   return (await response.json()).paper.id as string;
 }
 
+test("a zoom in the same frame as a scroll preserves the physical page and its offset", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 840 });
+  const id = await upload(page, Array.from({ length: 8 }, (_, i) => "Observation " + (i + 1)));
+  await page.goto(`/reader/${id}`);
+  const pane = page.locator("[data-pdf-pane]");
+  await expect(pane.locator('[data-pdf-page="1"] [class*="textLayer"]')).toContainText("Observation");
+  const third = pane.locator('[data-pdf-page="3"]');
+  const before = await page.getByRole("button", { name: "放大", exact: true }).evaluate((zoom) => {
+    const view = document.querySelector<HTMLElement>("[data-pdf-pane]")!;
+    const sheet = view.querySelector<HTMLElement>('[data-pdf-page="3"]')!;
+    const { top, height } = sheet.getBoundingClientRect();
+    view.scrollTop += top - view.getBoundingClientRect().top + height * 0.17;
+    if (!(zoom instanceof HTMLButtonElement)) throw new Error("Missing zoom control");
+    zoom.click();
+    return height;
+  });
+  await expect.poll(() => third.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(before);
+  const check = async () => {
+    await expect(page.locator("[data-current-page]")).toHaveAttribute("data-current-page", "3");
+    await expect(third.locator('[class*="textLayer"]')).toContainText("Observation 3");
+    const offset = await third.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return (el.closest("[data-pdf-pane]")!.getBoundingClientRect().top - box.top) / box.height;
+    });
+    expect(Math.abs(offset - 0.17)).toBeLessThan(0.01);
+  };
+  await check();
+  await page.getByRole("button", { name: "适应宽度" }).click();
+  await page.setViewportSize({ width: 1160, height: 840 });
+  await expect.poll(() => third.evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(before);
+  await check();
+});
+
 test("resizing the reader publishes a complete selectable text layer in one insertion", async ({ page }) => {
   test.setTimeout(90_000);
   const id = await upload(page, [

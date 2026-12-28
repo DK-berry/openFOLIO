@@ -28,6 +28,7 @@ import type { useReadingPosition } from "./use-reading-position";
 import { useToast } from "../ui/feedback";
 import { formatReaderAbstract } from "./abstract-format";
 import { PdfPage } from "./pdf-page";
+import { PdfLayout } from "./pdf-layout";
 import type { InteractionMode, JumpTarget, PageRect } from "./types";
 import styles from "./reader.module.css";
 
@@ -145,7 +146,7 @@ export function PdfViewer({
       : paper.pdfPath;
   const pdfVersion = typeof revision === "string" && /^[a-f0-9]{64}$/.test(revision) ? revision : null;
   const attachment = annotationToken(paper);
-  const loadKey = `${attachment ?? `${paper.id}:${revision}`}:${retryNonce}`;
+  const loadKey = `${session}:${attachment ?? `${paper.id}:${revision}`}:${retryNonce}`;
   const pdf = hasPdf && loaded?.key === loadKey ? loaded : null;
   const loadError = hasPdf && errorKey === loadKey;
   const loadingPdf = hasPdf && !pdf && !loadError;
@@ -165,7 +166,9 @@ export function PdfViewer({
   const restoredKeyRef = useRef<string | null>(null);
   const navLockUntilRef = useRef<number>(0);
   const programmatic = useRef<{top:number;left:number} | null>(null);
+  const placed = useRef<{ top: number; page: number } | null>(null);
   function rememberScroll(view:HTMLElement) {
+    placed.current = null;
     programmatic.current = { top:view.scrollTop, left:view.scrollLeft };
   }
   const byPage = useMemo(() => {
@@ -278,6 +281,15 @@ export function PdfViewer({
   }, [attachment, hasPdf, loadKey, onDocLoaded, paper.id, pdfVersion, session]);
 
   const pdfKey = pdf?.key ?? null;
+  useLayoutEffect(() => {
+    return () => {
+      restoredKeyRef.current = null;
+      placed.current = null;
+      programmatic.current = null;
+      navLockUntilRef.current = 0;
+      origin.current = null;
+    };
+  }, [pdfKey]);
   useImperativeHandle(
     previewControls,
     () => ({
@@ -331,12 +343,14 @@ export function PdfViewer({
   const pageCount = pdf?.sizes.length ?? 0;
   const [fitReadyKey, setFitReadyKey] = useState<string | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || !pdfKey || widestPage <= 0) return;
     let settledFrame = 0;
     let markedReady = false;
+    let active = true;
     const observer = new ResizeObserver(() => {
+      if (!active) return;
       const available = scroller.clientWidth - 40;
       if (available > 0) {
         onFitScaleChange(available / widestPage);
@@ -344,68 +358,55 @@ export function PdfViewer({
           markedReady = true;
           cancelAnimationFrame(settledFrame);
           settledFrame = requestAnimationFrame(() => {
-            setFitReadyKey(pdfKey);
+            if (active) setFitReadyKey(pdfKey);
           });
         }
       }
     });
     observer.observe(scroller);
     return () => {
+      active = false;
       cancelAnimationFrame(settledFrame);
       observer.disconnect();
     };
   }, [onFitScaleChange, pdfKey, widestPage]);
 
-  // Preserve viewport vertical reading anchor using page-top relative (page, offset)
-  // and suppress remapping before initial position restore finishes so reloads have zero drift.
-  const prevScaleRef = useRef(scale);
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    const prevScale = prevScaleRef.current;
-    prevScaleRef.current = scale;
-    if (
-      !scroller ||
-      !pdfKey ||
-      restoredKeyRef.current !== pdfKey ||
-      prevScale <= 0 ||
-      Math.abs(scale - prevScale) < 0.001
-    ) {
-      return;
-    }
-    const { page, offset } = positionRef.current;
-    const node = scroller.querySelector<HTMLElement>(
-      `[data-pdf-page="${page}"]`,
-    );
-    if (!node) return;
-    const scrollerRect = scroller.getBoundingClientRect();
-    const cardRect = node.getBoundingClientRect();
-    const pageTop = cardRect.top - scrollerRect.top + scroller.scrollTop;
-    const nextTop = Math.max(
-      0,
-      Math.min(
-        scroller.scrollHeight - scroller.clientHeight,
-        pageTop + offset * cardRect.height,
-      ),
-    );
-    navLockUntilRef.current = 0;
-    scroller.scrollTop = nextTop;
-    rememberScroll(scroller);
-  }, [scale, pdfKey]);
+  function heldPage(view: HTMLElement) {
+    const last = placed.current;
+    return last && view.scrollTop === last.top ? last.page : undefined;
+  }
 
-  useEffect(() => {
+  function onPlaced(view: HTMLElement, page: number, offset: number) {
+    if (restoredKeyRef.current !== pdfKey) return;
+    rememberScroll(view);
+    placed.current = { top: view.scrollTop, page };
+    navLockUntilRef.current = 0;
+    positionRef.current = { page, offset: Math.max(0, Math.min(1, offset)) };
+    onCurrentPageChange(page);
+  }
+
+  useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || !pdfKey || pageCount === 0) return;
     const visible = new Set<HTMLElement>();
+    let active = true;
     let frame = 0;
     let moved = false;
     function report() {
-      if (!scroller) return;
+      if (!active || !scroller) return;
       if (
         restoredKeyRef.current !== pdfKey ||
         performance.now() < navLockUntilRef.current
       ) {
         return;
       }
+      // A smaller page may expose neighbours. A queued observer must not
+      // replace the anchor unless the viewport has actually moved.
+      if (heldPage(scroller)) {
+        moved = false;
+        return;
+      }
+      placed.current = null;
       const { top, bottom } = scroller.getBoundingClientRect();
       let max = 0;
       let page = 1;
@@ -464,10 +465,10 @@ export function PdfViewer({
     scroller.addEventListener("scroll", handleScroll, { passive: true });
     scroller.querySelectorAll("[data-pdf-page]").forEach(el => observer.observe(el));
     return () => {
+      active = false;
       observer.disconnect();
       scroller.removeEventListener("scroll", handleScroll);
       cancelAnimationFrame(frame);
-      if (origin.current?.key === pdfKey) origin.current = null;
     };
   }, [pdfKey, pageCount, onCurrentPageChange, save]);
 
@@ -543,6 +544,7 @@ export function PdfViewer({
       window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
       Math.abs(top - scroller.scrollTop) > scroller.clientHeight * 1.5;
     navLockUntilRef.current = instant ? 0 : performance.now() + 950;
+    placed.current = null;
     scroller.scrollTo({ top, left, behavior: instant ? "instant" : "smooth" });
     if (instant) rememberScroll(scroller);
     const offset = Math.max(0, Math.min(1, (top - pageTop) / Math.max(1, card.height)));
@@ -856,7 +858,14 @@ export function PdfViewer({
       data-pdf-pane="true"
       aria-label={t("pdfPaneAria")}
     >
-      <div className={styles.pagesStack}>
+      <PdfLayout
+        viewport={scrollRef}
+        documentKey={pdfKey}
+        sizes={pdf?.sizes}
+        scale={scale}
+        heldPage={heldPage}
+        onPlaced={onPlaced}
+      >
         {loadingPdf && (
           <div role="status" className="center">
             <LoaderCircle className="animate-spin" />
@@ -950,7 +959,7 @@ export function PdfViewer({
             );
           },
         )}
-      </div>
+      </PdfLayout>
     </div>
   );
 }
