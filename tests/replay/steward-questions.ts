@@ -9,6 +9,7 @@ import { readPageText } from "@/components/reader/pdf-content";
 import { extractPdfPages } from "@/server/pipeline/pdf";
 import { freezeRecent } from "@/server/research/assistant/selection";
 import { groupQuestions } from "@/server/research/assistant/questions";
+import { openQuestionReview } from "@/server/research/assistant/question-review";
 import { verifyEvidence, type LocalMaterial } from "@/server/research/assistant/evidence";
 import { pageText, quoteIndex } from "@/shared/reader-source";
 
@@ -157,6 +158,39 @@ async function run(
       hash: sha(source.quote),
     };
   });
+  // Candidate spans can overlap in source, but each has its own checked
+  // offset and no automatic role, direction, pair or approval.
+  const view = openQuestionReview(() => ({ snapshot, documents: materials })).read();
+  assert.equal(view.pairs.length, 0);
+  assert(view.topics.every((g) => g.relation === "related" || g.relation === "needs_review"));
+  const spans = view.cards.map(({ paperId, evidence, alternatives }) => {
+    const doc = materials.find((d) => d.paperId === paperId)!;
+    return {
+      paperId,
+      excerpts: [evidence, ...alternatives].flatMap((e) => {
+        if (!e) return [];
+        assert.equal(e.role, "unknown");
+        assert.equal(e.direction, "unknown");
+        const ref = e.source;
+        const text = pageText(
+          ref.sourceKind === "pdf_quote"
+            ? doc.pages.find((p) => p.page === ref.page)!.text
+            : doc.abstract!,
+        );
+        const raw = text.slice(e.offset, e.offset + e.length);
+        assert.equal(raw, e.quote);
+        return [
+          {
+            kind: ref.sourceKind,
+            page: ref.sourceKind === "pdf_quote" ? ref.page : null,
+            offset: e.offset,
+            length: e.length,
+            hash: sha(raw),
+          },
+        ];
+      }),
+    };
+  });
   const review = rows.filter((r) => r.groupId === "review").length;
   console.log(
     JSON.stringify(
@@ -165,6 +199,7 @@ async function run(
         mode,
         rebound: replay.assignments.length,
         groups: result.groups,
+        spans,
         rows,
         review,
         assigned: rows.length - review,

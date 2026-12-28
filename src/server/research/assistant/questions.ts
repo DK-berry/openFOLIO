@@ -304,7 +304,7 @@ type Assignment = {
   groupId: string;
   source: EvidenceRef | null;
   focus: { operation: string; object: string } | null;
-  reason: "shared_objective" | "no_peer" | "unclear_objective" | "no_supported_objective";
+  reason: "related_topic" | "no_peer" | "unclear_objective" | "no_supported_objective";
 };
 
 // Compare whole keys across the batch, never a chain of pairwise neighbours.
@@ -352,21 +352,26 @@ export function groupQuestions(
     const { goal, label, relation } = free
       .map(([, c]) => c)
       .sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0))[0];
+    // A broad common label does not establish an aim or the direction
+    // of a finding. Keep the actual wording on the individual cards.
     const question = relation
       ? locale === "zh-CN"
-        ? "「" + relation.factor + "」如何影响「" + relation.outcome + "」？"
-        : "How does “" + relation.factor + "” affect “" + relation.outcome + "”?"
-      : locale === "zh-CN"
-        ? "如何" + goal[2] + "「" + label + "」？"
-        : "How can we " + goal[1] + " “" + label + "”?";
-    groups.push({ id, question, paperIds: free.map(([id]) => id) });
+        ? relation.factor + " 与 " + relation.outcome + " 的影响关系"
+        : relation.factor + " and " + relation.outcome
+      : label;
+    groups.push({
+      id,
+      relation: "related",
+      question: (locale === "zh-CN" ? "相关主题 · " : "Related topic · ") + question,
+      paperIds: free.map(([id]) => id),
+    });
     for (const [paperId, { source, label: object }] of free)
       assigned.set(paperId, {
         paperId,
         groupId: id,
         source,
         focus: { operation: goal[1], object },
-        reason: "shared_objective",
+        reason: "related_topic",
       });
   }
   const assignments = [...assigned.values()];
@@ -374,6 +379,7 @@ export function groupQuestions(
   if (pending.length)
     groups.push({
       id: "review",
+      relation: "needs_review",
       question: locale === "zh-CN" ? "待核" : "Needs review",
       paperIds: pending,
     });
