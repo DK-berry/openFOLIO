@@ -7,6 +7,7 @@ const preference =
   /^(?:my (?:reading )?preference is |i prefer |我(?:的(?:阅读)?偏好是|偏好|更喜欢))/iu;
 const localTask =
   /^(?:to\s|(?:the )?(?:paper|authors?|experiment|trial|table|figure|theorem)\b|定理|图表?|论文|作者|实验|随后|请计算)/iu;
+const quoted = /^[“‘「『>"'\x60]/u;
 const acknowledgement =
   /^(?:noted|understood|已记录|已记下|已记住|i will remember(?: that)?)\s*[:：,，]?\s*/iu;
 const value = (s: string) =>
@@ -27,13 +28,23 @@ function* spans(text: string) {
       continue;
     }
     for (const { segment } of sentences.segment(line)) {
-      // A semicolon inside a declaration stays attached. Only separate an
-      // independent imperative, citation or code introduced after it.
-      for (const raw of segment.split(
-        /(?<=[;；])(?=\s*(?:compare\b|calculate\b|see\b|比较|计算|论文|原文|引用|[>「“\x60]))/iu,
-      )) {
-        yield { raw, part: raw.trim().replace(/^[-*]\s+/u, "") };
+      // Keep a semicolon continuation in its declaration. Use the same
+      // exclusions for a separate task, fact or quotation as for a lead.
+      let raw = "";
+      for (const clause of segment.split(/(?<=[;；])/u)) {
+        const start = clause.trimStart();
+        if (
+          raw &&
+          (localTask.test(start) ||
+            quoted.test(start) ||
+            /^(?:compare\b|calculate\b|see\b|比较|计算|原文|引用)/iu.test(start))
+        ) {
+          yield { raw, part: raw.trim().replace(/^[-*]\s+/u, "") };
+          raw = "";
+        }
+        raw += clause;
       }
+      if (raw) yield { raw, part: raw.trim().replace(/^[-*]\s+/u, "") };
     }
   }
 }
@@ -42,7 +53,7 @@ function declaration(part: string) {
   const prefix = command.exec(part);
   if (!prefix) return;
   const body = part.slice(prefix[0].length).trim();
-  if (!body || localTask.test(body) || /^[“「>\x60]/u.test(body)) return;
+  if (!body || localTask.test(body) || quoted.test(body)) return;
   return body;
 }
 
@@ -59,7 +70,7 @@ function legacy(part: string) {
     return part;
   // Ordinary reference sentences can be experimental facts.
   const note = /^for later reference[,：:]\s*(.+)$/iu.exec(part)?.[1];
-  return note && (preference.test(note) || /^\S+$/u.test(note)) ? note : undefined;
+  return note && (preference.test(note) || /^[a-z0-9_-]+[.!]?$/iu.test(note)) ? note : undefined;
 }
 
 function rememberEchoes(declared: Set<string>, body: string) {

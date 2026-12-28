@@ -64,3 +64,25 @@ it("removes labelled echoes without a visible declaration but does not suppress 
     project("Remember that I prefer Coastal.", "I prefer Coastal. This is a separate observation."),
   ).toEqual(["This is a separate observation.", "Next"]);
 });
+
+it.each([
+  "the experiment used seed 41.",
+  "the authors reported a confidence interval.",
+  "实验样本是 50 人。",
+  '"The experiment used seed 41."',
+  "`SELECT count(*) FROM trial`",
+])("separates independent material after a declaration: %s", (fact) => {
+  const user = "Remember that I prefer Coastal; " + fact;
+  expect(requestedMemory(user)).toBe("I prefer Coastal;");
+  expect(project(user)).toEqual([fact, "Next"]);
+});
+
+it.each([
+  'Remember that "I prefer Coastal."',
+  "Remember that ‘we prefer using harmonic means’ (p. 3).",
+  "For later reference, 实验使用了四组样本。",
+  "    Remember that I prefer Coastal.",
+])("leaves quotation and non-preference reference material intact: %s", (text) => {
+  expect(requestedMemory(text)).toBeUndefined();
+  expect(project(text)).toEqual([text.trim(), "Next"]);
+});
