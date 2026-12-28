@@ -22,6 +22,7 @@ import { planPreview, decide } from "./decision";
 
 type Active = () => { repo: Repository; libraryScope: string };
 type Anchor = NonNullable<Awaited<ReturnType<typeof locatePhysicalQuote>>>;
+const lifetime = 300_000;
 const action = z.strictObject({
   gateId: z.uuid(),
   previewDigest: z.string().regex(/^[0-9a-f]{64}$/u),
@@ -107,7 +108,27 @@ export function openReadingPlan(
   const seen = new Map<string, Anchor>();
   const expired = new Set<string>();
   let gate: ResearchGate | undefined;
-  let accepted: z.infer<typeof confirmation> = [];
+  // An inspection grants a short-lived right to propose a plan. A plan has
+  // its own clock. Neither dropping its gate nor inspecting again extends
+  // the old card IDs. Keep stable, internal source IDs for approved drafts.
+  let cardDeadline = 0;
+  const cardIds = new Map<string, string>();
+  function requireCards() {
+    if (!cardDeadline || now() >= cardDeadline) throw Error("PREVIEW_REQUIRED");
+  }
+  function bindCards(input: unknown) {
+    requireCards();
+    return confirmation.parse(input).map((group) => ({
+      ...group,
+      members: group.members.map((member) => {
+        const source = sources.find((s) => cardIds.get(s.id) === member.id);
+        if (!source) throw Error("PREVIEW_REQUIRED");
+        return { ...member, cardId: member.id, id: source.id };
+      }),
+    }));
+  }
+  type Review = ReturnType<typeof bindCards>;
+  let accepted: Review = [];
   let plan: ReadingDraft | undefined;
   const requests = new Set<string>();
   // A paper has exactly one frozen original in this session. Keep its
@@ -250,7 +271,7 @@ export function openReadingPlan(
   function previewBinding(
     choices: ReturnType<typeof recommend>,
     draft: ReadingDraft,
-    review: z.infer<typeof confirmation>,
+    review: Review,
   ) {
     const tasks = projectTasks(
       repo,
@@ -276,7 +297,7 @@ export function openReadingPlan(
   function issue(
     choices: ReturnType<typeof recommend>,
     draft: ReadingDraft,
-    review: z.infer<typeof confirmation>,
+    review: Review,
     receipt?: typeof undoReceipt,
     change?: z.infer<typeof action>,
   ) {
@@ -285,18 +306,17 @@ export function openReadingPlan(
     if (change) {
       if (!gate) throw Error("CONFLICT");
       checkAction(change, gate);
-      requests.add(change.requestId);
     }
+    const editing = !!change && draft.planRev === plan?.planRev;
+    if (!editing) requireCards();
+    if (change) requests.add(change.requestId);
     gate = {
       ...binding,
       gateId: randomUUID(),
       revision: ++gateRevision,
       itemId,
       state: "open",
-      expiresAt:
-        change && gate && draft.planRev === plan?.planRev
-          ? gate.expiresAt
-          : new Date(now() + 300000).toISOString(),
+      expiresAt: editing && gate ? gate.expiresAt : new Date(now() + lifetime).toISOString(),
     };
     plan = draft;
     accepted = review;
@@ -305,7 +325,14 @@ export function openReadingPlan(
       draft,
       gate,
       impact,
-      review,
+      review: review.map((group) => ({
+        ...group,
+        members: group.members.map(({ cardId, role, direction }) => ({
+          id: cardId,
+          role,
+          direction,
+        })),
+      })),
       count: draft.rows.length,
       shortfall: 5 - draft.rows.length,
     });
@@ -320,39 +347,52 @@ export function openReadingPlan(
   return {
     inspect: () =>
       serial(async () => {
-        if (gate && now() >= Date.parse(gate.expiresAt)) {
-          // Expired cards cannot be used to mint a fresh gate.
-          for (const source of sources) {
-            if (expired.has(source.id)) continue;
-            seen.delete(source.id);
-            source.id = randomUUID();
-          }
+        const { valid, gaps } = await read();
+        const at = now();
+        const rotate = at >= cardDeadline;
+        if (rotate) {
+          cardIds.clear();
+          for (const { s } of valid) cardIds.set(s.id, randomUUID());
+          cardDeadline = at + lifetime;
+        }
+        if (gate ? at >= Date.parse(gate.expiresAt) : rotate) {
           gate = undefined;
           accepted = [];
           undoReceipt = undefined;
         }
-        const { valid, gaps } = await read();
-        const cards = valid.map((v) => v.card);
+        const cards = valid.map(({ card, s }) => ({ ...card, id: cardIds.get(s.id)! }));
         const remaining = accepted.filter((g) =>
           g.members.every((m) => valid.some((v) => v.s.id === m.id)),
         );
         // Never refill an invalidated row from the unshown candidate pool.
         // A replacement needs a new preview and a separate decision.
         const supported = new Set(remaining.flatMap((g) => g.members.map((m) => m.id)));
-        const liveIds = new Set(cards.filter((c) => supported.has(c.id)).map((c) => c.paperId));
+        const liveIds = new Set(
+          valid.filter(({ s }) => supported.has(s.id)).map(({ card }) => card.paperId),
+        );
         const includedPaperIds = (plan?.rows ?? [])
           .map((row) => row.source.paperId)
           .filter((id) => liveIds.has(id));
         const count = includedPaperIds.length;
-        if (remaining.length !== accepted.length) gate = undefined;
-        return structuredClone({ cards, gaps, includedPaperIds, count, shortfall: 5 - count });
+        if (remaining.length !== accepted.length) {
+          gate = undefined;
+          undoReceipt = undefined;
+        }
+        return structuredClone({
+          cards,
+          cardExpiresAt: new Date(cardDeadline).toISOString(),
+          gaps,
+          includedPaperIds,
+          count,
+          shortfall: 5 - count,
+        });
       }),
     preview: (input: unknown, supersede?: unknown) =>
       serial(async () => {
         const change = supersede === undefined ? undefined : action.parse(supersede);
         if ((gate && !change) || (!gate && change)) throw Error("CONFLICT");
         if (change && gate) checkAction(change, gate);
-        const groups = confirmation.parse(input);
+        const groups = bindCards(input);
         const { choices } = await refresh(groups);
         const draft = createDraft(choices, today, (plan?.planRev ?? 0) + 1);
         for (const row of draft.rows) {
@@ -433,6 +473,7 @@ export function openReadingPlan(
               created++;
             }
             verifyBeforeCommit(valid);
+            checkAction(command, stored);
             return { created, reused: decision.selectedIds.length - created };
           })
           .immediate();

@@ -494,3 +494,98 @@ it("fences edits, replacement previews and undo by generation and one-use reques
   ).rejects.toThrow();
   expect(tasks()).toEqual([]);
 }, 45000);
+
+it("expires a surviving card on its original deadline after the approval was withdrawn", async () => {
+  await attach();
+  await attach("b");
+  let at = Date.now();
+  const initial = at;
+  const plan = openReadingPlan(active, [ref(), ref("b")], "2026-01-30", () => at);
+  const [a, b] = (await plan.inspect()).cards;
+  const original = await plan.preview(review([a.id, b.id]));
+  writeFileSync(paper(a.paperId).pdfPath!, buildFixturePdf(["Another title"]));
+  at += 299999;
+  const remaining = await plan.inspect();
+  expect(remaining.count).toBe(1);
+  expect(remaining.cards[0].id).toBe(b.id);
+  await expect(plan.submit(submission(original.gate))).rejects.toThrow("PREVIEW_REQUIRED");
+  const crossing = plan.preview(review([b.id]));
+  at++;
+  await expect(crossing).rejects.toThrow("PREVIEW_REQUIRED");
+  await expect(plan.preview(review([b.id]))).rejects.toThrow("PREVIEW_REQUIRED");
+  at += 600000;
+  const fresh = await plan.inspect();
+  expect(fresh.count).toBe(0);
+  expect(fresh.cards[0].id).not.toBe(b.id);
+  await expect(plan.preview(review([b.id]))).rejects.toThrow("PREVIEW_REQUIRED");
+  const replacement = await plan.preview(review([fresh.cards[0].id]));
+  expect(replacement.review).toEqual(review([fresh.cards[0].id]));
+  expect(Date.parse(replacement.gate.expiresAt)).toBe(initial + 1200000);
+  await expect(plan.submit(submission(original.gate))).rejects.toThrow("CONFLICT");
+  const rowId = replacement.draft.rows[0].rowId;
+  const edited = await plan.edit({
+    ...binding(replacement.gate, "freshEdit"),
+    planRev: replacement.gate.planRev,
+    expectedDraftRev: replacement.gate.draftRev,
+    ops: [{ op: "update", rowId, note: "keep this one" }],
+  });
+  await expect(plan.undo(binding(original.gate, "oldUndo"))).rejects.toThrow("CONFLICT");
+  const reverted = await plan.undo(binding(edited.gate, "freshUndo"));
+  expect(reverted.draft.rows[0].note).toBe("");
+  expect(reverted.gate.expiresAt).toBe(replacement.gate.expiresAt);
+  expect(tasks()).toEqual([]);
+  expect(await plan.submit({ ...submission(reverted.gate), selectedIds: [rowId] })).toEqual({
+    created: 1,
+    reused: 0,
+  });
+  expect(tasks()).toMatchObject([{ paper_id: b.paperId }]);
+}, 45000);
+
+it("expires unapproved cards and keeps a later authorized draft independent of card rotation", async () => {
+  await attach();
+  let at = Date.now();
+  const plan = openReadingPlan(active, [ref()], "2026-01-30", () => at);
+  const initial = (await plan.inspect()).cards[0];
+  at += 300000;
+  await expect(plan.preview(review([initial.id]))).rejects.toThrow("PREVIEW_REQUIRED");
+  const [card] = (await plan.inspect()).cards;
+  expect(card.id).not.toBe(initial.id);
+  at += 299999;
+  const view = await plan.preview(review([card.id]));
+  at++;
+  await expect(plan.preview(review([card.id]), binding(view.gate, "late"))).rejects.toThrow(
+    "PREVIEW_REQUIRED",
+  );
+  const next = await plan.inspect();
+  expect(next.cards[0].id).not.toBe(card.id);
+  await expect(plan.preview(review([card.id]), binding(view.gate, "late"))).rejects.toThrow(
+    "PREVIEW_REQUIRED",
+  );
+  expect(tasks()).toEqual([]);
+  const edited = await plan.edit({
+    ...binding(view.gate, "newEdit"),
+    planRev: 1,
+    expectedDraftRev: 1,
+    ops: [{ op: "update", rowId: view.draft.rows[0].rowId, note: "check" }],
+  });
+  const reverted = await plan.undo(binding(edited.gate, "undo"));
+  expect(reverted.gate.expiresAt).toBe(view.gate.expiresAt);
+  expect(await plan.submit(submission(reverted.gate))).toEqual({ created: 1, reused: 0 });
+}, 45000);
+
+it("rolls back a selected task when the approval expires during the write", async () => {
+  await attach();
+  let at = Date.now();
+  const guard = () => {
+    if (repo.client.inTransaction && tasks().length) at += 1;
+    return active();
+  };
+  const plan = openReadingPlan(guard, [ref()], "2026-01-30", () => at);
+  const inspection = await plan.inspect();
+  expect(Date.parse(inspection.cardExpiresAt)).toBe(at + 300000);
+  const view = await plan.preview(review([inspection.cards[0].id]));
+  at += 299999;
+  await expect(plan.submit(submission(view.gate))).rejects.toThrow("CONFLICT");
+  expect(at).toBe(Date.parse(view.gate.expiresAt));
+  expect(tasks()).toEqual([]);
+}, 45000);
