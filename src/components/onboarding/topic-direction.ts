@@ -248,17 +248,19 @@ export function sortFirstPaperCandidates<
   return [...items].sort((a, b) => Number(hasHttpsPdf(b)) - Number(hasHttpsPdf(a)));
 }
 
-export type FirstPaperRecordState =
-  | "finderReady"
-  | "finderWaiting"
-  | "finderCancelledCheck"
-  | "finderDenied"
-  | "finderNotPdf"
-  | "finderUnavailablePdf"
-  | "finderTooLarge"
-  | "finderIdentityMismatch"
-  | "finderAbstract"
-  | "finderMissing";
+export const firstPaperRecordStates = [
+  "finderReady",
+  "finderWaiting",
+  "finderCancelledCheck",
+  "finderDenied",
+  "finderNotPdf",
+  "finderUnavailablePdf",
+  "finderTooLarge",
+  "finderIdentityMismatch",
+  "finderAbstract",
+  "finderMissing",
+] as const;
+export type FirstPaperRecordState = (typeof firstPaperRecordStates)[number];
 
 /**
  * Maps a saved paper's backend PDF status and localized failure reason code

@@ -23,6 +23,7 @@ import { useT } from "@/i18n/client/use-t";
 import { PAPER_COUNT_URL, paper } from "@/shared";
 import {
   libraryFetch,
+  probeLibrarySession,
   readResponseJson,
   formatHttpErrorMessage,
   request,
@@ -30,6 +31,7 @@ import {
 import {
   paperSearchAddResponse,
   paperSearchResponse,
+  paperSearchCandidate,
   type PaperSearchCandidate,
 } from "../library/paper-search-contract";
 import {
@@ -41,6 +43,7 @@ import { useToast } from "../ui/feedback";
 import {
   collectCandidateSourceLinks,
   extractRecommendQuery,
+  firstPaperRecordStates,
   resolveFirstPaperRecordState,
   sortFirstPaperCandidates,
   type FirstPaperRecordState,
@@ -60,53 +63,66 @@ type SavedCandidateRecord = {
   errorNote?: string;
 };
 
-type CachedFinderState = {
-  query: string;
-  candidates: PaperSearchCandidate[] | null;
-  unavailable: string[];
+const finderSnapshot = z.object({
+  token: z.uuid(),
+  query: z.string(),
+  candidates: z.array(paperSearchCandidate).min(1).max(6),
+  unavailable: paperSearchResponse.shape.unavailableSources,
+  records: z.record(z.string(), z.object({
+    id: z.uuid(), state: z.enum(firstPaperRecordStates), canRetryPdf: z.boolean(),
+  })),
+  scrollTop: z.number().nonnegative(),
+});
+type CachedFinderState = z.infer<typeof finderSnapshot>;
+
+// Only the history entry that opened a record can resume the search. Never
+// put the query, article details or a library identifier in the URL.
+function returnKey() {
+  const scope = document.documentElement.dataset.librarySession;
+  if (scope && location.pathname === "/directions")
+    return "openfolio:first-paper-finder:" + scope;
+}
+
+function rememberSearch(state: Omit<CachedFinderState, "token" | "records"> & {
   records: Partial<Record<string, SavedCandidateRecord>>;
-  scrollTop: number;
-};
-
-function storageKeyForFinder(): string | null {
-  if (typeof window === "undefined" || typeof document === "undefined") {
-    return null;
-  }
-  const session = document.documentElement.dataset.librarySession || "default";
-  return `openfolio:first-paper-finder:${session}:${window.location.pathname}`;
-}
-
-function readCachedFinderState(): CachedFinderState | null {
-  const key = storageKeyForFinder();
-  if (!key) return null;
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CachedFinderState>;
-    if (typeof parsed.query !== "string") return null;
-    return {
-      query: parsed.query,
-      candidates: Array.isArray(parsed.candidates) ? parsed.candidates : null,
-      unavailable: Array.isArray(parsed.unavailable) ? parsed.unavailable : [],
-      records:
-        parsed.records && typeof parsed.records === "object"
-          ? parsed.records
-          : {},
-      scrollTop: typeof parsed.scrollTop === "number" ? parsed.scrollTop : 0,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedFinderState(state: CachedFinderState) {
-  const key = storageKeyForFinder();
+}) {
+  const key = returnKey();
   if (!key) return;
   try {
-    window.sessionStorage.setItem(key, JSON.stringify(state));
+    const snapshot = finderSnapshot.parse({ ...state, token: crypto.randomUUID() });
+    sessionStorage.setItem(key, JSON.stringify(snapshot));
+    history.replaceState({ ...history.state, finderReturn: snapshot.token }, "");
   } catch {
-    // Ignore restricted sessionStorage environments
+    // Storage can be unavailable. Opening the selected record must still work.
   }
+}
+
+export function DirectionsFinder({ empty }: { empty: boolean }) {
+  const [started, setStarted] = useState(false);
+  const [resume, setResume] = useState<CachedFinderState>();
+  useEffect(() => {
+    const key = returnKey();
+    const token = history.state?.finderReturn;
+    if (!key || !token) return;
+    const controller = new AbortController();
+    async function restore(key: string) {
+      const { ok, session } = await probeLibrarySession({ signal: controller.signal });
+      if (!ok || controller.signal.aborted || session !== document.documentElement.dataset.librarySession ||
+          key !== returnKey() || token !== history.state?.finderReturn) return;
+      const snapshot = finderSnapshot.parse(JSON.parse(sessionStorage.getItem(key) ?? "null"));
+      if (snapshot.token === token) setResume(snapshot);
+    }
+    void restore(key).catch(() => {});
+    return () => controller.abort();
+  }, []);
+  if (!empty && !started && !resume) return null;
+  return <FirstPaperFinder key={resume?.token} compact resume={resume} onSearch={() => {
+    setStarted(true);
+    const key = returnKey();
+    if (key) {
+      try { sessionStorage.removeItem(key); } catch { /* Private storage may be disabled. */ }
+    }
+  }} />;
 }
 
 // A queued import may still have status "none" on the initial POST.
@@ -143,6 +159,7 @@ async function checkAttachment(
 
 export type FirstPaperFinderProps = {
   initialQuery?: string;
+  resume?: CachedFinderState;
   autoSearch?: boolean;
   compact?: boolean;
   active?: boolean;
@@ -160,6 +177,7 @@ export function FirstPaperFinder(props: FirstPaperFinderProps) {
 
 function FirstPaperFinderBody({
   initialQuery = "",
+  resume: cachedInit,
   autoSearch = false,
   compact = false,
   active = true,
@@ -171,11 +189,6 @@ function FirstPaperFinderBody({
   const router = useRouter();
   const toast = useToast();
   const { mutate } = useSWRConfig();
-
-  const persistInSession = !initialQuery;
-  const [cachedInit] = useState<CachedFinderState | null>(() =>
-    persistInSession ? readCachedFinderState() : null,
-  );
 
   const [queryDraft, setQueryDraft] = useState<string | null>(() =>
     cachedInit ? cachedInit.query : null,
@@ -236,26 +249,14 @@ function FirstPaperFinderBody({
 
   // Restore scroll position when returning via browser Back on standalone /directions
   useEffect(() => {
-    if (!persistInSession || !cachedInit?.scrollTop) return;
+    if (!cachedInit?.scrollTop) return;
     const frame = requestAnimationFrame(() => {
       if (resultsListRef.current) {
         resultsListRef.current.scrollTop = cachedInit.scrollTop;
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [cachedInit, persistInSession]);
-
-  // Persist standalone finder state across /directions <-> /reader/[id] round trips
-  useEffect(() => {
-    if (!persistInSession) return;
-    writeCachedFinderState({
-      query,
-      candidates,
-      unavailable,
-      records,
-      scrollTop: scrollTopRef.current,
-    });
-  }, [persistInSession, query, candidates, unavailable, records]);
+  }, [cachedInit]);
 
   function cancelActiveOperation() {
     intentSeqRef.current += 1;
@@ -979,6 +980,9 @@ function FirstPaperFinderBody({
                           disabled={busyAny}
                           data-first-paper-record="true"
                           onClick={() => {
+                            if (!initialQuery) rememberSearch({
+                              query, candidates, unavailable, records, scrollTop: scrollTopRef.current,
+                            });
                             void onBeforeNavigate?.();
                             router.push(
                               `/reader/${encodeURIComponent(record.id)}`,

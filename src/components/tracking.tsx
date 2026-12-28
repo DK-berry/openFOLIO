@@ -53,7 +53,7 @@ import {
   useToast,
 } from "./ui/feedback";
 import { Select } from "./ui/select";
-import { FirstPaperFinder } from "./onboarding/first-paper-finder";
+import { DirectionsFinder } from "./onboarding/first-paper-finder";
 import {
   deriveDirectionDraft,
   localizeStarterDirection,
@@ -1057,7 +1057,6 @@ export function Tracking({ sources }: { sources: boolean }) {
   const [editing, setEditing] = useState<Entry | "create">();
   const [deleting, setDeleting] = useState<Entry>();
   const [formError, setFormError] = useState("");
-  const [finderActive, setFinderActive] = useState(false);
   const [pending, setPending] = useState(false);
   const [backfillingVenueId, setBackfillingVenueId] = useState<string | null>(
     null,
@@ -1906,7 +1905,7 @@ export function Tracking({ sources }: { sources: boolean }) {
             >
               {addButton}
             </Empty>
-            {(hasZeroLibraryPapers || finderActive) && <FirstPaperFinder compact onSearch={() => setFinderActive(true)} />}
+            <DirectionsFinder empty={hasZeroLibraryPapers} />
           </div>
         </div>
       ) : (
@@ -1944,7 +1943,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                     </button>
                   ))}
                 </div>
-                {(hasZeroLibraryPapers || finderActive) && <FirstPaperFinder compact onSearch={() => setFinderActive(true)} />}
+                <DirectionsFinder empty={hasZeroLibraryPapers} />
               </section>
             )}
 

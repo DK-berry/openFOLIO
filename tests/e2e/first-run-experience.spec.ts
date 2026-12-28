@@ -370,11 +370,21 @@ test("a failed PDF keeps the same results and saves only explicit choices", asyn
     await rows.first().getByRole("button").click();
     await expect(rows.first().locator("[data-first-paper-record]")).toBeVisible();
     await expect(query).toHaveValue("coastal ecology");
+    await rows.first().locator("[data-first-paper-record]").click();
+    await expect(page).toHaveURL(new RegExp("/reader/" + ids[0] + "$"));
+    await page.goBack();
+    await expect(query).toHaveValue("coastal ecology");
+    await expect(rows.first().locator("[data-first-paper-record]")).toBeVisible();
+    await expect(rows).toHaveCount(2);
     expect(choices).toEqual([pair[0].title]);
     await rows.nth(1).getByRole("button").click();
     await expect(rows.nth(1).locator("[data-first-paper-record]")).toBeVisible();
     await expect(rows).toHaveCount(2);
     expect(choices).toEqual(pair.map((r) => r.title));
+    // A fresh visit to a populated library has no pending return.
+    await page.goto("/library");
+    await page.goto("/directions");
+    await expect(page.locator("[data-first-paper-input]")).toHaveCount(0);
   } finally {
     for (const id of ids) await request.delete("/api/papers/import?id=" + id);
   }

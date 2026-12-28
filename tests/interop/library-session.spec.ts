@@ -404,3 +404,37 @@ test("an unrelated forbidden response never reloads the library", async ({ page,
   await expect(controls(page).rows).toContainText("Sample");
   expect(documents).toBe(1);
 });
+
+test("Back from a saved first paper never restores the old search into a replacement library", async ({
+  page, openLibrary,
+}) => {
+  const first = await openLibrary();
+  const query = page.locator("[data-first-paper-input]");
+  const requests: string[] = [];
+  await page.route("**/api/papers/search**", (route) => {
+    const req = route.request();
+    if (req.method() !== "GET") return route.continue();
+    requests.push(req.url());
+    return route.fulfill({ json: { results: [{
+      uniqueKey: "doi:10.5555/granite", doi: "10.5555/granite", title: "Granite evidence",
+      authors: [], matchedDirectionIds: [], inLibrary: false, inRadar: false,
+    }], unavailableSources: [] } });
+  });
+  await page.goto(first.origin + "/directions");
+  await query.fill("Granite evidence");
+  await page.locator("[data-first-paper-search-btn]").click();
+  await page.locator("[data-first-paper-read-btn]").click();
+  await page.locator("[data-first-paper-record]").click();
+  await expect(page).toHaveURL(/\/reader\//);
+  await page.waitForLoadState("networkidle");
+  const second = await first.replaceLibrary();
+  expect(second.origin).toBe(first.origin);
+  await page.goBack();
+  await expect(page).toHaveURL(first.origin + "/directions");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText("Granite evidence")).toHaveCount(0);
+  await expect(page.locator("[data-first-paper-item]")).toHaveCount(0);
+  await page.reload();
+  await expect(query).toHaveValue("");
+  expect(requests).toHaveLength(1);
+});
