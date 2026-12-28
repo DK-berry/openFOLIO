@@ -58,7 +58,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
     creating && sourceType === "work_artifact" ? "/api/work-items" : null,
     () => fetchWorkItems(),
   );
-  const options =
+  const options: { id: string; name: string; displayName?: string }[] | undefined =
     sourceType === "direction"
       ? directionsRes.data?.filter((d) => d.enabled).map((d) => ({
           ...d,
@@ -265,7 +265,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                   {!target && <option value="">{t("chooseAgain")}</option>}
                   {options.map((dir) => (
                     <option key={dir.id} value={dir.id}>
-                      {"displayName" in dir ? dir.displayName : dir.name}
+                      {dir.displayName ?? dir.name}
                     </option>
                   ))}
                 </Select>
