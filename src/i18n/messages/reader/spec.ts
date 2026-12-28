@@ -363,6 +363,7 @@ export type Spec = {
   toastHighlightAdded: { page: number };
   toastClipTooLarge: Record<never, never>;
   toastClipFailed: Record<never, never>;
+  toastAnnotationSourceChanged: Record<never, never>;
   toastClipSaved: Record<never, never>;
   toastAnnotationSaved: Record<never, never>;
   toastAnnotationFailed: Record<never, never>;

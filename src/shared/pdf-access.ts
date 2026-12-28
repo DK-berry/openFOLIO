@@ -23,6 +23,16 @@ export function replacementToken(paper: Pick<Paper, "id" | "pdfPath" | "metadata
     typeof pdfSha256 === "string" ? pdfSha256 : paper.pdfPath].join(":");
 }
 
+// Page coordinates require a versioned PDF.js load. A legacy path alone
+// can authorize an explicit replacement, but cannot identify rendered bytes.
+export function annotationToken(paper: Pick<Paper, "id" | "pdfPath" | "pdfStatus" | "metadata">) {
+  const { pdfVersion, pdfSha256 } = paper.metadata;
+  if (paper.pdfStatus !== "ready" || typeof pdfVersion !== "number" ||
+      !Number.isSafeInteger(pdfVersion) || pdfVersion < 1 ||
+      typeof pdfSha256 !== "string" || !/^[a-f0-9]{64}$/.test(pdfSha256)) return;
+  return replacementToken(paper);
+}
+
 const ARXIV_URL_RE =
   /^https?:\/\/(?:(?:www|export)\.)?arxiv\.org\/(?:abs|pdf|html)\/((?:[a-z-]+(?:\.[a-z]{2})?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?)(?:\.pdf)?(?:[?#].*)?$/i;
 

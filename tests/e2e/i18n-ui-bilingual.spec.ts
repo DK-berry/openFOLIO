@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { buildFixturePdf } from "../fixtures/reader-pdf";
+import { annotationToken } from "../../src/shared/pdf-access";
 
 const HAN_RE = /\p{Script=Han}/u;
 
@@ -95,6 +96,7 @@ async function seedEnglishPaperWithPdfAndClip(request: APIRequestContext) {
 
   const clipRes = await request.post(`/api/papers/${paper.id}/highlights/area`, {
     multipart: {
+      attachment: annotationToken((await uploaded.json()).paper)!,
       image: {
         name: "figure-1.png",
         mimeType: "image/png",

@@ -12,7 +12,9 @@ export { qaResponseSchema };
 export type PageRect = Highlight["rects"][number];
 export type InteractionMode = "text" | "crop";
 export type ClipAction = "note" | "ai" | "save";
+export type AnnotationResult = "saved" | "stale" | "failed";
 export type ClipDraft = {
+  attachment: string | undefined;
   page: number;
   rect: PageRect;
   image: Blob;
@@ -63,6 +65,7 @@ export type JumpTarget = {
 };
 
 export type SelectionContext = {
+  attachment: string | undefined;
   page: number;
   text: string;
   rects: PageRect[];

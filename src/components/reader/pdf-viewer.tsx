@@ -22,7 +22,7 @@ import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import type { Highlight, Paper } from "@/shared";
 import { errors } from "../api";
-import { pdfAccess, pdfFailureReasons, replacementToken } from "@/shared/pdf-access";
+import { annotationToken, pdfAccess, pdfFailureReasons, replacementToken } from "@/shared/pdf-access";
 import { useDesk } from "../desk/provider";
 import type { useReadingPosition } from "./use-reading-position";
 import { useToast } from "../ui/feedback";
@@ -61,6 +61,7 @@ export const loadPdfJs = createRetryableLoader<PdfJsModule>(() =>
 type Geometry = { width: number; height: number };
 type Loaded = {
   key: string;
+  attachment: string | undefined;
   doc: PDFDocumentProxy;
   pdfjs: PdfJsModule;
   sizes: Geometry[];
@@ -143,7 +144,8 @@ export function PdfViewer({
       ? paper.metadata.pdfSha256
       : paper.pdfPath;
   const pdfVersion = typeof revision === "string" && /^[a-f0-9]{64}$/.test(revision) ? revision : null;
-  const loadKey = `${paper.id}:${revision}:${retryNonce}`;
+  const attachment = annotationToken(paper);
+  const loadKey = `${attachment ?? `${paper.id}:${revision}`}:${retryNonce}`;
   const pdf = hasPdf && loaded?.key === loadKey ? loaded : null;
   const loadError = hasPdf && errorKey === loadKey;
   const loadingPdf = hasPdf && !pdf && !loadError;
@@ -214,7 +216,7 @@ export function PdfViewer({
           { length: doc.numPages },
           (_, i) => initialBatch[i] ?? { ...fallbackSize },
         );
-        setLoaded({ key: loadKey, doc, pdfjs, sizes });
+        setLoaded({ key: loadKey, attachment, doc, pdfjs, sizes });
         onDocLoaded(doc);
 
         // Progressively refine far-page dimensions in the background
@@ -273,7 +275,7 @@ export function PdfViewer({
       if (task) void task.destroy().catch(() => {});
       onDocLoaded(null);
     };
-  }, [hasPdf, loadKey, onDocLoaded, paper.id, pdfVersion, session]);
+  }, [attachment, hasPdf, loadKey, onDocLoaded, paper.id, pdfVersion, session]);
 
   const pdfKey = pdf?.key ?? null;
   useImperativeHandle(
@@ -921,6 +923,7 @@ export function PdfViewer({
                 {Math.abs(page - currentPage) <= 2 && (
                   <PdfPage
                     paper={paper}
+                    attachment={pdf.attachment}
                     pdfjs={pdf.pdfjs}
                     doc={pdf.doc}
                     page={page}

@@ -130,6 +130,7 @@ export async function verifyBrowser(engine, base, cookie) {
 		const created = await ctx.request.post(`${clips}/area`, {
 			headers,
 			multipart: {
+				attachment: `${paper.id}:${paper.metadata.pdfVersion}:${paper.metadata.pdfSha256}`,
 				page: "1",
 				rects: JSON.stringify([{ x: 0.1, y: 0.2, width: 0.3, height: 0.4 }]),
 				image: { name: "clip.png", mimeType: "image/png", buffer: image },

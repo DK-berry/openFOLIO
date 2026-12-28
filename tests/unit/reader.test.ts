@@ -1,9 +1,10 @@
-import { replacementToken } from "@/shared/pdf-access";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { annotationToken, replacementToken } from "@/shared/pdf-access";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { repository } from "@/server/db";
+import * as readingSource from "@/server/db/reading-source";
 import { jobs } from "@/server/db/schema";
 import { saveManualPublisherSession } from "@/server/publishers/session";
 import * as pdfPipeline from "@/server/pipeline/pdf";
@@ -38,6 +39,7 @@ import {
 } from "@/app/api/papers/import/route";
 import { POST as downloadPdfRoute } from "@/app/api/papers/[id]/download/route";
 import { GET as streamPdfRoute } from "@/app/api/papers/[id]/pdf/route";
+import { POST as postAreaRoute } from "@/app/api/papers/[id]/highlights/area/route";
 import {
   GET as getBriefRoute,
   POST as postBriefRoute,
@@ -210,6 +212,117 @@ it("refuses a cached publication when its version changes during the unlocked re
     spy.mockRestore();
   }
 });
+
+it.each([false, true])("rejects a highlight when the PDF changes during upload (bound: %s)", async (bound) => {
+  const repo = repository();
+  const { id } = repo.addPaper(paperInput.parse({
+    uniqueKey: "title:late-highlight-" + bound, title: "Late highlight", authors: [],
+    externalUrl: "https://example.org/late-highlight",
+  }));
+  const { paper: original } = await storeAndParsePaperPdf(repo, id, samplePdf);
+  const ctx = { params: Promise.resolve({ id }) };
+  const url = `http://localhost/api/papers/${id}/highlights`;
+  const selection = {
+    attachment: bound ? replacementToken(original) : undefined, page: 1, text: "Index Construction",
+    rects: [{ x: 10, y: 20, width: 45, height: 4 }],
+  };
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const request = new Request(url, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    duplex: "half",
+    body: new ReadableStream({
+      async pull(controller) {
+        started.resolve();
+        await release.promise;
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(selection)));
+        controller.close();
+      },
+    }, { highWaterMark: 0 }),
+  } as RequestInit);
+  const pending = postHighlightRoute(request, ctx);
+  await started.promise;
+  await storeAndParsePaperPdf(repo, id, buildFixturePdf(["New cover", "Index Construction"]), {
+    replacePdf: replacementToken(original),
+  });
+  release.resolve();
+  const response = await pending;
+  expect(response.status).toBe(409);
+  expect(response.headers.get("X-OpenFOLIO-Reason")).toBe("SOURCE_CHANGED");
+  expect(await (await getHighlightsRoute(new Request(url), ctx)).json()).toEqual([]);
+});
+
+it.each(["text", "area"])("binds %s annotations to the displayed generation, even after A → B → A", async (kind) => {
+  const repo = repository();
+  const { id } = repo.addPaper(paperInput.parse({
+    uniqueKey: "title:annotation-" + kind, title: "Annotation", authors: [],
+    externalUrl: "https://example.org/annotation",
+  }));
+  const ctx = { params: Promise.resolve({ id }) };
+  const url = `http://localhost/api/papers/${id}/highlights`;
+  const create = (attachment?: string, page = 1) => {
+    const rects = [{ x: 0.1, y: 0.2, width: 0.3, height: 0.4 }];
+    if (kind === "text")
+      return postHighlightRoute(jsonReq(url, { attachment, page, rects, text: "Index Construction" }), ctx);
+    const form = new FormData();
+    if (attachment) form.set("attachment", attachment);
+    form.set("page", String(page));
+    form.set("rects", JSON.stringify(rects));
+    form.set("image", new Blob([Uint8Array.from(Buffer.from(
+      "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64",
+    ))]), "clip.webp");
+    return postAreaRoute(new Request(url + "/area", { method: "POST", body: form }), ctx);
+  };
+  const rejected = async (attachment?: string, page?: number) => {
+    const response = await create(attachment, page);
+    expect(response.status).toBe(409);
+    expect(response.headers.get("X-OpenFOLIO-Reason")).toBe("SOURCE_CHANGED");
+  };
+  await rejected();
+  const { paper: first } = await storeAndParsePaperPdf(repo, id, samplePdf);
+  const original = replacementToken(first)!;
+  expect(annotationToken({ ...first, metadata: { pdfVersion: 1 } })).toBeUndefined();
+  expect(annotationToken({ ...first, metadata: { pdfSha256: sha256Hex(samplePdf) } })).toBeUndefined();
+  const other = buildFixturePdf(["Cover", "Index Construction"]);
+  // Commit a real replacement after the file check but before the insert.
+  const verify = readingSource.verifyAttachment;
+  const race = vi.spyOn(readingSource, "verifyAttachment").mockImplementationOnce(async (...args) => {
+    await verify(...args);
+    await storeAndParsePaperPdf(repo, id, other, { replacePdf: original });
+  });
+  try {
+    await rejected(original);
+    expect(race).toHaveBeenCalledOnce();
+  } finally {
+    race.mockRestore();
+  }
+  const second = repo.getPaper(id)!;
+  expect(second.metadata.pdfSha256).toBe(sha256Hex(other));
+  const { paper: third } = await storeAndParsePaperPdf(repo, id, samplePdf, {
+    replacePdf: replacementToken(second),
+  });
+  const current = replacementToken(third)!;
+  expect(third.metadata.pdfSha256).toBe(first.metadata.pdfSha256);
+  expect(current).not.toBe(original);
+  await rejected(original);
+  await rejected();
+  await rejected(replacementToken({ ...third, id: "other" }));
+  await rejected(replacementToken({ ...third, metadata: { ...third.metadata, pdfSha256: sha256Hex(other) } }));
+  await rejected(current, 3);
+  expect(await (await getHighlightsRoute(new Request(url), ctx)).json()).toEqual([]);
+  expect(repo.client.prepare(
+    "SELECT count(*) FROM figure_clip_meta JOIN highlights ON highlights.id=highlight_id WHERE paper_id=?",
+  ).pluck().get(id)).toBe(0);
+  const clips = join(tempDataDir, "clips", id);
+  if (existsSync(clips)) expect(readdirSync(clips)).toEqual([]);
+
+  const saved = await create(current);
+  expect(saved.status).toBe(201);
+  expect(await saved.json()).toMatchObject({ kind, page: 1, paperId: id });
+  await expect(storeAndParsePaperPdf(repo, id, other, { replacePdf: current })).rejects.toBeInstanceOf(PdfConflict);
+  expect(repo.getPaper(id)?.pdfPath).toBe(third.pdfPath);
+  expect(await (await getHighlightsRoute(new Request(url), ctx)).json()).toHaveLength(1);
+}, 15_000);
 
 it("closes the PDF descriptor if a reader disappears before consuming the response", async () => {
   const repo = repository();
@@ -1116,6 +1229,7 @@ it("runs the full vertical slice across import, pdf stream, brief, qa, highlight
   // 6. Highlights CRUD
   const hlCreateRes = await postHighlightRoute(
     jsonReq(`http://localhost/api/papers/${paperId}/highlights`, {
+      attachment: replacementToken(uploaded.paper),
       page: 1,
       rects: [{ x: 10, y: 20, width: 45, height: 4 }],
       text: "Index Construction under AI Interventions",

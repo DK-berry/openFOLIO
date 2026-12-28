@@ -1,11 +1,60 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator } from "@playwright/test";
-import { replacementToken } from "../../src/shared/pdf-access";
+import { annotationToken, replacementToken } from "../../src/shared/pdf-access";
 import { buildFixturePdf } from "../fixtures/reader-pdf";
+import { waitForSelectionToolbar } from "./reader-selection";
 
 const file = (title: string) => ({
   name: title + ".pdf", mimeType: "application/pdf", buffer: buildFixturePdf([title, "Evidence"]),
 });
+
+for (const area of [false, true]) {
+  test(`a stale ${area ? "crop" : "quote"} cannot annotate a replaced PDF or append to notes`, async ({
+    page, request,
+  }) => {
+    await page.setViewportSize({ width: 1680, height: 960 });
+    const { paper } = await (await request.post("/api/papers/import", {
+      multipart: { title: randomUUID(), file: file("Original selection for annotation") },
+    })).json();
+    const path = "/api/papers/" + paper.id;
+    const endpoint = path + "/highlights" + (area ? "/area" : "");
+    const writes: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith(endpoint)) writes.push("annotation");
+      if (r.method() === "PUT" && r.url().endsWith(path + "/notes")) writes.push("note");
+    });
+    try {
+      await page.goto("/reader/" + paper.id);
+      const line = page.locator('[data-pdf-page="1"] span[role="presentation"]').first();
+      await expect(line).toContainText("Original");
+      if (area) await page.getByRole("button", { name: "框选截图" }).click();
+      const box = (await line.boundingBox())!;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(box.x + 1, y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 1, y + (area ? 40 : 0), { steps: 8 });
+      await page.mouse.up();
+      const popup = page.locator("[data-selection-popover]");
+      await waitForSelectionToolbar(page);
+      const replaced = await request.post(path + "/download", {
+        multipart: { replacePdf: replacementToken(paper)!, file: file("Different first page") },
+      });
+      expect(replaced.status()).toBe(200);
+      const response = page.waitForResponse(r => r.url().endsWith(endpoint) && r.request().method() === "POST");
+      await popup.getByRole("button", { name: area ? "插入笔记" : "摘录到笔记", exact: true }).click();
+      expect((await response).status()).toBe(409);
+      await expect(page.getByText(/标注未保存。请刷新页面/)).toBeVisible();
+      await expect(popup).toHaveCount(0);
+      await page.reload();
+      await expect(line).toContainText("Different");
+      expect(writes).toEqual(["annotation"]);
+      expect(await (await request.get(path + "/highlights")).json()).toEqual([]);
+      expect((await (await request.get(path + "/notes")).json()).note).toBeNull();
+    } finally {
+      await request.delete(path);
+    }
+  });
+}
 
 for (const english of [false, true]) {
   test(`a transient PDF read failure allows retry or confirmed replacement (${english ? "EN" : "ZH"})`, async ({
@@ -76,6 +125,7 @@ for (const english of [false, true]) {
       await confirm(409);
       await expect(rendered).toContainText("Newer");
       const highlight = await request.post(path + "/highlights", { data: {
+        attachment: annotationToken((await newer.json()).paper),
         page: 1, text: "Newer", rects: [{ x: 10, y: 20, width: 45, height: 4 }],
         annotation: "Keep this passage", color: "#facc15",
       } });

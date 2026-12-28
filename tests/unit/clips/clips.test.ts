@@ -18,6 +18,9 @@ import { DELETE as deleteHighlight } from "@/app/api/papers/[id]/highlights/[hig
 import { GET as getImage } from "@/app/api/papers/[id]/highlights/[highlightId]/image/route";
 import { POST as createArea } from "@/app/api/papers/[id]/highlights/area/route";
 import { MAX_CLIP_BYTES, storeClip } from "@/server/clips/storage";
+import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
+import { annotationToken } from "@/shared/pdf-access";
+import { buildFixturePdf } from "../../fixtures/reader-pdf";
 import { repository } from "@/server/db";
 import { librarySession } from "@/server/library-session";
 import { highlights, notes, papers } from "@/server/db/schema";
@@ -47,8 +50,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function createPaper() {
-  return repository().addPaper(
+async function createPaper() {
+  const repo = repository();
+  const { id } = repo.addPaper(
     paperInput.parse({
       uniqueKey: `doi:10.1000/${randomUUID()}`,
       title: 'Results: "robust" #1',
@@ -59,6 +63,7 @@ function createPaper() {
       metadata: { venueAbbr: "A: B" },
     }),
   );
+  return (await storeAndParsePaperPdf(repo, id, buildFixturePdf(["First", "Second"]))).paper;
 }
 
 function context(id: string, highlightId: string) {
@@ -71,6 +76,8 @@ function upload(
   fields: Record<string, string> = {},
 ) {
   const data = new FormData();
+  const paper = repository().getPaper(id);
+  if (paper) data.set("attachment", annotationToken(paper)!);
   data.set(
     "image",
     new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }),
@@ -101,7 +108,7 @@ it.each([
 ] as const)(
   "stores a %s clip atomically and streams its bytes",
   async (extension, bytes) => {
-    const paper = createPaper();
+    const paper = await createPaper();
     const response = await upload(paper.id, bytes, { annotation: "解释图例" });
     expect(response.status).toBe(201);
     const created = highlight.parse(await response.json());
@@ -129,7 +136,7 @@ it.each([
     )).status).toBe(403);
     expect(Buffer.from(await streamed.arrayBuffer())).toEqual(bytes);
     expect(
-      (await readImage({ ...created, paperId: createPaper().id })).status,
+      (await readImage({ ...created, paperId: (await createPaper()).id })).status,
     ).toBe(404);
     const deletion = await deleteHighlight(
       new Request(`${origin}/highlight`, { method: "DELETE" }),
@@ -149,7 +156,7 @@ it.each([
 );
 
 it("rejects malformed multipart submissions, invalid normalized rects, and traversal", async () => {
-  const { id } = createPaper();
+  const { id } = await createPaper();
   expect((await upload(id, Buffer.from("GIF89a"))).status).toBe(400);
   expect(
     (await upload(id, Buffer.concat([png, Buffer.alloc(MAX_CLIP_BYTES)])))
@@ -174,7 +181,7 @@ it("rejects malformed multipart submissions, invalid normalized rects, and trave
 });
 
 it("blocks unsafe stored paths and symlink targets when serving clips", async () => {
-  const { id } = createPaper();
+  const { id } = await createPaper();
   const created = highlight.parse(await (await upload(id, png)).json());
   const updatePath = (imagePath: string) =>
     repository()
@@ -199,7 +206,7 @@ it("blocks unsafe stored paths and symlink targets when serving clips", async ()
 });
 
 it("removes the stored image when inserting its database row fails", async () => {
-  const { id } = createPaper();
+  const { id } = await createPaper();
   const db = repository().db;
   db.run(
     sql.raw(
@@ -218,7 +225,7 @@ it("removes the stored image when inserting its database row fails", async () =>
 });
 
 it("exports Obsidian frontmatter, structured notes, AI brief and semantic clips", async () => {
-  const { id } = createPaper();
+  const { id } = await createPaper();
   const db = repository().db;
   db.update(papers)
     .set({ briefMd: "AI 简报正文", transferMd: "迁移视角正文" })

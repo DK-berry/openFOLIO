@@ -2,6 +2,7 @@ import { outputContext } from "@/i18n/server/request";
 import { checkBrowserLibrary } from "@/server/library-session";
 import { z } from "zod";
 import { highlights } from "@/server/db/schema";
+import { writeAnnotation } from "@/server/db/annotation-write";
 import { authorizeClipReader } from "@/server/clips/access";
 import { scheduleCaption } from "@/server/gallery/captions";
 import {
@@ -29,6 +30,7 @@ const rect = z
   );
 
 const clipInput = z.object({
+  attachment: z.string().max(256).optional(),
   image: z
     .instanceof(Blob)
     .refine((file) => file.size <= MAX_CLIP_BYTES, "图片不能超过 5 MB"),
@@ -90,6 +92,7 @@ export function POST(request: Request, context: Context) {
         // The input schema returns the normal API validation error.
       }
       const input = parse(clipInput, {
+        attachment: form.get("attachment") ?? undefined,
         image: form.get("image"),
         page: form.get("page"),
         rects,
@@ -103,7 +106,7 @@ export function POST(request: Request, context: Context) {
       const imagePath = storeClip(paperId, image.bytes);
       let created;
       try {
-        created = repo.db.transaction((tx) => {
+        created = await writeAnnotation(repo, paperId, input, (tx) => {
           const saved = highlight.parse(
             tx
               .insert(highlights)

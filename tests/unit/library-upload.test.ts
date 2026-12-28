@@ -4,6 +4,7 @@ import { POST as replace } from "@/app/api/papers/[id]/download/route";
 import { POST as upload } from "@/app/api/papers/import/route";
 import { POST as qa } from "@/app/api/papers/[id]/qa/route";
 import { POST as clip } from "@/app/api/papers/[id]/highlights/area/route";
+import { POST as highlight } from "@/app/api/papers/[id]/highlights/route";
 import { POST as triage } from "@/app/api/radar/[id]/triage/route";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -60,7 +61,7 @@ it("does not transmit the file if this origin now serves a different library", a
 });
 
 it("rejects unbound and stale browser writes before consuming the body, even after a probe", async () => {
-  for (const post of [replace, upload, qa, clip, triage]) {
+  for (const post of [replace, upload, qa, highlight, clip, triage]) {
     const cases: HeadersInit[] = [
       { "sec-fetch-site": "same-origin" },
       { "X-Library-Session": "previous" },
