@@ -270,6 +270,9 @@ const messages = {
   searchingAria: "正在检索",
   updatingResults: "正在更新…",
   sourcesUnavailable: "{sources} 暂时不可用",
+  venueAmbiguous: "这个缩写对应多个刊会，请填写刊会全名或 ISSN。",
+  venuePartial: "可用来源中没有找到该刊会的论文，稍后可重试其他来源。",
+  venueUnavailable: "所有检索来源暂时不可用，请稍后重试。",
   noSearchResults: "没有找到匹配的论文",
   citationsCount: {
     one: "引用 {count}",

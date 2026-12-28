@@ -519,6 +519,7 @@ test("the active attachment survives a DOI collision and explicit replacement in
   const picker = page.waitForEvent("filechooser");
   await page.getByLabel("工具栏上传 PDF").evaluate((input: HTMLInputElement) => input.click());
   await (await picker).setFiles(file(replacement));
+  await page.getByRole("dialog", { name: "替换 PDF" }).getByRole("button", { name: "替换 PDF" }).click();
   await expect(pageNumber(page)).toHaveValue("1");
   await expect(
     page.getByRole("heading", { name: "Revised title" }),

@@ -247,10 +247,9 @@ const messages = {
   renderingPdfPages: "Rendering PDF pages…",
   pdfRenderErrorTitle: "Couldn’t render PDF",
   pdfRenderErrorDesc:
-    "This PDF couldn’t be displayed right now. Retry loading or upload a local copy.",
+    "Try loading the saved PDF again first. Only replace it if you want to change the saved file.",
   retryLoad: "Retry",
-  reuploadPdf: "Re-upload PDF",
-  reuploadPdfAria: "Re-upload PDF",
+  replacementImpact: "Replace the original PDF with “{name}”? This permanently deletes the original PDF and its extracted text. Your notes stay, but page links may stop working. PDFs with highlights cannot be replaced.",
   pageRenderFailed: "Couldn’t render this page",
   viewClipAria: "View clip on page {page}",
   viewHighlightAria: "View highlight: {text}",

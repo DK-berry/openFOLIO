@@ -1,5 +1,5 @@
 import { replacementToken } from "@/shared/pdf-access";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
@@ -1260,4 +1260,140 @@ it("disables all live LLM calls when FOLIO_DISABLE_LLM=1 even if API keys are se
   });
   expect(qa.mode).toBe("offline");
   expect(mockFetch).not.toHaveBeenCalled();
+});
+
+it("deduplicates redirects, verifies each OA fallback and does not replace saved bytes", async () => {
+  const repo = repository();
+  const title = "A linked copy with matching source metadata";
+  const doi = "10.5555/candidate-locations";
+  const first = "https://publisher.example.org/file.pdf";
+  const mirror = "https://repository.example.org/accepted.pdf";
+  const last = "https://arxiv.org/pdf/2403.19040";
+  const { id } = repo.addPaper(paperInput.parse({
+    title, doi, authors: [], uniqueKey: "doi:" + doi, externalUrl: "https://doi.org/" + doi,
+    oaPdfUrl: first, metadata: {
+      source: "paper_search",
+      openAccessPdfAlternatives: [
+        { doi: "10.5555/wrong", url: "https://wrong.example.org/other.pdf" },
+        { doi, url: first + "#page=1" },
+        { doi, url: mirror }, { doi, url: last },
+        { doi, url: "https://untried.example.org/other.pdf" },
+      ],
+    },
+  }));
+  const seen: string[] = [];
+  const bytes = buildFixturePdf([title, "Evidence"], doi);
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    seen.push(url);
+    expect(new Headers(init?.headers).has("cookie")).toBe(false);
+    expect(new Headers(init?.headers).has("authorization")).toBe(false);
+    if (url === first) return new Response(null, { status: 403 });
+    if (url === mirror) return new Response(new Uint8Array(buildFixturePdf([title], "10.5555/wrong")));
+    return new Response(new Uint8Array(bytes));
+  };
+  const { paper } = await downloadAndParsePaperPdf(repo, id, { fetchImpl });
+  expect(seen).toEqual([first, mirror, last]);
+  expect(paper.metadata.pdfSha256).toBe(sha256Hex(bytes));
+  expect(paper.metadata.pdfMatch).toBe("doi");
+  expect(readParsedDocument(paper)?.pages).toHaveLength(2);
+  const other = new Uint8Array(buildFixturePdf([title, "Other version"], doi));
+  seen.length = 0;
+  await expect(downloadAndParsePaperPdf(repo, id, { fetchImpl: async (url) => {
+    seen.push(String(url));
+    if (String(url) === first) return Response.redirect(mirror);
+    if (String(url) === mirror) return new Response(null, { status: 503 });
+    return new Response(other);
+  } })).rejects.toBeInstanceOf(PdfConflict);
+  expect(seen).toEqual([first, mirror, last]);
+  expect(repo.getPaper(id)).toEqual(paper);
+  expect(readParsedDocument(paper)?.sha256).toBe(sha256Hex(bytes));
+});
+
+it.each([
+  [403, "PDF_DENIED"], [429, "PDF_UNAVAILABLE"], [503, "PDF_UNAVAILABLE"],
+  [200, "PDF_NOT_PDF"], [206, "PDF_NOT_PDF"],
+] as const)("distinguishes an OA response with HTTP %s in the route and on reload", async (status, reason) => {
+  const repo = repository();
+  const { id } = repo.addPaper(paperInput.parse({
+    uniqueKey: "title:remote-" + status, title: "Remote failure " + status, authors: [],
+    externalUrl: "https://example.org/article", oaPdfUrl: "https://example.org/article.pdf",
+    metadata: { source: "paper_search" },
+  }));
+  const send = vi.fn(async () => status === 206
+    ? new Response(new Uint8Array(samplePdf), { status })
+    : new Response("<html>Access</html>", { status, headers: { "Content-Type": "text/html" } }));
+  vi.stubGlobal("fetch", send);
+  const response = await downloadPdfRoute(jsonReq("http://localhost/download", {}), {
+    params: Promise.resolve({ id }),
+  });
+  expect(response.headers.get("X-OpenFOLIO-Reason")).toBe(reason);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(repo.getPaper(id)).toMatchObject({
+    pdfStatus: "failed", pdfPath: null, parsedMdPath: null, metadata: { pdfFailure: reason },
+  });
+});
+
+it("stops before the next OA address if staging fails locally", async () => {
+  const repo = repository();
+  const doi = "10.5555/fixture-local";
+  const { id } = repo.addPaper(paperInput.parse({
+    uniqueKey: "doi:" + doi, title: "Disk error", doi, authors: [],
+    externalUrl: "https://example.org/article", oaPdfUrl: "https://example.org/article.pdf",
+    metadata: { source: "paper_search", openAccessPdfAlternatives: [{ doi, url: "https://example.org/b.pdf" }] },
+  }));
+  const folder = join(tempDataDir, "not-a-folder");
+  writeFileSync(folder, "occupied");
+  vi.stubEnv("FOLIO_DATA_DIR", folder);
+  const send = vi.fn(async () => new Response(new Uint8Array(samplePdf)));
+  await expect(downloadAndParsePaperPdf(repo, id, { fetchImpl: send })).rejects.toThrow();
+  expect(send).toHaveBeenCalledOnce();
+  expect(repo.getPaper(id)?.metadata.pdfFailure).toBe("PDF_LOCAL");
+});
+
+it("allows a canonical arXiv redirect and a stamped heading after a timed out stream", async () => {
+  const repo = repository();
+  const doi = "10.5555/archive-stamp";
+  const title = "Archives and tables";
+  const url = "https://arxiv.org/pdf/2310.11506";
+  const first = "https://example.org/slow.pdf";
+  const { id } = repo.addPaper(paperInput.parse({
+    title, doi, authors: [], uniqueKey: "doi:" + doi, externalUrl: "https://doi.org/" + doi,
+    oaPdfUrl: first, metadata: {
+      source: "paper_search", openAccessPdfAlternatives: [{ doi, url: url + ".pdf" }],
+    },
+  }));
+  const seen: string[] = [];
+  const result = await downloadAndParsePaperPdf(repo, id, { fetchImpl: async (input) => {
+    seen.push(String(input));
+    if (String(input) === first) return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(samplePdf));
+        controller.error(new DOMException("Timeout", "TimeoutError"));
+      },
+    }));
+    if (String(input).endsWith(".pdf")) return Response.redirect(url);
+    return new Response(new Uint8Array(buildFixturePdf(["arXiv:2310.11506v1 [cs.LO] 17 Oct 2023 " + title])));
+  } });
+  expect(seen).toEqual([first, url + ".pdf", url]);
+  expect(result.paper.metadata.pdfMatch).toBe("title");
+  expect(readdirSync(pdfPipeline.getPdfsDir()).some((name) => name.endsWith(".part"))).toBe(false);
+});
+
+it("requires both a matching repository cover DOI and the actual second-page heading", async () => {
+  const repo = repository();
+  const doi = "10.5555/archive-cover";
+  const title = "Archives and tables";
+  const { id } = repo.addPaper(paperInput.parse({
+    title, doi, authors: [], uniqueKey: "doi:" + doi, externalUrl: "https://doi.org/" + doi,
+    oaPdfUrl: "https://example.org/archive.pdf", metadata: { source: "paper_search" },
+  }));
+  const download = (coverDoi: string, heading: string) =>
+    downloadAndParsePaperPdf(repo, id, { fetchImpl: async () => new Response(new Uint8Array(buildFixturePdf([
+      "Smith (2025) " + title + ". Systems. https://doi.org/" + coverDoi + " Version: Accepted Version", heading,
+    ]))) });
+  await expect(download("10.5555/wrong", title)).rejects.toThrow();
+  await expect(download(doi, "A different article")).rejects.toThrow();
+  const verified = await download(doi, title);
+  expect(verified.paper.metadata.pdfMatch).toBe("doi");
 });

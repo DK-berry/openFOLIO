@@ -21,7 +21,8 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import type { Highlight, Paper } from "@/shared";
-import { pdfAccess, replacementToken } from "@/shared/pdf-access";
+import { errors } from "../api";
+import { pdfAccess, pdfFailureReasons, replacementToken } from "@/shared/pdf-access";
 import { useDesk } from "../desk/provider";
 import type { useReadingPosition } from "./use-reading-position";
 import { useToast } from "../ui/feedback";
@@ -582,24 +583,10 @@ export function PdfViewer({
       typeof paper.metadata.pdfError === "string" && paper.metadata.pdfError
         ? paper.metadata.pdfError
         : null;
-    const isEn = locale === "en-US";
-    const friendlyError = rawPdfError
-      ? /未获取到这篇论文的 PDF/.test(rawPdfError)
-        ? isEn
-          ? "Couldn’t fetch the PDF automatically. Drag and drop or upload a local PDF file instead."
-          : rawPdfError
-        : /SHA-256|校验/i.test(rawPdfError)
-          ? isEn
-            ? "PDF processing failed. Try again or upload a different local PDF."
-            : "PDF 文件处理失败，请重试或换一个本地 PDF 上传。"
-          : /暂无开放获取|no oa/i.test(rawPdfError)
-            ? isEn
-              ? "No open-access PDF found. Drag and drop or choose a local PDF file."
-              : "暂未找到开放获取的 PDF，可直接拖入或选择本地 PDF 文件。"
-            : isEn
-              ? "Automatic download failed. Drag and drop or choose a local PDF file."
-              : "自动下载未成功，可直接拖入或选择本地 PDF 文件。"
-      : null;
+    const reason = pdfFailureReasons.find((key) => key === paper.metadata.pdfFailure);
+    const friendlyError = reason ? errors(locale)(reason)
+      : rawPdfError ? errors(locale)("PDF_UNAVAILABLE")
+      : !canDownloadPdf ? errors(locale)("PDF_MISSING") : null;
 
     const abstractSections = formatReaderAbstract(paper.abstract);
 
@@ -725,7 +712,7 @@ export function PdfViewer({
             {friendlyError && (
               <div role="alert" className={styles.friendlyErrorBox}>
                 <p>{friendlyError}</p>
-                {rawPdfError && (
+                {rawPdfError && !reason && locale === "zh-CN" && (
                   <details className={styles.errorDetails}>
                     <summary>{t("viewTechDetails")}</summary>
                     <span>{rawPdfError}</span>
@@ -899,13 +886,13 @@ export function PdfViewer({
                 onClick={() => uploadInputRef.current?.click()}
               >
                 <FileUp />
-                {t("reuploadPdf")}
+                {t("replacePdf")}
               </button>
               <input
                 ref={uploadInputRef}
                 type="file"
                 accept="application/pdf,.pdf"
-                aria-label={t("reuploadPdfAria")}
+                aria-label={t("replacePdf")}
                 style={{ display: "none" }}
                 onClick={() => { replaceTarget.current = replacementToken(paper); }}
                 onChange={(e) => {

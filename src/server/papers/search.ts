@@ -2,6 +2,8 @@ import { cleanAcademicTitle, cleanAcademicAbstract } from "@/shared/abstract-str
 import { eq, or } from "drizzle-orm";
 import { identifiers, incompatible, matchesWork } from "@/shared/identifiers";
 import { arxivRelation, combineEvidence, openAlexEvidence, subjectOf } from "@/shared/publication-status";
+import { oaLocations } from "./oa-locations";
+import { searchVenue, sourceIssns, venueText } from "./search-venue";
 import { exactTitle, findWork, identityFields, resolvePaper, strong } from "./identity";
 import { offerChanges } from "./review";
 import { radarEvidence } from "./radar-evidence";
@@ -66,7 +68,7 @@ type Candidate = Omit<
   | "inRadar"
   | "existingRadarId"
   | "matchedDirectionIds"
->;
+> & { venueIssns?: string[] };
 function doiOf(value?: string | null) {
   return paperSearchAddInput.shape.doi.safeParse(value ?? undefined).success
     ? normalizeDoi(value)
@@ -142,6 +144,7 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
   const title = plain(row.title ?? row.display_name);
   if (!title) return;
   const primary = upstreamRecord(row.primary_location);
+  const source = upstreamRecord(primary.source);
   const bestOa = upstreamRecord(row.best_oa_location);
   const openAccess = upstreamRecord(row.open_access);
   const rawDoi = row.doi ?? upstreamRecord(row.ids).doi;
@@ -150,6 +153,17 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
     arxivOf(doi) ??
     arxivOf(link(primary.landing_page_url)) ??
     arxivOf(link(bestOa.landing_page_url));
+  const preferred = (bestOa.is_oa !== false ? link(bestOa.pdf_url) : undefined) ??
+    (primary.is_oa === true ? link(primary.pdf_url) : undefined) ??
+    (openAccess.is_oa === true && /\.pdf(?:$|[?#])/i.test(String(openAccess.oa_url))
+      ? link(openAccess.oa_url) : undefined);
+  const versions = ["publishedVersion", "acceptedVersion", "submittedVersion"];
+  const candidates = items(row.locations).map(upstreamRecord)
+    .filter((location) => location.is_oa === true && location.pdf_url)
+    .map(({ version, pdf_url }) => ({ doi, url: pdf_url, rank: versions.indexOf(String(version)) }))
+    .sort((a, b) => (a.rank < 0 ? 3 : a.rank) - (b.rank < 0 ? 3 : b.rank));
+  const openAccessPdfUrl = preferred ?? oaLocations(doi, undefined, candidates)[0]?.url;
+  const alternatives = oaLocations(doi, openAccessPdfUrl, candidates);
   return {
     title,
     evidence: doi ? openAlexEvidence(row, doi, new Date().toISOString()) : undefined,
@@ -163,16 +177,12 @@ function parseOpenAlex(value: unknown): Candidate | undefined {
       reconstructAbstract(row.abstract_inverted_index) ?? plain(row.abstract),
     doi,
     arxivId,
-    venueName: plain(upstreamRecord(primary.source).display_name),
+    venueName: plain(source.display_name),
+    venueIssns: sourceIssns(source.issn, source.issn_l),
     year: year.safeParse(row.publication_year).data,
     url: link(primary.landing_page_url) ?? link(row.doi) ?? link(row.id),
-    openAccessPdfUrl:
-      link(bestOa.pdf_url) ??
-      (primary.is_oa === true ? link(primary.pdf_url) : undefined) ??
-      (openAccess.is_oa === true &&
-      /\.pdf(?:$|[?#])/i.test(String(openAccess.oa_url))
-        ? link(openAccess.oa_url)
-        : undefined),
+    openAccessPdfUrl,
+    ...(alternatives.length && { openAccessPdfAlternatives: alternatives }),
     citationCount: z.int().nonnegative().safeParse(row.cited_by_count).data,
   };
 }
@@ -220,16 +230,6 @@ const venueAliases = {
   ESWA: "Expert Systems with Applications",
 };
 
-function venueAlias(value?: string) {
-  return Object.entries(venueAliases).find(
-    ([abbr]) => venueText(abbr) === venueText(value),
-  )?.[1];
-}
-
-function venueText(value?: string) {
-  return normalizeTitle(value?.replace(/&/g, " and "));
-}
-
 function displayVenue(value?: string) {
   if (!value) return;
   if (/^(?:neural information processing systems|advances in neural information processing systems|neurips|nips)$/i.test(value))
@@ -271,6 +271,12 @@ function venueMatch(actual?: string, expected?: string) {
   )
     return 1;
   return 0;
+}
+
+function matchingVenues(venues: Venue[], scope?: ReturnType<typeof searchVenue>) {
+  if (scope === undefined) return venues;
+  if (!scope) return [];
+  return venues.filter((v) => scope.accepts(v.fullName, sourceIssns(v.connectorConfig?.issn)));
 }
 
 function findVenue(name: string | undefined, venues: Venue[]) {
@@ -417,6 +423,10 @@ function mergeCandidates(rows: Candidate[], query: Query, venue?: string) {
         merged.url ??= row.url;
         merged.openAccessPdfUrl ??= row.openAccessPdfUrl;
       }
+      const locations = oaLocations(merged.doi, merged.openAccessPdfUrl, group.flatMap((row) =>
+        row.openAccessPdfAlternatives ?? []));
+      if (locations.length) merged.openAccessPdfAlternatives = locations;
+      else delete merged.openAccessPdfAlternatives;
       return merged;
     })
     .sort(
@@ -472,8 +482,9 @@ const radarIdentityFields = { ...identityFields(radarItems), venueId: radarItems
 export async function searchPapers(repo: Repository, query: Query, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const venues = repo.listVenues();
-  const venue = findVenue(query.venue, venues);
-  const venueName = venue?.fullName ?? venueAlias(query.venue) ?? query.venue;
+  const scope = query.venue ? searchVenue(query.venue, venues) : undefined;
+  if (scope === null) return { results: [], unavailableSources: [], venueStatus: "ambiguous" as const };
+  const venueName = scope?.name;
   const doi = doiOf(query.q);
   const arxivId = arxivOf(query.q);
   const lookupDoi = doi ?? (arxivId && `10.48550/arXiv.${arxivId}`);
@@ -508,8 +519,10 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
     crossref.searchParams.set("rows", limit);
     s2.searchParams.set("query", query.q);
     s2.searchParams.set("limit", limit);
-    if (venueName)
+    if (venueName) {
       crossref.searchParams.set("query.container-title", venueName);
+      s2.searchParams.set("venue", venueName);
+    }
     if (query.author) crossref.searchParams.set("query.author", query.author);
     if (query.year) {
       openAlex.searchParams.set("filter", `publication_year:${query.year}`);
@@ -518,6 +531,15 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
         `from-pub-date:${query.year}-01-01,until-pub-date:${query.year}-12-31`,
       );
       s2.searchParams.set("year", String(query.year));
+    }
+    if (scope?.ids.length) {
+      for (const [url, filter] of [
+        [openAlex, "primary_location.source.issn:" + scope.ids.join("|")],
+        [crossref, scope.ids.map((id) => "issn:" + id).join(",")],
+      ] as const) {
+        const params = url.searchParams;
+        params.set("filter", [params.get("filter"), filter].filter(Boolean).join(","));
+      }
     }
   }
   if (arxivId) {
@@ -540,7 +562,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
     Accept: "application/json",
   };
   const get = (url: URL, accept = headers.Accept) => {
-    const timeout = AbortSignal.timeout(url === s2 ? 3500 : 5000);
+    const timeout = AbortSignal.timeout(url === s2 ? 3500 : scope && url === crossref ? 8000 : 5000);
     return fetcher.text(
       url.href,
       { ...headers, Accept: accept },
@@ -583,7 +605,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
         const body = upstreamRecord((await json(crossref)).message);
         return (doi ? [body] : items(body.items)).flatMap((row) => {
           const paper = parseCrossrefWork(row, true);
-          return paper ? [asCandidate(paper)] : [];
+          return paper ? [{ ...asCandidate(paper), venueIssns: sourceIssns(upstreamRecord(row).ISSN) }] : [];
         });
       })(),
     );
@@ -604,14 +626,16 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
       if (result.status === "fulfilled") {
         for (const row of result.value) {
           if (!row || !normalizeTitle(row.title)) continue;
+          const { venueIssns, ...publication } = row;
+          if (scope && !scope.accepts(row.venueName, venueIssns)) continue;
           const valid = paperSearchPublication.safeParse({
-            ...row,
+            ...publication,
             authors: row.authors
               .filter((author) => author.length <= 512)
               .slice(0, 300),
             title: cleanAcademicTitle(row.title),
             abstract: row.abstract ? cleanAcademicAbstract(row.abstract.slice(0, 80_000)) || undefined : undefined,
-            venueName: row.venueName?.slice(0, 512),
+            venueName: (scope?.name ?? row.venueName)?.slice(0, 512),
           });
           if (valid.success) rows.push(valid.data);
         }
@@ -626,8 +650,16 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
   } finally {
     fetcher.close();
   }
-  if (!rows.length) return { results: [], unavailableSources };
+  const empty = () => ({
+    results: [],
+    unavailableSources,
+    ...(scope && unavailableSources.length && {
+      venueStatus: unavailableSources.length === sources.size ? "unavailable" as const : "partial" as const,
+    }),
+  });
+  if (!rows.length) return empty();
 
+  const eligible = matchingVenues(venues, scope);
   const directions = repo.listDirections();
   const library = repo.db
     .select({ ...identityFields(papers), radarItemId: papers.radarItemId })
@@ -660,7 +692,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
       const metadata = resultMetadata(
         row,
         directions,
-        findVenue(row.venueName, venues),
+        findVenue(row.venueName, eligible),
       );
       const paper = findPaper(row, metadata);
       const linked = radarById.get(paper?.radarItemId ?? "");
@@ -681,7 +713,7 @@ export async function searchPapers(repo: Repository, query: Query, signal?: Abor
         matchedDirectionIds: metadata.matchedDirectionIds,
       });
     });
-  return { results, unavailableSources };
+  return results.length ? { results, unavailableSources } : empty();
 }
 
 export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
@@ -696,10 +728,14 @@ export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
       const match = findWork(tx.select(radarIdentityFields).from(radarItems).all(), draft, true);
       const radar = match && !tx.select({ id: papers.id }).from(papers)
         .where(or(eq(papers.radarItemId, match.id), eq(papers.uniqueKey, match.uniqueKey))).get() ? match : undefined;
-      const venue =
-        findVenue(input.venueName, venues) ??
-        venues.find(({ id }) => id === radar?.venueId);
+      // The search response carries a display name. Resolve it again here
+      // before persisting a local id, including after a venue edit.
+      const scope = input.venueName ? searchVenue(input.venueName, venues) : undefined;
+      const eligible = matchingVenues(venues, scope);
+      const venue = findVenue(input.venueName, eligible) ??
+        eligible.find((v) => v.id === radar?.venueId);
       const matched = resultMetadata(input, repo.listDirections(), venue);
+      const alternatives = oaLocations(matched.doi, matched.oaPdfUrl, input.openAccessPdfAlternatives);
       const paper = tx
         .insert(papers)
         .values({
@@ -719,6 +755,7 @@ export function addSearchedPaper(repo: Repository, input: PaperSearchAddInput) {
           importance: input.importance,
           metadata: {
             source: "paper_search",
+            ...(alternatives.length && { openAccessPdfAlternatives: alternatives }),
             publicationEvidence: combineEvidence(input.evidence, radar && radarEvidence(tx, radar.id))
               .filter(item => item.subject === subjectOf({ ...matched, doi: matched.doi ?? null, arxivId: matched.arxivId ?? null })),
             ...(input.venueName && { venueName: input.venueName }),

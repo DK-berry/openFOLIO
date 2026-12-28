@@ -56,7 +56,7 @@ import {
   type ViewResult,
 } from "@/shared/library-views";
 import { SavedViews, ImportanceFilterSelect } from "./saved-views";
-import { fetchPaperPdf, pdfUploadError } from "./pdf-transfer";
+import { fetchPaperPdf, pdfDownloadError, pdfUploadError } from "./pdf-transfer";
 import { usePdfProgress } from "./use-pdf-progress";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
 import { pdfAccess } from "@/shared/pdf-access";
@@ -1003,8 +1003,8 @@ function LibraryContents({
         list?.map((p) => (p.id === entry.id ? result.paper : p)),
       );
       toast(t("toastPdfReady", { count: result.pageCount }));
-    } catch {
-      toast(t("toastPdfAutoFailed"), true);
+    } catch (error) {
+      toast(pdfDownloadError(error), true);
       await refreshPapers();
     } finally {
       setBusyId(null);

@@ -34,6 +34,7 @@ const publication = {
   year: year.optional(),
   url: httpUrl.optional(),
   openAccessPdfUrl: httpUrl.optional(),
+  openAccessPdfAlternatives: z.array(z.strictObject({ doi: z.string().max(512), url: httpUrl })).max(2).optional(),
   citationCount: count.optional(),
 };
 
@@ -57,6 +58,7 @@ export const paperSearchCandidate = z.strictObject({
 
 export const paperSearchResponse = z.strictObject({
   results: z.array(paperSearchCandidate),
+  venueStatus: z.enum(["ambiguous", "partial", "unavailable"]).optional(),
   unavailableSources: z.array(
     z.enum(["OpenAlex", "Crossref", "Semantic Scholar", "arXiv"]),
   ),

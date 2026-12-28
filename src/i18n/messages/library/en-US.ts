@@ -280,6 +280,9 @@ const messages = {
   searchingAria: "Searching",
   updatingResults: "Updating…",
   sourcesUnavailable: "{sources} temporarily unavailable",
+  venueAmbiguous: "This abbreviation matches multiple venues. Enter the full venue name or ISSN.",
+  venuePartial: "No match in the available sources. Try again later to check the others.",
+  venueUnavailable: "All search sources are unavailable. Try again later.",
   noSearchResults: "No matching papers found",
   citationsCount: {
     one: "{count} citation",

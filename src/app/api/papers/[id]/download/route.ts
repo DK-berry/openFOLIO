@@ -11,6 +11,7 @@ import {
   PdfTooLarge,
   PdfVerificationError,
   pdfFailureMessage,
+  pdfFailureReason,
   storeAndParsePaperPdf,
 } from "@/server/pipeline/pdf";
 import { httpUrl } from "@/shared";
@@ -105,6 +106,7 @@ export async function POST(request: Request, context: Context) {
     if (error instanceof PdfVerificationError)
       return failure(400, "INVALID_INPUT", error.message, undefined, error.reason);
     if (error instanceof PdfConflict || error instanceof PdfDownloadInProgress) return failure(409, "CONFLICT", error.message);
-    return failure(400, "INVALID_INPUT", pdfFailureMessage(error));
+    return failure(400, "INVALID_INPUT", pdfFailureMessage(error), undefined,
+      contentType === "multipart/form-data" ? "INVALID_INPUT" : pdfFailureReason(error));
   }
 }

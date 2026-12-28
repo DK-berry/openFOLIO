@@ -3,7 +3,8 @@ import { radarTarget } from "@/server/papers/radar-evidence";
 import { rememberFeedback } from "@/server/ai/memory";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { body, getId, respond, type Context } from "@/server/http";
+import { identifiers, matchesWork, normalizeArxivId } from "@/shared/identifiers";
+import { body, getId, InvalidInput, respond, type Context } from "@/server/http";
 import { harvestAuthorsOnPaperSaved } from "@/server/social/enrich";
 import { refreshScholarGraphInBackground } from "@/server/social/graph";
 import { storedPaper, storedRadarItem } from "@/server/db/publication-links";
@@ -143,17 +144,29 @@ export function POST(request: Request, context: Context) {
               .from(papers)
               .where(eq(papers.uniqueKey, uniqueKey))
               .get()!;
+            // A DOI can coexist with a preprint URL. Resolve the URL only
+            // for the same work and never connect conflicting preprint IDs.
+            const preprints = new Set([paper, original].flatMap((record) => [
+              identifiers(record).arxivId,
+              normalizeArxivId(record.externalUrl),
+              normalizeArxivId(record.oaPdfUrl),
+            ]).filter(Boolean));
+            if (preprints.size > 1)
+              throw new InvalidInput("雷达与文献标识冲突，请先核对版本", undefined, 409);
+            const linkedPdf = !paper.pdfPath && !deriveOaPdfUrl(paper) && matchesWork(paper, original)
+              ? deriveOaPdfUrl(original) : null;
+            const availablePdf = paper.oaPdfUrl ?? oaPdfUrl ?? linkedPdf;
             if (
               paper.radarItemId !== radarItemId ||
               (importance !== undefined && paper.importance !== importance) ||
-              (!paper.oaPdfUrl && oaPdfUrl)
+              paper.oaPdfUrl !== availablePdf
             )
               paper = tx
                 .update(papers)
                 .set({
                   radarItemId,
                   importance,
-                  oaPdfUrl: paper.oaPdfUrl ?? oaPdfUrl,
+                  oaPdfUrl: availablePdf,
                   directionIds: paper.directionIds.length
                     ? paper.directionIds
                     : matchedDirectionIds,

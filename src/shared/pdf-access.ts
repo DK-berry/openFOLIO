@@ -1,6 +1,12 @@
 import type { Paper } from "./domain";
 import { elsevierDoi } from "./elsevier-doi";
 
+export const pdfFailureReasons = [
+  "PDF_DENIED", "PDF_UNAVAILABLE", "PDF_NOT_PDF", "PDF_LOCAL", "PDF_MISSING",
+  "PDF_INVALID", "PDF_UNVERIFIED", "PDF_DOI_MISMATCH", "PDF_TOO_LARGE", "PDF_CONFLICT",
+] as const;
+export type PdfFailureReason = (typeof pdfFailureReasons)[number];
+
 // The generation prevents a stale A → B → A replacement. Older imports
 // may have no digest yet. Their immutable path still identifies the file.
 export function replacementToken(paper: Pick<Paper, "id" | "pdfPath" | "metadata">) {

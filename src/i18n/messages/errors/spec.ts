@@ -9,6 +9,11 @@ export type Spec = {
   LIBRARY_CHANGED: Record<never, never>;
   SOURCE_CHANGED: Record<never, never>;
   BODY_TOO_LARGE: Record<never, never>;
+  PDF_DENIED: Record<never, never>;
+  PDF_UNAVAILABLE: Record<never, never>;
+  PDF_NOT_PDF: Record<never, never>;
+  PDF_LOCAL: Record<never, never>;
+  PDF_MISSING: Record<never, never>;
   PDF_CONFLICT: Record<never, never>;
   PDF_TOO_LARGE: Record<never, never>;
   PDF_INVALID: Record<never, never>;

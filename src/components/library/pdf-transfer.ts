@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { paper } from "@/shared";
+import { pdfFailureReasons } from "@/shared/pdf-access";
 import { ApiFault, decodeFault, errors, LibraryChanged, libraryFetch, request } from "../api";
 
 const downloadResult = z.strictObject({
@@ -23,6 +24,13 @@ export async function fetchPaperPdf(
   const response = await libraryFetch(path, { method: "POST", body: form });
   if (!response.ok) throw new ApiFault(decodeFault(response.status, null, response.headers));
   return downloadResult.parse(await response.json());
+}
+
+export function pdfDownloadError(error: unknown) {
+  if (error instanceof LibraryChanged) return error.message;
+  if (error instanceof ApiFault && pdfFailureReasons.some((reason) => reason === error.fault.reason))
+    return error.message;
+  return errors()("PDF_UNAVAILABLE");
 }
 
 export function pdfUploadError(error: unknown) {

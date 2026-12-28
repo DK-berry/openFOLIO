@@ -1202,3 +1202,35 @@ it("personalizes new feed ranking from saved and dismissed direction and venue h
     venueBad.id,
   ]);
 });
+
+it("saves the linked arXiv PDF on a DOI-only match and downloads on that same paper", async () => {
+  const repo = repository();
+  const doi = "10.5555/doi-link-only";
+  const fields = { title: "Radar download fixture", uniqueKey: "doi:" + doi, authors: [], doi };
+  const paper = repo.addPaper(paperInput.parse({ ...fields, externalUrl: "https://doi.org/" + doi }));
+  const item = repo.addRadar(radarInput.parse({ ...fields, externalUrl: "https://arxiv.org/abs/1706.03762v7" }));
+  const saved = await (await act(item.id, "save")).json();
+  expect(saved.paper.id).toBe(paper.id);
+  const fetched = vi.fn(async () => new Response(pdf));
+  vi.stubGlobal("fetch", fetched);
+  const downloaded = await upload(post({}), { params: Promise.resolve({ id: paper.id }) });
+  expect(downloaded.status).toBe(200);
+  expect(fetched).toHaveBeenCalledExactlyOnceWith("https://arxiv.org/pdf/1706.03762v7.pdf", expect.any(Object));
+  expect(repo.getPaper(paper.id)).toMatchObject({
+    externalUrl: paper.externalUrl, oaPdfUrl: "https://arxiv.org/pdf/1706.03762v7.pdf",
+    pdfStatus: "ready", radarItemId: item.id,
+  });
+});
+
+it("does not attach a linked preprint to a paper with a conflicting arXiv ID", async () => {
+  const repo = repository();
+  const doi = "10.5555/doi-link-conflict";
+  const fields = { title: "Conflicting identities", uniqueKey: "doi:" + doi, authors: [], doi };
+  const paper = repo.addPaper(paperInput.parse({
+    ...fields, arxivId: "2005.14165", externalUrl: "https://doi.org/" + doi,
+  }));
+  const item = repo.addRadar(radarInput.parse({ ...fields, externalUrl: "https://arxiv.org/abs/1706.03762v7" }));
+  expect((await act(item.id, "save")).status).toBe(409);
+  expect(repo.getPaper(paper.id)).toEqual(paper);
+  expect(repo.getRadar(item.id)?.triageStatus).toBe("new");
+});

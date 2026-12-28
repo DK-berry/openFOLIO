@@ -332,3 +332,60 @@ test("keeps the paper when the background PDF attempt fails", async ({
     await request.delete(`/api/papers/${result.paper.id}`);
   }
 });
+
+test("venue search distinguishes an empty result from source outages and ambiguous names in both languages", async ({ page }) => {
+  const unavailableSources = ["OpenAlex", "Semantic Scholar", "Crossref"];
+  const cases = [
+    { json: { results: [], unavailableSources: [] }, zh: "没有找到匹配的论文", en: "No matching papers found" },
+    { json: { results: [], unavailableSources: ["Crossref"], venueStatus: "partial" }, zh: "可用来源中没有找到该刊会的论文", en: "No match in the available sources" },
+    { json: { results: [], unavailableSources, venueStatus: "unavailable" }, zh: "所有检索来源暂时不可用", en: "All search sources are unavailable" },
+    { json: { results: [], unavailableSources: [], venueStatus: "ambiguous" }, zh: "请填写刊会全名或 ISSN", en: "Enter the full venue name or ISSN" },
+  ];
+  let response = cases[0]!.json;
+  await page.route("**/api/papers/search?*", (route) => route.fulfill({ json: response }));
+  for (const locale of ["zh", "en"] as const) {
+    await page.goto("/library");
+    await page.getByRole("button", { name: locale === "en" ? "EN" : "中文", exact: true }).click();
+    await page.getByRole("button", { name: locale === "en" ? "Add paper" : "添加论文", exact: true }).first().click();
+    const dialog = page.getByRole("dialog");
+    const q = dialog.locator("[name=q]");
+    await dialog.locator("[name=venue]").fill("SCT");
+    await q.fill("Index Layouts");
+    for (const scenario of cases) {
+      response = scenario.json;
+      await q.press("Enter");
+      await expect(dialog).toContainText(scenario[locale]);
+      await expect(dialog.locator("li")).toHaveCount(0);
+    }
+  }
+  await page.goto("/library");
+  await page.getByRole("button", { name: "中文", exact: true }).click();
+});
+
+test("an ambiguous local abbreviation stops at the actual search API before contacting a source", async ({
+  page, request,
+}) => {
+  const added = await request.post("/api/venues", { data: {
+    abbr: "ESWA", fullName: "Experimental Systems With Archives", kind: "journal",
+    connectorType: "openalex", connectorConfig: { issn: "1234-5679" },
+  } });
+  expect(added.status()).toBe(201);
+  const { id } = await added.json();
+  try {
+    await page.goto("/library");
+    await page.getByRole("button", { name: "添加论文", exact: true }).first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("[name=venue]").fill("ESWA");
+    const q = dialog.locator("[name=q]");
+    await q.fill("Archives");
+    const search = page.waitForResponse("**/api/papers/search?*");
+    await q.press("Enter");
+    expect(await (await search).json()).toEqual({
+      results: [], venueStatus: "ambiguous", unavailableSources: [],
+    });
+    await expect(dialog).toContainText("请填写刊会全名或 ISSN");
+    await expect(dialog.locator("li")).toHaveCount(0);
+  } finally {
+    await request.delete("/api/venues/" + id);
+  }
+});

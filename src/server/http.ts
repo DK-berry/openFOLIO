@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PdfFailureReason } from "@/shared/pdf-access";
 import { apiError, resourceId, type ApiError } from "@/shared";
 import { repository, type Repository } from "./db";
 import { recordDiagnostic } from "./diagnostics";
@@ -14,8 +15,7 @@ export type FailureReason =
   | "LIBRARY_CHANGED"
   | "SOURCE_CHANGED"
   | "BODY_TOO_LARGE"
-  | "PDF_DOI_MISMATCH"
-  | "PDF_UNVERIFIED"
+  | PdfFailureReason
   | "INVALID_JSON"
   | "FORBIDDEN_LOCAL"
   | "LOCALE_SAVE_FAILED";
