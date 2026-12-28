@@ -135,7 +135,7 @@ export function LowRelevance({
                         disabled={pending}
                         onClick={() => onDismiss(item)}
                       >
-                        {t("skipShort")}
+                        {t("notInterested")}
                       </button>
                       {showRank && <RadarRank item={item} ordinal={index + 1} />}
                     </div>

@@ -418,7 +418,7 @@ test("prefetches the next archive page and lets swipe users review low relevance
   await low
     .getByRole("listitem")
     .first()
-    .getByRole("button", { name: "跳过" })
+    .getByRole("button", { name: "不感兴趣" })
     .click();
   await expect(low.getByText("Archive low 1", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "收起低相关论文" }).click();

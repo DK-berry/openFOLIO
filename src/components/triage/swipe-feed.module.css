@@ -511,14 +511,14 @@
   height: 12px;
 }
 
-/* Right Apple Liquid Glass Vertical Action Rail (64px) */
+/* Leave room for the feedback label without truncating it. */
 .actionRail {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 14px;
   flex-shrink: 0;
-  width: 64px;
+  width: 84px;
 }
 
 .railAction {
@@ -530,7 +530,7 @@
   padding: 0;
   color: var(--muted);
   text-decoration: none;
-  width: 64px;
+  width: 84px;
 }
 
 .railAction:hover {

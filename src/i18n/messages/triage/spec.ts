@@ -136,7 +136,6 @@ export type Spec = {
   readingListShort: Record<never, never>;
   inReadingListShort: Record<never, never>;
   notInterested: Record<never, never>;
-  skipShort: Record<never, never>;
   restoreInbox: Record<never, never>;
   restoreShort: Record<never, never>;
   viewSource: Record<never, never>;

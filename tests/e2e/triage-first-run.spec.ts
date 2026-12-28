@@ -52,4 +52,21 @@ test.describe("triage actions on the curated page", () => {
     expect(feed).toEqual([]);
   });
 
+  test("disinterest is explicit in the visible and accessible labels", async ({ page }) => {
+    await page.goto("/triage");
+    try {
+      for (const [locale, text] of [["zh-CN", "不感兴趣"], ["en-US", "Not interested"]]) {
+        await page.locator(`[data-locale-option="${locale}"]`).click();
+        for (const [width, height] of [[1180, 760], [1440, 900]]) {
+          await page.setViewportSize({ width, height });
+          const button = page.locator('[data-active-slide="true"]').getByRole("button", { name: text });
+          await expect(button).toHaveText(text);
+          await expect(button).toBeInViewport();
+          expect(await button.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        }
+      }
+    } finally {
+      await page.locator('[data-locale-option="system"]').click();
+    }
+  });
 });

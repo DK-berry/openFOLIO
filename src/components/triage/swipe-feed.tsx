@@ -1110,7 +1110,7 @@ export function SwipeFeed({
                           <ThumbsDown />
                         </span>
                         <span className={styles.railLabel}>
-                          {t("skipShort")}
+                          {t("notInterested")}
                         </span>
                       </button>
                     )
