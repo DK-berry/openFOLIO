@@ -7,6 +7,7 @@ import { openRepository, type Repository } from "@/server/db";
 import { noteScope } from "@/server/db/note-scope";
 import { papers } from "@/server/db/schema";
 import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
+import { createTask } from "@/server/research/tasks";
 import { openReadingPlan } from "@/server/research/assistant/reading-plan";
 import { observedOptions } from "../../fixtures/observed-pdf";
 import { buildFixturePdf } from "../../fixtures/reader-pdf";
@@ -334,4 +335,109 @@ it("loses every identity drift after preview even without changing attachment by
     expect((await plan.inspect()).count).toBe(0);
   }
   expect(tasks()).toEqual([]);
+}, 45000);
+
+it("serializes concurrent aliases and reuses an open task outside the current preview after reopening", async () => {
+  await attach();
+  await attach("b");
+  await attach("c");
+  for (const id of ["a", "b"])
+    repo.db
+      .update(papers)
+      .set({ arxivId: id === "a" ? "2301.01234" : "2301.01234v2" })
+      .where(eq(papers.id, id))
+      .run();
+  const other = openRepository(join(root, "app.db"), { bare: true });
+  const planFor = async (id: string, db = repo) => {
+    const session = openReadingPlan(
+      () => ({ repo: db, libraryScope: noteScope(db) }),
+      [ref(id)],
+      "2026-01-30",
+      now,
+    );
+    const v = await session.inspect();
+    const preview = await session.preview(review([v.cards[0].id]));
+    return () => session.submit(submission(preview.gate));
+  };
+  try {
+    const a = await planFor("a"),
+      b = await planFor("b", other);
+    const results = await Promise.allSettled([a(), b()]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(tasks()).toHaveLength(1);
+  } finally {
+    other.close();
+  }
+  repo.close();
+  repo = openRepository(join(root, "app.db"), { bare: true });
+  const existing = tasks()[0] as { paper_id: string };
+  const reuse = await planFor(existing.paper_id === "a" ? "b" : "a");
+  expect(await reuse()).toEqual({ created: 0, reused: 1 });
+  const separate = await planFor("c");
+  expect(await separate()).toEqual({ created: 1, reused: 0 });
+  expect(tasks()).toHaveLength(2);
+}, 45000);
+
+it("withdraws a plan when an alias acquires a conflicting DOI, without merging by title", async () => {
+  await attach();
+  await attach("b");
+  repo.db.update(papers).set({ arxivId: "2301.01234", doi: "10.1234/a" }).run();
+  const session = start(),
+    card = (await session.inspect()).cards[0];
+  const view = await session.preview(review([card.id]));
+  repo.db.update(papers).set({ doi: "10.1234/b" }).where(eq(papers.id, "b")).run();
+  await expect(session.submit(submission(view.gate))).rejects.toThrow();
+  const list = await start().inspect();
+  expect(list.gaps[0].reason).toBe("identity_conflict");
+  expect(tasks()).toEqual([]);
+}, 45000);
+
+it("follows older DOI to preprint bridges while leaving a title-only twin separate", async () => {
+  await attach();
+  repo.db.update(papers).set({ doi: "10.1234/river" }).run();
+  const a = paper();
+  for (const [id, doi, arxivId] of [
+    ["bridge", "10.1234/river", "2401.01234"],
+    ["old", null, "2401.01234"],
+    ["twin", null, null],
+  ]) {
+    repo.db
+      .insert(papers)
+      .values({
+        id: id!,
+        doi,
+        arxivId,
+        title: a.title,
+        uniqueKey: "title:" + id,
+        externalUrl: "https://example.test/" + id,
+        createdAt: "2000-01-01T00:00:00.000Z",
+      })
+      .run();
+  }
+  for (let i = 0; i < 29; i++)
+    repo.db
+      .insert(papers)
+      .values({
+        id: "spacer" + i,
+        title: "Unrelated",
+        uniqueKey: "title:other" + i,
+        externalUrl: "https://example.test/spacer" + i,
+        createdAt: "2005-01-01T00:00:00.000Z",
+      })
+      .run();
+  createTask(repo, { paperId: "old", kind: "reading", title: "Old reading" });
+  const session = start(),
+    list = await session.inspect();
+  const gate = (await session.preview(review([list.cards[0].id]))).gate;
+  expect(await session.submit(submission(gate))).toEqual({ created: 0, reused: 1 });
+  await storeAndParsePaperPdf(repo, "twin", buildFixturePdf([a.title, page]));
+  repo.db
+    .update(papers)
+    .set({ createdAt: new Date().toISOString() })
+    .where(eq(papers.id, "twin"))
+    .run();
+  const twin = start([ref("twin")]);
+  const preview = await twin.preview(review([(await twin.inspect()).cards[0].id]));
+  expect(await twin.submit(submission(preview.gate))).toEqual({ created: 1, reused: 0 });
+  expect(tasks()).toHaveLength(2);
 }, 45000);

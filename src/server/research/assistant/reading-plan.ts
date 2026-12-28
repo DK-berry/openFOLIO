@@ -15,6 +15,7 @@ import { freezeRecent } from "./selection";
 import { fingerprintOf } from "./identity";
 import { verifyEvidence, type LocalMaterial } from "./evidence";
 import { locatePhysicalQuote, confirmPhysicalQuote } from "./physical-evidence";
+import { readingWorks, projectTasks } from "./reading-works";
 import { recommend } from "./plan";
 import { createDraft, editDraft, undoEdit } from "./draft";
 import { planPreview, decide } from "./decision";
@@ -42,25 +43,6 @@ const confirmation = z
   )
   .min(1)
   .max(30);
-
-function projection(repo: Repository, libraryScope: string, ids: string[]) {
-  const rows = repo.client
-    .prepare(
-      "SELECT * FROM research_tasks WHERE status='open' AND kind='reading' AND paper_id IN (SELECT value FROM json_each(?)) ORDER BY id",
-    )
-    .all(JSON.stringify(ids)) as { id: string; paper_id: string }[];
-  return {
-    libraryScope,
-    tasks: rows.map((row) => ({
-      id: row.id,
-      paperId: row.paper_id,
-      status: "open" as const,
-      kind: "reading" as const,
-      revision: 0,
-      stamp: fingerprintOf([row]),
-    })),
-  };
-}
 
 // A short-lived server-side session. Only the active-repository adapter and
 // local extractor call this factory. No API accepts serialized choices, gates,
@@ -109,6 +91,13 @@ export function openReadingPlan(
     ref,
     stamp: snapshot.papers.find((p) => p.id === ref.paperId)!.stamp,
   }));
+  const selected = new Set(sources.map((s) => s.ref.paperId));
+  const index = () => readingWorks(repo, selected);
+  const works = index();
+  function currentWork(id: string, live: ReturnType<typeof index>) {
+    const work = works.get(id);
+    return !!work && !work.conflict && work.stamp === live.get(id)?.stamp;
+  }
   const seen = new Map<string, Anchor>();
   const expired = new Set<string>();
   let gate: ResearchGate | undefined;
@@ -132,6 +121,7 @@ export function openReadingPlan(
   }
   async function check(s: (typeof sources)[number]) {
     const { id, ref, stamp } = s;
+    if (works.get(ref.paperId)?.conflict) return "identity_conflict";
     if (expired.has(id) || !current(s)) return "source_changed";
     if (ref.sourceKind !== "pdf_quote") return "no_original";
     const paper = repo.getPaper(ref.paperId)!;
@@ -184,14 +174,21 @@ export function openReadingPlan(
       } else valid.push({ s, ...result });
     }
     owner();
+    const live = index();
     for (const { s } of valid)
-      if (!current(s)) {
+      if (!current(s) || !currentWork(s.ref.paperId, live)) {
         gaps.push({ paperId: s.ref.paperId, reason: "source_changed" });
         expired.add(s.id);
       }
     return { valid: valid.filter((v) => !expired.has(v.s.id)), gaps };
   }
   type Live = Awaited<ReturnType<typeof read>>["valid"];
+  function verifyBeforeCommit(valid: Live) {
+    owner();
+    const currentWorks = index();
+    if (valid.some(({ s }) => !current(s) || !currentWork(s.ref.paperId, currentWorks)))
+      throw Error("SOURCE_CHANGED");
+  }
   function approved(live: Live, groups: z.infer<typeof confirmation>) {
     const ids = groups.flatMap((g) => g.members.map((m) => m.id));
     if (new Set(ids).size !== ids.length || ids.some((id) => !seen.has(id) || expired.has(id)))
@@ -214,11 +211,19 @@ export function openReadingPlan(
         question: "Needs review",
         paperIds: rest.map((p) => p.id),
       });
+    const reviewed = new Set(confirmed.filter((g) => g.id !== "review").flatMap((g) => g.paperIds));
+    const used = new Set<string>();
+    const candidates = snapshot.papers.flatMap((p) => {
+      const w = works.get(p.id);
+      if (!w || !reviewed.has(p.id) || used.has(w.stamp)) return [];
+      used.add(w.stamp);
+      return live.filter((entry) => entry.checked.paperId === p.id);
+    });
     return recommend(
       snapshot,
       confirmed,
       live.map((v) => v.doc),
-      live.map((v) => v.checked),
+      candidates.map((v) => v.checked),
       { requirePdf: true },
     );
   }
@@ -227,13 +232,19 @@ export function openReadingPlan(
     draft: ReadingDraft,
     review: z.infer<typeof confirmation>,
   ) {
-    const tasks = projection(
+    const tasks = projectTasks(
       repo,
       libraryScope,
       draft.rows.map((row) => row.source.paperId),
+      works,
     );
     const { impact, binding } = planPreview(snapshot, choices, draft, tasks);
-    const anchors = review.flatMap((g) => g.members.map((m) => seen.get(m.id)!.binding));
+    const anchors = review.flatMap((g) =>
+      g.members.map((m) => [
+        seen.get(m.id)!.binding,
+        works.get(sources.find((s) => s.id === m.id)!.ref.paperId)!.stamp,
+      ]),
+    );
     return {
       impact,
       binding: {
@@ -336,8 +347,7 @@ export function openReadingPlan(
         // file identities, versions and task changes again before writing.
         const result = repo.client
           .transaction(() => {
-            owner();
-            if (valid.some((v) => !current(v.s))) throw Error("SOURCE_CHANGED");
+            verifyBeforeCommit(valid);
             const { binding, impact } = previewBinding(choices, draft, accepted);
             const decision = decide(
               { ...stored, libraryScope },
@@ -361,8 +371,7 @@ export function openReadingPlan(
               });
               created++;
             }
-            owner();
-            if (valid.some((v) => !current(v.s))) throw Error("SOURCE_CHANGED");
+            verifyBeforeCommit(valid);
             return { created, reused: decision.selectedIds.length - created };
           })
           .immediate();
