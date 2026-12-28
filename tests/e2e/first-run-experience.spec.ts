@@ -429,3 +429,25 @@ test("a catalog abbreviation cannot silently select a different manual venue", a
   await expect(modal.locator("[data-onboarding-finish]")).toBeEnabled();
   expect(writes).toEqual([]);
 });
+
+test("first-paper saving forwards the same DOI alternate locations from search", async ({ page }) => {
+  const doi = "10.1000/field-study";
+  const alternatives = [{ doi, url: "https://example.org/repository/field.pdf" }];
+  const record = {
+    uniqueKey: "doi:" + doi, doi, title: "Marine field study", authors: [],
+    openAccessPdfUrl: "https://example.org/publisher/field.pdf",
+    openAccessPdfAlternatives: alternatives, inLibrary: false,
+    inRadar: false, matchedDirectionIds: [],
+  };
+  await page.route("**/api/papers/search**", (route) => route.request().method() === "GET"
+    ? route.fulfill({ json: { results: [record], unavailableSources: [] } })
+    : route.fulfill({ status: 503, json: {} }));
+  await page.goto("/directions");
+  await page.locator("[data-first-paper-input]").fill("marine ecology");
+  await page.locator("[data-first-paper-search-btn]").click();
+  const post = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/papers/search"));
+  await page.locator("[data-first-paper-read-btn]").click();
+  expect((await post).postDataJSON()).toMatchObject({
+    doi, openAccessPdfAlternatives: alternatives, downloadOaPdf: true,
+  });
+});

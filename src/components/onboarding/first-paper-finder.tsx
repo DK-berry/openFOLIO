@@ -205,6 +205,7 @@ function FirstPaperFinderBody({
           year: item.year,
           url: item.url,
           openAccessPdfUrl: item.openAccessPdfUrl,
+          openAccessPdfAlternatives: item.openAccessPdfAlternatives,
           citationCount: item.citationCount,
           evidence: item.evidence,
           importance: 2,
