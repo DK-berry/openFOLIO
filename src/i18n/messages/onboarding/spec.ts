@@ -95,8 +95,10 @@ export type Spec = {
   finderLocalPdfLink: Record<never, never>;
   finderUnavailable: { sources: string };
   finderPartialSources: { sources: string };
+  finderPreprintFallbackSources: { sources: string };
   finderNoResults: Record<never, never>;
   finderResultsAria: Record<never, never>;
+  finderPreprintBadge: Record<never, never>;
   finderOaPdfBadge: Record<never, never>;
   finderReadNow: Record<never, never>;
   finderOpening: Record<never, never>;

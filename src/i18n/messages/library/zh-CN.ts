@@ -278,6 +278,7 @@ const messages = {
     one: "引用 {count}",
     other: "引用 {count}",
   },
+  preprintBadge: "预印本",
   inRadarBadge: "已在雷达库",
   freeOaLink: "免费 OA 全文",
   freeOaTitle: "在新标签页预览开放获取 PDF",

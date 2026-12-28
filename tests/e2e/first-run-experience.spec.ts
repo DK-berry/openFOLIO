@@ -732,3 +732,152 @@ for (const english of [false, true]) {
     }
   });
 }
+
+for (const locale of ["zh-CN", "en-US"] as const) {
+  test(`preprint fallback shows explicit preprint cue and Cancel never re-submits (${locale})`, async ({
+    page,
+  }) => {
+    const isEn = locale === "en-US";
+    let searchCalls = 0;
+    const slowGate = Promise.withResolvers<void>();
+
+    await page.route("**/api/papers/search**", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      searchCalls += 1;
+      const q = new URL(route.request().url()).searchParams.get("q") ?? "";
+      if (q.includes("slow cancel")) {
+        await Promise.race([
+          slowGate.promise,
+          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+        ]);
+        await route.fulfill({
+          json: {
+            results: [
+              {
+                uniqueKey: "doi:10.5555/late-cancel",
+                doi: "10.5555/late-cancel",
+                title: "Late cancelled decoy paper",
+                authors: ["D. Late"],
+                venueName: "Delayed Journal",
+                year: 2025,
+                inLibrary: false,
+                inRadar: false,
+                matchedDirectionIds: [],
+              },
+            ],
+            unavailableSources: [],
+          },
+        });
+        return;
+      }
+      if (q.includes("formal journal")) {
+        await route.fulfill({
+          json: {
+            results: [
+              {
+                uniqueKey: "doi:10.1038/s41586-025-99999-x",
+                doi: "10.1038/s41586-025-99999-x",
+                title: "Global coastal microplastics synthesis",
+                authors: ["J. Rivera"],
+                venueName: "Nature",
+                venueIssns: ["0028-0836"],
+                year: 2025,
+                openAccessPdfUrl: "https://example.org/green-oa/coastal.pdf",
+                openAccessPdfVersion: "submittedVersion",
+                inLibrary: false,
+                inRadar: false,
+                matchedDirectionIds: [],
+              },
+            ],
+            unavailableSources: ["Semantic Scholar", "Crossref"],
+          },
+        });
+        return;
+      }
+      await route.fulfill({
+        json: {
+          results: [
+            {
+              uniqueKey: "arxiv:2502.20014",
+              arxivId: "2502.20014",
+              title: "Marine microplastics and coral ecology",
+              authors: ["A. Researcher"],
+              venueName: "arXiv",
+              year: 2025,
+              url: "https://arxiv.org/abs/2502.20014",
+              openAccessPdfUrl: "https://arxiv.org/pdf/2502.20014.pdf",
+              openAccessPdfVersion: "submittedVersion",
+              evidence: [
+                {
+                  subject: "arxiv:2502.20014",
+                  source: "arXiv",
+                  kind: "published",
+                  role: "version",
+                  target: "10.5555/marine-example",
+                  date: null,
+                  record: null,
+                  seen: "2026-01-01T00:00:00.000Z",
+                },
+              ],
+              inLibrary: false,
+              inRadar: false,
+              matchedDirectionIds: [],
+            },
+          ],
+          unavailableSources: ["OpenAlex", "Semantic Scholar", "Crossref"],
+        },
+      });
+    });
+
+    await page.setViewportSize({ width: 1180, height: 760 });
+    await page.goto("/directions");
+    await page.locator(`[data-locale-option="${locale}"]`).click();
+    await expect(page.locator("html")).toHaveAttribute("data-locale", locale);
+    try {
+      const finder = page.locator('[data-first-paper-finder="true"]');
+      const input = finder.locator('[data-first-paper-input="true"]');
+      const searchBtn = finder.locator('[data-first-paper-search-btn="true"]');
+
+      // U2: Cancel during slow search must abort cleanly without triggering a 2nd submit
+      await input.fill("slow cancel query");
+      await searchBtn.click();
+      const cancelBtn = finder.locator('[data-first-paper-cancel-search="true"]');
+      await expect(cancelBtn).toBeVisible();
+      await cancelBtn.click();
+      await expect(searchBtn).toBeVisible();
+      slowGate.resolve();
+      await page.waitForTimeout(300);
+      expect(searchCalls).toBe(1);
+      await expect(finder.locator('[data-first-paper-results="true"]')).toHaveCount(0);
+
+      // U1: Re-searching after cancel succeeds and identifies arXiv preprint fallback clearly
+      await input.fill("Marine microplastics ecology");
+      await searchBtn.click();
+      await expect(finder.locator('[data-first-paper-partial-sources="true"]')).toHaveAttribute(
+        "data-preprint-fallback",
+        "true",
+      );
+      await expect(finder.locator('[data-first-paper-partial-sources="true"]')).toContainText(
+        isEn ? "showing preprint fallback results only" : "当前仅展示预印本后备结果",
+      );
+      const item = finder.locator('[data-first-paper-item="true"]').first();
+      await expect(item).toHaveAttribute("data-is-preprint", "true");
+      await expect(item.locator('[data-first-paper-preprint="true"]')).toHaveText(
+        isEn ? "Preprint" : "预印本",
+      );
+      await expect(item).toContainText("arXiv 2502.20014");
+      await expect(item).toContainText(isEn ? "Linked version" : "关联版本");
+
+      // Formal journal record with submittedVersion green-OA copy is NOT mislabeled
+      await input.fill("formal journal query");
+      await searchBtn.click();
+      const formalItem = finder.locator('[data-first-paper-item="true"]').first();
+      await expect(formalItem).toContainText("Global coastal microplastics synthesis");
+      await expect(formalItem).toHaveAttribute("data-is-preprint", "false");
+      await expect(formalItem.locator('[data-first-paper-preprint="true"]')).toHaveCount(0);
+      await assertCleanLayout(page, `preprint-cancel-${locale}`);
+    } finally {
+      await page.locator('[data-locale-option="system"]').click().catch(() => {});
+    }
+  });
+}

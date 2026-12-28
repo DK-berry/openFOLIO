@@ -26,6 +26,7 @@ import {
 import { Dialog, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import {
+  isPreprintCandidate,
   paperSearchAddResponse,
   paperSearchResponse,
   type PaperSearchCandidate,
@@ -450,14 +451,30 @@ export function ImportModal({
                       /^https?:\/\//i.test(result.openAccessPdfUrl)
                         ? result.openAccessPdfUrl
                         : null;
+                    const isPreprint = isPreprintCandidate(result);
+                    const hasHintBadges =
+                      isPreprint ||
+                      Boolean(result.evidence && result.evidence.length > 0);
                     return (
                       <li key={result.uniqueKey} className={modal.result}>
                         <div>
                           <h3>{result.title}</h3>
-                          <PublicationHint paper={{
-                            doi: result.doi ?? null, arxivId: result.arxivId ?? null,
-                            uniqueKey: result.uniqueKey, metadata: { publicationEvidence: result.evidence ?? [] },
-                          }} />
+                          {hasHintBadges && (
+                            <div className={modal.metaBadges}>
+                              {isPreprint && (
+                                <span
+                                  className={modal.preprintBadge}
+                                  data-preprint-badge="true"
+                                >
+                                  {t("preprintBadge")}
+                                </span>
+                              )}
+                              <PublicationHint paper={{
+                                doi: result.doi ?? null, arxivId: result.arxivId ?? null,
+                                uniqueKey: result.uniqueKey, metadata: { publicationEvidence: result.evidence ?? [] },
+                              }} />
+                            </div>
+                          )}
                           {(result.doi || result.arxivId) && <p>{[result.doi, result.arxivId && "arXiv " + result.arxivId].filter(Boolean).join(" · ")}</p>}
                           {authorLine && <p>{authorLine}</p>}
                           {(publication || safeOaUrl || hasRadarOnly) && (

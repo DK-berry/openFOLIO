@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSWRConfig } from "swr";
@@ -30,11 +30,14 @@ import {
   request,
 } from "../api";
 import {
+  isPreprintCandidate,
+  isPreprintOnlyFallback,
   paperSearchAddResponse,
   paperSearchResponse,
   paperSearchCandidate,
   type PaperSearchCandidate,
 } from "../library/paper-search-contract";
+import { PublicationHint } from "../library/paper-review";
 import {
   fetchPaperPdf,
   pdfDownloadError,
@@ -553,12 +556,23 @@ function FirstPaperFinderBody({
     }
   }
 
+  function cancelSearch(event?: MouseEvent<HTMLButtonElement>) {
+    event?.preventDefault();
+    event?.stopPropagation();
+    seqRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setSearching(false);
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void runSearch(query);
   }
 
   const busyAny = openingKey !== null || importingLocal;
+  const preprintFallbackOnly =
+    candidates !== null && isPreprintOnlyFallback(unavailable, candidates);
 
   return (
     <section
@@ -566,6 +580,9 @@ function FirstPaperFinderBody({
       aria-label={t("finderAria")}
       data-first-paper-finder="true"
     >
+      <LazyScope ns="library" fallback={null}>
+        <span hidden />
+      </LazyScope>
       <div className={styles.header}>
         <div className={styles.titleWrap}>
           <strong className={styles.title}>
@@ -617,15 +634,18 @@ function FirstPaperFinderBody({
         />
         {searching ? (
           <button
+            key="cancel"
             type="button"
             className="secondary"
-            onClick={() => abortRef.current?.abort()}
+            data-first-paper-cancel-search="true"
+            onClick={cancelSearch}
           >
             <X size={14} aria-hidden="true" />
             {t("finderCancel")}
           </button>
         ) : (
           <button
+            key="search"
             type="submit"
             className="primary"
             data-first-paper-search-btn="true"
@@ -680,11 +700,21 @@ function FirstPaperFinderBody({
       )}
 
       {!searching && unavailable.length > 0 && candidates && (
-        <div className={styles.statusRow} role="status">
+        <div
+          className={styles.statusRow}
+          role="status"
+          data-first-paper-partial-sources="true"
+          data-preprint-fallback={preprintFallbackOnly ? "true" : "false"}
+        >
           <span className={styles.statusMain}>
             <CircleAlert size={13} aria-hidden="true" />
             <span>
-              {t("finderPartialSources", { sources: fmt.list(unavailable) })}
+              {t(
+                preprintFallbackOnly
+                  ? "finderPreprintFallbackSources"
+                  : "finderPartialSources",
+                { sources: fmt.list(unavailable) },
+              )}
             </span>
           </span>
         </div>
@@ -726,11 +756,19 @@ function FirstPaperFinderBody({
               item.openAccessPdfUrl &&
                 /^https:\/\//i.test(item.openAccessPdfUrl),
             );
+            const isPreprint = isPreprintCandidate(item);
             const authorLine =
               fmt.list(item.authors.slice(0, 3)) +
               (item.authors.length > 3 ? " et al." : "");
+            const arxivLabel = item.arxivId ? `arXiv ${item.arxivId}` : null;
+            const venueLabel =
+              item.venueName &&
+              !(arxivLabel && /^arxiv\b/i.test(item.venueName.trim()))
+                ? item.venueName
+                : null;
             const metaParts = [
-              item.venueName,
+              venueLabel,
+              arxivLabel,
               item.year ? String(item.year) : null,
               authorLine || null,
             ].filter(Boolean);
@@ -744,6 +782,7 @@ function FirstPaperFinderBody({
                 className={styles.resultItem}
                 data-first-paper-item="true"
                 data-has-oa-pdf={hasOaPdf ? "true" : "false"}
+                data-is-preprint={isPreprint ? "true" : "false"}
                 data-record-state={record?.state ?? ""}
               >
                 <div className={styles.resultBody}>
@@ -760,6 +799,24 @@ function FirstPaperFinderBody({
                       >
                         {record.errorNote ?? t(record.state)}
                       </span>
+                    )}
+                    {isPreprint && (
+                      <span
+                        className={styles.preprintBadge}
+                        data-first-paper-preprint="true"
+                      >
+                        {t("finderPreprintBadge")}
+                      </span>
+                    )}
+                    {item.evidence && item.evidence.length > 0 && (
+                      <PublicationHint
+                        paper={{
+                          doi: item.doi ?? null,
+                          arxivId: item.arxivId ?? null,
+                          uniqueKey: item.uniqueKey,
+                          metadata: { publicationEvidence: item.evidence },
+                        }}
+                      />
                     )}
                     {hasOaPdf && !record && (
                       <span className={styles.oaBadge}>

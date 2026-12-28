@@ -288,6 +288,7 @@ const messages = {
     one: "{count} citation",
     other: "{count} citations",
   },
+  preprintBadge: "Preprint",
   inRadarBadge: "In radar",
   freeOaLink: "Open-access PDF",
   freeOaTitle: "Preview open-access PDF in a new tab",

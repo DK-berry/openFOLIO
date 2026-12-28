@@ -77,3 +77,41 @@ export const paperSearchAddResponse = z.strictObject({
 
 export type PaperSearchCandidate = z.infer<typeof paperSearchCandidate>;
 export type PaperSearchAddInput = z.infer<typeof paperSearchAddInput>;
+
+const ARXIV_DOI_RE = /^10\.48550\/arxiv\./i;
+const PRIMARY_SEARCH_SOURCES = ["OpenAlex", "Semantic Scholar", "Crossref"] as const;
+
+type PreprintCandidateFields = Pick<
+  PaperSearchCandidate,
+  "doi" | "arxivId" | "venueName" | "venueIssns" | "openAccessPdfVersion"
+>;
+
+/**
+ * Identifies unrefereed preprint search candidates without mislabeling formally
+ * published records that merely offer an author-submitted green-OA PDF copy.
+ */
+export function isPreprintCandidate(candidate: PreprintCandidateFields): boolean {
+  const hasFormalDoi = Boolean(candidate.doi && !ARXIV_DOI_RE.test(candidate.doi));
+  const hasVenueIssns = Boolean(candidate.venueIssns && candidate.venueIssns.length > 0);
+  if (hasFormalDoi || hasVenueIssns) return false;
+  if (candidate.openAccessPdfVersion === "submittedVersion") return true;
+  return Boolean(
+    candidate.arxivId &&
+      (!candidate.venueName || /^arxiv\b/i.test(candidate.venueName.trim())),
+  );
+}
+
+/**
+ * True when all three primary publication indices were unreachable and every
+ * returned result comes from a preprint fallback.
+ */
+export function isPreprintOnlyFallback(
+  unavailableSources: ReadonlyArray<string>,
+  candidates: ReadonlyArray<PreprintCandidateFields>,
+): boolean {
+  return (
+    candidates.length > 0 &&
+    PRIMARY_SEARCH_SOURCES.every((source) => unavailableSources.includes(source)) &&
+    candidates.every((candidate) => isPreprintCandidate(candidate))
+  );
+}

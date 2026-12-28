@@ -227,6 +227,7 @@ export type Spec = {
   venueUnavailable: Record<never, never>;
   noSearchResults: Record<never, never>;
   citationsCount: { count: number };
+  preprintBadge: Record<never, never>;
   inRadarBadge: Record<never, never>;
   freeOaLink: Record<never, never>;
   freeOaTitle: Record<never, never>;
