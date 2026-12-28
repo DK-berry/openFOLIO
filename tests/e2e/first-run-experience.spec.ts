@@ -430,11 +430,14 @@ test("a catalog abbreviation cannot silently select a different manual venue", a
   expect(writes).toEqual([]);
 });
 
-test("first-paper saving forwards the same DOI alternate locations from search", async ({ page }) => {
+test("first-paper saving preserves journal identifiers, copy version and same DOI alternatives", async ({ page }) => {
   const doi = "10.1000/field-study";
-  const alternatives = [{ doi, url: "https://example.org/repository/field.pdf" }];
+  const alternatives = [{ doi, url: "https://example.org/repository/field.pdf", version: "acceptedVersion" }];
+  const venueIssns = ["0885-6125", "1573-0565"];
+  const openAccessPdfVersion = "submittedVersion";
   const record = {
     uniqueKey: "doi:" + doi, doi, title: "Marine field study", authors: [],
+    venueName: "Machine Learning", venueIssns, openAccessPdfVersion,
     openAccessPdfUrl: "https://example.org/publisher/field.pdf",
     openAccessPdfAlternatives: alternatives, inLibrary: false,
     inRadar: false, matchedDirectionIds: [],
@@ -448,6 +451,7 @@ test("first-paper saving forwards the same DOI alternate locations from search",
   const post = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/papers/search"));
   await page.locator("[data-first-paper-read-btn]").click();
   expect((await post).postDataJSON()).toMatchObject({
-    doi, openAccessPdfAlternatives: alternatives, downloadOaPdf: true,
+    doi, venueIssns, openAccessPdfVersion,
+    openAccessPdfAlternatives: alternatives, downloadOaPdf: true,
   });
 });
