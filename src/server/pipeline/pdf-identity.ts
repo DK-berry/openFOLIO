@@ -16,7 +16,7 @@ function unverified(): never {
 // mentioned by an author in running text cannot establish document identity.
 function headingOf(page: string) {
   const heading = page.slice(0, 2000)
-    .split(/^\s*(?:a\s*b\s*s\s*t\s*r\s*a\s*c\s*t\b|摘要|references\b|bibliography\b|参考文献|(?:1\.?\s+)?introduction\b)/im)[0]!;
+    .split(/^\s*(?:a\s*b\s*s\s*t\s*r\s*a\s*c\s*t\b|摘要|references\b|bibliography\b|参考文献|(?:\d+\.?\s+)?(?:introduction|methods?|results?|related work|discussion)\s*$|正文|引言)/im)[0]!;
   if (/(?:table\s+of\s+contents|^\s*(?:contents|目\s*录)\s*$|\.{4,}\s*\d+\s*$)/im.test(heading))
     unverified();
   return heading;
@@ -77,19 +77,28 @@ export async function verifyBrowserPdf(
     cover = true;
   }
   const heading = headingOf(page);
+  const shortStamps = heading.matchAll(/^[ \t]*arXiv:[ \t]*(\S+)[ \t]*$/gim);
+  for (const line of shortStamps) {
+    const actual = normalizeArxivId(line[1]);
+    if (actual && (ids.preprint || stamp) && actual !== (ids.preprint ?? normalizeArxivId(stamp)))
+      unverified();
+  }
   const metadataMatch = !!expectedDoi && documentDois.includes(expectedDoi);
-  const printed = heading.matchAll(/^\s*(?:doi\s*:?\s*)?(?:https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/\S+)\s*$/gim);
+  // A printed DOI in the masthead can contradict the record. A matching
+  // link alone may be a citation and cannot overrule an unrelated byline.
+  const byline = titleEnd(heading, paper.title);
+  const masthead = byline === undefined ? heading : heading.slice(0, heading.length - byline.length)
+    + byline.split("\n", 2).join("\n");
+  const printed = masthead.matchAll(/^\s*(?:doi\s*:?\s*)?(?:https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/\S+)\s*$/gim);
   for (const m of printed) {
     const doi = normalizeDoi(m[1]);
     if (doi) documentDois.push(doi);
   }
   if (expectedDoi && documentDois.some(doi => doi !== expectedDoi))
     throw new PdfVerificationError("PDF_DOI_MISMATCH", "PDF 内的 DOI 与这篇论文不匹配");
-  const confirmedDoi = !!expectedDoi && documentDois.includes(expectedDoi);
-  const byline = titleEnd(heading, paper.title);
-  if (!page.trim() || (!confirmedDoi && compact(paper.title).length < 12)) unverified();
+  if (!page.trim() || (!metadataMatch && compact(paper.title).length < 12)) unverified();
   if ((source || !metadataMatch) && byline === undefined) unverified();
-  if (source && !confirmedDoi && !cover) {
+  if (source && !metadataMatch && !cover) {
     const names = authorWords(byline!.slice(0, 900));
     const matches = paper.authors.some(name => {
       const family = authorWords(name.split(",")[0]!).at(-1);
@@ -103,7 +112,7 @@ export async function verifyBrowserPdf(
     });
     if (paper.authors.length ? !matches : !(stamp && ids.preprint)) unverified();
   }
-  return { match: confirmedDoi || cover ? "doi" as const : "title" as const, stamp, cover };
+  return { match: metadataMatch || cover ? "doi" as const : "title" as const, stamp, cover };
 }
 
 // Record the host that served the verified bytes, without signed paths,
