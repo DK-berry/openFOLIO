@@ -215,6 +215,7 @@ const messages = {
   pdfDropSub: "支持本地 .pdf 全文解析、划词高亮、框选截图与页码溯源问答",
   uploadLocalPdf: "上传本地 PDF",
   tryAutoFetch: "尝试自动获取",
+  fetchingPdf: "正在获取 PDF…",
   openOriginal: "打开原文",
   uploadPaperPdfAria: "上传论文 PDF",
   connectorHint:

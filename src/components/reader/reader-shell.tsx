@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { PaperReview, PublicationHint } from "../library/paper-review";
+import { fetchPaperPdf, pdfUploadError } from "../library/pdf-transfer";
+import { usePdfProgress } from "../library/use-pdf-progress";
 import { useSearchParams } from "next/navigation";
 import {
   Suspense,
@@ -44,7 +46,7 @@ import {
   type PaperImportance,
 } from "@/shared";
 import { EMPTY_NOTE, useLibraryNote } from "./library-note";
-import { elsevierDoi } from "@/shared/elsevier-doi";
+import { pdfAccess } from "@/shared/pdf-access";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { LibraryChanged, libraryFetch, request, useResource } from "../api";
 import { Feedback, LoadError, Loading, useToast } from "../ui/feedback";
@@ -87,7 +89,6 @@ import {
 } from "./reader-utils";
 import {
   briefPayloadSchema,
-  downloadResponseSchema,
   highlightListSchema,
   highlightRects,
   scaleRect,
@@ -247,6 +248,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
 
   const [reviewing, setReviewing] = useState(false);
   const paperRes = useResource(`/api/papers/${paperId}`, paper, session);
+  usePdfProgress(paperRes.data, session, paperRes.mutate);
   const briefRes = useResource(
     `/api/papers/${paperId}/brief`,
     briefPayloadSchema,session,
@@ -486,12 +488,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     if (busyPdf) return;
     setBusyPdf(true);
     try {
-      const result = await request(
-        `/api/papers/${paperId}/download`,
-        downloadResponseSchema,
-        "POST",
-        {},
-      );
+      const result = await fetchPaperPdf(paperId);
       await paperRes.mutate(result.paper, false);
       await briefRes.mutate();
       toast(t("toastPdfReady", { count: result.pageCount }));
@@ -513,36 +510,12 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     if (busyPdf) return;
     setBusyPdf(true);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      if (source) form.append("source", source);
-      const response = await libraryFetch(`/api/papers/${paperId}/download`, {
-        method: "POST",
-        body: form,
-      });
-      const json = await response.json();
-      if (!response.ok) {
-        const parsedErr = apiError.safeParse(json);
-        throw new Error(
-          parsedErr.success
-            ? parsedErr.data.error.message
-            : t("uploadPdf"),
-        );
-      }
-      const result = downloadResponseSchema.parse(json);
+      const result = await fetchPaperPdf(paperId, file, source);
       await paperRes.mutate(result.paper, false);
       await briefRes.mutate();
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
-      toast(
-        source === "browser" && error instanceof Error
-          ? error.message
-          : friendlyReaderPdfError(
-              error instanceof Error ? error.message : undefined,
-              locale,
-            ),
-        true,
-      );
+      toast(pdfUploadError(error), true);
     } finally {
       setBusyPdf(false);
     }
@@ -970,13 +943,9 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
   const currentPaper = paperRes.data;
   const highlights = highlightsRes.data ?? [];
   const hasPdf = currentPaper.pdfStatus === "ready";
+  const downloading = currentPaper.pdfStatus === "downloading";
   const browserPdfMatch = currentPaper.metadata.pdfBrowserMatch;
-  const canDownloadPdf = Boolean(
-    currentPaper.oaPdfUrl ||
-    currentPaper.arxivId ||
-    elsevierDoi(currentPaper.doi) ||
-    /arxiv\.org\/(?:abs|pdf|html)\//i.test(currentPaper.externalUrl ?? ""),
-  );
+  const canDownloadPdf = pdfAccess(currentPaper) !== null;
   const totalPages = doc?.numPages ?? 0;
 
   function zoom(step: number) {
@@ -1182,7 +1151,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
               <button
                 type="button"
                 className="secondary"
-                disabled={busyPdf}
+                disabled={busyPdf || downloading}
                 onClick={() => void handleDownloadOa()}
               >
                 {busyPdf ? (
@@ -1190,7 +1159,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 ) : (
                   <Download />
                 )}
-                {t("fetchPdf")}
+                {downloading ? t("fetchingPdf") : t("fetchPdf")}
               </button>
             )}
             <button
@@ -1299,14 +1268,14 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 {!hasPdf && canDownloadPdf && (
                   <button
                     type="button"
-                    disabled={busyPdf}
+                    disabled={busyPdf || downloading}
                     onClick={() => {
                       setMoreOpen(false);
                       void handleDownloadOa();
                     }}
                   >
                     <Download />
-                    {t("fetchPdf")}
+                    {downloading ? t("fetchingPdf") : t("fetchPdf")}
                   </button>
                 )}
                 <button

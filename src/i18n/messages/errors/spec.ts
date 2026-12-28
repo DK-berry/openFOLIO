@@ -8,6 +8,11 @@ export type Spec = {
   LIBRARY_CHANGED: Record<never, never>;
   SOURCE_CHANGED: Record<never, never>;
   BODY_TOO_LARGE: Record<never, never>;
+  PDF_CONFLICT: Record<never, never>;
+  PDF_TOO_LARGE: Record<never, never>;
+  PDF_INVALID: Record<never, never>;
+  PDF_UNVERIFIED: Record<never, never>;
+  PDF_DOI_MISMATCH: Record<never, never>;
   INVALID_JSON: Record<never, never>;
   FORBIDDEN_LOCAL: Record<never, never>;
   LOCALE_SAVE_FAILED: Record<never, never>;

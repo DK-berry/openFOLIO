@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { buildFixturePdf } from "../fixtures/reader-pdf";
+import { waitForSelectionToolbar } from "./reader-selection";
 
 test("hands one article from the regular browser to a verified PDF attachment", async ({
   page,
@@ -285,6 +286,7 @@ test("read a three-zone PDF, navigate bookmarks and search, save crops and notes
     const popover = page.locator('[data-selection-popover="true"]');
     await expect(popover).toBeVisible();
     // 1-click highlight bead immediately saves highlight and remembers color ("方法设计")
+    await waitForSelectionToolbar(page);
     await popover.getByRole("button", { name: /方法设计/ }).click();
     await expect(popover).toHaveCount(0);
     await expect(
@@ -294,6 +296,7 @@ test("read a three-zone PDF, navigate bookmarks and search, save crops and notes
     // Re-select and click "摘录到笔记" (uses remembered color "方法设计")
     await selectFirstSpan();
     await expect(popover).toBeVisible();
+    await waitForSelectionToolbar(page);
     await popover
       .getByRole("button", { name: "摘录到笔记", exact: true })
       .click();
@@ -342,6 +345,7 @@ test("read a three-zone PDF, navigate bookmarks and search, save crops and notes
         response.url().endsWith("/highlights/area") &&
         response.request().method() === "POST",
     );
+    await waitForSelectionToolbar(page);
     await insert.click();
     const clipResponse = await upload;
     expect(clipResponse.status()).toBe(201);

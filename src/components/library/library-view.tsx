@@ -30,12 +30,10 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import { z } from "zod";
 import useSWR, { useSWRConfig } from "swr";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import {
-  apiError,
   directionList,
   paper,
   paperList,
@@ -57,7 +55,10 @@ import {
   type ViewResult,
 } from "@/shared/library-views";
 import { SavedViews, ImportanceFilterSelect } from "./saved-views";
+import { fetchPaperPdf, pdfUploadError } from "./pdf-transfer";
+import { usePdfProgress } from "./use-pdf-progress";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
+import { pdfAccess } from "@/shared/pdf-access";
 import { libraryFetch, request, useResource } from "../api";
 import { saveReturnPoint, readReturnPoint, forgetReturnPoint } from "../reader/return-point";
 import { PutAside } from "../desk/controls";
@@ -159,12 +160,6 @@ function writeStoredViewMode(mode: LibraryViewMode) {
   }
   window.dispatchEvent(new Event(VIEW_CHANGE_EVENT));
 }
-
-const downloadResultSchema = z.strictObject({
-  paper,
-  pageCount: z.int().positive(),
-  parser: z.enum(["mineru", "docling", "pdftotext", "builtin"]),
-});
 
 const BOILERPLATE_TLDR = /^论文关注[“"「].+[”"」]。?$/;
 
@@ -722,6 +717,8 @@ function LibraryContents({
     () => saved?.papers ?? (missingGroup ? [] : papersRes.data),
     [saved, missingGroup, papersRes.data],
   );
+  // Saved views already follow library revisions.
+  usePdfProgress(papersRes.data, scope, papersRes.mutate);
 
   const totalRes = useResource(PAPER_COUNT_URL, paperCount);
   const directionsRes = useResource("/api/directions", directionList);
@@ -997,12 +994,7 @@ function LibraryContents({
     if (busyId || batchBusy || savingDirPaperId) return;
     setBusyId(entry.id);
     try {
-      const result = await request(
-        `/api/papers/${entry.id}/download`,
-        downloadResultSchema,
-        "POST",
-        {},
-      );
+      const result = await fetchPaperPdf(entry.id);
       await refreshPapers((list) =>
         list?.map((p) => (p.id === entry.id ? result.paper : p)),
       );
@@ -1019,35 +1011,13 @@ function LibraryContents({
     if (busyId || batchBusy || savingDirPaperId) return;
     setBusyId(paperId);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const response = await libraryFetch(`/api/papers/${paperId}/download`, {
-        method: "POST",
-        body: form,
-      });
-      const json = await response.json();
-      if (!response.ok) {
-        const parsedErr = apiError.safeParse(json);
-        throw new Error(
-          parsedErr.success
-            ? parsedErr.data.error.message
-            : t("toastUploadPdfFailed"),
-        );
-      }
-      const result = downloadResultSchema.parse(json);
+      const result = await fetchPaperPdf(paperId, file);
       await refreshPapers((list) =>
         list?.map((p) => (p.id === paperId ? result.paper : p)),
       );
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
-      toast(
-        error instanceof Error &&
-          (error.message.includes("文库已切换") ||
-            error.message.includes("Library switched"))
-          ? error.message
-          : t("toastUploadPdfInvalid"),
-        true,
-      );
+      toast(pdfUploadError(error), true);
     } finally {
       setBusyId(null);
       setUploadTargetId(null);
@@ -1682,7 +1652,7 @@ function LibraryContents({
                     {windowedRows.map((entry) => {
                       const venue = venueMap.get(venueIdOf(entry) ?? "");
                       const pages = pageCountOf(entry);
-                      const hasOa = Boolean(entry.oaPdfUrl || entry.arxivId);
+                      const canDownload = pdfAccess(entry) !== null;
                       const venueName =
                         venue?.abbr ??
                         venue?.fullName ??
@@ -1710,13 +1680,14 @@ function LibraryContents({
                         assignedGroups.map((g) => g.id),
                       );
                       const pdfReady = entry.pdfStatus === "ready";
-                      const pdfTooltip = pdfReady
+                      const downloading = entry.pdfStatus === "downloading";
+                      const pdfTooltip = downloading ? t("pdfFetching") : pdfReady
                         ? pages
                           ? t("pdfReadyPagesTooltip", { count: pages })
                           : t("pdfReadyTooltip")
                         : entry.pdfStatus === "failed"
                           ? t("pdfFailedTooltip")
-                          : hasOa
+                          : canDownload
                             ? t("pdfOaTooltip")
                             : t("pdfMissingTooltip");
 
@@ -1884,7 +1855,7 @@ function LibraryContents({
                                 aria-hidden="true"
                               />
                               <span className={styles.pdfLabelFull}>
-                                {pdfReady
+                                {downloading ? t("pdfFetching") : pdfReady
                                   ? t("pdfBadgeReady")
                                   : t("pdfBadgeNone")}
                               </span>
@@ -1892,7 +1863,7 @@ function LibraryContents({
                                 className={styles.pdfLabelCompact}
                                 aria-hidden="true"
                               >
-                                {pdfReady
+                                {downloading ? t("pdfFetching") : pdfReady
                                   ? t("pdfBadgeReadyShort")
                                   : t("pdfBadgeNoneShort")}
                               </span>
@@ -1914,7 +1885,7 @@ function LibraryContents({
                               groups={collections}
                               assignedIds={assignedGroupIds}
                               onOpenRelated={() => setRelatedPaper(entry)}
-                              onDownload={!pdfReady && hasOa ? () => void triggerDownload(entry) : undefined}
+                              onDownload={!pdfReady && !downloading && canDownload ? () => void triggerDownload(entry) : undefined}
                               onUpload={() => {setUploadTargetId(entry.id);uploadInputRef.current?.click();}}
                               directions={directions}
                               assignedDirections={assignedDirIds}
@@ -2007,7 +1978,7 @@ function LibraryContents({
                 {windowedRows.map((entry) => {
                   const venue = venueMap.get(venueIdOf(entry) ?? "");
                   const pages = pageCountOf(entry);
-                  const hasOa = Boolean(entry.oaPdfUrl || entry.arxivId);
+                  const canDownload = pdfAccess(entry) !== null;
                   const isBusy = busyId === entry.id;
                   const excerptSegments = excerptOf(entry);
                   const venueName =
@@ -2045,7 +2016,8 @@ function LibraryContents({
                   const isTagOpen = taggingPaperId === entry.id;
                   const isSavingDir = savingDirPaperId === entry.id;
                   const pdfReady = entry.pdfStatus === "ready";
-                  const pdfLabel = pdfReady
+                  const downloading = entry.pdfStatus === "downloading";
+                  const pdfLabel = downloading ? t("pdfFetching") : pdfReady
                     ? pages
                       ? t("pdfCardReadyPages", { count: pages })
                       : t("pdfCardReady")
@@ -2308,7 +2280,7 @@ function LibraryContents({
                           {t("citationNetwork")}
                         </button>
 
-                        {!pdfReady && hasOa && (
+                        {!pdfReady && !downloading && canDownload && (
                           <button
                             type="button"
                             className="secondary"

@@ -200,6 +200,7 @@ export type Spec = {
   pdfDropSub: Record<never, never>;
   uploadLocalPdf: Record<never, never>;
   tryAutoFetch: Record<never, never>;
+  fetchingPdf: Record<never, never>;
   openOriginal: Record<never, never>;
   uploadPaperPdfAria: Record<never, never>;
   connectorHint: Record<never, never>;

@@ -220,6 +220,7 @@ const messages = {
     "Supports full-text parsing, highlights, figure clips, and page-grounded Q&A",
   uploadLocalPdf: "Upload PDF",
   tryAutoFetch: "Auto-fetch PDF",
+  fetchingPdf: "Fetching PDF…",
   openOriginal: "Open source",
   uploadPaperPdfAria: "Upload paper PDF",
   connectorHint:

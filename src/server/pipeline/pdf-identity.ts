@@ -1,5 +1,5 @@
 import { inspectPdf } from "./pdf-worker";
-import { PdfError } from "./pdf";
+import { PdfVerificationError } from "./pdf";
 import { normalizeDoi } from "@/server/connectors/dedupe";
 import type { Paper } from "@/shared";
 
@@ -24,7 +24,8 @@ export async function verifyBrowserPdf(
       firstPageText.trim()
     )
       return "doi";
-    throw new PdfError(
+    throw new PdfVerificationError(
+      "PDF_DOI_MISMATCH",
       "PDF 内的 DOI 与这篇论文不匹配，或文件没有可读取的首页正文",
     );
   }
@@ -51,7 +52,8 @@ export async function verifyBrowserPdf(
   )
     return "title";
 
-  throw new PdfError(
+  throw new PdfVerificationError(
+    "PDF_UNVERIFIED",
     "无法从 PDF 的 DOI 或首页标题核对这篇论文，请选择对应的论文 PDF",
   );
 }

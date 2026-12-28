@@ -105,13 +105,24 @@ export async function GET(request: Request, context: Context) {
       "Content-Range",
       `bytes ${range.start}-${range.end}/${stats.size}`,
     );
+  // A cancelled request may have finished opening and verifying the file.
+  // Do not construct a Response from an already aborted stream.
+  if (request.signal.aborted) {
+    await file.close();
+    return new Response(null, { status: 499 });
+  }
   if (request.method === "HEAD") {
     await file.close();
     return new Response(null, { status: range ? 206 : 200, headers });
   }
 
   // Holding the descriptor keeps this version readable through a replacement.
-  const stream = file.createReadStream(range ?? { start: 0 });
+  // The reader can navigate away before Next starts consuming the body.
+  // In that case stream backpressure alone never releases the descriptor.
+  const stream = file.createReadStream({
+    ...(range ?? { start: 0 }),
+    signal: request.signal,
+  });
   return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
     status: range ? 206 : 200,
     headers,

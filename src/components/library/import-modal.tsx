@@ -1,6 +1,6 @@
 "use client";
 
-import { libraryFetch } from "../api";
+import { errors, formatHttpErrorMessage, libraryFetch } from "../api";
 import { PublicationHint } from "./paper-review";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
@@ -85,7 +85,8 @@ export function ImportModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [pdfTitle, setPdfTitle] = useState("");
+  const [editedTitle, setEditedTitle] = useState<string | null>(null);
+  const pdfTitle = editedTitle ?? file?.name.replace(/\.pdf$/i, "") ?? "";
   const [dragging, setDragging] = useState(false);
   const searchAbortRef = useRef<AbortController | null>(null);
   const searchSeqRef = useRef(0);
@@ -102,9 +103,9 @@ export function ImportModal({
   };
 
   function pickFile(picked: File | null) {
+    setError("");
     setFile(picked);
-    if (picked && !pdfTitle.trim())
-      setPdfTitle(picked.name.replace(/\.pdf$/i, ""));
+    if (!editedTitle?.trim()) setEditedTitle(null);
   }
 
   async function search(event: FormEvent<HTMLFormElement>) {
@@ -221,11 +222,14 @@ export function ImportModal({
       if (mode === "pdf") {
         if (!file) throw new Error(t("errorPickPdfFirst"));
         form.set("file", file);
-        const result = await readResponse(
-          await libraryFetch("/api/papers/import", { method: "POST", body: form }),
-          importResult,
-          t("actionFailedRetry"),
-        );
+        const response = await libraryFetch("/api/papers/import", { method: "POST", body: form });
+        if (!response.ok) {
+          if (response.status === 400) throw new Error(t("errorImportPdf"));
+          if (response.status === 409) throw new Error(errors()("PDF_CONFLICT"));
+          if (response.status === 413) throw new Error(errors()("PDF_TOO_LARGE"));
+          throw new Error(formatHttpErrorMessage(response.status, null, response.headers));
+        }
+        const result = importResult.parse(await response.json());
         toast(
           result.created
             ? t("toastImportedPdfPages", { count: result.parsedPagesCount })
@@ -587,7 +591,7 @@ export function ImportModal({
                         <input
                           name="title"
                           value={pdfTitle}
-                          onChange={(event) => setPdfTitle(event.target.value)}
+                          onChange={(event) => setEditedTitle(event.target.value)}
                         />
                       </label>
                       <label>

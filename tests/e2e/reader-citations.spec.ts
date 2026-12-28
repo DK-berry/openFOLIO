@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
 import { buildFixturePdf } from "../fixtures/reader-pdf";
+import { waitForSelectionToolbar } from "./reader-selection";
 
 const publicPdf = process.env.FOLIO_READER_TEST_PDF;
 const fixtureProvider = process.env.FOLIO_READER_TEST_PROVIDER === "1";
@@ -419,6 +420,7 @@ test("retry sends the complete selected passage even when its preview is shorten
     return text;
   });
   expect(selected.length).toBeGreaterThan(300);
+  await waitForSelectionToolbar(page);
   await page.locator("[data-selection-ask-ai]").click();
   const retry = page
     .locator("[data-qa-status=error]")
@@ -555,6 +557,7 @@ test("controlled provider checks JSON, selection SSE, failed streams and in-flig
       selection.addRange(range);
       el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
+    await waitForSelectionToolbar(page);
     await page.locator("[data-selection-ask-ai]").click();
     await expect(turns(page)).toHaveCount(2);
     expect(calls[1]).toMatchObject({

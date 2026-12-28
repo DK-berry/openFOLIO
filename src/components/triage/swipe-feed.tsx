@@ -38,7 +38,7 @@ import {
 } from "@/shared";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { hasHighRadarMatch, isDegenerateRadarCopy } from "@/shared/radar-copy";
-import { elsevierDoi } from "@/shared/elsevier-doi";
+import { pdfAccess } from "@/shared/pdf-access";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
 import {
   dispatchOpenScholar,
@@ -607,8 +607,7 @@ export function SwipeFeed({
             .map((did) => directionMap.get(did))
             .filter((name): name is string => Boolean(name))
             .slice(0, 2);
-          const hasOaPdf = Boolean(item.oaPdfUrl || item.arxivId);
-          const canDownloadPdf = hasOaPdf || Boolean(elsevierDoi(item.doi));
+          const access = pdfAccess(item);
           const saved = item.triageStatus === "saved";
           const importance =
             item.savedPaper?.importance ?? DEFAULT_PAPER_IMPORTANCE;
@@ -718,9 +717,9 @@ export function SwipeFeed({
                           {t("highMatch")}
                         </span>
                       )}
-                      {canDownloadPdf && (
+                      {access && (
                         <span className={styles.metaText}>
-                          {hasOaPdf ? t("freeFullText") : t("tryFetchPdf")}
+                          {access === "open" ? t("freeFullText") : t("tryFetchPdf")}
                         </span>
                       )}
                     </div>
@@ -987,7 +986,7 @@ export function SwipeFeed({
                         {t("openReaderShort")}
                       </span>
                     </button>
-                  ) : canDownloadPdf ? (
+                  ) : access ? (
                     <button
                       type="button"
                       className={styles.railAction}

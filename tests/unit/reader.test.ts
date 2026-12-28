@@ -5,6 +5,8 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { repository } from "@/server/db";
 import { jobs } from "@/server/db/schema";
 import { saveManualPublisherSession } from "@/server/publishers/session";
+import * as pdfPipeline from "@/server/pipeline/pdf";
+import { buildFixturePdf as illustratedPdf } from "../fixtures/reader-pdf";
 import {
   assertPathInside,
   deriveOaPdfCandidates,
@@ -20,6 +22,7 @@ import {
 } from "@/server/pipeline/pdf";
 import { getOrGeneratePaperBrief, readPaperBrief } from "@/server/ai/paper-brief";
 import { currentSource } from "@/shared/reader-source";
+import { pdfAccess } from "@/shared/pdf-access";
 import { getAiConfig } from "@/server/ai/provider";
 import { configuredStewardModel } from "@/server/ai/steward";
 import {
@@ -150,7 +153,9 @@ afterEach(() => {
   process.env.FOLIO_DATA_DIR = tempDataDir;
 });
 
-afterAll(() => {
+afterAll(async () => {
+  // Let deferred attachment cleanup inspect the test library before removal.
+  await new Promise<void>((resolve) => setImmediate(resolve));
   if (tempDataDir) {
     rmSync(tempDataDir, { recursive: true, force: true });
   }
@@ -201,6 +206,45 @@ it("refuses a cached publication when its version changes during the unlocked re
     });
   } finally {
     spy.mockRestore();
+  }
+});
+
+it("closes the PDF descriptor if a reader disappears before consuming the response", async () => {
+  const repo = repository();
+  const { id } = repo.addPaper(paperInput.parse({
+    uniqueKey: "title:interrupted-read", title: "Interrupted read", authors: [],
+    externalUrl: "https://example.org/interrupted",
+  }));
+  const bytes = illustratedPdf(["Large attachment", "Results"], undefined, {
+    1: " ".repeat(2 * 1024 * 1024),
+  });
+  await storeAndParsePaperPdf(repo, id, bytes);
+  const open = vi.spyOn(pdfPipeline, "openPaperPdf");
+  const controller = new AbortController();
+  try {
+    const response = await streamPdfRoute(
+      new Request("http://localhost/pdf", { signal: controller.signal }),
+      { params: Promise.resolve({ id }) },
+    );
+    expect(response.status).toBe(200);
+    const file = await open.mock.results[0]!.value;
+    try {
+      controller.abort();
+      await vi.waitFor(() => expect(file.fd).toBe(-1));
+    } finally {
+      await response.body?.cancel().catch(() => undefined);
+    }
+    // A navigation can also win the race with opening or verifying the file.
+    // Passing an already aborted signal to createReadStream disturbs its body.
+    const abandoned = await streamPdfRoute(
+      new Request("http://localhost/pdf", { signal: controller.signal }),
+      { params: Promise.resolve({ id }) },
+    );
+    expect(abandoned.status).toBe(499);
+    expect(abandoned.body).toBeNull();
+    expect((await open.mock.results.at(-1)!.value).fd).toBe(-1);
+  } finally {
+    open.mockRestore();
   }
 });
 
@@ -258,6 +302,15 @@ it("downloads OA PDF with SHA-256 verification and records failures cleanly", as
     downloadAndParsePaperPdf(repo, created.id, { fetchImpl: failFetch }),
   ).rejects.toThrow("HTTP 403");
   expect(repo.getPaper(created.id)?.pdfStatus).toBe("ready");
+});
+
+it("distinguishes supported open-access links from conditional publisher access and unrelated pages", () => {
+  const fields = { oaPdfUrl: null, arxivId: null, doi: null, externalUrl: null };
+  expect(pdfAccess({ ...fields, externalUrl: "https://arxiv.org/abs/1706.03762v7" })).toBe("open");
+  expect(pdfAccess({ ...fields, externalUrl: "https://openreview.net/forum?id=abc" })).toBe("open");
+  expect(pdfAccess({ ...fields, doi: "10.1016/j.example.paper" })).toBe("publisher");
+  expect(pdfAccess({ ...fields, externalUrl: "https://example.org/arxiv.org/pdf/1706.03762" })).toBeNull();
+  expect(pdfAccess({ ...fields, externalUrl: "https://arxiv.org/abs/invalid" })).toBeNull();
 });
 
 it("derives arXiv PDF URLs from abs links, falls back across candidates, and reports HTML paywalls in plain Chinese", async () => {
@@ -363,6 +416,16 @@ it("derives arXiv PDF URLs from abs links, falls back across candidates, and rep
   expect(failedPaper?.pdfStatus).toBe("failed");
   expect(failedPaper?.metadata.pdfError).toBe(PDF_ACCESS_ERROR);
   expect(PDF_ACCESS_ERROR).toContain("无法判断访问权限");
+
+  const retry = downloadAndParsePaperPdf(repo, paywalledPaper.id, {
+    fetchImpl: async () => new Response(new Uint8Array(samplePdf), {
+      headers: { "content-type": "application/pdf" },
+    }),
+  });
+  const retrying = repo.getPaper(paywalledPaper.id);
+  expect((await retry).paper.pdfStatus).toBe("ready");
+  expect(retrying?.pdfStatus).toBe("downloading");
+  expect(retrying?.metadata.pdfError).toBeFalsy();
 });
 
 it("generates offline and mocked LLM briefs, transfer lenses, and page-cited Q&A", async () => {
@@ -879,6 +942,31 @@ it.each([
   },
 );
 
+it("allows an inbox attachment once and rejects different bytes without losing the original", async () => {
+  const repo = repository();
+  const { id } = repo.addPaper(paperInput.parse({
+    title: "A paper already in my library",
+    uniqueKey: "title:already-in-library",
+    externalUrl: "https://example.org/inbox",
+    authors: [],
+  }));
+  const upload = (bytes: Buffer) => {
+    const body = new FormData();
+    body.set("file", new File([new Uint8Array(bytes)], "paper.pdf"));
+    body.set("source", "triage");
+    return downloadPdfRoute(
+      new Request("http://localhost/download", { method: "POST", body }),
+      { params: Promise.resolve({ id }) },
+    );
+  };
+  expect((await upload(samplePdf)).status).toBe(200);
+  const original = repo.getPaper(id)!;
+  expect((await upload(samplePdf)).status).toBe(200);
+  expect((await upload(buildFixturePdf(["Different article"]))).status).toBe(409);
+  expect(repo.getPaper(id)).toEqual(original);
+  expect(readParsedDocument(original)?.sha256).toBe(sha256Hex(samplePdf));
+});
+
 it("attaches a matching browser download and preserves it on invalid or unrelated uploads", async () => {
   const title =
     "Portable Metadata Indexes for Reproducible Archive Searches";
@@ -911,15 +999,17 @@ it("attaches a matching browser download and preserves it on invalid or unrelate
   expect(success.status).toBe(200);
   expect((await success.json()).paper.metadata.pdfBrowserMatch).toBe("title");
 
-  for (const wrong of [
-    Buffer.from("<html>Institutional access required</html>"),
-    Buffer.from("%PDF-1.4\nNot a PDF"),
-    buildFixturePdf([
+  for (const [wrong, reason] of [
+    [Buffer.from("<html>Institutional access required</html>"), "INVALID_INPUT"],
+    [Buffer.from("%PDF-1.4\nNot a PDF"), "INVALID_INPUT"],
+    [buildFixturePdf([
       `Another Article. Abstract: a work that cites ${title} and doi:${doi}.`,
-    ]),
-    buildFixturePdf([title], "10.1000/another-article"),
-  ]) {
-    expect((await attach(wrong)).status).toBe(400);
+    ]), "PDF_UNVERIFIED"],
+    [buildFixturePdf([title], "10.1000/another-article"), "PDF_DOI_MISMATCH"],
+  ] as const) {
+    const failed = await attach(wrong);
+    expect(failed.status).toBe(400);
+    expect(failed.headers.get("X-OpenFOLIO-Reason")).toBe(reason);
   }
   const saved = await streamPdfRoute(new Request(`${url}/pdf`), context);
   expect(sha256Hex(new Uint8Array(await saved.arrayBuffer()))).toBe(
@@ -1129,7 +1219,7 @@ it("disables all live LLM calls when FOLIO_DISABLE_LLM=1 even if API keys are se
   vi.stubEnv("DEEPSEEK_API_KEY", "test-deepseek-test");
   vi.stubEnv("CI", "");
   vi.stubEnv("NODE_ENV", "development");
-  vi.stubEnv("FOLIO_DB_PATH", "/tmp/folio-test.db");
+  vi.stubEnv("FOLIO_DB_PATH", join(tempDataDir, "disabled.sqlite"));
 
   expect(getAiConfig().apiKey).toBeUndefined();
   expect(configuredStewardModel()).toBeNull();

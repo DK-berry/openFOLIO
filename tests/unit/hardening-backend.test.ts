@@ -405,6 +405,29 @@ it("prevents HTTP and MCP note writers from silently overwriting newer revisions
   );
 });
 
+it("releases an abandoned PDF after a restart during its lease, without a second restart", () => {
+  vi.useFakeTimers();
+  try {
+    const { id } = paper();
+    repo.db.update(papers).set({ pdfStatus: "downloading" }).where(eq(papers.id, id)).run();
+    repo.db.insert(jobs).values({
+      kind: "download",
+      status: "running",
+      payload: { paperId: id, leaseUntil: Date.now() + 30_000 },
+    }).run();
+    repo.close();
+    repo = openRepository(process.env.FOLIO_DB_PATH!);
+    recoverPdfDownloads(repo);
+    vi.advanceTimersByTime(29_999);
+    expect(repo.getPaper(id)?.pdfStatus).toBe("downloading");
+    vi.advanceTimersByTime(1);
+    expect(repo.getPaper(id)?.pdfStatus).toBe("failed");
+    expect(repo.db.select().from(jobs).get()?.status).toBe("failed");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("claims downloads across connections, redacts persisted output and recovers interrupted jobs", async () => {
   const saved = paper();
   const peer = openRepository(process.env.FOLIO_DB_PATH!);

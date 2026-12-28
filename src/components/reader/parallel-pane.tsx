@@ -17,6 +17,7 @@ import { useT } from "@/i18n/client/use-t";
 import { paper as paperSchema, paperList, type Paper } from "@/shared";
 import type { ParallelCompareResponseV1 } from "@/shared/reader-companion-v1";
 import { useResource } from "../api";
+import { usePdfProgress } from "../library/use-pdf-progress";
 import { useDesk } from "../desk/provider";
 import { loadPdfJs } from "./pdf-viewer";
 import { fetchParallelCompare } from "./companion-api";
@@ -444,6 +445,7 @@ export function SecondaryParallelPane({
     session,
   );
   const secondaryPaper: Paper | undefined = paperRes.data;
+  usePdfProgress(secondaryPaper, session, paperRes.mutate);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<LoadedSecondaryPdf | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -755,7 +757,9 @@ export function SecondaryParallelPane({
         ) : (
           <article className={styles.secondaryFallbackCard}>
             <span className={styles.notInLibBadge}>
-              {loadFailed ? t("comparePdfFailedBadge") : t("compareNoPdfBadge")}
+              {secondaryPaper.pdfStatus === "downloading"
+                ? t("fetchingPdf")
+                : loadFailed ? t("comparePdfFailedBadge") : t("compareNoPdfBadge")}
             </span>
             <h3>{secondaryPaper.title}</h3>
             {secondaryPaper.authors.length > 0 && (

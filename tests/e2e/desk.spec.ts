@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { buildFixturePdf } from "../fixtures/reader-pdf";
+import { waitForSelectionToolbar } from "./reader-selection";
 
 const file = (buffer: Buffer) => ({
   name: "sample.pdf",
@@ -89,6 +90,7 @@ async function selectLine(
   );
   const add = page.locator("[data-selection-popover]").getByLabel("放到手边");
   await expect(add).toBeInViewport({ ratio: 1 });
+  await waitForSelectionToolbar(page);
   if (page.viewportSize()!.width <= 390) await add.tap();
   else await add.click();
   const response = await saved;
