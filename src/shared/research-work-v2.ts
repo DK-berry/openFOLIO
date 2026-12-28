@@ -134,6 +134,7 @@ export const researchFailure = z.strictObject({
     problem("SCOPE_CHANGED", "work.scopeChanged"),
     problem("SLOT_CHANGED", "work.slotChanged"),
     problem("SELECTION_CHANGED", "work.selectionChanged"),
+    problem("INTERNAL_ERROR", "work.internalError"),
     problem("BUSY", "work.busy").extend({ retryable: z.literal(true) }),
   ]),
 });

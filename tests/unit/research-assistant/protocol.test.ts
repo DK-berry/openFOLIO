@@ -101,6 +101,15 @@ it("keeps failures machine-readable and prevents arbitrary error details in resp
     currentRevision: 3,
   };
   expect(researchFailure.parse({ error: failure })).toEqual({ error: failure });
+  const internal = {
+    code: "INTERNAL_ERROR",
+    messageKey: "work.internalError",
+    retryable: false,
+  };
+  expect(researchFailure.parse({ error: internal })).toEqual({ error: internal });
+  expect(researchFailure.safeParse({ error: { ...internal, retryable: true } }).success).toBe(
+    false,
+  );
   for (const change of [
     { messageKey: "private" },
     { code: "BUSY" },

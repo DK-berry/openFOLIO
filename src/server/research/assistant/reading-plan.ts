@@ -8,10 +8,11 @@ import {
   type ReadingDraft,
   type QuestionGroups,
 } from "@/shared/research-assistant-v2";
+import { type gapReason, reviewGroups as confirmation } from "@/shared/plan-http-v2";
 import { researchDecision, type ResearchGate } from "@/shared/research-decisions-v2";
 import { createTask } from "../tasks";
 import { material, revision } from "../work/evidence";
-import { freezeRecent } from "./selection";
+import { freezeRecent, restoreRecent } from "./selection";
 import { fingerprintOf } from "./identity";
 import { verifyEvidence, type LocalMaterial } from "./evidence";
 import { locatePhysicalQuote, confirmPhysicalQuote } from "./physical-evidence";
@@ -23,56 +24,46 @@ import { planPreview, decide } from "./decision";
 type Active = () => { repo: Repository; libraryScope: string };
 type Anchor = NonNullable<Awaited<ReturnType<typeof locatePhysicalQuote>>>;
 const lifetime = 300_000;
+// Only repeat read projections may reuse a physical observation in the
+// same repository instance. Never use this cache for review or submission.
+// material() still verifies the file, version and cached page first.
+const observed = new WeakMap<Repository, Set<string>>();
 const action = z.strictObject({
   gateId: z.uuid(),
   previewDigest: z.string().regex(/^[0-9a-f]{64}$/u),
   requestId: draftCommand.shape.requestId,
 });
 const editAction = draftCommand.extend(action.shape);
-const member = z
-  .strictObject({
-    id: z.uuid(),
-    role: z.enum(["author_goal", "author_result"]),
-    direction: z.enum(["question", "positive", "negative", "mixed"]),
-  })
-  .refine((m) => (m.role === "author_goal") === (m.direction === "question"));
-const confirmation = z
-  .array(
-    z
-      .strictObject({
-        relation: z.enum(["independent", "confirmed"]),
-        question: z.string().trim().min(1).max(300),
-        members: z.array(member).min(1).max(30),
-      })
-      .refine((g) =>
-        g.relation === "independent" ? g.members.length === 1 : g.members.length >= 2,
-      ),
-  )
-  .min(1)
-  .max(30);
-
-// A short-lived server-side session. Only the active-repository adapter and
-// local extractor call this factory. No API accepts serialized choices, gates,
-// attachment locations or client-provided drafts as authority.
-export function openReadingPlan(
-  active: Active,
-  candidates: unknown,
-  today: string,
-  now = Date.now,
-) {
-  const { repo, libraryScope } = active();
-  function owner() {
-    const live = active();
-    if (
-      live.repo !== repo ||
-      live.libraryScope !== libraryScope ||
-      !ownsNoteScope(repo, libraryScope)
-    )
-      throw Error("LIBRARY_CHANGED");
+type Review = Array<
+  Omit<z.infer<typeof confirmation>[number], "members"> & {
+    members: Array<z.infer<typeof confirmation>[number]["members"][number] & { cardId: string }>;
   }
-  owner();
-  const snapshot = repo.client.transaction(() => {
-    const at = now();
+>;
+
+// Private SQLite checkpoint. Never deserialize it from an HTTP request.
+// Evidence and work stamps survive, but live materials and PDF paths do not.
+export type PlanCheckpoint = {
+  snapshot: ReturnType<typeof freezeRecent>;
+  itemId: string;
+  today: string;
+  sources: { id: string; ref: z.infer<typeof evidenceRef>; stamp: string }[];
+  workStamps: [string, string][];
+  seen: [string, Anchor][];
+  expired: string[];
+  gapReasons?: [string, z.infer<typeof gapReason>][];
+  gate?: ResearchGate;
+  cardDeadline: number;
+  cardIds: [string, string][];
+  accepted: Review;
+  plan?: ReadingDraft;
+  requests: string[];
+  rowIds: [string, string][];
+  gateRevision: number;
+  taskDigest?: string;
+  undoReceipt?: ReturnType<typeof editDraft>["receipt"];
+};
+export function freezePlan(repo: Repository, libraryScope: string, at: number) {
+  return repo.client.transaction(() => {
     const ids = repo.client
       .prepare("SELECT id FROM papers WHERE created_at<=? ORDER BY created_at DESC,id LIMIT 30")
       .pluck()
@@ -86,33 +77,76 @@ export function openReadingPlan(
       at,
     );
   })();
-  const itemId = randomUUID();
-  const refs = z.array(evidenceRef).max(30).parse(candidates);
+}
+
+// A short-lived server-side session. Only the active-repository adapter and
+// local extractor call this factory. No API accepts serialized choices, gates,
+// attachment locations or client-provided drafts as authority.
+export function openReadingPlan(
+  active: Active,
+  candidates: unknown,
+  today: string,
+  now = Date.now,
+  saved?: PlanCheckpoint,
+  frozen?: PlanCheckpoint["snapshot"],
+) {
+  const { repo, libraryScope } = active();
+  function owner() {
+    const live = active();
+    if (
+      live.repo !== repo ||
+      live.libraryScope !== libraryScope ||
+      !ownsNoteScope(repo, libraryScope)
+    )
+      throw Error("LIBRARY_CHANGED");
+  }
+  owner();
+  const snapshot = saved
+    ? restoreRecent(libraryScope, saved.snapshot)
+    : frozen
+      ? restoreRecent(libraryScope, frozen)
+      : freezePlan(repo, libraryScope, now());
+  const itemId = saved?.itemId ?? randomUUID();
+  const refs = z
+    .array(evidenceRef)
+    .max(30)
+    .parse(saved?.sources.map((s) => s.ref) ?? candidates);
   if (
     new Set(refs.map((r) => r.paperId)).size !== refs.length ||
     refs.some((r) => !snapshot.papers.some((p) => p.id === r.paperId))
   )
     throw Error("SELECTION_CHANGED");
-  const sources = refs.map((ref) => ({
-    id: randomUUID(),
-    ref,
-    stamp: snapshot.papers.find((p) => p.id === ref.paperId)!.stamp,
-  }));
+  const sources =
+    saved?.sources ??
+    refs.map((ref) => ({
+      id: randomUUID(),
+      ref,
+      stamp: snapshot.papers.find((p) => p.id === ref.paperId)!.stamp,
+    }));
   const selected = new Set(sources.map((s) => s.ref.paperId));
   const index = () => readingWorks(repo, selected);
   const works = index();
+  const workStamps = new Map<string, string>(
+    saved?.workStamps ?? Array.from(works, ([id, w]) => [id, w.stamp] as [string, string]),
+  );
   function currentWork(id: string, live: ReturnType<typeof index>) {
     const work = works.get(id);
-    return !!work && !work.conflict && work.stamp === live.get(id)?.stamp;
+    return (
+      !!work &&
+      !work.conflict &&
+      workStamps.get(id) === work.stamp &&
+      work.stamp === live.get(id)?.stamp
+    );
   }
-  const seen = new Map<string, Anchor>();
-  const expired = new Set<string>();
-  let gate: ResearchGate | undefined;
+  const seen = new Map<string, Anchor>(saved?.seen);
+  const expired = new Set<string>(saved?.expired);
+  const reasons = new Map(saved?.gapReasons);
+  let gate: ResearchGate | undefined = saved?.gate;
   // An inspection grants a short-lived right to propose a plan. A plan has
   // its own clock. Neither dropping its gate nor inspecting again extends
   // the old card IDs. Keep stable, internal source IDs for approved drafts.
-  let cardDeadline = 0;
-  const cardIds = new Map<string, string>();
+  let cardDeadline = saved?.cardDeadline ?? 0;
+  const cardIds = new Map<string, string>(saved?.cardIds);
   function requireCards() {
     if (!cardDeadline || now() >= cardDeadline) throw Error("PREVIEW_REQUIRED");
   }
@@ -127,14 +161,15 @@ export function openReadingPlan(
       }),
     }));
   }
-  type Review = ReturnType<typeof bindCards>;
-  let accepted: Review = [];
-  let plan: ReadingDraft | undefined;
-  const requests = new Set<string>();
+
+  let accepted: Review = saved?.accepted ?? [];
+  let plan: ReadingDraft | undefined = saved?.plan;
+  const requests = new Set<string>(saved?.requests);
   // A paper has exactly one frozen original in this session. Keep its
   // identifier across edits and never allocate a removed row to a new paper.
-  const rowIds = new Map<string, string>();
-  let gateRevision = 0;
+  const rowIds = new Map<string, string>(saved?.rowIds);
+  let taskDigest = saved?.taskDigest;
+  let gateRevision = saved?.gateRevision ?? 0;
   function checkAction(input: z.infer<typeof action>, current: ResearchGate) {
     if (
       input.gateId !== current.gateId ||
@@ -144,7 +179,7 @@ export function openReadingPlan(
     )
       throw Error("CONFLICT");
   }
-  let undoReceipt: ReturnType<typeof editDraft>["receipt"] | undefined;
+  let undoReceipt: ReturnType<typeof editDraft>["receipt"] | undefined = saved?.undoReceipt;
   let closed = false,
     busy = false;
   async function serial<T>(run: () => Promise<T>) {
@@ -160,10 +195,11 @@ export function openReadingPlan(
   function current(s: (typeof sources)[number]) {
     return revision(repo.getPaper(s.ref.paperId)) === s.stamp;
   }
-  async function check(s: (typeof sources)[number]) {
+  async function check(s: (typeof sources)[number], projection: boolean) {
     const { id, ref, stamp } = s;
     if (works.get(ref.paperId)?.conflict) return "identity_conflict";
-    if (expired.has(id) || !current(s)) return "source_changed";
+    if (!current(s)) return "source_changed";
+    if (expired.has(id)) return reasons.get(id) ?? "source_changed";
     if (ref.sourceKind !== "pdf_quote") return "no_original";
     const paper = repo.getPaper(ref.paperId)!;
     if (paper.metadata.pdfPageIndexVersion !== 2) return "index_unknown";
@@ -180,14 +216,22 @@ export function openReadingPlan(
     const checked = verifyEvidence(snapshot, doc, ref);
     if (checked?.sourceKind !== "pdf_quote") return "cache_mismatch";
     let anchor = seen.get(id);
+    const proofs = observed.get(repo) ?? new Set<string>();
+    const proof = (a: Anchor) => fingerprintOf([libraryScope, stamp, checked, a]);
     if (anchor) {
-      if ((await confirmPhysicalQuote(paper, checked, anchor.binding)) !== "verified")
+      if (
+        !(projection && proofs.has(proof(anchor))) &&
+        (await confirmPhysicalQuote(paper, checked, anchor.binding)) !== "verified"
+      )
         return "page_mismatch";
     } else {
       anchor = (await locatePhysicalQuote(paper, checked, true)) ?? undefined;
       if (!anchor) return "page_mismatch";
       seen.set(id, anchor);
     }
+    if (proofs.size >= 120) proofs.clear();
+    proofs.add(proof(anchor));
+    observed.set(repo, proofs);
     return {
       doc,
       checked,
@@ -204,14 +248,15 @@ export function openReadingPlan(
       },
     };
   }
-  async function read(requested = sources) {
+  async function read(requested = sources, projection = false) {
     const valid = [],
       gaps = [];
     for (const s of requested) {
-      const result = await check(s);
+      const result = await check(s, projection);
       if (typeof result === "string") {
         gaps.push({ paperId: s.ref.paperId, reason: result });
         expired.add(s.id);
+        reasons.set(s.id, result);
       } else valid.push({ s, ...result });
     }
     owner();
@@ -220,6 +265,7 @@ export function openReadingPlan(
       if (!current(s) || !currentWork(s.ref.paperId, live)) {
         gaps.push({ paperId: s.ref.paperId, reason: "source_changed" });
         expired.add(s.id);
+        reasons.set(s.id, "source_changed");
       }
     return { valid: valid.filter((v) => !expired.has(v.s.id)), gaps };
   }
@@ -288,6 +334,7 @@ export function openReadingPlan(
     );
     return {
       impact,
+      tasksDigest: fingerprintOf([tasks]),
       binding: {
         ...binding,
         previewDigest: fingerprintOf([binding.previewDigest, review, anchors, tasks]),
@@ -301,7 +348,7 @@ export function openReadingPlan(
     receipt?: typeof undoReceipt,
     change?: z.infer<typeof action>,
   ) {
-    const { binding, impact } = previewBinding(choices, draft, review);
+    const { binding, impact, tasksDigest } = previewBinding(choices, draft, review);
     if (!draft.rows.length) throw Error("NO_ELIGIBLE_SOURCES");
     if (change) {
       if (!gate) throw Error("CONFLICT");
@@ -318,6 +365,7 @@ export function openReadingPlan(
       state: "open",
       expiresAt: editing && gate ? gate.expiresAt : new Date(now() + lifetime).toISOString(),
     };
+    taskDigest = tasksDigest;
     plan = draft;
     accepted = review;
     undoReceipt = receipt;
@@ -344,12 +392,122 @@ export function openReadingPlan(
     const choices = approved(checked.valid, groups);
     return { choices, valid: checked.valid };
   }
+  function checkpoint(): PlanCheckpoint {
+    return structuredClone({
+      snapshot,
+      itemId,
+      today,
+      sources,
+      workStamps: [...workStamps],
+      seen: [...seen],
+      expired: [...expired],
+      gapReasons: [...reasons],
+      gate,
+      cardDeadline,
+      cardIds: [...cardIds],
+      accepted,
+      plan,
+      requests: [...requests],
+      rowIds: [...rowIds],
+      gateRevision,
+      taskDigest,
+      undoReceipt,
+    });
+  }
+  function verifyCurrent() {
+    owner();
+    const currentWorks = index();
+    for (const member of accepted.flatMap((group) => group.members)) {
+      const s = sources.find((source) => source.id === member.id);
+      if (!s || expired.has(s.id) || !current(s) || !currentWork(s.ref.paperId, currentWorks))
+        throw Error("SOURCE_CHANGED");
+    }
+  }
+  function verifyImpact() {
+    verifyCurrent();
+    if (!plan || !gate) throw Error("PREVIEW_REQUIRED");
+    const current = projectTasks(
+      repo,
+      libraryScope,
+      plan.rows.map((row) => row.source.paperId),
+      works,
+    );
+    if (fingerprintOf([current]) !== taskDigest) throw Error("IMPACT_CHANGED");
+  }
+  async function gateStillOpen() {
+    if (!gate || now() >= Date.parse(gate.expiresAt)) return false;
+    try {
+      verifyImpact();
+    } catch (e) {
+      if (
+        e instanceof Error &&
+        ["IMPACT_CHANGED", "SOURCE_CHANGED", "PREVIEW_REQUIRED"].includes(e.message)
+      )
+        return false;
+      throw e;
+    }
+    const acceptedIds = new Set(accepted.flatMap((g) => g.members.map((m) => m.id)));
+    if (!acceptedIds.size) return false;
+    const { gaps } = await read(sources.filter((s) => acceptedIds.has(s.id)));
+    return gaps.length === 0;
+  }
+  async function prepare(input: unknown) {
+    const stored = gate,
+      draft = plan;
+    if (!stored || !draft) throw Error("PREVIEW_REQUIRED");
+    const command = researchDecision.parse(input);
+    checkAction(command, stored);
+    if (command.choice !== "apply_selected") throw Error("CONFLICT");
+    const { choices, valid } = await refresh(accepted);
+    const fence = () => {
+      if (gate !== stored || plan !== draft || closed) throw Error("CONFLICT");
+      verifyBeforeCommit(valid);
+      checkAction(command, stored);
+    };
+    // A synchronous writer is the only consumer of this capability.
+    const write = () => {
+      if (!repo.client.inTransaction) throw Error("CONFLICT");
+      fence();
+      const { binding, impact } = previewBinding(choices, draft, accepted);
+      const decision = decide(
+        { ...stored, libraryScope },
+        { ...binding, libraryScope, itemId, now: now() },
+        command,
+      );
+      const rows = draft.rows
+        .filter((row) => (decision.selectedIds as string[]).includes(row.rowId))
+        .map((row) => {
+          const effect = impact.find((i) => i.rowId === row.rowId);
+          if (!effect) throw Error("CONFLICT");
+          const paperId = row.source.paperId;
+          const taskId =
+            effect.action === "reuse"
+              ? effect.taskId
+              : createTask(repo, {
+                  kind: "reading",
+                  paperId,
+                  title: row.goal,
+                  note: row.note,
+                  dueDate: row.dueDate,
+                })?.id;
+          if (!taskId) throw Error("CONFLICT");
+          return { rowId: row.rowId, paperId, taskId, action: effect.action };
+        });
+      fence();
+      return rows;
+    };
+    return { write, fence };
+  }
   return {
-    inspect: () =>
+    checkpoint,
+    verifyCurrent,
+    verifyImpact,
+    prepare,
+    inspect: (renew = true) =>
       serial(async () => {
-        const { valid, gaps } = await read();
+        const { valid, gaps } = await read(sources, !renew);
         const at = now();
-        const rotate = at >= cardDeadline;
+        const rotate = renew && at >= cardDeadline;
         if (rotate) {
           cardIds.clear();
           for (const { s } of valid) cardIds.set(s.id, randomUUID());
@@ -390,8 +548,9 @@ export function openReadingPlan(
     preview: (input: unknown, supersede?: unknown) =>
       serial(async () => {
         const change = supersede === undefined ? undefined : action.parse(supersede);
-        if ((gate && !change) || (!gate && change)) throw Error("CONFLICT");
-        if (change && gate) checkAction(change, gate);
+        const liveGate = gate && (await gateStillOpen()) ? gate : undefined;
+        if ((liveGate && !change) || (!liveGate && change)) throw Error("CONFLICT");
+        if (change && liveGate) checkAction(change, liveGate);
         const groups = bindCards(input);
         const { choices } = await refresh(groups);
         const draft = createDraft(choices, today, (plan?.planRev ?? 0) + 1);
@@ -436,49 +595,11 @@ export function openReadingPlan(
       }),
     submit: (input: unknown) =>
       serial(async () => {
-        const stored = gate,
-          draft = plan;
-        if (!stored || !draft) throw Error("PREVIEW_REQUIRED");
-        const command = researchDecision.parse(input);
-        checkAction(command, stored);
-        if (command.gateId !== stored.gateId || command.choice !== "apply_selected")
-          throw Error("CONFLICT");
-        const { choices, valid } = await refresh(accepted);
-        // No PDF work inside the lock. Fence the exact live library, rows,
-        // file identities, versions and task changes again before writing.
-        const result = repo.client
-          .transaction(() => {
-            verifyBeforeCommit(valid);
-            const { binding, impact } = previewBinding(choices, draft, accepted);
-            const decision = decide(
-              { ...stored, libraryScope },
-              { ...binding, libraryScope, itemId, now: now() },
-              command,
-            );
-            const selected = new Set<string>(decision.selectedIds);
-            let created = 0;
-            for (const row of draft.rows) {
-              if (
-                !selected.has(row.rowId) ||
-                impact.some((i) => i.rowId === row.rowId && i.action === "reuse")
-              )
-                continue;
-              createTask(repo, {
-                kind: "reading",
-                paperId: row.source.paperId,
-                title: row.goal,
-                note: row.note,
-                dueDate: row.dueDate,
-              });
-              created++;
-            }
-            verifyBeforeCommit(valid);
-            checkAction(command, stored);
-            return { created, reused: decision.selectedIds.length - created };
-          })
-          .immediate();
+        const prepared = await prepare(input);
+        const rows = repo.client.transaction(prepared.write).immediate();
         closed = true;
-        return result;
+        const created = rows.filter((r) => r.action === "create").length;
+        return { created, reused: rows.length - created };
       }),
   };
 }

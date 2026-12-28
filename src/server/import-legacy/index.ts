@@ -153,9 +153,13 @@ function transfer(
           !t.startsWith("sqlite_") &&
           !t.includes("_fts") &&
           // Neither the source generation marker nor cached request results
-          // should overwrite the destination's fresh engine state.
+          // or scope-bound reading plans should overwrite destination state.
           t !== "engine_generation" &&
           t !== "desk_board_ops" &&
+          t !== "reading_plans_v2" &&
+          t !== "reading_plan_requests_v2" &&
+          t !== "reading_plan_receipts_v2" &&
+          t !== "reading_plan_rows_v2" &&
           t !== "__drizzle_migrations"
         ) {
           requireSafe(
