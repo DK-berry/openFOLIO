@@ -104,3 +104,40 @@ export const recentSelection = z
   })
   .readonly();
 export type RecentSelection = z.infer<typeof recentSelection>;
+
+const quote = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .regex(/[\p{L}\p{N}]/u);
+export const evidenceRef = z.discriminatedUnion("sourceKind", [
+  z.strictObject({
+    sourceKind: z.literal("pdf_quote"),
+    paperId: id,
+    pdfSha256: fingerprint,
+    page: z.int().positive(),
+    quote,
+  }),
+  z.strictObject({ sourceKind: z.literal("abstract"), paperId: id, quote }),
+]);
+export type EvidenceRef = z.infer<typeof evidenceRef>;
+
+export const questionGroups = z
+  .array(
+    z.strictObject({
+      id,
+      question: label,
+      paperIds: z.array(id).min(1).max(30),
+    }),
+  )
+  .max(30)
+  .refine((groups) => {
+    const ids = groups.flatMap((g) => g.paperIds);
+    return (
+      ids.length <= 30 &&
+      new Set(ids).size === ids.length &&
+      new Set(groups.map((g) => g.id)).size === groups.length
+    );
+  });
+export type QuestionGroups = z.infer<typeof questionGroups>;
