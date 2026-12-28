@@ -141,3 +141,51 @@ export const questionGroups = z
     );
   });
 export type QuestionGroups = z.infer<typeof questionGroups>;
+
+const readingRow = z.strictObject({
+  rowId: id,
+  source: evidenceRef,
+  goal: label,
+  dueDate: z.iso.date().nullable(),
+  note: z.string().max(4000),
+});
+export const readingDraft = z
+  .strictObject({
+    v: z.literal(2),
+    selectionDigest: fingerprint,
+    draftRev: z.int().positive(),
+    groups: questionGroups,
+    rows: z.array(readingRow).max(5),
+  })
+  .refine((d) => {
+    const members = new Set(d.groups.flatMap((g) => g.paperIds));
+    return (
+      new Set(d.rows.map((r) => r.rowId)).size === d.rows.length &&
+      new Set(d.rows.map((r) => r.source.paperId)).size === d.rows.length &&
+      d.rows.every((r) => members.has(r.source.paperId))
+    );
+  });
+export type ReadingDraft = z.infer<typeof readingDraft>;
+
+const row = z.strictObject({ rowId: id });
+export const draftCommand = z.strictObject({
+  requestId: id,
+  expectedDraftRev: z.int().positive(),
+  ops: z
+    .array(
+      z.discriminatedUnion("op", [
+        row.extend({ op: z.literal("move"), to: z.int().min(0).max(4) }),
+        row.extend({ op: z.literal("replace"), paperId: id }),
+        readingRow
+          .omit({ source: true })
+          .partial({ goal: true, dueDate: true, note: true })
+          .extend({ op: z.literal("update") })
+          .refine((o) => o.goal !== undefined || o.dueDate !== undefined || o.note !== undefined),
+        z.strictObject({ op: z.literal("rename"), groupId: id, question: label }),
+        z.strictObject({ op: z.literal("regroup"), paperId: id, groupId: id }),
+      ]),
+    )
+    .min(1)
+    .max(60),
+});
+export type DraftCommand = z.infer<typeof draftCommand>;
