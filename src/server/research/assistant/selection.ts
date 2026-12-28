@@ -38,3 +38,17 @@ export function freezeRecent(libraryScope: string, rows: readonly Source[], now:
     selectionDigest: fingerprintOf([scope, asOf, papers]),
   });
 }
+
+// Rebuild only from the persisted rows. A changed or reordered projection
+// must not silently refresh itself from today's collection.
+export function restoreRecent(libraryScope: string, stored: unknown) {
+  const snapshot = recentSelection.parse(stored);
+  const { papers, selectionDigest, asOf } = snapshot;
+  if (
+    snapshot.libraryScope !== libraryScope ||
+    fingerprintOf([libraryScope, asOf, papers]) !== selectionDigest ||
+    freezeRecent(libraryScope, papers, Date.parse(asOf)).selectionDigest !== selectionDigest
+  )
+    throw Error("SELECTION_CHANGED");
+  return snapshot;
+}

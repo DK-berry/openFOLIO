@@ -21,6 +21,7 @@ type Row = WorkRef & {
 export type ScopeInput = {
   libraryScope: string;
   scheduledDay: string;
+  coverage: ScopePreview["coverage"];
   activeDirection?: { id: string; revision: string };
   // Include the whole library's identity/read-state projection, even outside the direction.
   rows: readonly Row[];
@@ -42,7 +43,7 @@ function bySubject(a: Row, b: Row) {
 }
 
 export function previewField(spec: FieldWatchSpec, context: ScopeInput): ScopePreview {
-  const { libraryScope, activeDirection, scheduledDay, rows, history = [] } = context;
+  const { libraryScope, activeDirection, scheduledDay, coverage, rows, history = [] } = context;
   if (spec.directionId && spec.directionId !== activeDirection?.id) throw Error("SCOPE_CHANGED");
   const scopeDigest = fingerprintOf([libraryScope, spec, activeDirection?.revision]);
   const eligible: Row[] = [];
@@ -88,11 +89,19 @@ export function previewField(spec: FieldWatchSpec, context: ScopeInput): ScopePr
     r.abstract,
     r.kind === "paper" ? r.readStatus : r.triageStatus,
   ]);
-  const previewDigest = fingerprintOf([scopeDigest, scheduledDay, items, stamps, excluded]);
+  const previewDigest = fingerprintOf([
+    scopeDigest,
+    scheduledDay,
+    coverage,
+    items,
+    stamps,
+    excluded,
+  ]);
   return scopePreview.parse({
     zone: spec.zone,
     localTime: spec.localTime,
     scheduledDay,
+    coverage,
     scopeDigest,
     previewDigest,
     matched,

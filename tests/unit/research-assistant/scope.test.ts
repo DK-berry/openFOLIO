@@ -32,6 +32,7 @@ const context = {
   activeDirection: { id: "d", revision: "r1" },
   rows: [radar, saved],
   scheduledDay: "2025-04-04",
+  coverage: "complete" as const,
 };
 
 it("prefers saved work, excludes read aliases from the whole library, and rechecks before delivery", () => {

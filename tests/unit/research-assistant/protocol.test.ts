@@ -76,7 +76,7 @@ it("projects only gates belonging to the current snapshot, without the local sco
     binding: watch,
   } = watchPreview(
     spec,
-    { libraryScope: "scope", scheduledDay: "2025-04-04", rows: [] },
+    { libraryScope: "scope", coverage: "complete", scheduledDay: "2025-04-04", rows: [] },
     Date.parse(snapshot.asOf),
   );
   const other = {

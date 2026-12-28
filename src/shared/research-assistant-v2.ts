@@ -58,6 +58,7 @@ export const scopePreview = z
     zone: timeZone,
     localTime: patrolTime,
     scheduledDay: z.iso.date(),
+    coverage: z.enum(["complete", "partial", "failed"]),
     matched: z.int().nonnegative(),
     excluded: z.strictObject({
       identity: z.int().nonnegative(),

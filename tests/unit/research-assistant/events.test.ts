@@ -48,7 +48,12 @@ it("binds the first scheduled local Friday and coverage to the approval card", (
     publicationWindow: "last_6_months",
     localTime: "08:00",
   });
-  const input = { libraryScope: "library", rows: [], scheduledDay: "2025-04-04" };
+  const input = {
+    libraryScope: "library",
+    coverage: "complete" as const,
+    rows: [],
+    scheduledDay: "2025-04-04",
+  };
   const start = Date.parse("2025-04-01T00:00Z");
   const preview = watchPreview(spec, input, start);
   expect(preview.calendar).toMatchObject({
