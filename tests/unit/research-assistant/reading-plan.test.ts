@@ -466,10 +466,24 @@ it("fences edits, replacement previews and undo by generation and one-use reques
   await expect(session.preview(review([b.id]), binding(preview.gate, "stale"))).rejects.toThrow();
   const fresh = await session.preview(review([b.id]), binding(edited.gate, "replace"));
   expect(fresh.draft.planRev).toBeGreaterThan(1);
+  expect(fresh.draft.rows[0].source.paperId).toBe("b");
+  expect(fresh.draft.rows[0].note).toBe("");
+  expect(fresh.draft.rows[0].rowId).not.toBe(preview.draft.rows[0].rowId);
+  await expect(session.submit(submission(edited.gate))).rejects.toThrow();
+  await expect(session.submit(submission(fresh.gate))).rejects.toThrow();
+  await expect(
+    session.edit({ ...change, ...binding(fresh.gate, "wrongRow"), planRev: fresh.draft.planRev }),
+  ).rejects.toThrow();
   await expect(session.edit(change)).rejects.toThrow();
-  const next = { ...change, ...binding(fresh.gate, "edit2"), planRev: fresh.draft.planRev };
+  const next = {
+    ...change,
+    ...binding(fresh.gate, "edit2"),
+    planRev: fresh.draft.planRev,
+    ops: [{ op: "update", rowId: fresh.draft.rows[0].rowId, note: "from B" }],
+  };
   await expect(session.edit({ ...next, requestId: "edit1" })).rejects.toThrow();
   const second = await session.edit(next);
+  expect(second.draft.rows[0].note).toBe("from B");
   await expect(session.undo(revert)).rejects.toThrow();
   await expect(session.undo()).rejects.toThrow();
   await expect(session.undo(binding(second.gate, "edit1"))).rejects.toThrow();

@@ -110,6 +110,9 @@ export function openReadingPlan(
   let accepted: z.infer<typeof confirmation> = [];
   let plan: ReadingDraft | undefined;
   const requests = new Set<string>();
+  // A paper has exactly one frozen original in this session. Keep its
+  // identifier across edits and never allocate a removed row to a new paper.
+  const rowIds = new Map<string, string>();
   let gateRevision = 0;
   function checkAction(input: z.infer<typeof action>, current: ResearchGate) {
     if (
@@ -351,19 +354,18 @@ export function openReadingPlan(
         if (change && gate) checkAction(change, gate);
         const groups = confirmation.parse(input);
         const { choices } = await refresh(groups);
-        // row1 is local to this exact plan generation. The gate and
-        // digest bind every row to the source, original page and order.
-        return issue(
-          choices,
-          createDraft(choices, today, (plan?.planRev ?? 0) + 1),
-          groups,
-          undefined,
-          change,
-        );
+        const draft = createDraft(choices, today, (plan?.planRev ?? 0) + 1);
+        for (const row of draft.rows) {
+          const id = row.source.paperId;
+          row.rowId = rowIds.get(id) ?? "row" + (rowIds.size + 1);
+          rowIds.set(id, row.rowId);
+        }
+        return issue(choices, draft, groups, undefined, change);
       }),
     edit: (input: unknown) =>
       serial(async () => {
         if (!plan || !gate) throw Error("PREVIEW_REQUIRED");
+        if (now() >= Date.parse(gate.expiresAt)) throw Error("CONFLICT");
         const { gateId, previewDigest, ...command } = editAction.parse(input);
         const change = { gateId, previewDigest, requestId: command.requestId };
         checkAction(change, gate);
