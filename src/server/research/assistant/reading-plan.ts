@@ -8,7 +8,7 @@ import {
   type ReadingDraft,
   type QuestionGroups,
 } from "@/shared/research-assistant-v2";
-import { reviewGroups as confirmation } from "@/shared/plan-http-v2";
+import { type gapReason, reviewGroups as confirmation } from "@/shared/plan-http-v2";
 import { researchDecision, type ResearchGate } from "@/shared/research-decisions-v2";
 import { createTask } from "../tasks";
 import { material, revision } from "../work/evidence";
@@ -50,6 +50,7 @@ export type PlanCheckpoint = {
   workStamps: [string, string][];
   seen: [string, Anchor][];
   expired: string[];
+  gapReasons?: [string, z.infer<typeof gapReason>][];
   gate?: ResearchGate;
   cardDeadline: number;
   cardIds: [string, string][];
@@ -139,6 +140,7 @@ export function openReadingPlan(
   }
   const seen = new Map<string, Anchor>(saved?.seen);
   const expired = new Set<string>(saved?.expired);
+  const reasons = new Map(saved?.gapReasons);
   let gate: ResearchGate | undefined = saved?.gate;
   // An inspection grants a short-lived right to propose a plan. A plan has
   // its own clock. Neither dropping its gate nor inspecting again extends
@@ -196,7 +198,8 @@ export function openReadingPlan(
   async function check(s: (typeof sources)[number], projection: boolean) {
     const { id, ref, stamp } = s;
     if (works.get(ref.paperId)?.conflict) return "identity_conflict";
-    if (expired.has(id) || !current(s)) return "source_changed";
+    if (!current(s)) return "source_changed";
+    if (expired.has(id)) return reasons.get(id) ?? "source_changed";
     if (ref.sourceKind !== "pdf_quote") return "no_original";
     const paper = repo.getPaper(ref.paperId)!;
     if (paper.metadata.pdfPageIndexVersion !== 2) return "index_unknown";
@@ -253,6 +256,7 @@ export function openReadingPlan(
       if (typeof result === "string") {
         gaps.push({ paperId: s.ref.paperId, reason: result });
         expired.add(s.id);
+        reasons.set(s.id, result);
       } else valid.push({ s, ...result });
     }
     owner();
@@ -261,6 +265,7 @@ export function openReadingPlan(
       if (!current(s) || !currentWork(s.ref.paperId, live)) {
         gaps.push({ paperId: s.ref.paperId, reason: "source_changed" });
         expired.add(s.id);
+        reasons.set(s.id, "source_changed");
       }
     return { valid: valid.filter((v) => !expired.has(v.s.id)), gaps };
   }
@@ -396,6 +401,7 @@ export function openReadingPlan(
       workStamps: [...workStamps],
       seen: [...seen],
       expired: [...expired],
+      gapReasons: [...reasons],
       gate,
       cardDeadline,
       cardIds: [...cardIds],

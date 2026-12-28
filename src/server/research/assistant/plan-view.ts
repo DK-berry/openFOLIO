@@ -106,7 +106,7 @@ export async function readPlan(
     c.plan &&
     !hidden &&
     status !== "source_changed" &&
-    c.plan.rows.every((r) => present.has(r.source.paperId));
+    c.plan.rows.every((r) => present.has(r.source.paperId) && supported.has(r.source.paperId));
   const commitResult = state.phase === "delivered" ? delivery(repo.client, scope, id) : null;
   return planView.parse({
     snapshot: {

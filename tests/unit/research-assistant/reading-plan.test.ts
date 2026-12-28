@@ -605,3 +605,13 @@ it("reconstructs the reviewed generation from private JSON without admitting a c
   expect(() => repo.client.transaction(prepared.write).immediate()).toThrow("CONFLICT");
   expect(tasks()).toHaveLength(1);
 });
+
+it("keeps the actual failure reason through a private checkpoint and repeat inspection", async () => {
+  await attach();
+  const plan = start([ref("a", 1)]);
+  const first = await plan.inspect();
+  expect(first.gaps).toEqual([{ paperId: "a", reason: "cache_mismatch" }]);
+  const saved = JSON.parse(JSON.stringify(plan.checkpoint()));
+  const restored = openReadingPlan(active, [], "2026-01-30", now, saved);
+  expect((await restored.inspect(false)).gaps).toEqual(first.gaps);
+});
