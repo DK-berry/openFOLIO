@@ -1,3 +1,5 @@
+import { POST as synthesis } from "@/app/api/synthesis/route";
+import * as provider from "@/server/ai/provider";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,4 +133,63 @@ it("projects only complete rechecked blocks, preserving same-note free text and 
   expect(manual.split(quote)).toHaveLength(2);
   expect(retired.passages).toEqual([]);
   expect(retired.snippets).toEqual([]);
+});
+const cfg = {
+  provider: "openai" as const,
+  model: "fixture",
+  baseUrl: "https://offline.invalid/v1",
+  apiKey: "mock-only",
+  modelLabel: "offline",
+  providerLabel: "offline",
+};
+function model(reply: (body: string, index: number) => object) {
+  const sent: string[] = [];
+  vi.stubEnv("FOLIO_DISABLE_LLM", "0");
+  vi.stubEnv("AI_API_KEY", "fixture");
+  vi.spyOn(provider, "resolveAiConfig").mockReturnValue(cfg);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url: unknown, init: RequestInit) => {
+      const messages = JSON.parse(String(init.body)).messages;
+      const prompt = messages[1].content;
+      sent.push(prompt);
+      return Response.json({
+        choices: [
+          { message: { role: "assistant", content: JSON.stringify(reply(prompt, sent.length)) } },
+        ],
+      });
+    }),
+  );
+  return sent;
+}
+const review = () => synthesis(req({ paperIds: ["p"], question: "What was measured?" }));
+const answer = (page: number) => ({
+  answerMd: "Reported " + quote,
+  citations: [{ paperId: "p", page }],
+});
+it("admits only cited pages supported in the outbound packet and rejects a stale model answer", async () => {
+  const original = await seed();
+  edit("Prefix\n" + original + "\nSuffix");
+  const sent = model(() => answer(1));
+  const good = await (await review()).json();
+  expect(good.citations[0].page).toBe(1);
+  expect(sent[0]).toContain(quote);
+  revoke();
+  const bad = await (await review()).json();
+  expect(sent[1]).not.toContain(quote);
+  expect(sent[1]).toContain("Prefix");
+  expect(sent[1]).toContain("Suffix");
+  expect(sent[1]).toContain("stale");
+  expect(bad.citations.some((c: { page?: number }) => c.page)).toBe(false);
+  expect(bad.answerMd).not.toContain(quote);
+});
+it("does not accept page numbers without support or late replies after a note change", async () => {
+  await seed();
+  model((_, i) => {
+    if (i === 2) edit("Replaced during request");
+    return answer(i === 1 ? 9 : 1);
+  });
+  const bad = await (await review()).json();
+  expect(bad.citations.some((c: { page?: number }) => c.page === 9)).toBe(false);
+  expect((await review()).status).toBe(409);
 });
