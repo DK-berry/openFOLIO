@@ -22,6 +22,7 @@ import {
   paperSearchAddResponse,
   paperSearchResponse,
   type PaperSearchCandidate,
+  type PaperSearchAddResponse,
 } from "../library/paper-search-contract";
 import { useToast } from "../ui/feedback";
 import {
@@ -29,6 +30,28 @@ import {
   sortFirstPaperCandidates,
 } from "./topic-direction";
 import styles from "./first-paper-finder.module.css";
+
+// A queued import may still have status "none" on the initial POST.
+// Only follow this attachment and never retry the save automatically.
+async function checkAttachment(saved: PaperSearchAddResponse, signal: AbortSignal) {
+  let current = saved.paper;
+  if (!saved.pdfQueuedOrReady) return current;
+  const deadline = Date.now() + 30_000;
+  while (current.pdfStatus !== "ready" && current.pdfStatus !== "failed" && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    signal.throwIfAborted();
+    try {
+      current = await request(
+        "/api/papers/" + encodeURIComponent(saved.paper.id), paper,
+        "GET", undefined, { signal, timeoutMs: 5000 },
+      );
+    } catch {
+      // Keep a way to open the saved record if the status check fails.
+      break;
+    }
+  }
+  return current;
+}
 
 export type FirstPaperFinderProps = {
   initialQuery?: string;
@@ -195,26 +218,7 @@ function FirstPaperFinderBody({
       const saved = paperSearchAddResponse.parse(parsedJson.value);
       void mutate(PAPER_COUNT_URL);
       const id = saved.paper.id;
-      let current = saved.paper;
-      // A queued import can initially have status "none". Keep the result
-      // list mounted while checking just this attachment, never retry the POST.
-      const deadline = Date.now() + 30_000;
-      if (saved.pdfQueuedOrReady) {
-        try {
-          while (
-            current.pdfStatus !== "ready" && current.pdfStatus !== "failed" &&
-            Date.now() < deadline
-          ) {
-            await new Promise((resolve) => setTimeout(resolve, 900));
-            signal.throwIfAborted();
-            current = await request("/api/papers/" + encodeURIComponent(id), paper,
-              "GET", undefined, { signal, timeoutMs: 5000 });
-          }
-        } catch {
-          // The paper was saved. A temporary status failure should still
-          // leave the user a way to open its record or choose another result.
-        }
-      }
+      const current = await checkAttachment(saved, signal);
       if (signal.aborted) return;
       if (current.pdfStatus === "ready" && current.pdfPath) {
         await onBeforeNavigate?.();
