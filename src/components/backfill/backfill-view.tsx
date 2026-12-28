@@ -1,4 +1,5 @@
 "use client";
+import { localizeStarterDirection } from "../onboarding/topic-direction";
 
 import {
   minYear as DEFAULT_MIN_YEAR,
@@ -385,7 +386,7 @@ export function BackfillView() {
                 </option>
                 {directionsRes.data.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.name}
+                    {localizeStarterDirection(d, locale).name}
                   </option>
                 ))}
               </Select>

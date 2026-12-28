@@ -1,4 +1,5 @@
 "use client";
+import { localizeStarterDirection } from "../onboarding/topic-direction";
 
 import { minYear, maxYear } from "@/shared/backfill-range";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -675,7 +676,7 @@ function EvolutionTimelineBody({
                     )
                   }
                 >
-                  <span>{dir.name}</span>
+                  <span>{localizeStarterDirection(dir, locale).name}</span>
                   <span className={styles.dirCount}>{count}</span>
                 </button>
               );

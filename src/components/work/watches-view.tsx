@@ -1,4 +1,5 @@
 "use client";
+import { localizeStarterDirection } from "../onboarding/topic-direction";
 
 import { useLocale } from "@/i18n/client/provider";
 import { useWorkT } from "./messages";
@@ -261,7 +262,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                   {!target && <option value="">{t("chooseAgain")}</option>}
                   {options.map((dir) => (
                     <option key={dir.id} value={dir.id}>
-                      {dir.name}
+                      {localizeStarterDirection(dir, locale).name}
                     </option>
                   ))}
                 </Select>

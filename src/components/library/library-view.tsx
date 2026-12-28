@@ -1,4 +1,5 @@
 "use client";
+import { localizeStarterDirection } from "../onboarding/topic-direction";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -793,8 +794,11 @@ function LibraryContents({
   );
 
   const directions: Direction[] = useMemo(
-    () => directionsRes.data ?? [],
-    [directionsRes.data],
+    () => (directionsRes.data ?? []).map((dir) => ({
+      ...dir,
+      name: localizeStarterDirection(dir, locale).name,
+    })),
+    [directionsRes.data, locale],
   );
   const directionMap = useMemo(
     () => new Map(directions.map((d) => [d.id, d])),

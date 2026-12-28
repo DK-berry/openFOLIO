@@ -270,6 +270,11 @@ test.describe("v0.15.0 First-Run Onboarding, Directions & First Paper Contracts"
       await expect(items.first()).toContainText("Open-access PDF");
       await assertCleanLayout(page, "directions-en-1180");
 
+      await page.goto("/library");
+      const options = page.locator('[data-filter-control="direction"] select');
+      await expect(options).toContainText("Reproducible Research");
+      await expect(options).not.toContainText("可复现研究");
+
       // Dark mode at 1440x900
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.evaluate(() => {

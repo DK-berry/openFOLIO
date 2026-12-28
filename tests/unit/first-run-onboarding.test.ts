@@ -139,6 +139,21 @@ describe("v0.15.0 first-run topic, direction & fallback helpers", () => {
     expect(zhSame.name).toBe("可复现研究");
   });
 
+  it("keeps customized fields intact even under a starter name and slug", () => {
+    const custom = {
+      slug: "reproducible-research",
+      name: "可复现研究",
+      rubricPrompt: "实验室可复现性规则",
+      keywords: ["可复现性", "自己的关键词"],
+    };
+    expect(localizeStarterDirection(custom, "en-US")).toMatchObject({
+      name: custom.name,
+      keywords: custom.keywords,
+      rubricPrompt: custom.rubricPrompt,
+      isLocalizedStarter: false,
+    });
+  });
+
   it("sorts open-access HTTPS PDF candidates first while preserving relative order", () => {
     const sorted = sortFirstPaperCandidates([
       { id: "a", openAccessPdfUrl: undefined },

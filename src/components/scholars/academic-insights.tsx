@@ -1,4 +1,5 @@
 "use client";
+import { localizeStarterDirection } from "../onboarding/topic-direction";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
@@ -7,7 +8,7 @@ import { z } from "zod";
 import { directionList } from "@/shared";
 import { minYear } from "@/shared/backfill-range";
 import type { Insights } from "@/server/analytics/insights";
-import { useFormat } from "@/i18n/client/provider";
+import { useFormat, useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import { request, useResource } from "../api";
 import { ToolbarPortal } from "../layout/toolbar-portal";
@@ -237,6 +238,7 @@ export function AcademicInsights() {
     }
   }, [view, yearRange, directionId, venueType, scholarScope, debouncedQuery]);
 
+  const { locale } = useLocale();
   const { data: directions } = useResource("/api/directions", directionList);
   const insightsKey = buildInsightsApiUrl({
     view,
@@ -362,7 +364,7 @@ export function AcademicInsights() {
                   <option value="">{t("allDirectionsOption")}</option>
                   {directions?.map((direction) => (
                     <option value={direction.id} key={direction.id}>
-                      {direction.name}
+                      {localizeStarterDirection(direction, locale).name}
                     </option>
                   ))}
                 </Select>

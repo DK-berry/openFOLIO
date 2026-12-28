@@ -1,3 +1,4 @@
+import starterDirections from "../../../data/presets/directions.seed.json";
 import type { Direction } from "@/shared";
 import type { Locale } from "@/i18n/core/locale";
 
@@ -258,7 +259,8 @@ export function localizeRecommendEvidence(
  * Localizes the unmodified starter direction preset in English UI without mutating SQLite.
  */
 export function localizeStarterDirection(
-  entry: Pick<Direction, "slug" | "name" | "rubricPrompt" | "keywords">,
+  entry: Pick<Direction, "slug" | "name" | "rubricPrompt" | "keywords"> &
+    Partial<Pick<Direction, "weight" | "exclude" | "color">>,
   locale: Locale,
 ): {
   name: string;
@@ -266,25 +268,22 @@ export function localizeStarterDirection(
   keywords: string[];
   isLocalizedStarter: boolean;
 } {
+  const preset = starterDirections.directions.find((d) => d.slug === "reproducible-research");
   if (
-    locale === "en-US" &&
-    entry.slug === "reproducible-research" &&
-    entry.name.trim() === "可复现研究"
+    locale === "en-US" && preset &&
+    entry.slug === preset.slug && entry.name === preset.name &&
+    entry.rubricPrompt === preset.rubricPrompt &&
+    entry.keywords.length === preset.keywords.length &&
+    entry.keywords.every((word, index) => word === preset.keywords[index]) &&
+    !entry.exclude?.length &&
+    (entry.color === undefined || entry.color === preset.color) &&
+    (entry.weight === undefined || entry.weight === preset.weight)
   ) {
-    const enKeywords = [
-      ...new Set(
-        entry.keywords.map((kw) =>
-          kw.trim() === "可复现性" ? "reproducibility" : kw,
-        ),
-      ),
-    ];
     return {
       name: "Reproducible Research",
       rubricPrompt:
-        entry.rubricPrompt.includes("可复现性")
-          ? "Evaluate whether the title and abstract provide explicit evidence of reproducibility or independent replication."
-          : entry.rubricPrompt,
-      keywords: enKeywords,
+        "Evaluate whether the title and abstract provide explicit evidence of reproducibility or independent replication.",
+      keywords: ["reproducibility", "replication study"],
       isLocalizedStarter: true,
     };
   }

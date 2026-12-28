@@ -1,4 +1,5 @@
 "use client";
+import { localizeStarterDirection } from "../onboarding/topic-direction";
 
 import {
   useCallback,
@@ -305,8 +306,8 @@ export function Inbox({
     [venueItems],
   );
   const directionMap = useMemo(
-    () => new Map(directionItems?.map((d) => [d.id, d.name])),
-    [directionItems],
+    () => new Map(directionItems?.map((d) => [d.id, localizeStarterDirection(d, locale).name])),
+    [directionItems, locale],
   );
   const search = debouncedQuery.trim();
   const syncing = syncBusyOverride ?? (isSyncingLatest || seeding);
@@ -1277,7 +1278,7 @@ export function Inbox({
                               setSelectedId(null);
                             }}
                           >
-                            <span className="truncate">{d.name}</span>
+                            <span className="truncate">{directionMap.get(d.id)}</span>
                             {direction === d.id && <Check />}
                           </button>
                         ))}

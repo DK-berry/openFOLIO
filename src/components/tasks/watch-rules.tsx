@@ -1,5 +1,7 @@
 "use client";
+import { localizeStarterDirection } from "../onboarding/topic-direction";
 import { LazyScope } from "@/i18n/client/lazy-scope";
+import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 
 import { useState } from "react";
@@ -142,6 +144,7 @@ function WatchRulesBody({
     });
   }
 
+  const { locale } = useLocale();
   const toast = useToast();
   const directionsRes = useResource("/api/directions", directionList);
 
@@ -263,7 +266,7 @@ function WatchRulesBody({
   }
 
   const directionNameById = new Map(
-    (directionsRes.data ?? []).map((dir) => [dir.id, dir.name] as const),
+    (directionsRes.data ?? []).map((dir) => [dir.id, localizeStarterDirection(dir, locale).name] as const),
   );
 
   return (
@@ -434,7 +437,7 @@ function WatchRulesBody({
                 <option value="">{t("placeholderArea")}</option>
                 {(directionsRes.data ?? []).map((dir) => (
                   <option key={dir.id} value={dir.id}>
-                    {dir.name}
+                    {localizeStarterDirection(dir, locale).name}
                   </option>
                 ))}
               </Select>
