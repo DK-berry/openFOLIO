@@ -67,6 +67,8 @@ const config: NextConfig = {
     "/api/papers/\\[id\\]/download": pdfJsFiles,
     "/api/desk": pdfJsFiles,
     "/api/radar/\\[id\\]/triage": pdfJsFiles,
+    "/api/reading-plans": pdfJsFiles,
+    "/api/reading-plans/\\[id\\]": pdfJsFiles,
   },
 };
 export default config;

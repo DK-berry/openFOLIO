@@ -11,7 +11,7 @@ import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
 import { buildFixturePdf } from "../fixtures/reader-pdf";
 import { observedOptions } from "../fixtures/observed-pdf";
 import { createTask } from "@/server/research/tasks";
-import { planView, type PlanView } from "@/shared/plan-http-v2";
+import { planList, planView, type PlanView } from "@/shared/plan-http-v2";
 import { researchFailure } from "@/shared/research-work-v2";
 
 const at = Date.UTC(2031, 0, 5);
@@ -19,7 +19,11 @@ const base = "/api/reading-plans";
 const children = new Set<ChildProcess>();
 async function serve(root: string) {
   const child = fork(join(process.cwd(), "tests/replay/plan-server.ts"), [], {
-    execArgv: ["--require", "tsx/cjs"],
+    execArgv: [
+      "--disable-warning=ExperimentalWarning",
+      "--import",
+      join(process.cwd(), "scripts/register-source.mjs"),
+    ],
     env: { ...process.env, FOLIO_DATA_DIR: root, PLAN_AT: String(at) },
   });
   children.add(child);
@@ -75,7 +79,7 @@ async function serve(root: string) {
     }
     return data;
   }
-  await http(base);
+  planList.parse(await http(base));
   const open = async () =>
     planView.parse(
       await http(base, {
