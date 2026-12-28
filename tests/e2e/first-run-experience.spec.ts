@@ -392,7 +392,8 @@ test("an unavailable index with no results offers a retry without claiming a mat
   await expect(page.locator("[data-first-paper-error] button")).toBeVisible();
 });
 
-test("a catalog abbreviation cannot silently select a different manual venue", async ({ page }) => {
+test("a catalog abbreviation cannot silently select a different manual venue", async ({ page, request }) => {
+  const [seed] = await (await request.get("/api/venues")).json();
   const writes: string[] = [];
   await page.route("**/api/desktop", (route) => route.fulfill({ json: ZERO_KEY_DESKTOP_STATE }));
   await page.route("**/api/desktop/recommend", (route) => route.fulfill({
@@ -410,8 +411,6 @@ test("a catalog abbreviation cannot silently select a different manual venue", a
       return route.fulfill({ status: 403, json: {} });
     }
     if (!route.request().url().endsWith("/venues")) return route.continue();
-    const response = await route.fetch();
-    const [seed] = await response.json();
     return route.fulfill({ json: [{ ...seed, enabled: false, abbr: "CSUR", fullName: "My own venue" }] });
   });
   await page.goto("/triage");
@@ -424,6 +423,9 @@ test("a catalog abbreviation cannot silently select a different manual venue", a
   expect(writes).toEqual([]);
   await expect(modal).toContainText("缩写 CSUR 已用于其他刊会");
   await modal.locator("[data-onboarding-create-direction]").check();
+  const refresh = page.waitForResponse((r) => r.url().endsWith("/api/venues"));
   await modal.locator("[data-onboarding-finish]").click();
+  await refresh;
+  await expect(modal.locator("[data-onboarding-finish]")).toBeEnabled();
   expect(writes).toEqual([]);
 });
