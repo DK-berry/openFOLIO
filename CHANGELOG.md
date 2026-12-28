@@ -1,3 +1,25 @@
+# openFOLIO v0.15.0 · Release candidate / 候选版
+
+## English
+
+### Guided first-run reading, verified PDF identity & generation-safe annotations
+
+- **Frictionless first-run paper discovery**: Start from an empty library with zero API keys—search by topic or DOI/arXiv ID, fall back to arXiv preprints only after all primary keyword sources fail (labeled clearly as preprint fallbacks), see actionable failure reasons (`403`, non-PDF, unverified copy), stop waiting without hijacking later navigation, upload a matching local PDF inline, and preserve search state cleanly on return to `/directions` without leaking across libraries.
+- **Verified PDF attachment & journal integrity**: Inspect downloaded PDF front matter, heading DOIs, self-citations, and full author rows before attaching; retry alternate same-DOI OA locations automatically, display verified source/edition/preprint notices in the reader, preserve journal ISSNs across save paths, and protect existing copies with bilingual `409` confirmation and concurrency guards.
+- **Generation-bound highlights & lazy legacy backfill**: Bind text highlights and area clips to the exact displayed PDF generation under a transactional publication lock (`409 SOURCE_CHANGED` on stale tabs, prechecked before creating clip directories), and lazily backfill missing `pdfSha256`/`pdfVersion` metadata on legacy ready papers on demand without modifying disk PDFs, notes, or existing highlights.
+- **Standalone generation upgrade (`0.14 → 0.15`)**: Isolated `v0.15/` generation (`openFOLIO 0.15`, `org.openfolio.desktop.v015`) migrates an independent copy with APFS copy-on-write attachment cloning on macOS and lossless paired rollback.
+
+## 简体中文
+
+### 首用直达精读、PDF 身份验真与换版标注保护
+
+- **零门槛首篇找论文与失败恢复闭环**：空库免密钥开箱可用，支持按主题词或 DOI/arXiv 编号检索；仅当主关键词检索源全部不可用时于剩余时限回退 arXiv 预印本（清晰标识预印本来源）；首选用件失败时展示可操作原因（站点拒绝、返回网页、身份核验未通过）、支持「停止等待」且迟到响应不抢切页、支持原位上传本地 PDF 与返回 `/directions` 保留关键词及候选状态（严格隔离文库会话不串库）。
+- **PDF 原件身份验真与刊号/版本保护**：入库前核验 PDF 题头、自引 DOI 与完整作者行，自动顺延尝试同 DOI 备用 OA 链接并拒绝错件/零残件；阅读器明确标注已核验文件来源、版本与预印本页码提醒；全链路保留验证刊号（ISSN），并以双语 `409` 替换确认与并发锁保护已有原件与批注。
+- **换版高亮/剪藏绑定与历史附件懒回填**：文本高亮与框选剪藏严格绑定阅读器当前展示的 PDF 版本并在写事务锁内复核（过期窗口返回 `409` 且框选前置校验不残留空剪藏目录）；对历史已就绪但缺少 `pdfSha256`/`pdfVersion` 元数据的旧论文按需懒回填，不改写磁盘原件、笔记与历史高亮。
+- **独立代际升级（`0.14 → 0.15`）**：`v0.15/` 独立代际（`openFOLIO 0.15`、`org.openfolio.desktop.v015`）支持 macOS 同卷 APFS 写时复制克隆与无损成对回退。
+
+---
+
 # openFOLIO v0.14.0 · Release candidate / 候选版
 
 ## English

@@ -6,7 +6,7 @@ const ZERO_KEY_DESKTOP_STATE = {
   desktop: true,
   onboardingCompleted: false,
   totalPapersCount: 0,
-  app: { version: "0.14.0", build: "test" },
+  app: { version: "0.15.0", build: "test" },
   selection: { mode: "api", model: "", effort: "low" },
   accounts: [
     { id: "agy", installed: false, authorized: false, version: null, modelCount: 0 },

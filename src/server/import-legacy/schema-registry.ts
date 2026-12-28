@@ -123,6 +123,7 @@ export const SchemaCapabilityRegistry: readonly SchemaCapability[] = [
   { ...platform, generation: "v0.12", prefix: 13 },
   { ...scheduled, generation: "v0.13", prefix: 14 },
   { ...scheduled, generation: "v0.14", prefix: 15 },
+  { ...scheduled, generation: "v0.15", prefix: 16 },
 ];
 export const currentGeneration = SchemaCapabilityRegistry.at(-1)!.generation;
 export const managedGenerations = SchemaCapabilityRegistry.filter(

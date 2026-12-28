@@ -1,5 +1,18 @@
 import type Database from "better-sqlite3";
 
+// Reverse the 0.15 generation marker only. v0.15 adds no business-table DDL.
+export function beforeV015(db: Database.Database) {
+  db.exec(`
+    DROP TABLE engine_generation;
+    CREATE TABLE engine_generation (
+      id INTEGER PRIMARY KEY CHECK(id=1),
+      generation TEXT NOT NULL CHECK(generation='v0.14')
+    );
+    INSERT INTO engine_generation VALUES(1,'v0.14');
+    DELETE FROM __drizzle_migrations WHERE created_at > 1797490014000;
+  `);
+}
+
 // Reverse the generation marker only. Locale is independent of library data.
 export function beforeLocale(db: Database.Database) {
   db.exec(`

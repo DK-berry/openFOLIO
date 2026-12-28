@@ -57,15 +57,17 @@ export const test = base.extend<{ openLibrary: (priorEngine?: string) => Promise
         const token = randomBytes(32).toString("hex");
         const versioned = readFileSync(join(executable, "boot.cjs"), "utf8")
           .includes('report("activated")');
-        const versionDir = existsSync(join(executable, "drizzle/0014_v014_generation.sql"))
-          ? "v0.14"
-          : existsSync(join(executable, "drizzle/0013_v013_platform.sql"))
-            ? "v0.13"
-            : existsSync(join(executable, "drizzle/0012_v012_gallery_and_board.sql"))
-              ? "v0.12"
-              : existsSync(join(executable, "drizzle/0011_v011_work_and_echo.sql"))
-                ? "v0.11"
-                : "v0.10";
+        const versionDir = existsSync(join(executable, "drizzle/0015_v015_generation.sql"))
+          ? "v0.15"
+          : existsSync(join(executable, "drizzle/0014_v014_generation.sql"))
+            ? "v0.14"
+            : existsSync(join(executable, "drizzle/0013_v013_platform.sql"))
+              ? "v0.13"
+              : existsSync(join(executable, "drizzle/0012_v012_gallery_and_board.sql"))
+                ? "v0.12"
+                : existsSync(join(executable, "drizzle/0011_v011_work_and_echo.sql"))
+                  ? "v0.11"
+                  : "v0.10";
         const selector = join(data, versionDir, "entry", "current");
         const generation = existsSync(selector)
           ? readFileSync(selector, "utf8") : randomBytes(16).toString("hex");
