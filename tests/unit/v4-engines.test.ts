@@ -1,3 +1,10 @@
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { onTestFinished } from "vitest";
+import { buildFixturePdf } from "../fixtures/reader-pdf";
+import { observedOptions } from "../fixtures/observed-pdf";
+import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import * as database from "@/server/db";
@@ -1155,6 +1162,17 @@ it("extracts, edits and exports the AI-era research matrix in Markdown and LaTeX
   });
 });
 
+// A highlight alone no longer establishes the existence of a physical page.
+async function pageThree(id: string, text: string) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "review-source-")));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  vi.stubEnv("FOLIO_DATA_DIR", root);
+  const paper = repo.getPaper(id)!;
+  await storeAndParsePaperPdf(
+    repo, id, buildFixturePdf([paper.title, "", text]), observedOptions(paper),
+  );
+}
+
 it("synthesizes evidence-grounded related work with verified citations and reviewer critiques offline", async () => {
   const direction = repo.addDirection(
     directionInput.parse({
@@ -1186,6 +1204,7 @@ it("synthesizes evidence-grounded related work with verified citations and revie
         "Evidence-centered design calibrates graph analysis with annotator labels.",
     }),
   );
+  await pageThree(p1.id, "Independent evaluation showed 8.4% improvement.");
   repo.db
     .insert(highlights)
     .values([
@@ -1254,6 +1273,7 @@ it("synthesizes evidence-grounded related work with verified citations and revie
   expect(data.answerMd).toContain("[Chen, 2025]");
   expect(data.answerMd).toContain("p.3");
   expect(data.citations).toHaveLength(2);
+  expect(data.citations.find(c => c.paperId === p2.id)?.page).toBeUndefined();
   expect(new Set(data.citations.map((citation) => citation.paperId))).toEqual(
     new Set([p1.id, p2.id]),
   );
@@ -1317,6 +1337,7 @@ it("verifies LLM synthesis citations against real saved papers and keeps three r
       externalUrl: "https://example.org/llm-s2",
     }),
   );
+  await pageThree(p1.id, "Delayed transfer evidence.");
   repo.db
     .insert(highlights)
     .values({
@@ -1327,6 +1348,7 @@ it("verifies LLM synthesis citations against real saved papers and keeps three r
       color: "#ffff00",
     })
     .run();
+  let forged = true;
   const request = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     expect(String(input)).toContain("/chat/completions");
     const body = JSON.parse(String(init?.body ?? "{}")) as {
@@ -1346,10 +1368,10 @@ it("verifies LLM synthesis citations against real saved papers and keeps three r
           message: {
             content: JSON.stringify({
               answerMd:
-                "## 证据综述\n已有研究表明 [Chen, 2025, p.3] 与 [Fake, 2024] 值得关注。",
+                forged ? "## 证据综述\n已有研究表明 [Chen, 2025, p.3] 与 [Fake, 2024] 值得关注。" : "研究结果 [Chen, 2025, p.3]。",
               citations: [
                 { paperId: p1.id, page: 3 },
-                { paperId: "fake-paper-id", page: 9 },
+                ...(forged ? [{ paperId: "fake-paper-id", page: 9 }] : []),
                 { paperId: p2.id },
               ],
               reviewerCritiques: [
@@ -1364,6 +1386,11 @@ it("verifies LLM synthesis citations against real saved papers and keeps three r
     });
   });
   vi.stubGlobal("fetch", request);
+  const rejected = await synthesisRoute(jsonRequest({question:"检查来源", paperIds:[p1.id,p2.id]}));
+  const fallback = synthesisResponse.parse(await rejected.json());
+  expect(fallback.mode).toBe("rules");
+  expect(fallback.answerMd).not.toContain("Fake");
+  forged = false;
   const response = await synthesisRoute(
     jsonRequest({
       question: "长期迁移的证据",
