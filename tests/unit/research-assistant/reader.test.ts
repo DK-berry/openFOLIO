@@ -53,10 +53,26 @@ it("rejects wrong parsed-document owners, attachments, page counts and physical 
       { paperId: "foreign" },
       { sha256: "0".repeat(64) },
       { pageCount: 1 },
+      { pageStatus: "needs_review" as const },
       { pages: parsed.pages.toReversed() },
     ]) {
       expect(replay({ ...parsed, ...change })).toBeNull();
     }
     expect(readerPages({ ...local, pdfStatus: "none" }, parsed)).toEqual([]);
   }
+});
+
+it("requires a unique occurrence on the selected page and does not infer another page from repeated text", () => {
+  const [ref] = quotes;
+  const [doc] = docs;
+  const repeated = {
+    ...doc,
+    pages: [
+      { page: 1, text: ref.quote },
+      { page: 2, text: ref.quote + " and " + ref.quote },
+    ],
+  };
+  expect(verifyEvidence(snapshot, repeated, ref)).toBeNull();
+  expect(verifyEvidence(snapshot, repeated, { ...ref, page: undefined })).toBeNull();
+  expect(verifyEvidence(snapshot, repeated, { ...ref, page: 1 })).toEqual({ ...ref, page: 1 });
 });

@@ -5,6 +5,7 @@ import { exactTitle, resolvePaper, strong } from "../papers/identity";
 import { outboundFetch, publicUrl, readBounded } from "../outbound";
 import { extractBuiltinInWorker, inspectPdf, PdfInspectionError, withPdfBudget } from "./pdf-worker";
 import { normalizePageText } from "./pdf-text.mjs";
+import { layoutPages, numberedPages } from "./pdf-boundaries";
 export { extractPagesBuiltin } from "./pdf-text.mjs";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -80,6 +81,7 @@ export const parsedDocumentSchema = z.strictObject({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   pageCount: z.int().positive(),
   parser: z.enum(["mineru", "docling", "pdftotext", "builtin"]),
+  pageStatus: z.literal("needs_review").optional(),
   extractedAt: z.iso.datetime(),
   pages: z.array(parsedPageSchema).min(1),
 });
@@ -230,6 +232,7 @@ export function readParsedDocument(
 async function tryDeepParser(
   pdfBuffer: Buffer,
   fileName: string,
+  pageCount: number,
 ): Promise<{ parser: "mineru" | "docling"; pages: ParsedPage[] } | null> {
   const mineruUrl = process.env.MINERU_API_URL?.trim();
   const doclingUrl = process.env.DOCLING_API_URL?.trim();
@@ -259,18 +262,10 @@ async function tryDeepParser(
       markdown?: string;
     };
     if (Array.isArray(payload.pages) && payload.pages.length > 0 && payload.pages.length <= 1000) {
-      const pages = payload.pages
-        .map((entry, idx) => ({
-          page:
-            typeof entry.page === "number" && entry.page >= 1
-              ? Math.trunc(entry.page)
-              : idx + 1,
-          text: normalizePageText(entry.text ?? entry.markdown ?? ""),
-        }))
-        .filter((p) => p.page >= 1);
-      if (pages.length > 0) return { parser, pages };
+      const pages = numberedPages(payload.pages, pageCount);
+      if (pages) return { parser, pages };
     }
-    if (typeof payload.markdown === "string" && payload.markdown.trim()) {
+    if (pageCount === 1 && typeof payload.markdown === "string" && payload.markdown.trim()) {
       return {
         parser,
         pages: [{ page: 1, text: normalizePageText(payload.markdown) }],
@@ -282,15 +277,16 @@ async function tryDeepParser(
   }
 }
 
-async function tryPdftotext(buffer: Buffer): Promise<ParsedPage[] | null> {
-  try {
+async function tryPdftotext(buffer: Buffer, pageCount: number): Promise<ParsedPage[] | null> {
+  const deadline = Date.now() + 20_000;
+  let remaining = 25 * 1024 * 1024;
+  async function read(first: number, last: number) {
+    const timeout = deadline - Date.now();
+    if (timeout <= 0 || remaining <= 0) throw new PdfInspectionError("processing");
     const extraction = execFileAsync(
       "pdftotext",
-      ["-l", "1000", "-enc", "UTF-8", "-layout", "-", "-"],
-      {
-        maxBuffer: 25 * 1024 * 1024,
-        timeout: 20_000,
-      },
+      ["-f", String(first), "-l", String(last), "-enc", "UTF-8", "-layout", "-", "-"],
+      { maxBuffer: remaining, timeout },
     );
     // Pass exactly the bytes already read from the verified handle. Never reopen a mutable path.
     extraction.child?.stdin
@@ -299,18 +295,12 @@ async function tryPdftotext(buffer: Buffer): Promise<ParsedPage[] | null> {
       })
       .end(buffer);
     const { stdout } = await extraction;
-    const rawPages = stdout.split("\f");
-    if (rawPages.length > 1 && rawPages[rawPages.length - 1]?.trim() === "") {
-      rawPages.pop();
-    }
-    const pages = rawPages.map((text, idx) => ({
-      page: idx + 1,
-      text: normalizePageText(text),
-    }));
-    if (pages.some((p) => p.text.length > 0)) {
-      return pages;
-    }
-    return null;
+    remaining -= Buffer.byteLength(stdout);
+    return stdout;
+  }
+  try {
+    const pages = await layoutPages(pageCount, read);
+    return pages?.some((p) => p.text.length > 0) ? pages : null;
   } catch {
     return null;
   }
@@ -321,20 +311,30 @@ export async function extractPdfPages(
   paperId: string,
   { localOnly = false } = {},
 ): Promise<ParsedDocument> {
+  return parsePhysicalPages(pdfBuffer, paperId, localOnly);
+}
+
+async function parsePhysicalPages(
+  pdfBuffer: Buffer,
+  paperId: string,
+  localOnly: boolean,
+  verifiedCount?: number,
+): Promise<ParsedDocument> {
+  const pageCount = verifiedCount ?? (await inspectPdf(pdfBuffer, "count")).pageCount;
   const sha256 = sha256Hex(pdfBuffer);
   const fileName = `${safeFileStem(paperId)}.pdf`;
 
   let parser: ParsedDocument["parser"] = "builtin";
   let pages: ParsedPage[] | null = null;
 
-  const deep = localOnly ? null : await tryDeepParser(pdfBuffer, fileName);
+  const deep = localOnly ? null : await tryDeepParser(pdfBuffer, fileName, pageCount);
   if (deep) {
     parser = deep.parser;
     pages = deep.pages;
   }
 
   if (!pages) {
-    const cliPages = await tryPdftotext(pdfBuffer);
+    const cliPages = await tryPdftotext(pdfBuffer, pageCount);
     if (cliPages) {
       parser = "pdftotext";
       pages = cliPages;
@@ -343,16 +343,18 @@ export async function extractPdfPages(
 
   if (!pages) {
     parser = "builtin";
-    pages = await extractBuiltinInWorker(pdfBuffer);
+    pages = await extractBuiltinInWorker(pdfBuffer).catch(() => null);
   }
 
+  const review = !pages || pages.length !== pageCount || pages.some((p, i) => p.page !== i + 1);
   return parsedDocumentSchema.parse({
     paperId,
     sha256,
-    pageCount: pages.length,
+    pageCount,
     parser,
     extractedAt: new Date().toISOString(),
-    pages,
+    ...(review && { pageStatus: "needs_review" }),
+    pages: review ? Array.from({ length: pageCount }, (_, i) => ({ page: i + 1, text: "" })) : pages,
   });
 }
 
@@ -550,9 +552,7 @@ async function publishPaperPdf(
       const pageCount = identity ? undefined : (await inspectPdf(buffer, "validate")).pageCount;
       if (previous?.pdfPath && (options.preservePdf || verifyDownload || downloadId) &&
           previous.metadata.pdfSha256 !== sha256) throw new PdfConflict();
-      const parsed = await extractPdfPages(buffer, paperId, {
-        localOnly: Boolean(verifyDownload),
-      });
+      const parsed = await parsePhysicalPages(buffer, paperId, Boolean(verifyDownload), pageCount);
       if (parsed.sha256 !== sha256)
         throw new PdfError("PDF 写入校验失败（SHA-256 不一致）");
       const hasText = parsed.pages.some(({ text }) => Boolean(text.trim()));

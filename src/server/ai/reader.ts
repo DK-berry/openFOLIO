@@ -124,6 +124,7 @@ export function sameAttachment(paper: Paper, latest: Paper | undefined) {
 export function readerPages(paper: Paper, parsed: ParsedDocument | null) {
   if (
     !parsed ||
+    parsed.pageStatus === "needs_review" ||
     paper.pdfStatus !== "ready" ||
     paper.id !== parsed.paperId ||
     parsed.sha256 !== paper.metadata.pdfSha256 ||

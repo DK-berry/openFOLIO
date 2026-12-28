@@ -32,5 +32,11 @@ export function verifyEvidence(
   const text =
     ref.sourceKind === "abstract" ? doc.abstract : doc.pages.find((p) => p.page === ref.page)?.text;
   const quote = pageText(ref.quote);
-  return text && quoteIndex(pageText(text), quote) >= 0 ? { ...ref, quote } : null;
+  if (!text) return null;
+  const original = pageText(text);
+  const first = quoteIndex(original, quote);
+  if (first < 0) return null;
+  // The v2 evidence reference carries no surrounding context or occurrence.
+  if (ref.sourceKind === "pdf_quote" && quoteIndex(original, quote, first + 1) >= 0) return null;
+  return { ...ref, quote };
 }

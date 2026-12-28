@@ -8,10 +8,11 @@ import { z } from "zod";
 import { openRepository } from "@/server/db";
 import { papers } from "@/server/db/schema";
 import { readContext, verifyAttachment } from "@/server/db/reading-source";
-import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
+import { readParsedDocument, storeAndParsePaperPdf } from "@/server/pipeline/pdf";
 import { revision, material } from "@/server/research/work/evidence";
 import { freezeRecent } from "@/server/research/assistant/selection";
 import { verifyEvidence, type LocalMaterial } from "@/server/research/assistant/evidence";
+import { confirmPhysicalQuote } from "@/server/research/assistant/physical-evidence";
 import { recommend } from "@/server/research/assistant/plan";
 import { pageText, quoteIndex } from "@/shared/reader-source";
 import { anchor } from "@/shared/desk";
@@ -42,7 +43,13 @@ async function check(root: string, cache: string) {
   const repo = openRepository(join(root, "app.db"), { bare: true });
   const bytes = (id: string) => readFileSync(join(cache, id + ".pdf"));
   try {
-    for (const { paperId: id } of quotes) {
+    const layout = [
+      { paperId: "1199", page: 8, quote: "a balanced performance improvement" },
+      { paperId: "1199", page: 9, quote: "our approach performs better than the baseline" },
+      { paperId: "1199", page: 10, quote: "natural language instruction in excel" },
+    ];
+    const ids = [...new Set([...layout, ...quotes].map((q) => q.paperId))];
+    for (const id of ids) {
       const record = metadata.find((row) => row.id === id);
       assert(record && record.doi === "10.18653/v1/2024.emnlp-main." + id);
       repo.db
@@ -55,7 +62,22 @@ async function check(root: string, cache: string) {
         .run();
       await storeAndParsePaperPdf(repo, id, bytes(id));
     }
-    const selected = quotes.map(({ paperId }) => repo.getPaper(paperId)!);
+    const sample = repo.getPaper("1199")!;
+    const parsed = readParsedDocument(sample)!;
+    assert.equal(
+      sample.metadata.pdfSha256,
+      "7f8b9d36863e0f46bb57a9fafdfa3cf1f203e33798ae8f08b3c4c88af2fc044d",
+    );
+    assert.equal(parsed.pageCount, 10, "page count must match physical PDF rather than form feeds");
+    assert.deepEqual(
+      parsed.pages.map((p) => p.page),
+      Array.from({ length: 10 }, (_, i) => i + 1),
+    );
+    if (parsed.parser === "pdftotext") {
+      assert(parsed.pages[7].text.includes("Table 6:"));
+      assert(parsed.pages[8].text.includes("Table 7:"));
+    }
+    const selected = ids.map((id) => repo.getPaper(id)!);
     const snapshot = freezeRecent(
       "replay",
       selected.map((p) => ({ ...p, stamp: revision(p) })),
@@ -76,7 +98,7 @@ async function check(root: string, cache: string) {
     const docs: LocalMaterial[] = [];
     const refs = [];
     const report = [];
-    for (const { paperId, quote, page } of quotes) {
+    for (const { paperId, quote, page } of [...quotes, ...layout]) {
       const p = repo.getPaper(paperId)!;
       const doc = await load(paperId);
       docs.push(doc);
@@ -84,13 +106,33 @@ async function check(root: string, cache: string) {
       const ref = { sourceKind: "pdf_quote" as const, paperId, pdfSha256: version, page, quote };
       await verifyAttachment(p, version, page);
       const verified = verifyEvidence(snapshot, doc, ref);
+      const physical = await confirmPhysicalQuote(p, verified);
+      assert.equal(physical, "verified", "physical anchor " + paperId + " page " + page);
+      assert.equal(await confirmPhysicalQuote(p, { ...ref, page: 0 }), "needs_review");
+      assert.equal(verifyEvidence(snapshot, doc, { ...ref, page: undefined }), null);
+      if (paperId === "1199" && page === 9) {
+        // A legacy parsed cache might have physical p. 9 at segment 11.
+        const legacy = { ...doc, pages: [{ page: 11, text: doc.pages[8].text }] };
+        const misplaced = verifyEvidence(snapshot, legacy, { ...ref, page: 11 });
+        assert(misplaced);
+        assert.equal(
+          await confirmPhysicalQuote(
+            { ...p, metadata: { ...p.metadata, pageCount: 12 } },
+            misplaced,
+          ),
+          "needs_review",
+        );
+        assert.equal(await confirmPhysicalQuote(p, { ...ref, page: 8 }), "needs_review");
+      }
       const pageHits = doc.pages
         .filter((row) => quoteIndex(pageText(row.text), quote) >= 0)
         .map((row) => row.page);
       // The preceding page can contain the same literal excerpt. Record all
       // hits and use the physical final page as a fixed negative control.
       const previousMatched = !!verifyEvidence(snapshot, doc, { ...ref, page: page - 1 });
-      const controlPage = Number(p.metadata.pageCount);
+      if (pageHits.length > 1) assert(previousMatched);
+      if (paperId === "1199") assert.deepEqual(pageHits, [page]);
+      const controlPage = page === Number(p.metadata.pageCount) ? 1 : Number(p.metadata.pageCount);
       assert.equal(verifyEvidence(snapshot, doc, { ...ref, page: controlPage }), null);
       assert.equal(
         verifyEvidence(snapshot, doc, { ...ref, quote: "invented local counterexample" }),
@@ -103,6 +145,7 @@ async function check(root: string, cache: string) {
       });
       try {
         const pdf = await task.promise;
+        assert.equal(pdf.numPages, p.metadata.pageCount);
         const layer = await readPageText(await pdf.getPage(page));
         const citation = { page, quote, context: { before: "", after: "" } };
         const rects = citationRects(layer, citation);
@@ -117,7 +160,8 @@ async function check(root: string, cache: string) {
           context = Boolean(around.before || around.after);
         }
         const exact = Boolean(verified && context && pageHits.includes(page));
-        if (exact) refs.push(ref);
+        if (paperId === "1199") assert(exact, "layout anchor needs review: " + page);
+        else if (exact) refs.push(ref);
         report.push({
           paperId,
           version,
@@ -128,6 +172,7 @@ async function check(root: string, cache: string) {
           pageHits,
           previousMatched,
           controlPage,
+          physical,
           verified: !!verified,
           rects,
           context,
@@ -154,6 +199,7 @@ async function check(root: string, cache: string) {
     await storeAndParsePaperPdf(repo, first, bytes(quotes[1].paperId));
     const updated = repo.getPaper(first)!;
     await assert.rejects(verifyAttachment(updated, report[0].version, report[0].page));
+    assert.equal(await confirmPhysicalQuote(updated, refs[0]), "needs_review");
     const changed = await load(first);
     assert.equal(
       verifyEvidence(snapshot, changed, { ...quotes[0], pdfSha256: report[0].version }),
@@ -164,6 +210,7 @@ async function check(root: string, cache: string) {
       JSON.stringify(
         {
           report,
+          embeddedFormFeeds: parsed.pages[7].text.split("\f").length - 1,
           available: sparse.picks.length,
           missing: sparse.shortfall,
           wrongPageAccepted: 0,

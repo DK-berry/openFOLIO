@@ -1,12 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { extractPagesBuiltin } from "./pdf-text.mjs";
+import { normalizePageText } from "./pdf-text.mjs";
 
-if (workerData.mode === "builtin") {
-  parentPort.postMessage("ready");
-  parentPort.postMessage(extractPagesBuiltin(Buffer.from(workerData.bytes.buffer)));
-} else {
-  await inspect();
-}
+await inspect();
 
 async function inspect() {
   // Inspection never renders to a canvas. Avoid enumerating installed fonts
@@ -29,8 +24,8 @@ async function inspect() {
     const document = await task.promise;
     const { numPages: pageCount } = document;
     if (pageCount < 1 || pageCount > 1000) throw new Error("PDF page limit");
-    if (workerData.mode === "page") {
-      const page = await document.getPage(workerData.page);
+    async function pageText(number) {
+      const page = await document.getPage(number);
       const { items } = await page.getTextContent();
       let text = "";
       for (const item of items) {
@@ -38,7 +33,24 @@ async function inspect() {
         text += item.str + (item.hasEOL ? "\n" : "");
         if (text.length > 256000) throw new Error("PDF page text limit");
       }
-      parentPort.postMessage(text);
+      page.cleanup();
+      return text;
+    }
+    if (workerData.mode === "page") {
+      parentPort.postMessage(await pageText(workerData.page));
+    } else if (workerData.mode === "builtin") {
+      // Object order and stream order need not match the PDF page tree.
+      const pages = [];
+      let bytes = 0;
+      for (let page = 1; page <= pageCount; page++) {
+        const text = normalizePageText(await pageText(page));
+        bytes += Buffer.byteLength(text);
+        if (bytes > 25 * 1024 * 1024) throw new Error("PDF text limit");
+        pages.push({ page, text });
+      }
+      parentPort.postMessage(pages);
+    } else if (workerData.mode === "count") {
+      parentPort.postMessage({ pageCount, firstPageText: "", identifiers: [] });
     } else if (workerData.mode === "validate") {
       for (let number = 1; number <= pageCount; number++) {
         const page = await document.getPage(number);
