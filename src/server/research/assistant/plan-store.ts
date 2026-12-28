@@ -111,13 +111,7 @@ export function recordDelivery(
 ) {
   requireWriter(db);
   const receiptId = randomUUID();
-  db.prepare(
-    "INSERT INTO reading_plan_receipts_v2(scope,plan_id,receipt_id,request_id,created_at) VALUES(?,?,?,?,?)",
-  ).run(scope, id, receiptId, requestId, new Date(now).toISOString());
-  const insert =
-    db.prepare(`INSERT INTO reading_plan_rows_v2(scope,receipt_id,ordinal,row_id,paper_id,task_id,action,task_revision,stamp)
- VALUES(?,?,?,?,?,?,?,?,?)`);
-  effects.forEach(({ rowId, paperId, taskId, action }, i) => {
+  const recorded = effects.map(({ rowId, paperId, taskId, action }) => {
     const t = task(db, taskId);
     if (
       !t ||
@@ -126,16 +120,50 @@ export function recordDelivery(
       (action === "create" && t.paperId !== paperId)
     )
       throw Error("CONFLICT");
-    insert.run(scope, receiptId, i, rowId, paperId, taskId, action, t.revision, t.stamp);
+    return { rowId, paperId, taskId, action, taskRevision: t.revision, stamp: t.stamp };
   });
+  if (!recorded.length || recorded.length > 5) throw Error("CONFLICT");
+  db.prepare(
+    "INSERT INTO reading_plan_receipts_v2(scope,plan_id,receipt_id,request_id,created_at,rows_digest) VALUES(?,?,?,?,?,?)",
+  ).run(
+    scope,
+    id,
+    receiptId,
+    requestId,
+    new Date(now).toISOString(),
+    rowDigest(scope, id, receiptId, requestId, recorded),
+  );
+  const insert =
+    db.prepare(`INSERT INTO reading_plan_rows_v2(scope,receipt_id,ordinal,row_id,paper_id,task_id,action,task_revision,stamp)
+ VALUES(?,?,?,?,?,?,?,?,?)`);
+  recorded.forEach(({ rowId, paperId, taskId, action, taskRevision, stamp }, i) => {
+    insert.run(scope, receiptId, i, rowId, paperId, taskId, action, taskRevision, stamp);
+  });
+}
+// Bind the complete, ordered effect list to the receipt. Never reconstruct
+// which tasks we own from surviving rows, their count or live task contents.
+function rowDigest(
+  scope: string,
+  id: string,
+  receiptId: string,
+  requestId: string,
+  rows: Omit<Persisted, "outcome">[],
+) {
+  return fingerprintOf([
+    scope,
+    id,
+    receiptId,
+    requestId,
+    rows.map((r) => [r.rowId, r.paperId, r.taskId, r.action, r.taskRevision, r.stamp]),
+  ]);
 }
 function stored(db: Database, scope: string, id: string) {
   const header = db
     .prepare(
-      "SELECT receipt_id receiptId,request_id requestId,undone_by undoneBy FROM reading_plan_receipts_v2 WHERE scope=? AND plan_id=?",
+      "SELECT receipt_id receiptId,request_id requestId,undone_by undoneBy,rows_digest digest FROM reading_plan_receipts_v2 WHERE scope=? AND plan_id=?",
     )
     .get(scope, id) as
-    | { receiptId: string; requestId: string; undoneBy: string | null }
+    | { receiptId: string; requestId: string; undoneBy: string | null; digest: string }
     | undefined;
   if (!header) throw Error("CONFLICT");
   const rows = db
@@ -143,6 +171,8 @@ function stored(db: Database, scope: string, id: string) {
       "SELECT row_id rowId,paper_id paperId,task_id taskId,action,task_revision taskRevision,stamp,outcome FROM reading_plan_rows_v2 WHERE scope=? AND receipt_id=? ORDER BY ordinal",
     )
     .all(scope, header.receiptId) as Persisted[];
+  if (rowDigest(scope, id, header.receiptId, header.requestId, rows) !== header.digest)
+    throw Error("CONFLICT");
   return { ...header, rows };
 }
 export function delivery(db: Database, scope: string, id: string): PlanCommit {
@@ -180,7 +210,8 @@ export function undoDelivery(
 ) {
   requireWriter(db);
   const { receiptId: storedId, undoneBy, rows } = stored(db, scope, itemId);
-  if (receiptId !== storedId || undoneBy !== null) throw Error("CONFLICT");
+  if (receiptId !== storedId || undoneBy !== null || !rows.some((r) => r.action === "create"))
+    throw Error("CONFLICT");
   const diff = planTaskUndo(
     {
       receiptId,

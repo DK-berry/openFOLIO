@@ -20,7 +20,7 @@ export function prepareReadingPlans(db: Database.Database) {
  );
  CREATE TABLE IF NOT EXISTS reading_plan_receipts_v2 (
    scope TEXT NOT NULL, plan_id TEXT NOT NULL, receipt_id TEXT NOT NULL,
-   request_id TEXT NOT NULL, undone_by TEXT, created_at TEXT NOT NULL, undone_at TEXT,
+   request_id TEXT NOT NULL, rows_digest TEXT NOT NULL, undone_by TEXT, created_at TEXT NOT NULL, undone_at TEXT,
    PRIMARY KEY(scope,plan_id), UNIQUE(scope,receipt_id),
    FOREIGN KEY(scope,plan_id) REFERENCES reading_plans_v2(scope,id)
  );

@@ -51,6 +51,15 @@ it("records the exact persisted task and preserves all but its untouched new row
     expect(delivery(db, scope, id).undone).toBe(false);
     expect(db.prepare("SELECT count(*) FROM research_tasks").pluck().get()).toBe(4);
     db.exec("DROP TRIGGER reject_receipt");
+    // Reclassifying even a single reused row must never allow deletion.
+    db.exec("UPDATE reading_plan_rows_v2 SET action='create' WHERE paper_id='reused'");
+    expect(undo).toThrow("CONFLICT");
+    expect(db.prepare("SELECT count(*) FROM research_tasks").pluck().get()).toBe(4);
+    db.exec("UPDATE reading_plan_rows_v2 SET action='reuse' WHERE paper_id='reused'");
+    db.exec("SAVEPOINT broken_receipt; DELETE FROM reading_plan_rows_v2 WHERE paper_id='changed'");
+    expect(() => delivery(db, scope, id)).toThrow("CONFLICT");
+    expect(undo).toThrow("CONFLICT");
+    db.exec("ROLLBACK TO broken_receipt; RELEASE broken_receipt");
     undo();
     expect(delivery(db, scope, id).rows.map((r) => r.outcome)).toEqual([
       "reused",
