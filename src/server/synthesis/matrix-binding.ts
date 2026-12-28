@@ -32,6 +32,19 @@ export function bindMatrix(repo: Repository, row: MatrixRow, views: SourceView[]
   );
 }
 
+export function matrixContributors(repo: Repository, row: MatrixRow): string[] {
+  if (row.mode === "manual") return [];
+  const binding = readCache<Binding>(repo, key(row.paperId));
+  if (
+    !binding ||
+    binding.row !== hash(row) ||
+    !Array.isArray(binding.inputs) ||
+    !binding.inputs.length
+  )
+    return [];
+  return binding.inputs.map(([id]) => id);
+}
+
 export function currentMatrix(repo: Repository, row: MatrixRow, views?: Map<string, SourceView>) {
   if (row.mode === "manual") return true;
   const binding = readCache<Binding>(repo, key(row.paperId));
