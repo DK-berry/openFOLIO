@@ -14,3 +14,16 @@ it.each([settings, recommend])("bounds desktop JSON before dispatch, including r
     expect(response.status).toBe(status);
   }
 });
+
+it("keeps recommendation on the desktop bridge", async () => {
+  vi.stubGlobal("openfolio", undefined);
+  try {
+    const response = await recommend(new Request("http://localhost/api/desktop/recommend", {
+      method: "POST",
+      body: JSON.stringify({ topic: "marine ecology", catalogOnly: true }),
+    }));
+    expect(response.status).toBe(404);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

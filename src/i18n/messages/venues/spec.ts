@@ -1,4 +1,6 @@
 export type Spec = {
+  pendingEvidence: Record<never, never>;
+  catalogEvidence: Record<never, never>;
   // VenuesView
   viewSwitchAria: Record<never, never>;
   tabDeadlines: Record<never, never>;

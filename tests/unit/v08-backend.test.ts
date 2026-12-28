@@ -202,6 +202,15 @@ it("expands sparse Chinese topics using multiple English source queries in paral
   expect(requests).toEqual(["immunology", "immunity"]);
   expect(events.at(-1)?.rows?.length).toBeGreaterThanOrEqual(15);
 });
+it("marks generic discovery explicitly even when verification succeeds locally", async () => {
+  const events: object[] = [];
+  await recommend("zzzzxqkv99123", new AbortController().signal, (e) => events.push(e));
+  expect(events.at(-1)).toMatchObject({
+    discovery: "general",
+    rows: expect.arrayContaining([expect.objectContaining({ evidence: "catalog" })]),
+  });
+});
+
 it("uses live source identities before falling back to the starter list", async () => {
   const name = "Synthetic Research Journal";
   vi.stubGlobal(
@@ -226,7 +235,8 @@ it("uses live source identities before falling back to the starter list", async 
   expect(events.at(-1)).toMatchObject({
     total: 1,
     verified: 1,
-    rows: [{ sourceId: "S4321", title: name }],
+    discovery: "topic",
+    rows: [{ sourceId: "S4321", title: name, evidence: "OpenAlex" }],
   });
   expect(fetch).toHaveBeenCalledTimes(1);
 });

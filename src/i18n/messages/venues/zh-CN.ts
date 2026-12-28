@@ -2,6 +2,8 @@ import type { Assert, Catalog, Exact } from "../../core/types";
 import type { Spec } from "./spec";
 
 const messages = {
+  pendingEvidence: "待核验",
+  catalogEvidence: "内置目录",
   viewSwitchAria: "会议与期刊视图切换",
   tabDeadlines: "截稿与放榜",
   tabCoverage: "刊会覆盖",
@@ -120,7 +122,7 @@ const messages = {
   saveSomeFailedNotice: "保存部分刊会时遇到问题，请检查后重试。",
   topicMinCharsNotice: "请输入至少 2 个字符的研究方向。",
   catalogFallbackNotice:
-    "本次使用内置核心目录匹配。配置大模型后可进一步拓展候选刊会范围。",
+    "本次使用目录与公开索引匹配，无需配置大模型。",
   recommendCancelledNotice: "已取消刊会推荐与核验。",
   recommendIncompleteNotice: "刊会推荐未完成，请检查网络或代理设置后重试。",
   step1Error: "网络或代理检测中断，请检查连接后重试",
@@ -133,8 +135,8 @@ const messages = {
   step2MatchingCatalog: "正在匹配内置核心刊会目录与公开索引…",
   step2Generated: "已生成 {generated} 个候选，合并去重后共 {total} 个",
   step2MatchedCatalog: {
-    one: "已从内置核心目录匹配 {count} 个候选刊会",
-    other: "已从内置核心目录匹配 {count} 个候选刊会",
+    one: "已从目录或公开索引匹配 {count} 个候选刊会",
+    other: "已从目录或公开索引匹配 {count} 个候选刊会",
   },
   step3Error: "公开索引并发核验未完成，请重试",
   step3Pending: "等待候选列表生成后并发核验 OpenAlex / Crossref",

@@ -54,7 +54,9 @@ export function OnboardingModal(
 ) {
   return (
     <LazyScope ns="onboarding">
-      <OnboardingModalBody {...props} />
+      <LazyScope ns="venues">
+        <OnboardingModalBody {...props} />
+      </LazyScope>
     </LazyScope>
   );
 }
@@ -142,12 +144,12 @@ function OnboardingModalBody({
   const desktop = desktopRes.data;
   const hasInstalledCli = desktop.accounts.some((a) => a.installed);
 
-  function enterStep3AndMatch(rawTopic: string) {
+  function enterStep3AndMatch(rawTopic: string, catalogOnly = true) {
     const derived = deriveDirectionDraft(rawTopic);
     setDirectionKeywordsText(derived.keywords.join(", "));
     setShowFirstPaperFinder(false);
     setStep(3);
-    void rec.start(rawTopic);
+    void rec.start(rawTopic, catalogOnly);
   }
 
   async function ensureTopicDirection(): Promise<string | null> {
@@ -293,7 +295,7 @@ function OnboardingModalBody({
       }
     }
 
-    enterStep3AndMatch(topic);
+    enterStep3AndMatch(topic, useCatalogOnly);
   }
 
   async function applyTracked() {
@@ -499,7 +501,9 @@ function OnboardingModalBody({
           <div className={styles.bodyStep3} data-onboarding-body="true">
             <div className={styles.stepIntro}>
               <h2 className={styles.stepTitle}>{t("stepThree")}</h2>
-              <p className={styles.stepSubtitle}>{t("verified")}</p>
+              {!rec.isFallback && !showFirstPaperFinder && (
+                <p className={styles.stepSubtitle}>{t("verified")}</p>
+              )}
             </div>
 
             {rec.progress && (rec.busy || rec.rows.length === 0) && (
@@ -741,7 +745,7 @@ function OnboardingModalBody({
                   <button
                     type="button"
                     className="secondary"
-                    onClick={() => void rec.start(topic)}
+                    onClick={() => void rec.start(topic, true)}
                   >
                     {t("again")}
                   </button>

@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   deriveDirectionDraft,
   extractRecommendQuery,
-  isGenericFallbackRows,
-  localizeRecommendEvidence,
   localizeStarterDirection,
   parseKeywordInput,
   sortFirstPaperCandidates,
@@ -26,21 +24,6 @@ vi.mock("next/navigation", () => ({
 
 const HAN_RE = /\p{Script=Han}/u;
 
-const TWELVE_STARTER_ROWS = [
-  { abbr: "CSUR", title: "ACM Computing Surveys" },
-  { abbr: "Lancet", title: "The Lancet" },
-  { abbr: "PRL", title: "Physical Review Letters" },
-  { abbr: "Proc IEEE", title: "Proceedings of the IEEE" },
-  { abbr: "AER", title: "American Economic Review" },
-  { abbr: "Ann Stat", title: "The Annals of Statistics" },
-  { abbr: "AIJ", title: "Artificial Intelligence" },
-  { abbr: "Cell", title: "Cell" },
-  { abbr: "Science", title: "Science" },
-  { abbr: "J Mater Sci", title: "Journal of Materials Science" },
-  { abbr: "ASR", title: "American Sociological Review" },
-  { abbr: "ES&T", title: "Environmental Science & Technology" },
-];
-
 describe("v0.15.0 first-run topic, direction & fallback helpers", () => {
   it("normalizes mixed Chinese/English topics to the English query for OpenAlex recall", () => {
     expect(
@@ -54,6 +37,9 @@ describe("v0.15.0 first-run topic, direction & fallback helpers", () => {
     expect(extractRecommendQuery("Marine microplastics ecology")).toBe(
       "Marine microplastics ecology",
     );
+    expect(extractRecommendQuery("coral bleaching / marine ecology")).toBe("coral bleaching / marine ecology");
+    expect(extractRecommendQuery("城市热岛遥感 (Urban heat island remote sensing)")).toBe("Urban heat island remote sensing");
+    expect(extractRecommendQuery("10.1234/coral.study")).toBe("10.1234/coral.study");
     expect(extractRecommendQuery("环境政策与碳排放")).toBe("环境政策与碳排放");
   });
 
@@ -85,29 +71,7 @@ describe("v0.15.0 first-run topic, direction & fallback helpers", () => {
     expect(parseKeywordInput(many)).toHaveLength(12);
   });
 
-  it("detects unrelated generic 12-journal fallback without false positives", () => {
-    expect(
-      isGenericFallbackRows("zzzzxqkv99123nonexistent", TWELVE_STARTER_ROWS),
-    ).toBe(true);
-    expect(
-      isGenericFallbackRows("Environmental policy", TWELVE_STARTER_ROWS),
-    ).toBe(false);
-    expect(
-      isGenericFallbackRows(
-        "zzzzxqkv99123nonexistent",
-        TWELVE_STARTER_ROWS.slice(0, 5),
-      ),
-    ).toBe(false);
-  });
-
-  it("localizes venue evidence strings and starter direction preset in en-US", () => {
-    expect(localizeRecommendEvidence("内置目录", "en-US")).toBe(
-      "Built-in catalog",
-    );
-    expect(localizeRecommendEvidence("待核验", "en-US")).toBe("Pending check");
-    expect(localizeRecommendEvidence("OpenAlex", "en-US")).toBe("OpenAlex");
-    expect(localizeRecommendEvidence("内置目录", "zh-CN")).toBe("内置目录");
-
+  it("localizes the starter direction preset in en-US", () => {
     const localized = localizeStarterDirection(
       {
         slug: "reproducible-research",
@@ -200,7 +164,7 @@ describe("v0.15.0 bilingual first-run component contracts", () => {
             kind: "journal",
             issn: "0013-936X",
             verified: true,
-            evidence: "内置目录",
+            evidence: "catalog",
             enabled: true,
           },
         ],

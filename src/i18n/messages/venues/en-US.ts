@@ -2,6 +2,8 @@ import type { Assert, Catalog, Exact } from "../../core/types";
 import type { Spec } from "./spec";
 
 const messages = {
+  pendingEvidence: "Pending check",
+  catalogEvidence: "Built-in catalog",
   viewSwitchAria: "Venues view switch",
   tabDeadlines: "Deadlines",
   tabCoverage: "Coverage",
@@ -130,7 +132,7 @@ const messages = {
   saveSomeFailedNotice: "Some venues could not be saved. Check and try again.",
   topicMinCharsNotice: "Enter at least 2 characters for your research topic.",
   catalogFallbackNotice:
-    "Matched against the built-in core catalog. Configure an AI model to expand candidates.",
+    "Matched using the catalog and public indexes. No model is required.",
   recommendCancelledNotice: "Venue recommendation cancelled.",
   recommendIncompleteNotice:
     "Recommendation did not finish. Check network or proxy settings and retry.",
@@ -144,8 +146,8 @@ const messages = {
   step2MatchingCatalog: "Matching built-in core venue catalog and open indices…",
   step2Generated: "Generated {generated} candidates ({total} unique after merge)",
   step2MatchedCatalog: {
-    one: "Matched {count} candidate venue from built-in catalog",
-    other: "Matched {count} candidate venues from built-in catalog",
+    one: "Matched {count} candidate venue from the catalog or public indexes",
+    other: "Matched {count} candidate venues from the catalog or public indexes",
   },
   step3Error: "Concurrent index verification did not finish. Please retry.",
   step3Pending: "Waiting for candidate list to verify via OpenAlex / Crossref",

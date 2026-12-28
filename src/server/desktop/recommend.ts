@@ -1,3 +1,4 @@
+import type { VenueDiscovery, VenueEvidence } from "@/shared/venue-recommendation";
 import { validIssn } from "@/shared/issn";
 import { z } from "zod";
 import { chatJson, resolveAiConfig } from "../ai/provider";
@@ -124,7 +125,7 @@ async function verify(row: Candidate, signal: AbortSignal) {
     issn: local,
     preset,
     verified: Boolean(local || preset),
-    evidence: local || preset ? "内置目录" : "待核验",
+    evidence: (local || preset ? "catalog" : "pending") satisfies VenueEvidence,
   };
   if (preset && row.kind === "conference" && !local) return builtIn;
   const controller = new AbortController();
@@ -151,7 +152,7 @@ async function verify(row: Candidate, signal: AbortSignal) {
     if (!source || !sourceId) throw Error("no match");
     const issn =
       local ?? (source.issn_l && validIssn(source.issn_l) ? source.issn_l : undefined);
-    return { verified: true, evidence: "OpenAlex", issn, sourceId };
+    return { verified: true, evidence: "OpenAlex" as const, issn, sourceId };
   };
   const cr = async () => {
     const data = await read(
@@ -167,7 +168,7 @@ async function verify(row: Candidate, signal: AbortSignal) {
       ? journal?.ISSN.find((id) => id === local)
       : journal?.ISSN.find(validIssn);
     if (!issn) throw Error("no match");
-    return { verified: true, evidence: "Crossref", issn, sourceId };
+    return { verified: true, evidence: "Crossref" as const, issn, sourceId };
   };
   try {
     return { ...builtIn, ...(await Promise.any([oa(), cr()])) };
@@ -183,15 +184,16 @@ export async function recommend(
   topic: string,
   signal: AbortSignal,
   progress: (event: object) => void,
+  catalogOnly = false,
 ) {
   const start = Date.now();
   const send = (step: number, extra: object = {}) =>
     progress({ step, elapsedMs: Date.now() - start, ...extra });
   send(1, { proxy: Boolean(process.env.HTTPS_PROXY) });
-  const config = resolveAiConfig({ role: "recommend" });
-  send(2, { mode: config.apiKey ? config.model : "catalog" });
+  const config = catalogOnly ? undefined : resolveAiConfig({ role: "recommend" });
+  send(2, { mode: config?.apiKey ? config.model : "catalog" });
   let generated: Candidate[] = [];
-  if (config.apiKey)
+  if (config?.apiKey)
     try {
       const response = await chatJson({
         system:
@@ -258,8 +260,10 @@ export async function recommend(
           identities.set(key(title), { sourceId, issn: hit.issn_l });
         merged.set(key(title), { title, abbr: title, kind: "journal" });
       }
-    items = merged.size ? [...merged.values()] : generalDiscovery();
+    items = [...merged.values()];
   }
+  const discovery: VenueDiscovery = items.length ? "topic" : "general";
+  if (discovery === "general") items = generalDiscovery();
   const rows: Array<Awaited<ReturnType<typeof verify>>> = [];
   let next = 0,
     verified = 0,
@@ -275,7 +279,7 @@ export async function recommend(
         const row = items[index];
         const hit = identities.get(key(row.title));
         const item = hit
-          ? { ...row, ...hit, verified: true, evidence: "OpenAlex", preset: undefined }
+          ? { ...row, ...hit, verified: true, evidence: "OpenAlex" as const, preset: undefined }
           : await verify(row, signal);
         rows[index] = item;
         checked++;
@@ -285,6 +289,7 @@ export async function recommend(
     }),
   );
   send(4, {
+    discovery,
     ...count(),
     generated: generated.length,
     verificationMs: Date.now() - verificationStart,

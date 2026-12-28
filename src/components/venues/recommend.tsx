@@ -230,7 +230,7 @@ function RecommendBody({ venues, refresh, onOpenOnboarding }: RecommendProps) {
               />
               <div className={styles.footerRow}>
                 <span className={styles.privacyNote}>
-                  {t("verifiedDefaultNote")}
+                  {!rec.isFallback && t("verifiedDefaultNote")}
                 </span>
                 <button
                   type="button"

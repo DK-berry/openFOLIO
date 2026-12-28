@@ -15,19 +15,10 @@ const ZERO_KEY_DESKTOP_STATE = {
   proxy: { system: null, effective: null, override: "" },
 };
 
-const TWELVE_STARTER_FALLBACK = [
-  { abbr: "CSUR", title: "ACM Computing Surveys", kind: "journal", issn: "0360-0300", verified: true, evidence: "内置目录" },
-  { abbr: "Lancet", title: "The Lancet", kind: "journal", issn: "0140-6736", verified: true, evidence: "内置目录" },
-  { abbr: "PRL", title: "Physical Review Letters", kind: "journal", issn: "0031-9007", verified: true, evidence: "内置目录" },
-  { abbr: "Proc IEEE", title: "Proceedings of the IEEE", kind: "journal", issn: "0018-9219", verified: true, evidence: "内置目录" },
-  { abbr: "AER", title: "American Economic Review", kind: "journal", issn: "0002-8282", verified: true, evidence: "内置目录" },
-  { abbr: "Ann Stat", title: "The Annals of Statistics", kind: "journal", issn: "0090-5364", verified: true, evidence: "内置目录" },
-  { abbr: "AIJ", title: "Artificial Intelligence", kind: "journal", issn: "0004-3702", verified: true, evidence: "内置目录" },
-  { abbr: "Cell", title: "Cell", kind: "journal", issn: "0092-8674", verified: true, evidence: "内置目录" },
-  { abbr: "Science", title: "Science", kind: "journal", issn: "0036-8075", verified: true, evidence: "内置目录" },
-  { abbr: "J Mater Sci", title: "Journal of Materials Science", kind: "journal", issn: "0022-2461", verified: true, evidence: "内置目录" },
-  { abbr: "ASR", title: "American Sociological Review", kind: "journal", issn: "0003-1224", verified: true, evidence: "内置目录" },
-  { abbr: "ES&T", title: "Environmental Science & Technology", kind: "journal", issn: "0013-936X", verified: true, evidence: "内置目录" },
+const GENERAL_EXAMPLES = [
+  { abbr: "CSUR", title: "ACM Computing Surveys", kind: "journal", issn: "0360-0300", verified: true, evidence: "catalog" },
+  { abbr: "Lancet", title: "The Lancet", kind: "journal", issn: "0140-6736", verified: true, evidence: "catalog" },
+  { abbr: "PRL", title: "Physical Review Letters", kind: "journal", issn: "0031-9007", verified: true, evidence: "catalog" },
 ];
 
 async function assertCleanLayout(page: Page, label: string) {
@@ -63,12 +54,13 @@ test.describe("v0.15.0 First-Run Onboarding, Directions & First Paper Contracts"
 
     await page.route("**/api/desktop/recommend", async (route) => {
       const payload = route.request().postDataJSON() as { topic: string };
+      expect(payload).toMatchObject({ catalogOnly: true });
       recommendTopics.push(payload.topic);
       if (payload.topic.includes("zzzzxqkv")) {
         const sse = [
           `event: progress\ndata: ${JSON.stringify({ step: 1, elapsedMs: 20, proxy: false })}\n\n`,
           `event: progress\ndata: ${JSON.stringify({ step: 2, elapsedMs: 50, mode: "catalog" })}\n\n`,
-          `event: progress\ndata: ${JSON.stringify({ step: 4, elapsedMs: 140, generated: 0, checked: 12, verified: 12, total: 12, verificationMs: 90, rows: TWELVE_STARTER_FALLBACK })}\n\n`,
+          `event: progress\ndata: ${JSON.stringify({ step: 4, discovery: "general", elapsedMs: 140, generated: 0, checked: 12, verified: 12, total: 12, verificationMs: 90, rows: GENERAL_EXAMPLES })}\n\n`,
         ].join("");
         await route.fulfill({
           status: 200,
@@ -104,7 +96,7 @@ test.describe("v0.15.0 First-Run Onboarding, Directions & First Paper Contracts"
       const sse = [
         `event: progress\ndata: ${JSON.stringify({ step: 1, elapsedMs: 20, proxy: false })}\n\n`,
         `event: progress\ndata: ${JSON.stringify({ step: 2, elapsedMs: 60, mode: "catalog" })}\n\n`,
-        `event: progress\ndata: ${JSON.stringify({ step: 4, elapsedMs: 220, generated: 0, checked: 2, verified: 2, total: 2, verificationMs: 160, rows })}\n\n`,
+        `event: progress\ndata: ${JSON.stringify({ step: 4, discovery: "topic", elapsedMs: 220, generated: 0, checked: 2, verified: 2, total: 2, verificationMs: 160, rows })}\n\n`,
       ].join("");
       await route.fulfill({
         status: 200,
@@ -157,11 +149,11 @@ test.describe("v0.15.0 First-Run Onboarding, Directions & First Paper Contracts"
     await expect(modal.locator('[data-onboarding-no-key-hint="true"]')).toBeVisible();
     await assertCleanLayout(page, "onboarding-step1-1180");
 
-    // 1. Gibberish topic via fast-match: generic fallback must NOT auto-select 12 unrelated journals
+    // 1. Gibberish topic via fast-match: generic fallback must NOT auto-select unrelated journals
     await modal.getByLabel("引导研究方向").fill("zzzzxqkv99123nonexistent");
     await modal.locator('[data-onboarding-fast-match="true"]').click();
     await expect(modal).toHaveAttribute("data-onboarding-step", "3");
-    await expect(modal.locator('[data-venue-candidate-row="true"]')).toHaveCount(12);
+    await expect(modal.locator('[data-venue-candidate-row="true"]')).toHaveCount(3);
     await expect(
       modal.locator('[data-venue-candidate-row="true"][data-enabled="true"]'),
     ).toHaveCount(0);

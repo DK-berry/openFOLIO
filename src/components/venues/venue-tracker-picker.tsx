@@ -6,14 +6,10 @@ import { z } from "zod";
 import { type Venue, venue } from "@/shared";
 import { validIssn } from "@/shared/issn";
 import { LazyScope } from "@/i18n/client/lazy-scope";
-import { useLocale } from "@/i18n/client/provider";
+import type { VenueDiscovery, VenueEvidence } from "@/shared/venue-recommendation";
 import { useT } from "@/i18n/client/use-t";
 import { libraryFetch, request } from "../api";
-import {
-  extractRecommendQuery,
-  isGenericFallbackRows,
-  localizeRecommendEvidence,
-} from "../onboarding/topic-direction";
+import { extractRecommendQuery } from "../onboarding/topic-direction";
 import styles from "./recommend.module.css";
 
 export type RecommendRow = {
@@ -27,7 +23,7 @@ export type RecommendRow = {
   issn?: string;
   sourceId?: string;
   verified: boolean;
-  evidence: string;
+  evidence: VenueEvidence;
   enabled: boolean;
   manual?: string;
 };
@@ -43,25 +39,20 @@ export type RecommendProgress = {
   generated?: number;
   verificationMs?: number;
   latestTitle?: string;
-  latestEvidence?: string;
+  latestEvidence?: VenueEvidence;
+  discovery?: VenueDiscovery;
   rows?: RecommendRow[];
 };
 
 export type VenueRowFilter = "all" | "verified" | "unverified";
 
-export const TOPIC_EXAMPLES: ReadonlyArray<{ label: string; topic: string }> = [
-  { label: "气候建模", topic: "气候建模 / Climate modeling" },
-  { label: "宏观经济", topic: "宏观经济 / Macroeconomics" },
-  { label: "医学影像 AI", topic: "人工智能医学影像分析 / Medical Imaging AI" },
-  {
-    label: "能源与双碳政策",
-    topic: "能源转型与碳排放政策 / Energy Transition Policy",
-  },
-];
+function evidenceLabel(evidence: VenueEvidence, t: ReturnType<typeof useT<"venues">>) {
+  if (evidence === "OpenAlex" || evidence === "Crossref") return evidence;
+  return t(evidence === "catalog" ? "catalogEvidence" : "pendingEvidence");
+}
 
 export function useVenueRecommend() {
-  const { locale } = useLocale();
-  const en = locale === "en-US";
+  const t = useT("venues");
   const [rows, setRows] = useState<RecommendRow[]>([]);
   const [isFallback, setIsFallback] = useState(false);
   const [progress, setProgress] = useState<RecommendProgress | null>(null);
@@ -82,12 +73,15 @@ export function useVenueRecommend() {
     return () => window.clearInterval(timer);
   }, [busy]);
 
+  useEffect(() => () => controllerRef.current?.abort(), []);
+
   const cancel = useCallback(() => {
     controllerRef.current?.abort();
   }, []);
 
   const reset = useCallback(() => {
     controllerRef.current?.abort();
+    controllerRef.current = null;
     setBusy(false);
     setRows([]);
     setIsFallback(false);
@@ -97,14 +91,12 @@ export function useVenueRecommend() {
   }, []);
 
   const start = useCallback(
-    async (rawTopic: string) => {
+    async (rawTopic: string, catalogOnly = false) => {
       const trimmed = rawTopic.trim();
       if (trimmed.length < 2) {
         setStatus({
           tone: "error",
-          text: en
-            ? "Enter at least 2 characters for your research topic."
-            : "请输入至少 2 个字符的研究方向。",
+          text: t("topicMinCharsNotice"),
         });
         return false;
       }
@@ -122,7 +114,7 @@ export function useVenueRecommend() {
         const res = await libraryFetch("/api/desktop/recommend", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ topic: queryTopic }),
+          body: JSON.stringify({ topic: queryTopic, catalogOnly }),
           signal: stop.signal,
         });
         if (!res.ok || !res.body) throw Error("request_failed");
@@ -131,6 +123,7 @@ export function useVenueRecommend() {
         let done = false;
         while (!done) {
           const part = await reader.read();
+          stop.signal.throwIfAborted();
           if (part.done) break;
           buffer += part.value;
           const chunks = buffer.split("\n\n");
@@ -142,7 +135,7 @@ export function useVenueRecommend() {
             if (!dataLine) continue;
             const ev = JSON.parse(dataLine.slice(6)) as Partial<RecommendProgress> & {
               message?: string;
-              item?: { title?: string; evidence?: string };
+              item?: { title?: string; evidence?: VenueEvidence };
             };
             if (ev.message) throw Error(ev.message);
             if (typeof ev.elapsedMs === "number") {
@@ -164,28 +157,18 @@ export function useVenueRecommend() {
             }));
             if (ev.rows) {
               done = true;
-              const genericFallback =
-                !ev.generated && isGenericFallbackRows(trimmed, ev.rows);
+              const genericFallback = ev.discovery === "general";
               setIsFallback(genericFallback);
               setRows(
                 ev.rows.map((r) => ({
                   ...r,
-                  enabled: genericFallback ? false : r.verified,
+                  enabled: r.verified && (ev.discovery === "topic" || (!ev.discovery && Boolean(ev.generated))),
                 })),
               );
-              if (genericFallback) {
+              if (genericFallback || !ev.generated) {
                 setStatus({
                   tone: "info",
-                  text: en
-                    ? "No venues directly matched this topic in the open catalog. General starter examples are shown unselected below — try broader English discipline terms or search for a first paper directly."
-                    : "未在公开目录中找到与该主题直接匹配的刊会；下方为跨学科通用示例刊会（默认未勾选），建议改用更通用的英文学科词重试，或直接检索首篇论文。",
-                });
-              } else if (!ev.generated) {
-                setStatus({
-                  tone: "info",
-                  text: en
-                    ? "Matched against the built-in core catalog. Configure an AI model to expand candidates."
-                    : "本次使用内置核心目录匹配。配置大模型后可进一步拓展候选刊会范围。",
+                  text: t(genericFallback ? "genericFallbackNotice" : "catalogFallbackNotice"),
                 });
               }
             }
@@ -194,22 +177,17 @@ export function useVenueRecommend() {
         if (!done) throw Error("stream_incomplete");
         return true;
       } catch {
+        if (controllerRef.current !== stop) return false;
         setStatus({
           tone: stop.signal.aborted ? "info" : "error",
-          text: stop.signal.aborted
-            ? en
-              ? "Venue recommendation cancelled."
-              : "已取消刊会推荐与核验。"
-            : en
-              ? "Recommendation did not finish. Check network or proxy settings and retry."
-              : "刊会推荐未完成，请检查网络或代理设置后重试。",
+          text: t(stop.signal.aborted ? "recommendCancelledNotice" : "recommendIncompleteNotice"),
         });
         return false;
       } finally {
-        setBusy(false);
+        if (controllerRef.current === stop) setBusy(false);
       }
     },
-    [en],
+    [t],
   );
 
   const patchRow = useCallback((index: number, patch: Partial<RecommendRow>) => {
@@ -515,7 +493,7 @@ function RecommendProgressCardBody({
                   <span className={styles.latestItemLine}>
                     {t("latestVerifiedPrefix", { title: progress.latestTitle })}
                     {progress.latestEvidence
-                      ? ` · ${progress.latestEvidence}`
+                      ? ` · ${evidenceLabel(progress.latestEvidence, t)}`
                       : ""}
                   </span>
                 )}
@@ -552,7 +530,6 @@ function VenueCandidateListBody({
   verificationMs,
 }: VenueCandidateListProps) {
   const t = useT("venues");
-  const { locale } = useLocale();
   const [filter, setFilter] = useState<VenueRowFilter>("all");
 
   const stats = useMemo(() => {
@@ -705,11 +682,11 @@ function VenueCandidateListBody({
                   ) : r.verified ? (
                     <span
                       className={styles.verifiedPill}
-                      title={localizeRecommendEvidence(r.evidence, locale)}
+                      title={evidenceLabel(r.evidence, t)}
                     >
                       <Check size={11} aria-hidden="true" />
                       {t("verifiedEvidencePill", {
-                        evidence: localizeRecommendEvidence(r.evidence, locale),
+                        evidence: evidenceLabel(r.evidence, t),
                       })}
                     </span>
                   ) : (

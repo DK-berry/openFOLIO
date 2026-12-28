@@ -9,21 +9,6 @@ export type TopicDirectionDraft = {
   searchQuery: string;
 };
 
-const STARTER_CATALOG_TITLES = new Set([
-  "acm computing surveys",
-  "the lancet",
-  "physical review letters",
-  "proceedings of the ieee",
-  "american economic review",
-  "the annals of statistics",
-  "artificial intelligence",
-  "cell",
-  "science",
-  "journal of materials science",
-  "american sociological review",
-  "environmental science & technology",
-]);
-
 const ENGLISH_STOP_WORDS = new Set([
   "a",
   "an",
@@ -87,7 +72,7 @@ function hasLatin(text: string): boolean {
  */
 export function extractRecommendQuery(rawTopic: string): string {
   const cleaned = normalizeSpaces(rawTopic);
-  if (!cleaned) return "";
+  if (!hasHan(cleaned)) return cleaned;
   const segments = splitBilingualSegments(cleaned);
   if (segments.length >= 2) {
     const latinOnly = segments.find((seg) => hasLatin(seg) && !hasHan(seg));
@@ -95,6 +80,9 @@ export function extractRecommendQuery(rawTopic: string): string {
       return latinOnly;
     }
   }
+  const parenthesized = cleaned.match(/\(([^()]+)\)/)?.[1]?.trim();
+  if (parenthesized && !hasHan(parenthesized) && hasLatin(parenthesized) && parenthesized.length >= 3)
+    return parenthesized;
   return cleaned;
 }
 
@@ -121,8 +109,12 @@ export function parseKeywordInput(raw: string): string[] {
  */
 export function deriveDirectionDraft(rawTopic: string): TopicDirectionDraft {
   const cleaned = normalizeSpaces(rawTopic);
-  const segments = splitBilingualSegments(cleaned);
   const searchQuery = extractRecommendQuery(cleaned);
+  const segments = hasHan(cleaned) ? splitBilingualSegments(cleaned) : [cleaned];
+  if (searchQuery !== cleaned && !segments.includes(searchQuery)) {
+    segments[0] = segments[0].replace(`(${searchQuery})`, "").trim();
+    segments.push(searchQuery);
+  }
 
   const primaryName = (segments[0] ?? cleaned).slice(0, 48).trim();
   const slugBase = (searchQuery || primaryName)
@@ -202,57 +194,6 @@ export function deriveDirectionDraft(rawTopic: string): TopicDirectionDraft {
     keywords: keywords.slice(0, 8),
     searchQuery,
   };
-}
-
-/**
- * Detects when `/api/desktop/recommend` fell back to the generic 12-journal starter list
- * because no catalog or OpenAlex venue matched the user's topic.
- */
-export function isGenericFallbackRows(
-  rawTopic: string,
-  rows: ReadonlyArray<{ title: string; abbr?: string }>,
-): boolean {
-  if (rows.length !== STARTER_CATALOG_TITLES.size) return false;
-  const allStarter = rows.every((row) =>
-    STARTER_CATALOG_TITLES.has(row.title.trim().toLowerCase()),
-  );
-  if (!allStarter) return false;
-
-  const draft = deriveDirectionDraft(rawTopic);
-  const tokens = [
-    ...draft.keywords,
-    ...extractRecommendQuery(rawTopic)
-      .toLowerCase()
-      .split(/[\s,，/｜|&]+/)
-      .filter((t) => t.length >= 3),
-  ].map((t) => t.toLowerCase());
-
-  if (tokens.length === 0) return true;
-
-  const catalogCorpus = rows
-    .map((r) => `${r.title} ${r.abbr ?? ""}`.toLowerCase())
-    .join(" ");
-
-  return !tokens.some(
-    (token) =>
-      !ENGLISH_STOP_WORDS.has(token) &&
-      !CJK_STOP_TERMS.has(token) &&
-      catalogCorpus.includes(token),
-  );
-}
-
-/**
- * Localizes backend venue verification evidence badges so EN UI never leaks Chinese labels.
- */
-export function localizeRecommendEvidence(
-  evidence: string,
-  locale: Locale,
-): string {
-  if (locale !== "en-US") return evidence;
-  const trimmed = evidence.trim();
-  if (trimmed === "内置目录") return "Built-in catalog";
-  if (trimmed === "待核验") return "Pending check";
-  return trimmed;
 }
 
 /**
