@@ -1,9 +1,28 @@
 import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 
+const planTables = [
+  "reading_plan_rows_v2",
+  "reading_plan_receipts_v2",
+  "reading_plan_requests_v2",
+  "reading_plans_v2",
+] as const;
+
+function clearReadingPlans(db: Database.Database) {
+  const has = db.prepare(
+    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?",
+  );
+  for (const table of planTables) {
+    if (has.get(table)) db.exec(`DELETE FROM "${table}"`);
+  }
+}
+
 function suspendWork(db: Database.Database) {
   // Preserve outcomes, usage, evidence, editions and receipts. Pending work
   // cannot inherit authority, a live lease, or an outstanding model call.
+  // Reading plan rows are scope-bound and carry verbatim source quotes; never
+  // retain orphaned records across exported archives or copied libraries.
+  clearReadingPlans(db);
   db.exec(`
     INSERT OR IGNORE INTO work_holds(kind,object_id,reason)
       SELECT 'job',id,'copied' FROM jobs WHERE status IN ('pending','running');
