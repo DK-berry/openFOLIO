@@ -24,6 +24,10 @@ import { planPreview, decide } from "./decision";
 type Active = () => { repo: Repository; libraryScope: string };
 type Anchor = NonNullable<Awaited<ReturnType<typeof locatePhysicalQuote>>>;
 const lifetime = 300_000;
+// Only repeat read projections may reuse a physical observation in the
+// same repository instance. Never use this cache for review or submission.
+// material() still verifies the file, version and cached page first.
+const observed = new WeakMap<Repository, Set<string>>();
 const action = z.strictObject({
   gateId: z.uuid(),
   previewDigest: z.string().regex(/^[0-9a-f]{64}$/u),
@@ -189,7 +193,7 @@ export function openReadingPlan(
   function current(s: (typeof sources)[number]) {
     return revision(repo.getPaper(s.ref.paperId)) === s.stamp;
   }
-  async function check(s: (typeof sources)[number]) {
+  async function check(s: (typeof sources)[number], projection: boolean) {
     const { id, ref, stamp } = s;
     if (works.get(ref.paperId)?.conflict) return "identity_conflict";
     if (expired.has(id) || !current(s)) return "source_changed";
@@ -209,14 +213,22 @@ export function openReadingPlan(
     const checked = verifyEvidence(snapshot, doc, ref);
     if (checked?.sourceKind !== "pdf_quote") return "cache_mismatch";
     let anchor = seen.get(id);
+    const proofs = observed.get(repo) ?? new Set<string>();
+    const proof = (a: Anchor) => fingerprintOf([libraryScope, stamp, checked, a]);
     if (anchor) {
-      if ((await confirmPhysicalQuote(paper, checked, anchor.binding)) !== "verified")
+      if (
+        !(projection && proofs.has(proof(anchor))) &&
+        (await confirmPhysicalQuote(paper, checked, anchor.binding)) !== "verified"
+      )
         return "page_mismatch";
     } else {
       anchor = (await locatePhysicalQuote(paper, checked, true)) ?? undefined;
       if (!anchor) return "page_mismatch";
       seen.set(id, anchor);
     }
+    if (proofs.size >= 120) proofs.clear();
+    proofs.add(proof(anchor));
+    observed.set(repo, proofs);
     return {
       doc,
       checked,
@@ -233,11 +245,11 @@ export function openReadingPlan(
       },
     };
   }
-  async function read(requested = sources) {
+  async function read(requested = sources, projection = false) {
     const valid = [],
       gaps = [];
     for (const s of requested) {
-      const result = await check(s);
+      const result = await check(s, projection);
       if (typeof result === "string") {
         gaps.push({ paperId: s.ref.paperId, reason: result });
         expired.add(s.id);
@@ -469,7 +481,7 @@ export function openReadingPlan(
     prepare,
     inspect: (renew = true) =>
       serial(async () => {
-        const { valid, gaps } = await read();
+        const { valid, gaps } = await read(sources, !renew);
         const at = now();
         const rotate = renew && at >= cardDeadline;
         if (rotate) {
