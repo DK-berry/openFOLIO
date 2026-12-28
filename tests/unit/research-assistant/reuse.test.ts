@@ -356,3 +356,34 @@ it("does not reattach a hidden custom cell to a fresh matrix after revocation", 
   expect(JSON.stringify(shown)).not.toContain(quote);
   expect(await (await listMatrix(req())).text()).not.toContain(quote);
 });
+
+it.each(["run_evidence_synthesis", "extract_research_matrix"])(
+  "withdraws the nested %s result if its source changes in the assistant follow-up",
+  async (name) => {
+    await seed();
+    const args =
+      name === "run_evidence_synthesis"
+        ? { mode: "nsfc_critique", paperIds: ["p"] }
+        : { paperIds: ["p"] };
+    const { packets, result } = await chat((i) => {
+      if (i === 1)
+        return {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "evidence",
+              type: "function",
+              function: { name, arguments: JSON.stringify(args) },
+            },
+          ],
+        };
+      revoke();
+      return { role: "assistant", content: "Obsolete nested answer." };
+    });
+    expect(packets).toHaveLength(2);
+    expect(packets[1]).toContain(name);
+    expect(result.assistantMessage.content).not.toContain("Obsolete nested answer.");
+    expect(result.toolCalls[0].toolResult.ok).toBe(false);
+  },
+);

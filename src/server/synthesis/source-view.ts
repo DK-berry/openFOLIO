@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { attributionOf } from "../research/work/body-excerpts";
 import { asc, eq } from "drizzle-orm";
 import type { Repository } from "../db";
@@ -6,6 +7,10 @@ import { InvalidInput } from "../http";
 import { exportArtifact, tableById } from "../research/work/artifacts";
 import { material, revision } from "../research/work/evidence";
 import { hash } from "../research/work/store";
+
+// Propagate dependencies across nested synthesis/matrix tools without
+// exposing callbacks in their serializable result or sharing them across turns.
+export const toolSourceChecks = new AsyncLocalStorage<Array<() => void>>();
 
 export type EvidenceStatus = "personal" | "bound" | "stale" | "needs_review";
 type Note = typeof revisionedNotes.$inferSelect;
@@ -190,6 +195,7 @@ export async function sourceView(repo: Repository, paperId: string, includeText 
     }
   }
   check();
+  toolSourceChecks.getStore()?.push(check);
   const status: EvidenceStatus = stale
     ? "stale"
     : uncertain

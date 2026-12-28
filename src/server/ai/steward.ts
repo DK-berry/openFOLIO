@@ -1,4 +1,4 @@
-import { sourceView, type SourceView } from "../synthesis/source-view";
+import { sourceView, toolSourceChecks, type SourceView } from "../synthesis/source-view";
 import { currentMatrix } from "../synthesis/matrix-binding";
 import type { OutputContext } from "@/i18n/core/locale";
 import { stewardOutput, stewardText, withStewardOutput } from "./steward-output";
@@ -1866,7 +1866,10 @@ export function createSteward(
                 }
                 stored = trace(db, output);
               } else if (repo && tool && parsed.success) {
-                const result = await tool.execute(repo, parsed.data);
+                const result = await toolSourceChecks.run(evidenceChecks, () =>
+                  tool.execute(repo, parsed.data),
+                );
+                checkEvidence();
                 if (name === "recalibrate_relevance" && result.ok && options.reviewDirections) {
                   // Recalibration already committed under its own grant. Declining the
                   // second grant must not misreport or repeat the radar operation.
