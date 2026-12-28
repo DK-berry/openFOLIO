@@ -1,4 +1,5 @@
 export type Spec = {
+  DIRECTION_CONFLICT: Record<never, never>;
   INVALID_INPUT: Record<never, never>;
   NOT_FOUND: Record<never, never>;
   CONFLICT: Record<never, never>;

@@ -2,6 +2,7 @@ import type { Assert, Catalog, Exact } from "../../core/types";
 import type { Spec } from "./spec";
 
 const messages = {
+  completionFailed: "Couldn’t save setup progress. Check your connection.",
   interests: "Research interests",
   model: "Connect a model",
   track: "Track venues",

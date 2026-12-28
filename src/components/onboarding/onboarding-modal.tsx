@@ -4,6 +4,7 @@ import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { validIssn } from "@/shared/issn";
 import { useRouter } from "next/navigation";
 import { useSWRConfig } from "swr";
 import {
@@ -24,12 +25,11 @@ import {
 import {
   direction,
   directionList,
-  type Direction,
   type Venue,
   venueList,
 } from "@/shared";
 import type { Selection } from "@/server/desktop/runtime";
-import { libraryFetch, request, useResource } from "../api";
+import { ApiFault, libraryFetch, request, useResource } from "../api";
 import { stewardModelsResponse } from "../steward/chat-contract";
 import { useDesktop } from "../settings/desktop";
 import {
@@ -97,6 +97,7 @@ function OnboardingModalBody({
   const [topic, setTopic] = useState(initialTopic);
   const [savingStep2, setSavingStep2] = useState(false);
   const [step2Error, setStep2Error] = useState<string | null>(null);
+  const confirming = useRef(false);
   const [savingStep3, setSavingStep3] = useState(false);
   const [replaceStarterVenues, setReplaceStarterVenues] = useState(true);
   const [createDirectionAndSync, setCreateDirectionAndSync] = useState(true);
@@ -108,25 +109,23 @@ function OnboardingModalBody({
   const isColdStart = desktopRes.data?.onboardingCompleted === false;
 
   const markOnboardingDone = useCallback(async () => {
-    try {
-      await libraryFetch("/api/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ onboardingCompleted: true }),
-      });
-      await Promise.all([mutateGlobal("/api/profile"), desktopRes.mutate()]);
-    } catch {
-      // Non-fatal: modal still closes cleanly.
-    }
+    const response = await libraryFetch("/api/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ onboardingCompleted: true }),
+    });
+    if (!response.ok) throw Error("setup_incomplete");
+    await Promise.all([mutateGlobal("/api/profile"), desktopRes.mutate()]);
   }, [desktopRes, mutateGlobal]);
 
   const dismissOnboarding = useCallback(() => {
+    if (confirming.current || savingStep2) return;
     rec.cancel();
     if (isColdStart) {
-      void markOnboardingDone();
+      void markOnboardingDone().catch(() => toast(t("completionFailed"), true));
     }
     onClose();
-  }, [isColdStart, markOnboardingDone, onClose, rec]);
+  }, [isColdStart, markOnboardingDone, onClose, rec, savingStep2, t, toast]);
 
   useEffect(() => {
     if (!open) return;
@@ -152,36 +151,15 @@ function OnboardingModalBody({
     void rec.start(rawTopic, catalogOnly);
   }
 
-  async function ensureTopicDirection(): Promise<string | null> {
+  async function ensureTopicDirection() {
     const derived = deriveDirectionDraft(topic);
-    if (!derived.name) return null;
-    const customKeywords = parseKeywordInput(directionKeywordsText);
-    const keywords =
-      customKeywords.length > 0 ? customKeywords : derived.keywords;
-    const existingDirs: Direction[] = directionsRes.data ?? [];
-    const existing = existingDirs.find(
-      (d) =>
-        d.slug.toLowerCase() === derived.slug.toLowerCase() ||
-        d.name.trim().toLowerCase() === derived.name.toLowerCase(),
-    );
-    if (existing) {
-      await request(`/api/directions/${existing.id}`, direction, "PATCH", {
-        enabled: true,
-        keywords: [...new Set([...existing.keywords, ...keywords])],
-      });
-    } else {
-      await request("/api/directions", direction, "POST", {
-        name: derived.name,
-        slug: derived.slug,
-        keywords,
-        exclude: [],
-        rubricPrompt: "",
-        weight: 1,
-        enabled: true,
-      });
-    }
-    await directionsRes.mutate();
-    return derived.name;
+    const keywords = parseKeywordInput(directionKeywordsText);
+    return request("/api/directions", direction, "POST", {
+      name: derived.name,
+      slug: derived.slug,
+      keywords: keywords.length ? keywords : derived.keywords,
+      enabled: true,
+    }, { headers: { "X-OpenFOLIO-Setup": "direction" } });
   }
 
   async function saveDraftAndRunMatch(useCatalogOnly: boolean) {
@@ -299,9 +277,17 @@ function OnboardingModalBody({
   }
 
   async function applyTracked() {
+    if (confirming.current || showFirstPaperFinder || rec.busy || !selectedCount) return;
+    confirming.current = true;
     setSavingStep3(true);
     try {
-      const existing: Venue[] = venuesRes.data ?? [];
+      const existing: Venue[] = (await venuesRes.mutate()) ?? [];
+      const invalid = rec.rows.find((r) => r.enabled && r.manual && !validIssn(r.manual));
+      if (invalid?.manual) {
+        rec.setStatus({ tone: "error", text: t("issn", { value: invalid.manual }) });
+        return;
+      }
+      const created = createDirectionAndSync ? await ensureTopicDirection() : null;
       const shouldReplace =
         isColdStart && replaceStarterVenues && selectedCount > 0;
       const result = await saveTrackedVenues(rec.rows, existing, {
@@ -314,37 +300,25 @@ function OnboardingModalBody({
         });
         return;
       }
-      let createdDirectionName: string | null = null;
-      if (createDirectionAndSync) {
-        createdDirectionName = await ensureTopicDirection().catch(() => null);
-      }
       await markOnboardingDone();
       await Promise.all([venuesRes.mutate(), directionsRes.mutate()]);
       const online =
         typeof navigator === "undefined" || navigator.onLine !== false;
-      const shouldStartSync =
-        createDirectionAndSync && online && !isSyncingLatest;
-      if (shouldStartSync) {
-        void startLatestSync();
-      }
-      toast(
-        createdDirectionName && shouldStartSync
-          ? t("trackedWithDirection", {
-              total: result.count,
-              direction: createdDirectionName,
-            })
-          : shouldStartSync
-            ? t("trackedAndSyncing", { total: result.count })
-            : t("tracked", { total: result.count }),
-      );
+      const started = created && online && !isSyncingLatest && await startLatestSync();
+      if (created && started)
+        toast(t("trackedWithDirection", { total: result.count, direction: created.name }));
+      else if (!created || !online || isSyncingLatest)
+        toast(t("tracked", { total: result.count }));
       onCompleted?.(result.count);
       onClose();
-    } catch {
+    } catch (error) {
       rec.setStatus({
         tone: "error",
-        text: t("trackFailed"),
+        text: error instanceof ApiFault ? error.message : t("trackFailed"),
       });
+      await Promise.allSettled([venuesRes.mutate(), directionsRes.mutate()]);
     } finally {
+      confirming.current = false;
       setSavingStep3(false);
     }
   }
@@ -380,6 +354,7 @@ function OnboardingModalBody({
               type="button"
               className="secondary"
               style={{ height: 30, padding: "0 10px", fontSize: 12 }}
+              disabled={savingStep2 || savingStep3}
               onClick={dismissOnboarding}
             >
               <X size={13} aria-hidden="true" />
@@ -498,7 +473,7 @@ function OnboardingModalBody({
         )}
 
         {step === 3 && (
-          <div className={styles.bodyStep3} data-onboarding-body="true">
+          <div className={styles.bodyStep3} inert={savingStep3} data-onboarding-body="true">
             <div className={styles.stepIntro}>
               <h2 className={styles.stepTitle}>{t("stepThree")}</h2>
               {!rec.isFallback && !showFirstPaperFinder && (
@@ -517,7 +492,7 @@ function OnboardingModalBody({
 
             {rec.status && <RecommendStatusNotice status={rec.status} />}
 
-            {!rec.busy && rec.status?.tone === "error" && (
+            {!rec.busy && rec.rows.length === 0 && rec.status?.tone === "error" && (
               <div
                 className={styles.offlineFallbackCard}
                 data-onboarding-offline-fallback="true"
@@ -541,6 +516,7 @@ function OnboardingModalBody({
                 <button
                   type="button"
                   className={styles.finderToggleBtn}
+                  disabled={savingStep3}
                   aria-expanded={showFirstPaperFinder}
                   data-onboarding-toggle-finder="true"
                   onClick={() => setShowFirstPaperFinder((prev) => !prev)}
@@ -558,13 +534,7 @@ function OnboardingModalBody({
                 initialQuery={topic}
                 autoSearch
                 compact
-                onBeforeNavigate={async () => {
-                  if (createDirectionAndSync) {
-                    await ensureTopicDirection().catch(() => null);
-                  }
-                  await markOnboardingDone();
-                  onClose();
-                }}
+                onBeforeNavigate={dismissOnboarding}
               />
             ) : (
               rec.rows.length > 0 && (
@@ -754,7 +724,8 @@ function OnboardingModalBody({
               <button
                 type="button"
                 className="primary"
-                disabled={rec.busy || savingStep3 || selectedCount === 0}
+                hidden={showFirstPaperFinder}
+                disabled={showFirstPaperFinder || rec.busy || savingStep3 || selectedCount === 0 || !venuesRes.data}
                 data-onboarding-finish="true"
                 onClick={() => void applyTracked()}
               >

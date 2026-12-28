@@ -307,3 +307,29 @@ for (const locale of ["zh-CN", "en-US"] as const) {
     }
   });
 }
+
+test("quick reading and local import never confirm a hidden tracking draft", async ({ page }) => {
+  const writes: string[] = [];
+  await page.route("**/api/desktop", (route) => route.fulfill({ json: ZERO_KEY_DESKTOP_STATE }));
+  await page.route("**/api/desktop/recommend", (route) =>
+    route.fulfill({
+      contentType: "text/event-stream",
+      body: "data: " + JSON.stringify({ step: 4, discovery: "topic", rows: GENERAL_EXAMPLES }) + "\n\n",
+    }));
+  await page.route("**/api/papers/search**", (route) =>
+    route.fulfill({ json: { results: [], unavailableSources: [] } }));
+  await page.route(/\/api\/(directions|venues|radar\/sync)(\/[^/]+)?$/, (route) => {
+    if (route.request().method() === "GET") return route.continue();
+    writes.push(route.request().url());
+    return route.fulfill({ status: 403, json: {} });
+  });
+  await page.goto("/triage");
+  const dialog = page.locator("[data-onboarding-modal]");
+  await dialog.getByLabel("引导研究方向").fill("Marine ecology");
+  await dialog.locator("[data-onboarding-fast-match]").click();
+  await dialog.locator("[data-onboarding-toggle-finder]").click();
+  await dialog.locator("[data-first-paper-empty] a").click();
+  await expect(page).toHaveURL(/\/library$/);
+  await expect(dialog).toBeHidden();
+  expect(writes).toEqual([]);
+});

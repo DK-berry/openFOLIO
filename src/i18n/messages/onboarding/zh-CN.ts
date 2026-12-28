@@ -2,6 +2,7 @@ import type { Assert, Catalog, Exact } from "../../core/types";
 import type { Spec } from "./spec";
 
 const messages = {
+  completionFailed: "未能保存引导进度，请检查连接。",
   interests: "研究方向",
   model: "连接大模型",
   track: "追踪刊会",

@@ -2,6 +2,7 @@ import type { Assert, Catalog, Exact } from "../../core/types";
 import type { Spec } from "./spec";
 
 const messages = {
+  DIRECTION_CONFLICT: "已存在同名或同标识的方向。请在「研究方向」检查已有规则，或修改主题。",
   INVALID_INPUT: "参数不合法",
   NOT_FOUND: "请求的资源不存在或已被移除",
   CONFLICT: "内容已变更，请刷新后重试",

@@ -1865,32 +1865,16 @@ export function Tracking({ sources }: { sources: boolean }) {
     try {
       const draft = deriveDirectionDraft(template.name);
       const keywords = parseKeywordInput(template.keywords);
-      const existing = directionsData.find(
-        (d) =>
-          d.slug.toLowerCase() === draft.slug.toLowerCase() ||
-          d.name.trim().toLowerCase() === template.name.toLowerCase(),
-      );
-      if (existing) {
-        await request(`/api/directions/${existing.id}`, direction, "PATCH", {
-          enabled: true,
-          keywords: [...new Set([...existing.keywords, ...keywords])],
-        });
-      } else {
-        await request("/api/directions", direction, "POST", {
-          name: template.name,
-          slug: draft.slug,
-          keywords,
-          exclude: [],
-          rubricPrompt: "",
-          weight: 1,
-          enabled: true,
-        });
-      }
+      await request("/api/directions", direction, "POST", {
+        name: template.name,
+        slug: draft.slug,
+        keywords,
+        enabled: true,
+      }, { headers: { "X-OpenFOLIO-Setup": "direction" } });
       await mutate();
       const online =
         typeof navigator === "undefined" || navigator.onLine !== false;
-      if (online && !isSyncingLatest) {
-        void startLatestSync();
+      if (online && !isSyncingLatest && await startLatestSync()) {
         toast(t("directionsCreatedAndSyncing", { name: template.name }));
       } else {
         toast(t("savedEntity", { entity: labelName }));

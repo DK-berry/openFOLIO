@@ -2,6 +2,7 @@ import type { Assert, Catalog, Exact } from "../../core/types";
 import type { Spec } from "./spec";
 
 const messages = {
+  DIRECTION_CONFLICT: "An interest already uses this name or identifier. Review it in Research interests or change the topic.",
   INVALID_INPUT: "Invalid input. Check the values and try again.",
   NOT_FOUND: "The requested item was not found or was removed.",
   CONFLICT: "This item has changed. Refresh and try again.",

@@ -9,6 +9,7 @@ export type Context = { params: Promise<{ id: string }> };
 export type FailureReason =
   | ApiError["error"]["code"]
   | "UPDATE_UNAVAILABLE"
+  | "DIRECTION_CONFLICT"
   | "DIRECTION_REQUIRED"
   | "LIBRARY_CHANGED"
   | "SOURCE_CHANGED"

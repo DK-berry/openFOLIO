@@ -59,3 +59,20 @@ it("stops an unconfigured personal patrol before queuing, preserving balanced an
   repo.updateDirection(repo.listDirections()[0].id, { enabled: true });
   expect((await sync(post(input))).status).toBe(202);
 });
+
+it("replays only identical setup directions and never rewrites a manual one", async () => {
+  const headers = { "X-OpenFOLIO-Setup": "direction", "X-Library-Session": librarySession };
+  const draft = { name: "Coastal ecology", slug: "coastal-ecology", keywords: ["plankton"] };
+  const createOnce = () => create(post(draft, headers));
+  const [first, retry] = await Promise.all([createOnce(), createOnce()]);
+  expect([first.status, retry.status].sort()).toEqual([200, 201]);
+  const original = await first.json();
+  expect(await retry.json()).toEqual(original);
+  const edited = repo.updateDirection(original.id, {
+    enabled: false, keywords: ["user"], rubricPrompt: "Custom rule",
+  });
+  expect((await createOnce()).status).toBe(409);
+  expect((await create(post({ ...draft, slug: "other" }, headers))).status).toBe(409);
+  expect((await create(post({ ...draft, name: "Another" }, headers))).status).toBe(409);
+  expect(repo.getDirection(original.id)).toEqual(edited);
+});

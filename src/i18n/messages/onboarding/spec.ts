@@ -1,4 +1,5 @@
 export type Spec = {
+  completionFailed: Record<never, never>;
   interests: Record<never, never>;
   model: Record<never, never>;
   track: Record<never, never>;
