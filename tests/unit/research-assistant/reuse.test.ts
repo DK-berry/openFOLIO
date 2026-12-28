@@ -1,0 +1,134 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import * as db from "@/server/db";
+import { papers } from "@/server/db/schema";
+import { librarySession } from "@/server/library-session";
+import { mainNote, writePaperNote } from "@/server/db/note-write";
+import { POST as create } from "@/app/api/work-items/route";
+import { GET as item } from "@/app/api/work-items/[id]/route";
+import { POST as save } from "@/app/api/steward/artifacts/[id]/save-note/route";
+import { GET as read } from "@/app/api/papers/[id]/notes/route";
+import { drainWork } from "@/server/research/work/runner";
+import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
+import { buildFixturePdf } from "../../fixtures/reader-pdf";
+import { observedOptions } from "../../fixtures/observed-pdf";
+let repo: db.Repository, root: string;
+const quote = "The sample retained 34 observations.";
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
+const req = (input?: object) =>
+  new Request("http://localhost/api/test", {
+    method: input ? "POST" : "GET",
+    headers: { "X-Library-Session": librarySession, "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+function open() {
+  repo = db.openRepository(join(root, "app.db"), { bare: true });
+  vi.spyOn(db, "repository").mockReturnValue(repo);
+}
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "reuse-")));
+  vi.stubEnv("FOLIO_DATA_DIR", root);
+  vi.stubEnv("FOLIO_DISABLE_LLM", "1");
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Error("offline")));
+  open();
+});
+afterEach(() => {
+  repo.close();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
+});
+function edit(markdown: string) {
+  expect(
+    writePaperNote(
+      repo,
+      "p",
+      { markdown, expectedRevision: mainNote(repo.db, "p")?.revision ?? 0 },
+      "main",
+    ).kind,
+  ).toBe("written");
+}
+function revoke() {
+  const p = repo.getPaper("p")!;
+  repo.db
+    .update(papers)
+    .set({ metadata: { ...p.metadata, pdfVersion: Number(p.metadata.pdfVersion) + 1 } })
+    .where(eq(papers.id, "p"))
+    .run();
+}
+async function seed() {
+  const title = "Longitudinal sample retention analysis";
+  repo.db
+    .insert(papers)
+    .values({
+      id: "p",
+      title,
+      uniqueKey: "title:retention",
+      externalUrl: "https://example.org/retention",
+    })
+    .run();
+  const drawing =
+    "BT /F1 11 Tf 50 640 Td (Abstract) Tj ET\nBT /F1 11 Tf 50 618 Td (" + quote + ") Tj ET";
+  await storeAndParsePaperPdf(
+    repo,
+    "p",
+    buildFixturePdf([title], undefined, { 1: drawing }),
+    observedOptions(repo.getPaper("p")!),
+  );
+  const r = await create(
+    req({
+      requestId: "job",
+      template: "evidence_table",
+      title: "Sample",
+      intent: "sample",
+      paperIds: ["p"],
+      doneCriteria: { requirePdfQuotePerPaper: true },
+    }),
+  );
+  const work = (await r.json()).item.id;
+  await drainWork(repo);
+  const artifact = (await (await item(req(), ctx(work))).json()).artifact;
+  expect(artifact.sources[0].quote).toBe(quote);
+  expect((await save(req({ paperId: "p" }), ctx(artifact.artifactId))).status).toBe(200);
+  return mainNote(repo.db, "p")!.markdown;
+}
+it("keeps the user's complete note readable on restart and separates its retired PDF evidence", async () => {
+  const saved = await seed();
+  edit("Manual introduction\n" + saved + "\nManual ending");
+  const before = mainNote(repo.db, "p");
+  revoke();
+  repo.close();
+  open();
+  const response = await read(req(), ctx("p"));
+  const { note } = await response.json();
+  expect(note.markdown).toBe(before?.markdown);
+  expect(mainNote(repo.db, "p")).toEqual(before);
+  expect(note.evidenceStatus).toBe("stale");
+});
+it("projects only complete rechecked blocks, preserving same-note free text and separate notes", async () => {
+  const { sourceView } = await import("@/server/synthesis/source-view");
+  const saved = await seed();
+  const valid = await sourceView(repo, "p", true);
+  expect(valid.passages).toContainEqual({ page: 1, quote });
+  expect(valid.snippets).toContainEqual({ page: 1, quote });
+  edit("My own copy: " + quote + "\n" + saved + "\nAfterward");
+  expect(() => valid.check()).toThrow();
+  writePaperNote(repo, "p", { markdown: "Unrelated. " + quote }, "new");
+  revoke();
+  const retired = await sourceView(repo, "p", true);
+  expect(retired.status).toBe("stale");
+  expect(retired.notes.find((n) => n.evidenceStatus === "personal")?.markdown).toBe(
+    "Unrelated. " + quote,
+  );
+  const manual = retired.notes.find((n) => n.evidenceStatus === "stale")!.markdown;
+  expect(manual).toContain("My own copy: " + quote);
+  expect(manual).toContain("Afterward");
+  expect(manual).not.toContain("PDF");
+  expect(manual.split(quote)).toHaveLength(2);
+  expect(retired.passages).toEqual([]);
+  expect(retired.snippets).toEqual([]);
+});
