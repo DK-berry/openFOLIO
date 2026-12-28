@@ -618,3 +618,15 @@ it.each([
   expect(await (await steward.get(req(), c)).text()).not.toContain("Materials maintain stability");
   await result(steward.saveNote(req({ paperId: "doc" }), c), 409);
 });
+
+it("does not promote a conflicting bibliographic record via the abstract fallback", async () => {
+  repo.db
+    .update(papers)
+    .set({ doi: "10.1234/alpha", externalUrl: "https://doi.org/10.1234/beta" })
+    .run();
+  const id = await publishedTable();
+  const table = (await result(getArtifact(req(), ctx(id)))).artifact;
+  expect(table.sources[0].status).toBe("needs_review");
+  expect(table.sources[0].quote).toBeUndefined();
+  expect(table.markdown).not.toContain("Material stability");
+});

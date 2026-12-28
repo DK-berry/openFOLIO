@@ -1,3 +1,4 @@
+import { attachmentIds } from "../../papers/attachment-identity";
 import { statSync } from "node:fs";
 import { z } from "zod";
 import type { Paper } from "@/shared";
@@ -247,11 +248,14 @@ export async function extract(repo: Repository, spec: Spec, index: number, meter
     cells: {},
   };
   const sources: CellSourceV1[] = [];
+  // An ambiguous identity cannot be repaired by falling back to the
+  // abstract, even for an optional, otherwise generic evidence column.
+  const conflict = paper && attachmentIds(paper).conflict;
   const columns = spec.columns.map((c) => ({
     columnId: c.id,
     label: c.label,
     guidance: c.guidance,
-    options: candidates(doc, c, spec.intent),
+    options: conflict ? [] : candidates(doc, c, spec.intent),
   }));
   // Verify before a candidate can enter either a provider request or a
   // deliverable. A failed page cannot be silently replaced by a fallback.
@@ -299,11 +303,13 @@ export async function extract(repo: Repository, spec: Spec, index: number, meter
     const ordinal = index * spec.columns.length + i;
     // Never trust a user-supplied label as proof that a column is generic.
     const generic = columnId === "evidence" && spec.defaultEvidenceColumn === true;
-    const status = !best
-      ? "missing"
-      : selected || generic || (!choices && best.relevant)
-        ? "verified"
-        : "needs_review";
+    const status = conflict
+      ? "needs_review"
+      : !best
+        ? "missing"
+        : selected || generic || (!choices && best.relevant)
+          ? "verified"
+          : "needs_review";
     const reason = evidenceGap(status, sourceKind, !!spec.doneCriteria.requirePdfQuotePerPaper, en);
     sources.push({
       ordinal,
