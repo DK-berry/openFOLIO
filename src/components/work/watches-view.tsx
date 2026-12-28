@@ -60,7 +60,10 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
   );
   const options =
     sourceType === "direction"
-      ? directionsRes.data?.filter((d) => d.enabled)
+      ? directionsRes.data?.filter((d) => d.enabled).map((d) => ({
+          ...d,
+          displayName: localizeStarterDirection(d, locale).name,
+        }))
       : sourceType === "library_view"
         ? viewsRes.data
         : itemsRes.data?.items.flatMap((item) =>
@@ -262,7 +265,7 @@ export function WatchesView({ onNavigate }: { onNavigate: (path: string) => void
                   {!target && <option value="">{t("chooseAgain")}</option>}
                   {options.map((dir) => (
                     <option key={dir.id} value={dir.id}>
-                      {localizeStarterDirection(dir, locale).name}
+                      {"displayName" in dir ? dir.displayName : dir.name}
                     </option>
                   ))}
                 </Select>
