@@ -200,7 +200,7 @@ function FirstPaperFinderBody({
   const [candidates, setCandidates] = useState<PaperSearchCandidate[] | null>(
     () => cachedInit?.candidates ?? null,
   );
-  const [unavailable, setUnavailable] = useState<string[]>(
+  const [unavailable, setUnavailable] = useState<CachedFinderState["unavailable"]>(
     () => cachedInit?.unavailable ?? [],
   );
   const [openingKey, setOpeningKey] = useState<string | null>(null);
