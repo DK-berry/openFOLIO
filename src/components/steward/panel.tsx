@@ -1,4 +1,5 @@
 "use client";
+import { ExploreButton } from "../discover/explore";
 
 import { useLocale } from "@/i18n/client/provider";
 import { getStewardT, useStewardT } from "./messages";
@@ -2634,6 +2635,7 @@ function Conversation({
                 dataBtnAttr="steward"
                 dataMenuAttr="steward"
               />
+              <ExploreButton query={draft} compact />
               {pending ? (
                 <button
                   type="button"

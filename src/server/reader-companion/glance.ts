@@ -15,7 +15,7 @@ export const glanceRequest = z.strictObject({
 
 // Resolve one numbered marker only within this PDF's bibliography. Never
 // guess a target from page numbers or fetch a remote citation service.
-function reference(source: Paper, citation: string) {
+export function reference(source: Paper, citation: string) {
   const marker = citation.match(/^\[(\d{1,4})\]$/);
   if (!marker) return citation;
   const text = parsedPages(source).slice(-40).map((p) => p.text).join("\n");

@@ -1,4 +1,6 @@
 "use client";
+import { ExploreHost } from "../discover/explore";
+import { MatchShortcut, PageMatch, usePageMatch } from "../discover/echo";
 import { InlineError } from "../ui/feedback";
 import { useDelayedLoading } from "../ui/timing";
 import { SmartTruncate } from "../ui/tooltip";
@@ -23,6 +25,7 @@ const ECHO_KIND_KEYS: Record<
 export type EchoPopoverProps = {
   paperId: string;
   currentPage: number;
+  attachment?: string;
   initialItems?: ReaderEchoItemV1[];
   onGlancePaper: (item: ReaderEchoItemV1) => void;
   onParallelPaper: (item: ReaderEchoItemV1) => void;
@@ -32,11 +35,13 @@ export type EchoPopoverProps = {
 export function EchoPopover({
   paperId,
   currentPage,
+  attachment,
   initialItems,
   onGlancePaper,
   onParallelPaper,
   onQuoteEcho,
 }: EchoPopoverProps) {
+  const pageMatch = usePageMatch(paperId, currentPage, attachment);
   const t = useT("reader");
   const tCore = useT("core");
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -84,11 +89,14 @@ export function EchoPopover({
 
   return (
     <div ref={wrapRef} className={styles.echoWrap}>
+      <ExploreHost />
+      {pageMatch.modal}
       <button
         type="button"
         className={styles.echoBadgeBtn}
         data-reader-echo-btn="true"
-        data-has-items={count > 0 ? "true" : "false"}
+        data-page-match-available={!!pageMatch.current}
+        data-has-items={count > 0 || pageMatch.current ? "true" : "false"}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={
@@ -107,6 +115,7 @@ export function EchoPopover({
         )}
       </button>
 
+      <MatchShortcut state={pageMatch} />
       {open && (
         <FloatingPanel
           anchor={wrapRef}
@@ -132,6 +141,7 @@ export function EchoPopover({
             </button>
           </div>
 
+          <PageMatch state={pageMatch} dismiss={() => setOpen(false)} />
           {failed && (
             <InlineError
               message={tCore("echoLookupFailed")}

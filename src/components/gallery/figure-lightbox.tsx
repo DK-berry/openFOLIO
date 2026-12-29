@@ -1,4 +1,5 @@
 "use client";
+import { ExploreButton } from "../discover/explore";
 
 import { LibraryClipImage } from "../clip-image";
 
@@ -415,6 +416,10 @@ function FigureLightboxBody({
         </div>
 
         <div className={styles.lightboxActions}>
+          <ExploreButton source={{ paperId: clip.paperId, clipId: clip.id,
+            kind: clip.clipType === "table" || clip.clipType === "formula" ? clip.clipType : "figure",
+            caption: [displayedCaption, ...clip.tags, clip.noteExcerpt].filter(Boolean).join(" ").slice(0, 2048),
+          }} />
           <Link
             href={readerHref}
             prefetch={false}

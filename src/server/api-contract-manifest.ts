@@ -233,6 +233,7 @@ export const apiContractManifest = {
   "POST /api/radar/recalibrate": app("none", 0, "none", "respond"),
   "POST /api/radar/sync": app("browser", 262_144, "metadata-model", "respond"),
   "POST /api/reader/compare-brief": app("required", 4096, "model", "local-endpoint"),
+  "POST /api/reader/discover": app("required", 65_536, "metadata", "local-endpoint"),
   "GET /api/reader/echo": app("required", 0, "none", "local-endpoint"),
   "POST /api/reader/glance": app("required", 16_384, "none", "local-endpoint"),
   "POST /api/reader/quick-explain": app("required", 65_536, "model", "local-endpoint"),
