@@ -5,7 +5,7 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  border-radius: 8px;
+  border-radius: var(--folio-radius-control);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
@@ -50,12 +50,12 @@
 /* Size Scale: sm (28px), md (32px), lg (36px) */
 .sizeSm {
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--folio-radius-chip);
 }
 
 .sizeMd {
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--folio-radius-control);
 }
 
 .sizeLg {
@@ -169,3 +169,39 @@
 .wrap[data-active="true"] .chevron {
   color: var(--accent);
 }
+
+.find {
+  position: absolute;
+  right: 0;
+  width: 26px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: var(--folio-radius-chip);
+  color: var(--muted);
+}
+.find svg { width: 13px; height: 13px; }
+.find:hover, .options button:hover { background: var(--fill); color: var(--accent); }
+.options {
+  width: 264px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--folio-radius-card);
+  background: var(--surface);
+}
+.options input, .options button, .options small {
+  display: block;
+  padding: 7px 10px;
+  text-align: left;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  width: 100%;
+  border-radius: max(4px, var(--folio-radius-card) - 6px);
+}
+.options input {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  margin-bottom: 4px;
+}
+.options button[aria-pressed="true"] { color: var(--accent); background: var(--tint); }

@@ -1,6 +1,12 @@
 export type Spec = {
   appTitle: Record<never, never>;
   appDescription: Record<never, never>;
+  scrollLeft: Record<never, never>;
+  scrollRight: Record<never, never>;
+  echoLookupFailed: Record<never, never>;
+  savedSafe: Record<never, never>;
+  searchOptions: Record<never, never>;
+  noOptions: Record<never, never>;
   retry: Record<never, never>;
   loading: Record<never, never>;
   close: Record<never, never>;
