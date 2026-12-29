@@ -120,6 +120,7 @@ const messages = {
   noDetail: "No {detail} available",
   less: "Hide {detail}",
   more: "Show {detail}",
+  dragReorder: "Drag to reorder: {title}",
 } as const satisfies Catalog<Spec>;
 export type Check = Assert<Exact<Spec, typeof messages>>;
 export default messages;

@@ -331,6 +331,7 @@ const messages = {
   reviewCardCountdown: "卡片核对窗口剩余 {value}",
   reviewCardExpiredBadge: "卡片窗口已过期",
   submissionConfirmedNotWritten: "已向服务核查该请求号：未生成已提交回执，原提交未落库。已刷新最新状态。",
+  dragReorderAria: "拖拽调整阅读顺序：{title}",
 } as const satisfies Catalog<Spec>;
 
 export type Check = Assert<Exact<Spec, typeof messages>>;

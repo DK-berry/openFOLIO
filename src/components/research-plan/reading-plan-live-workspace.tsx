@@ -40,6 +40,7 @@ import type {
   UndoCommitEvent,
   UndoDraftEvent,
 } from "./types";
+import { AgentCurveLoader } from "../ui-craft";
 import styles from "./reading-plan.module.css";
 
 const LIVE_CAPABILITIES: ReadingPlanCapabilities = {
@@ -1026,7 +1027,7 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
             data-action="create-plan"
           >
             {creatingPlan ? (
-              <LoaderCircle className={styles.spin} aria-hidden="true" />
+              <AgentCurveLoader state="working" size={16} />
             ) : (
               <FilePlus2 aria-hidden="true" />
             )}
@@ -1157,7 +1158,7 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
       {/* ── Active Plan Surface ── */}
       {scopeChanged ? null : loadingList || loadingPlan ? (
         <div className={styles.emptyState} data-empty-state="workspace-loading">
-          <LoaderCircle className={`${styles.emptyIcon} ${styles.spin}`} aria-hidden="true" />
+          <AgentCurveLoader state="thinking" size={28} tone="accent" />
           <h2 className={styles.emptyTitle}>{t("loadingPlanTitle")}</h2>
           <p className={styles.emptyBody}>{t("loadingPlanBody")}</p>
         </div>
@@ -1176,7 +1177,7 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
             data-action="create-first-plan"
           >
             {creatingPlan ? (
-              <LoaderCircle className={styles.spin} aria-hidden="true" />
+              <AgentCurveLoader state="working" size={16} />
             ) : (
               <FilePlus2 aria-hidden="true" />
             )}

@@ -268,4 +268,5 @@ export type Spec = {
   reviewCardCountdown: { value: string };
   reviewCardExpiredBadge: Record<never, never>;
   submissionConfirmedNotWritten: Record<never, never>;
+  dragReorderAria: { title: string };
 };

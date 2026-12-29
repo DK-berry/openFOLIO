@@ -14,6 +14,7 @@ import {
   downloadWorkArtifact,
   workLabels,
 } from "./work-api";
+import { HorizontalThinScrollbar } from "../ui-craft";
 import styles from "./work.module.css";
 
 export type EvidenceArtifactDrawerProps = {
@@ -208,6 +209,7 @@ export function EvidenceArtifactDrawer({
                 <span>{t("noResults")}</span>
               </div>
             ) : (
+              <HorizontalThinScrollbar ariaLabel={t("sourceTable")}>
               <table
                 className={styles.evidenceTable}
                 aria-label={t("sourceTable")}
@@ -294,6 +296,7 @@ export function EvidenceArtifactDrawer({
                   ))}
                 </tbody>
               </table>
+              </HorizontalThinScrollbar>
             )}
           </div>
 

@@ -394,4 +394,8 @@ export type Spec = {
   positionSaveFailed: Record<never, never>;
   positionPdfReplaced: Record<never, never>;
   positionRestoreFailed: Record<never, never>;
+  qaTurnNavAria: Record<never, never>;
+  qaTurnBadge: { value: string | number };
+  qaJumpToTurn: { value: string | number; text: string };
+  tableScrollAria: Record<never, never>;
 };

@@ -54,9 +54,11 @@ function formatMs(ms?: number): string {
 export function ToolActivityPill({
   activity,
   onNavigate,
+  suppressRunningSpinner = false,
 }: {
   activity: LiveToolActivity;
   onNavigate?: (path: string) => void;
+  suppressRunningSpinner?: boolean;
 }) {
   const t = useStewardT();
   const [expanded, setExpanded] = useState(false);
@@ -94,10 +96,14 @@ export function ToolActivityPill({
         }}
       >
         {activity.state === "running" ? (
-          <LoaderCircle
-            className={`${styles.toolPillIcon} ${styles.toolPillIconRun} animate-spin motion-reduce:animate-none`}
-            aria-hidden="true"
-          />
+          suppressRunningSpinner ? (
+            <span className={styles.stepDotPending} aria-hidden="true" />
+          ) : (
+            <LoaderCircle
+              className={`${styles.toolPillIcon} ${styles.toolPillIconRun} animate-spin motion-reduce:animate-none`}
+              aria-hidden="true"
+            />
+          )
         ) : activity.state === "done" ? (
           <Check
             className={`${styles.toolPillIcon} ${styles.toolPillIconOk}`}
@@ -182,9 +188,11 @@ export function ToolActivityPill({
 export function ToolActivityGroup({
   activities,
   onNavigate,
+  suppressRunningSpinner = false,
 }: {
   activities: readonly LiveToolActivity[];
   onNavigate?: (path: string) => void;
+  suppressRunningSpinner?: boolean;
 }) {
   const t = useStewardT();
   if (activities.length === 0) return null;
@@ -204,6 +212,7 @@ export function ToolActivityGroup({
           key={activity.callId}
           activity={activity}
           onNavigate={onNavigate}
+          suppressRunningSpinner={suppressRunningSpinner}
         />
       ))}
     </div>
