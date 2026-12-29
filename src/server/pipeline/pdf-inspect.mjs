@@ -7,7 +7,8 @@ async function inspect() {
   // Inspection never renders to a canvas. Avoid enumerating installed fonts
   // when PDF.js finds its optional native canvas dependency on the host.
   process.env.DISABLE_SYSTEM_FONTS_LOAD = "1";
-  const { getDocument, VerbosityLevel } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { getDocument, VerbosityLevel } = pdfjs;
   // Load the handler explicitly so PDF.js finds it in the production bundle.
   await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
 
@@ -35,7 +36,12 @@ async function inspect() {
       page.cleanup();
       return text;
     }
-    if (workerData.mode === "page") {
+    if (workerData.mode === "regions") {
+      if (workerData.expectedPages !== undefined && pageCount !== workerData.expectedPages)
+        throw new Error("PDF page count changed");
+      const { physicalLayout } = await import("./pdf-geometry.mjs");
+      parentPort.postMessage(await physicalLayout(document, workerData.page, pdfjs));
+    } else if (workerData.mode === "page") {
       if (workerData.expectedPages !== undefined && pageCount !== workerData.expectedPages)
         throw new Error("PDF page count changed");
       parentPort.postMessage(await pageText(workerData.page));

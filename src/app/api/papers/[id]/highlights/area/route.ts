@@ -151,7 +151,9 @@ export function POST(request: Request, context: Context) {
       }
       // Pre-session native clients can still save a local crop, but cannot
       // cause a model request. The reader sends the current library binding.
-      if (authorizeClipReader(request, paperId)) scheduleCaption(repo, created.id, output);
+      // A local-only save from the region reader never schedules an image upload.
+      if (authorizeClipReader(request, paperId) && form.get("localOnly") !== "1")
+        scheduleCaption(repo, created.id, output);
       return created;
     },
     201,
