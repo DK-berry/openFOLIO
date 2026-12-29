@@ -1,4 +1,8 @@
 "use client";
+import { InlineError } from "../ui/feedback";
+import { useDelayedLoading } from "../ui/timing";
+import { SmartTruncate } from "../ui/tooltip";
+import { FloatingPanel } from "../ui/floating-panel";
 
 import { useEffect, useRef, useState } from "react";
 import { Columns2, Eye, Library, NotebookPen, X } from "lucide-react";
@@ -34,10 +38,12 @@ export function EchoPopover({
   onQuoteEcho,
 }: EchoPopoverProps) {
   const t = useT("reader");
+  const tCore = useT("core");
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [fetched, setFetched] = useState<ReaderEchoResponseV1>();
   const [refresh, setRefresh] = useState(0);
+  const [failure, setFailure] = useState<{ paperId: string; page: number }>();
 
   // Silent debounced local FTS5 echo lookup as user turns pages. Never pops up automatically.
   useEffect(() => {
@@ -45,9 +51,10 @@ export function EchoPopover({
     const controller = new AbortController();
     let delay = 550;
     const lookup = () => {
-      void fetchLibraryEcho(paperId, currentPage, undefined, controller.signal)
+      void fetchLibraryEcho(paperId, currentPage, undefined, controller.signal, { throwOnError: true })
         .then((res) => {
           if (controller.signal.aborted) return;
+          setFailure(undefined);
           setFetched(res);
           // Keep partial hits. Limit background work to three further reads.
           if (res.warming && delay < 4400) {
@@ -56,7 +63,7 @@ export function EchoPopover({
           }
         })
         .catch(() => {
-          // Silent degradation
+          if (!controller.signal.aborted) setFailure({ paperId, page: currentPage });
         });
     };
     let timer = window.setTimeout(lookup, delay);
@@ -68,22 +75,10 @@ export function EchoPopover({
 
   const current = fetched?.paperId === paperId && fetched.page === currentPage ? fetched : undefined;
   const items = initialItems ?? current?.items ?? [];
-  const loading = !initialItems && !current;
-  const warming = !initialItems && current?.warming;
-
-  useEffect(() => {
-    if (!open) return;
-    function handleOutside(event: PointerEvent) {
-      if (
-        event.target instanceof Node &&
-        !wrapRef.current?.contains(event.target)
-      ) {
-        setOpen(false);
-      }
-    }
-    window.addEventListener("pointerdown", handleOutside);
-    return () => window.removeEventListener("pointerdown", handleOutside);
-  }, [open]);
+  const failed = !initialItems && failure?.paperId === paperId && failure.page === currentPage;
+  const loading = !initialItems && !current && !failed;
+  const showLoading = useDelayedLoading(loading && open);
+  const warming = !initialItems && current?.warming && !failed;
 
   const count = items.length;
 
@@ -113,7 +108,10 @@ export function EchoPopover({
       </button>
 
       {open && (
-        <div
+        <FloatingPanel
+          anchor={wrapRef}
+          align="end"
+          onDismiss={() => setOpen(false)}
           className={styles.echoPopover}
           role="dialog"
           aria-label={t("echoPopoverTitle")}
@@ -134,7 +132,16 @@ export function EchoPopover({
             </button>
           </div>
 
-          {loading && (
+          {failed && (
+            <InlineError
+              message={tCore("echoLookupFailed")}
+              retry={() => {
+                setFailure(undefined);
+                setRefresh((n) => n + 1);
+              }}
+            />
+          )}
+          {showLoading && !failed && (
             <div className={styles.echoEmpty} role="status">
               {t("echoSearching")}
             </div>
@@ -151,7 +158,7 @@ export function EchoPopover({
               </button>
             </div>
           )}
-          {!loading && !warming && count === 0 && (
+          {!loading && !showLoading && !failed && !warming && count === 0 && (
             <div className={styles.echoEmpty} data-echo-empty="true">
               {t("echoEmpty")}
             </div>
@@ -171,13 +178,12 @@ export function EchoPopover({
                     <button
                       type="button"
                       className={styles.echoSourceTitle}
-                      title={item.paperTitle}
                       onClick={() => {
                         setOpen(false);
                         onGlancePaper(item);
                       }}
                     >
-                      {item.paperTitle}
+                      <SmartTruncate text={item.paperTitle} />
                     </button>
                     {item.page != null && (
                       <span>{t("pageLabel", { page: item.page })}</span>
@@ -239,7 +245,7 @@ export function EchoPopover({
               ))}
             </div>
           )}
-        </div>
+        </FloatingPanel>
       )}
     </div>
   );
