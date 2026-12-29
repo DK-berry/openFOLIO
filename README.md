@@ -28,84 +28,43 @@
 
 <br />
 
-<img src="docs/showcase/hero-bilingual-tour.gif" alt="openFOLIO live tour: instant English and Simplified Chinese toggle, Smart Radar triage, parallel PDF reading with 3-row diff card, and 2D Spatial Desk" width="100%" />
+<img src="docs/showcase/en-feed.png" alt="The Model view shows the second diagram from a sample PDF, its caption and a link to page 2" width="100%" />
 
 </div>
 
----
+## Browse a paper from five angles
 
-## Why openFOLIO?
+Follow journals and conferences, track deadlines and browse new papers in your inbox. Switch to **Library** to revisit saved papers as a feed or a list.
 
-- **One calm workbench for the full research loop**: Track journals and conferences, monitor deadlines, read PDFs side by side, collect visual figures, organize page-verified reading plans, map ideas on a 2D desk, and run verifiable AI evidence audits—all in one window.
-- **100% local-first ownership**: SQLite database and PDF attachments stay on your machine with zero account, zero cloud lock-in, zero telemetry, and isolated generation upgrades with safe rollback.
-- **Bring any AI—or none**: Reuse signed-in local CLIs, connect OpenAI / Anthropic / DeepSeek / OpenRouter APIs, run local **Ollama**, or use the entire workspace offline with **zero AI**.
-- **Native bilingual experience & verified reading**: Switch seamlessly between `English` and `简体中文` across all 22 UI domains, the browser extension, exports, and AI output language—paired with guided first-run paper search and automatic PDF identity protection.
+The two-column studio layout keeps the paper title and five views on the left. Choose **Overview**, **Model**, **Experiments**, **Formulas** or **Inspiration**. Swipe across the right pane to see the next figure or table in the same paper. Select **Source** to open its exact spot in the PDF. Going back restores your place in the feed.
 
----
+## Read the original figure, table or equation
 
-## Core Capabilities
+Open a local PDF without clipping it first. Follow a path through a diagram, compare table values or select a symbol to find its definition nearby. Check the original alongside the result and adjust the crop if a label is missing.
 
-### 1. Smart Radar, Deadlines & Daily Pulse
+![A selected step in a sample diagram with the input and output shown beside the original PDF](docs/showcase/en-reader-figure.png)
 
-- **Interdisciplinary venue tracking**: Follow top journals and conferences across any field with scheduled daily patrols, `2000–present` historical backfill, and one-click `.ics` deadline calendars (Beijing time UTC+8).
-- **Daily Cross-Domain Pick & Research Pulse**: Pin one serendipity classic outside your immediate niche each morning alongside curated conference and community highlights.
+## Find a paper even when you forget its title
 
-| Deadlines, Releases & Venue Tracking | Daily Cross-Domain Pick & Research Pulse |
+Try **Find from memory** in **My library** with a clue like “two sensors feeding into one box.” From a passage, a selection or a diagram, explore similar structures, method sources, later work and other fields. Open a match beside the starting page to compare the originals.
+
+| Explore related passages in your library | Compare the two original pages |
 | :---: | :---: |
-| <img src="docs/showcase/en-radar-venues.png" alt="Interdisciplinary conference deadlines, countdowns, and release watches in Paper White light mode" width="100%" /> | <img src="docs/showcase/en-pulse-serendipity.png" alt="Pinned Daily Cross-Domain Pick above curated Research Pulse cards in Paper White light mode" width="100%" /> |
+| ![A local result with matching words and its page location](docs/showcase/en-reader-explore.png) | ![Matching regions highlighted in two sample PDFs](docs/showcase/en-compare-pages.png) |
 
----
+## Choose what shapes recommendations
 
-### 2. Deep PDF Reader, Visual Figure Gallery & 2D Spatial Desk
+Open the explanation on a paper to see why it appeared. Tag a reason for saving it, change the weight of a topic, or pause learning. During a temporary exploration, you can still save items to your **Desk** without changing long-term interests.
 
-- **Side-by-side reading** keeps your place as you zoom. Open a verified **Library Echo** in the read-only pane, compare key findings in a three-row card, or use **Inline Quick Explain** and **Citation Glance**.
-- **From clipped figure to group seminar**: Crop diagrams, charts, tables, or formulas into **Library → Gallery** (`List | Cards | Gallery`), arrange clips and outlines with directional links on the **2D Spatial Desk**, and launch distraction-free **Present** mode in one click.
+## Keep your library on your device
 
-<p align="center">
-  <img src="docs/showcase/reader-gallery-desk.gif" alt="Reading-to-presentation workflow: Inline Quick Explain, Citation Glance, Visual Figure Gallery with Lightbox, 2D Spatial Desk, and live Present mode" width="100%" />
-</p>
+Your papers, notes and attachments stay in a local library. No account is required. Read, search saved papers, build reading plans and arrange clips on the Desk offline. Online searches, cloud backups and optional AI services send relevant content to the services you choose. Switch between English and Simplified Chinese in the sidebar.
 
-<p align="center">
-  <img src="docs/showcase/en-reader-parallel.png" alt="Side-by-side PDF reader comparing two papers with a floating 3-row Core problem, Core method, and Key findings card" width="100%" />
-</p>
+## Get started
 
----
+Download the **macOS Apple Silicon DMG** or **Windows x64 installer** from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases/latest). See the [first-launch guide](docs/TROUBLESHOOTING.md) for installation help.
 
-### 3. Verifiable Reading Plans & Resumable AI Research Steward
-
-- **Page-Verified Reading Plans (`/reading-plans`)**: Verify physical PDF passages across recently saved papers, review and group shared research questions, preview and edit drafts, explicitly confirm selected reading tasks, and undo commits safely per row without overwriting manual edits.
-- **Steward 2.0 Work Items**: Launch multi-paper evidence audits that run in checkpointed steps, pause at explicit **Needs-You Decision Gates** when human judgment is needed, and survive restarts cleanly.
-- **Evidence and memory** let you open source passages, export tables to `.md` or `.csv`, and edit research preferences. If a refresh fails, retry to recover drafts for suggestions that are still valid.
-
-<p align="center">
-  <img src="docs/showcase/steward-work-items.gif" alt="Steward 2.0 Resumable Work Items with Needs-You Decision Gate, 3-column Verifiable Evidence Table, and verbatim PDF source jump pane" width="100%" />
-</p>
-
----
-
-### 4. Native Bilingual & Local-First Ecosystem
-
-- **Instant `English ↔ 简体中文` switching**: Toggle language from the sidebar or Settings (`System / 简体中文 / English`) with synchronized multi-tab state, persistent native desktop preferences, and localized `openFOLIO Connector` browser extension.
-- **Frictionless PDF intake**: Pair the Chromium extension or enable read-only `~/Downloads` watching to match and attach downloaded PDFs automatically with SHA-256 verification.
-
-<p align="center">
-  <img src="docs/showcase/zh-workspace-overview.png" alt="Native Simplified Chinese workspace view showing full localized navigation, triage card, and bilingual sidebar switcher" width="100%" />
-</p>
-
----
-
-## 30-Second Quick Start
-
-### Desktop App (Recommended)
-
-Download the latest standalone installer for **macOS (Apple Silicon `.dmg`)** or **Windows (`x64 .exe`)** from [GitHub Releases](https://github.com/DK-berry/openFOLIO/releases/latest)—built on Tauri 2 with an embedded Node 24 engine and zero developer setup.
-
-> [!TIP]
-> **First-launch OS prompt for community builds**: On macOS, drag `openFOLIO.app` into `Applications` and open via right-click → **Open** (or **System Settings → Privacy & Security → Open Anyway**); on Windows, click **More info → Run anyway** on SmartScreen. See [Troubleshooting & FAQ](docs/TROUBLESHOOTING.md) for step-by-step screenshots and notes.
-
-### Run from Source
-
-Requires **Node.js 24 LTS** (or `>= 22`).
+To run from source, install Node.js 24 LTS and run the following commands.
 
 ```bash
 git clone https://github.com/DK-berry/openFOLIO.git && cd openFOLIO
@@ -113,9 +72,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:13210` in your browser.
-
----
+Open [the local workspace](http://127.0.0.1:13210) in your browser.
 
 ## Documentation, Community & License
 
@@ -127,7 +84,5 @@ Open `http://127.0.0.1:13210` in your browser.
 | [SECURITY.md](SECURITY.md) | Local-first privacy boundaries and responsible vulnerability reporting |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community participation standards |
 | [Issues](https://github.com/DK-berry/openFOLIO/issues) · [Releases](https://github.com/DK-berry/openFOLIO/releases) | Bug reports, feature requests, and packaged desktop installers |
-
-Built-in presets, starter catalogs, and showcase examples in `v0.18.0` are strictly **discipline-neutral** across natural sciences, engineering, medicine, computing, and social sciences.
 
 Released under the [MIT License](LICENSE).

@@ -1,14 +1,26 @@
-# openFOLIO v0.18.0 · Release candidate / 候选版
+# openFOLIO v0.18.0
 
-- Browse papers from five perspectives and open figures, tables and formulas on their original PDF pages.
-- Explore local evidence, find papers from partial clues and reread two sources side by side. Temporary sessions keep explicit saves without learning interests.
-- Inspect recommendation sources, edit save reasons, pause learning or undo a removal within six seconds.
+## English
 
-五视角刷流支持按需发现原图、实验表与公式，并可直达对应 PDF 区域精读。凭印象找、局部探索和并排重读支持回到原位。推荐支持查看来源、标注原因、纠正、暂停与六秒内撤销删除。
+- **Browse from five perspectives.** Switch between Overview, Model, Experiments, Formulas and Inspiration in a two-column feed. Browse the library as a list or a feed. Return from a source page to the same paper, perspective and slide.
+- **Inspect PDF regions.** Open a diagram, table or equation directly from the feed without clipping it first. Trace steps, compare values or look up symbols in nearby text. Local layout estimates can miss labels or misread columns. Check the original, change the region type or adjust the crop. Optional visual analysis requires your consent to send a crop.
+- **Find and compare sources.** Search local papers and saved clips with partial clues in English or Chinese. Start from a selected region or passage and open matching pages side by side. Matches are leads to check. A scan without a text layer may need a manually described clip.
+- **Control recommendations.** See how an interest affects inbox ranking, tag save reasons, correct individual interests or pause learning. Undo a removed interest within six seconds. Temporary exploration keeps explicit saves and Desk items without recording long-term interests.
 
-Desktop upgrades create a separate `v0.18` copy with interest settings, signals and overrides. Return to the prior app with its own library to roll back. Changes stay in the copy where they were made.
+### Desktop upgrade and rollback
 
-桌面端在独立的 `v0.18` 副本中升级并新增兴趣设置、信号和纠正规则。回退时请使用上一版应用和它自己的库。各版本后续编辑互相独立。
+The desktop app (`org.openfolio.desktop.v018`) upgrades a separate library copy in `v0.18`, including storage for interest settings, signals and corrections. Back up before upgrading. To roll back, quit and reopen the previous app with its own library. Edits made in one copy stay there. The 0.17 app cannot open a 0.18 library.
+
+## 简体中文
+
+- **五视角刷论文**。在双栏界面切换概览、模型、实验、公式和灵感。文库回刷支持列表与刷流两种模式。从原页返回时会回到同一篇论文、同一视角和同一张图。
+- **图表公式精读**。无需提前剪藏，可从刷流直接进入 PDF 对应区域，沿图解走一遍、比较表格数值或查找符号附近的定义。本地版面识别可能漏掉标签或读错分栏，可对照原图切换类型或重新框选。可选的视觉解读需经同意才会发送截图区域。
+- **凭印象找与并排重读**。用中英文片段线索查找文库论文和剪藏，也可以从选区或段落继续探索，并排打开匹配的原页。匹配结果需要对照原文确认。没有文字层的扫描件可能需要手动剪藏并补充描述。
+- **可纠正的兴趣推荐**。查看影响待看排序的依据，标注收藏原因、纠正单项兴趣或暂停学习。删除兴趣条目后六秒内可撤销。临时探索保留主动收藏与手边内容，期间的行为不会写入长期兴趣。
+
+### 桌面升级与回退
+
+桌面端（`org.openfolio.desktop.v018`）在独立的 `v0.18` 文库副本中升级，新增兴趣设置、信号与纠正规则的存储。升级前请先备份。回退时退出程序，用上一版应用打开它原来的文库。各副本后续编辑彼此独立，0.17 版无法打开 0.18 文库。
 
 # openFOLIO v0.17.0 · Release candidate / 候选版
 
