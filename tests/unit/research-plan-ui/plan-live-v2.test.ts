@@ -1,6 +1,6 @@
-import { createElement } from "react";
+import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Locale } from "@/i18n/core/locale";
 import { LibraryChanged } from "@/components/api";
 import {
@@ -524,4 +524,513 @@ describe("Live V2 HTTP Client (plan-api.ts) & 5-state undo rendering", () => {
       }
     }
   });
+});
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (err: unknown) => void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function jsonResponse(body: unknown, scope = "scope-rc-ui-1", status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", "X-Plan-Scope": scope },
+  });
+}
+
+function findElement(
+  node: ReactNode,
+  predicate: (el: ReactElement<Record<string, unknown>>) => boolean,
+): ReactElement<Record<string, unknown>> | null {
+  if (node == null || typeof node === "boolean" || typeof node === "string" || typeof node === "number") {
+    return null;
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, predicate);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (isValidElement(node)) {
+    const el = node as ReactElement<Record<string, unknown>>;
+    if (predicate(el)) return el;
+    return findElement(el.props.children as ReactNode, predicate);
+  }
+  return null;
+}
+
+function depsChanged(prev: readonly unknown[] | undefined, next: readonly unknown[] | undefined): boolean {
+  if (!prev || !next) return true;
+  if (prev.length !== next.length) return true;
+  for (let i = 0; i < prev.length; i++) {
+    if (!Object.is(prev[i], next[i])) return true;
+  }
+  return false;
+}
+
+async function mountLiveWorkspaceHarness(
+  props: {
+    locale: Locale;
+    fetcher: PlanApiFetcher;
+    createRequestId?: () => string;
+  },
+) {
+  vi.resetModules();
+  const actualReact = await vi.importActual<typeof import("react")>("react");
+  const states: unknown[] = [];
+  const refs: Array<{ current: unknown }> = [];
+  const memos: Array<{ value: unknown; deps: readonly unknown[] | undefined }> = [];
+  const effects: Array<{
+    fn: () => void | (() => void);
+    deps: readonly unknown[] | undefined;
+    cleanup?: () => void;
+  }> = [];
+  const pendingEffects: number[] = [];
+
+  let stateIdx = 0;
+  let refIdx = 0;
+  let memoIdx = 0;
+  let effectIdx = 0;
+  let rendered: ReactNode = null;
+  let mounted = true;
+  let scheduled = false;
+  let ComponentRef: ((p: typeof props) => ReactNode) | null = null;
+
+  function renderNow() {
+    if (!mounted || !ComponentRef) return;
+    stateIdx = 0;
+    refIdx = 0;
+    memoIdx = 0;
+    effectIdx = 0;
+    rendered = ComponentRef(props);
+    while (pendingEffects.length > 0) {
+      const idx = pendingEffects.shift()!;
+      const eff = effects[idx];
+      if (eff.cleanup) {
+        eff.cleanup();
+        eff.cleanup = undefined;
+      }
+      const cleanup = eff.fn();
+      if (typeof cleanup === "function") eff.cleanup = cleanup;
+    }
+  }
+
+  function scheduleRender() {
+    if (!mounted || scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      renderNow();
+    });
+  }
+
+  vi.doMock("next/navigation", () => ({
+    useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  }));
+
+  vi.doMock("react", () => ({
+    ...actualReact,
+    useState<T>(init: T | (() => T)) {
+      const idx = stateIdx++;
+      if (idx >= states.length) {
+        states[idx] = typeof init === "function" ? (init as () => T)() : init;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        const prev = states[idx] as T;
+        const val = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
+        if (!Object.is(prev, val)) {
+          states[idx] = val;
+          scheduleRender();
+        }
+      };
+      return [states[idx] as T, setState] as const;
+    },
+    useRef<T>(init: T) {
+      const idx = refIdx++;
+      if (idx >= refs.length) refs[idx] = { current: init };
+      return refs[idx] as { current: T };
+    },
+    useMemo<T>(factory: () => T, deps?: readonly unknown[]) {
+      const idx = memoIdx++;
+      if (idx >= memos.length || depsChanged(memos[idx].deps, deps)) {
+        memos[idx] = { value: factory(), deps };
+      }
+      return memos[idx].value as T;
+    },
+    useCallback<T extends (...args: never[]) => unknown>(fn: T, deps?: readonly unknown[]) {
+      const idx = memoIdx++;
+      if (idx >= memos.length || depsChanged(memos[idx].deps, deps)) {
+        memos[idx] = { value: fn, deps };
+      }
+      return memos[idx].value as T;
+    },
+    useEffect(fn: () => void | (() => void), deps?: readonly unknown[]) {
+      const idx = effectIdx++;
+      if (idx >= effects.length) {
+        effects[idx] = { fn, deps };
+        pendingEffects.push(idx);
+      } else if (depsChanged(effects[idx].deps, deps)) {
+        effects[idx].fn = fn;
+        effects[idx].deps = deps;
+        pendingEffects.push(idx);
+      }
+    },
+    useContext<T>(ctx: { _currentValue?: T }) {
+      return ctx._currentValue as T;
+    },
+  }));
+
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      setInterval: () => 1,
+      clearInterval: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+  });
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: {
+      visibilityState: "visible",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+  });
+
+  const { ReadingPlanLiveWorkspace } = await import(
+    "@/components/research-plan/reading-plan-live-workspace"
+  );
+  ComponentRef = ReadingPlanLiveWorkspace as (p: typeof props) => ReactNode;
+  renderNow();
+
+  async function flush() {
+    for (let i = 0; i < 6; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (let j = 0; j < 6; j++) {
+        await Promise.resolve();
+        if (scheduled) {
+          scheduled = false;
+          renderNow();
+        }
+      }
+    }
+  }
+
+  return {
+    getTree: () => rendered,
+    flush,
+    unmount() {
+      mounted = false;
+      for (const eff of effects) {
+        if (eff.cleanup) eff.cleanup();
+      }
+      Object.defineProperty(globalThis, "window", { configurable: true, value: prevWindow });
+      Object.defineProperty(globalThis, "document", { configurable: true, value: prevDocument });
+      vi.doUnmock("react");
+      vi.doUnmock("next/navigation");
+      vi.resetModules();
+    },
+  };
+}
+
+describe("RC-UI-1: ReadingPlanLiveWorkspace initial loading race regressions", () => {
+  const cleanups: Array<() => void> = [];
+  afterEach(() => {
+    while (cleanups.length > 0) cleanups.pop()!();
+  });
+
+  const PLAN_1_ID = "11111111-1111-4111-8111-111111111111";
+  const PLAN_2_ID = "22222222-2222-4222-8222-222222222222";
+
+  function makeViewForPlan(planId: string, state: "open" | "delivered" = "open"): PlanView {
+    const base = makePlanView();
+    if (state === "open") {
+      return {
+        ...base,
+        previewState: "open",
+        snapshot: {
+          ...base.snapshot,
+          id: planId,
+          state: "needs_you",
+          openGates: [{ ...base.snapshot.openGates[0], itemId: planId }],
+        },
+      };
+    }
+    const firstRow = base.snapshot.draft!.rows[0];
+    return {
+      ...base,
+      previewState: "delivered",
+      cardsValid: false,
+      snapshot: {
+        ...base.snapshot,
+        id: planId,
+        state: "delivered",
+        openGates: [],
+      },
+      eligibility: base.eligibility.map((e) => ({
+        ...e,
+        selectable: false,
+        selected: false,
+        reason: "terminal",
+      })),
+      canUndoDraft: false,
+      permit: null,
+      commitResult: {
+        mode: "live",
+        receiptId: "77777777-7777-4777-8777-777777777777",
+        requestId: "req-lookup-rc-ui-1",
+        committedRowIds: [firstRow.rowId],
+        created: 1,
+        reused: 0,
+        canUndo: true,
+        undone: false,
+        undoneCount: 0,
+        preservedCount: 0,
+        rows: [
+          {
+            rowId: firstRow.rowId,
+            paperId: firstRow.source.paperId,
+            taskId: "task-rc-ui-1",
+            action: "create",
+            outcome: "pending",
+          },
+        ],
+      },
+    };
+  }
+
+  for (const locale of ["zh-CN", "en-US"] as const) {
+    it(`prevents loading deadlock when switching to a history plan while initial getReadingPlan is pending (${locale})`, async () => {
+      const listDeferred = createDeferred<Response>();
+      const plan1Deferred = createDeferred<Response>();
+      const plan2Deferred = createDeferred<Response>();
+      const plan1View = makeViewForPlan(PLAN_1_ID, "open");
+      const plan2View = makeViewForPlan(PLAN_2_ID, "open");
+
+      const fetcher: PlanApiFetcher = async (path, init) => {
+        if (path === "/api/reading-plans" && (!init?.method || init.method === "GET")) {
+          return await listDeferred.promise;
+        }
+        if (path === `/api/reading-plans/${PLAN_1_ID}`) {
+          return await plan1Deferred.promise;
+        }
+        if (path === `/api/reading-plans/${PLAN_2_ID}`) {
+          return await plan2Deferred.promise;
+        }
+        throw new Error(`Unexpected path: ${path}`);
+      };
+
+      const harness = await mountLiveWorkspaceHarness({ locale, fetcher });
+      cleanups.push(() => harness.unmount());
+
+      // While listReadingPlans itself is pending, lookup and create-plan must be disabled.
+      const lookupInputBefore = findElement(harness.getTree(), (el) => el.props["data-lookup-input"] === "true");
+      const createBtnBefore = findElement(harness.getTree(), (el) => el.props["data-action"] === "create-plan");
+      expect(lookupInputBefore?.props.disabled).toBe(true);
+      expect(createBtnBefore?.props.disabled).toBe(true);
+
+      // Resolve listReadingPlans while initial getReadingPlan(PLAN_1_ID) stays pending.
+      listDeferred.resolve(
+        jsonResponse({
+          v: 2,
+          items: [
+            { id: PLAN_1_ID, seq: 2, phase: "open" },
+            { id: PLAN_2_ID, seq: 1, phase: "open" },
+          ],
+        }),
+      );
+      await harness.flush();
+
+      // Plan chips must be disabled while initial plan fetch is loading.
+      const plan2Chip = findElement(harness.getTree(), (el) => el.props["data-plan-item"] === PLAN_2_ID);
+      expect(plan2Chip).not.toBeNull();
+      expect(plan2Chip?.props.disabled).toBe(true);
+
+      // Even if a click race invokes loadPlanById(PLAN_2_ID) while initial getReadingPlan(PLAN_1_ID) is still pending,
+      // loadingList/loadingPlan must NOT deadlock after PLAN_2_ID resolves.
+      (plan2Chip!.props.onClick as () => void)();
+      await harness.flush();
+
+      plan2Deferred.resolve(jsonResponse(plan2View));
+      await harness.flush();
+
+      // Stale initial PLAN_1_ID resolves later and must be ignored without re-sticking loading.
+      plan1Deferred.resolve(jsonResponse(plan1View));
+      await harness.flush();
+
+      const loadingSpinner = findElement(
+        harness.getTree(),
+        (el) => el.props["data-empty-state"] === "workspace-loading",
+      );
+      const createBtnAfter = findElement(
+        harness.getTree(),
+        (el) => el.props["data-action"] === "create-plan",
+      );
+      const previewEl = findElement(
+        harness.getTree(),
+        (el) =>
+          typeof el.props.snapshot === "object" &&
+          el.props.snapshot !== null &&
+          (el.props.snapshot as { id?: string }).id === PLAN_2_ID,
+      );
+
+      expect(loadingSpinner).toBeNull();
+      expect(createBtnAfter?.props.disabled).toBe(false);
+      expect(previewEl).not.toBeNull();
+    });
+
+    it(`prevents loading deadlock when submitting receipt lookup while initial getReadingPlan is pending (${locale})`, async () => {
+      const plan1Deferred = createDeferred<Response>();
+      const lookupDeferred = createDeferred<Response>();
+      const plan1View = makeViewForPlan(PLAN_1_ID, "open");
+      const plan2Delivered = makeViewForPlan(PLAN_2_ID, "delivered");
+
+      const fetcher: PlanApiFetcher = async (path, init) => {
+        if (path === "/api/reading-plans" && (!init?.method || init.method === "GET")) {
+          return jsonResponse({
+            v: 2,
+            items: [
+              { id: PLAN_1_ID, seq: 2, phase: "open" },
+              { id: PLAN_2_ID, seq: 3, phase: "delivered" },
+            ],
+          });
+        }
+        if (path === `/api/reading-plans/${PLAN_1_ID}`) {
+          return await plan1Deferred.promise;
+        }
+        if (path === "/api/reading-plans?requestId=req-lookup-rc-ui-1") {
+          return await lookupDeferred.promise;
+        }
+        throw new Error(`Unexpected path: ${path}`);
+      };
+
+      const harness = await mountLiveWorkspaceHarness({ locale, fetcher });
+      cleanups.push(() => harness.unmount());
+      await harness.flush();
+
+      // Initial list resolved; getReadingPlan(PLAN_1_ID) is still pending.
+      // Enter requestId and submit receipt lookup while initial getReadingPlan is in-flight.
+      const lookupInput = findElement(harness.getTree(), (el) => el.props["data-lookup-input"] === "true");
+      expect(lookupInput).not.toBeNull();
+      expect(lookupInput?.props.disabled).toBe(false);
+      (lookupInput!.props.onChange as (e: { target: { value: string } }) => void)({
+        target: { value: "req-lookup-rc-ui-1" },
+      });
+      await harness.flush();
+
+      const lookupForm = findElement(harness.getTree(), (el) => el.props["data-receipt-lookup-form"] === "true");
+      expect(lookupForm).not.toBeNull();
+      (lookupForm!.props.onSubmit as (e: { preventDefault: () => void }) => void)({
+        preventDefault: () => {},
+      });
+      await harness.flush();
+
+      lookupDeferred.resolve(jsonResponse(plan2Delivered));
+      await harness.flush();
+
+      // Stale initial PLAN_1_ID resolves afterwards and must not overwrite or deadlock.
+      plan1Deferred.resolve(jsonResponse(plan1View));
+      await harness.flush();
+
+      const loadingSpinner = findElement(
+        harness.getTree(),
+        (el) => el.props["data-empty-state"] === "workspace-loading",
+      );
+      const createBtnAfter = findElement(
+        harness.getTree(),
+        (el) => el.props["data-action"] === "create-plan",
+      );
+      const previewEl = findElement(
+        harness.getTree(),
+        (el) =>
+          typeof el.props.snapshot === "object" &&
+          el.props.snapshot !== null &&
+          (el.props.snapshot as { id?: string }).id === PLAN_2_ID,
+      );
+
+      expect(loadingSpinner).toBeNull();
+      expect(createBtnAfter?.props.disabled).toBe(false);
+      expect(previewEl).not.toBeNull();
+    });
+
+    it(`clears loadingList cleanly on reload-library (loadInitialWorkspace) when existing plans exist (${locale})`, async () => {
+      let listCalls = 0;
+      const plan1View = makeViewForPlan(PLAN_1_ID, "open");
+      const plan2View = makeViewForPlan(PLAN_2_ID, "open");
+
+      const fetcher: PlanApiFetcher = async (path, init) => {
+        if (path === "/api/reading-plans" && (!init?.method || init.method === "GET")) {
+          listCalls += 1;
+          if (listCalls === 1) {
+            return jsonResponse(
+              { error: { code: "SCOPE_CHANGED", messageKey: "work.scopeChanged", retryable: false } },
+              "scope-old",
+              412,
+            );
+          }
+          return jsonResponse(
+            {
+              v: 2,
+              items: [
+                { id: PLAN_1_ID, seq: 2, phase: "open" },
+                { id: PLAN_2_ID, seq: 1, phase: "open" },
+              ],
+            },
+            "scope-new",
+          );
+        }
+        if (path === `/api/reading-plans/${PLAN_1_ID}`) {
+          return jsonResponse(plan1View, "scope-new");
+        }
+        if (path === `/api/reading-plans/${PLAN_2_ID}`) {
+          return jsonResponse(plan2View, "scope-new");
+        }
+        throw new Error(`Unexpected path: ${path}`);
+      };
+
+      const harness = await mountLiveWorkspaceHarness({ locale, fetcher });
+      cleanups.push(() => harness.unmount());
+      await harness.flush();
+
+      const reloadBtn = findElement(harness.getTree(), (el) => el.props["data-action"] === "reload-library");
+      expect(reloadBtn).not.toBeNull();
+      (reloadBtn!.props.onClick as () => void)();
+      await harness.flush();
+
+      const loadingSpinner = findElement(
+        harness.getTree(),
+        (el) => el.props["data-empty-state"] === "workspace-loading",
+      );
+      const createBtnAfter = findElement(
+        harness.getTree(),
+        (el) => el.props["data-action"] === "create-plan",
+      );
+      const previewEl = findElement(
+        harness.getTree(),
+        (el) =>
+          typeof el.props.snapshot === "object" &&
+          el.props.snapshot !== null &&
+          (el.props.snapshot as { id?: string }).id === PLAN_1_ID,
+      );
+
+      expect(loadingSpinner).toBeNull();
+      expect(createBtnAfter?.props.disabled).toBe(false);
+      expect(previewEl).not.toBeNull();
+    });
+  }
 });

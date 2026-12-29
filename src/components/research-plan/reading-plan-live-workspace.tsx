@@ -158,6 +158,11 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
     setActiveView(null);
     setPendingSelectedIds(null);
     setSelecting(false);
+    setLoadingList(false);
+    setLoadingPlan(false);
+    setCreatingPlan(false);
+    setLookupBusy(false);
+    setReviewBusy(false);
     setShowCardReview(false);
     setWorkspaceError(null);
     setLookupNotice(null);
@@ -204,6 +209,10 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
       selectInFlightRef.current = false;
       setPendingSelectedIds(null);
       setSelecting(false);
+      setLoadingList(false);
+      setCreatingPlan(false);
+      setLookupBusy(false);
+      setReviewBusy(false);
       setLoadingPlan(true);
       setWorkspaceError(null);
       setLookupNotice(null);
@@ -232,7 +241,15 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
 
   const loadInitialWorkspace = useCallback(async () => {
     const gen = ++generationRef.current;
+    queuedSelectionRef.current = null;
+    selectInFlightRef.current = false;
+    setPendingSelectedIds(null);
+    setSelecting(false);
     setLoadingList(true);
+    setLoadingPlan(false);
+    setCreatingPlan(false);
+    setLookupBusy(false);
+    setReviewBusy(false);
     setScopeChanged(false);
     setWorkspaceError(null);
     setLookupNotice(null);
@@ -245,6 +262,7 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
       scopeRef.current = res.scope;
       setScope(res.scope);
       setPlans(res.data.items);
+      setLoadingList(false);
       if (res.data.items.length > 0) {
         await loadPlanById(res.data.items[0].id, res.scope);
       } else {
@@ -275,7 +293,9 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
         scopeRef.current = res.scope;
         setScope(res.scope);
         setPlans(res.data.items);
+        setLoadingList(false);
         if (res.data.items.length > 0) {
+          setLoadingPlan(true);
           const seq = ++reqSeqRef.current;
           const first = await getReadingPlan({
             scope: res.scope,
@@ -303,7 +323,10 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
         );
       })
       .finally(() => {
-        if (gen === generationRef.current) setLoadingList(false);
+        if (gen === generationRef.current) {
+          setLoadingList(false);
+          setLoadingPlan(false);
+        }
       });
     return () => {
       controller.abort();
@@ -352,13 +375,17 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
   }, [applyViewIfFresh, fetcher, handleScopeChanged]);
 
   async function handleCreatePlan() {
-    if (creatingPlan || !scopeRef.current) return;
+    if (creatingPlan || loadingList || !scopeRef.current) return;
     const gen = ++generationRef.current;
     const seq = ++reqSeqRef.current;
     queuedSelectionRef.current = null;
     selectInFlightRef.current = false;
     setPendingSelectedIds(null);
     setSelecting(false);
+    setLoadingList(false);
+    setLoadingPlan(false);
+    setLookupBusy(false);
+    setReviewBusy(false);
     setCreatingPlan(true);
     setWorkspaceError(null);
     setLookupNotice(null);
@@ -388,9 +415,17 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
   async function handleLookupReceipt(e: React.FormEvent) {
     e.preventDefault();
     const requestId = lookupInput.trim();
-    if (!requestId || lookupBusy || !scopeRef.current) return;
+    if (!requestId || lookupBusy || loadingList || !scopeRef.current) return;
     const gen = ++generationRef.current;
     const seq = ++reqSeqRef.current;
+    queuedSelectionRef.current = null;
+    selectInFlightRef.current = false;
+    setPendingSelectedIds(null);
+    setSelecting(false);
+    setLoadingList(false);
+    setLoadingPlan(false);
+    setCreatingPlan(false);
+    setReviewBusy(false);
     setLookupBusy(true);
     setLookupNotice(null);
     setWorkspaceError(null);
@@ -962,14 +997,14 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
               className={styles.lookupInput}
               placeholder={t("liveLookupPlaceholder")}
               value={lookupInput}
-              disabled={lookupBusy || scopeChanged || !scope}
+              disabled={lookupBusy || loadingList || scopeChanged || !scope}
               onChange={(e) => setLookupInput(e.target.value)}
               data-lookup-input="true"
             />
             <button
               type="submit"
               className={`${styles.btn} ${styles.btnCompact}`}
-              disabled={lookupBusy || scopeChanged || !scope || !lookupInput.trim()}
+              disabled={lookupBusy || loadingList || scopeChanged || !scope || !lookupInput.trim()}
               data-action="lookup-receipt"
             >
               {lookupBusy ? (
@@ -1090,7 +1125,7 @@ export function ReadingPlanLiveWorkspace(props: ReadingPlanLiveWorkspaceProps) {
                   key={item.id}
                   type="button"
                   className={`${styles.planChip} ${isCurrent ? styles.planChipActive : ""}`}
-                  disabled={loadingPlan}
+                  disabled={loadingList || loadingPlan}
                   onClick={() => {
                     if (scopeRef.current && item.id !== activeView?.snapshot.id) {
                       void loadPlanById(item.id, scopeRef.current);
