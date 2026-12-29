@@ -36,6 +36,7 @@ import { useLocale } from "@/i18n/client/provider";
 import { deskCaption, resolveDeskClipAttachment } from "./desk-clip-meta";
 import { SourcePage } from "./source-page";
 import { PanelErrorBoundary } from "../ui/panel-error-boundary";
+import { MagneticSortableList, SegmentedCapsule } from "../ui-craft";
 import styles from "./desk.module.css";
 
 const DeskBoardCanvas = dynamic(
@@ -311,6 +312,22 @@ function DeskSheetBody({
     }
   }
 
+  async function moveItemByDrag(id: string, fromIndex: number, toIndex: number) {
+    const steps = Math.abs(toIndex - fromIndex);
+    if (steps === 0) return;
+    const by: -1 | 1 = toIndex > fromIndex ? 1 : -1;
+    setMessage("");
+    userScroll.current = false;
+    try {
+      for (let step = 0; step < steps; step += 1) {
+        await edit({ action: "move", id, by });
+      }
+      requestAnimationFrame(() => locate(id));
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : t("saveFailed"));
+    }
+  }
+
   const remember = useCallback((id: string) => {
     setCurrent(id);
     pending.current = id;
@@ -388,33 +405,36 @@ function DeskSheetBody({
                   : t("readItems", { total: data.items.length })}
               </small>
             ) : null}
-            <div
-              className={styles.modeSwitch}
+            <SegmentedCapsule
               role="group"
-              aria-label={t("switchDesk")}
-              data-desk-mode-switch="true"
-            >
-              <button
-                type="button"
-                className={styles.modeBtn}
-                data-desk-mode-btn="list"
-                aria-pressed={viewMode === "list"}
-                onClick={() => switchMode("list")}
-              >
-                <List size={14} aria-hidden="true" />
-                <span>{t("list")}</span>
-              </button>
-              <button
-                type="button"
-                className={styles.modeBtn}
-                data-desk-mode-btn="board"
-                aria-pressed={viewMode === "board"}
-                onClick={() => switchMode("board")}
-              >
-                <LayoutDashboard size={14} aria-hidden="true" />
-                <span>{t("board")}</span>
-              </button>
-            </div>
+              ariaLabel={t("switchDesk")}
+              value={viewMode}
+              onChange={switchMode}
+              className="ml-2"
+              trackDataAttrs={{ "data-desk-mode-switch": "true" }}
+              items={[
+                {
+                  id: "list",
+                  label: (
+                    <>
+                      <List size={14} aria-hidden="true" />
+                      <span>{t("list")}</span>
+                    </>
+                  ),
+                  dataAttrs: { "data-desk-mode-btn": "list" },
+                },
+                {
+                  id: "board",
+                  label: (
+                    <>
+                      <LayoutDashboard size={14} aria-hidden="true" />
+                      <span>{t("board")}</span>
+                    </>
+                  ),
+                  dataAttrs: { "data-desk-mode-btn": "board" },
+                },
+              ]}
+            />
             <div className={styles.spacer} />
             {!isBoard && available.length > 0 && (
               <button
@@ -531,132 +551,144 @@ function DeskSheetBody({
                     <p>{t("hint")}</p>
                   </div>
                 ) : (
-                  data.items.map((item, index) => (
-                    <article
-                      className={styles.entry}
-                      key={item.id}
-                      data-desk-id={item.id}
-                      aria-current={focus === item.id}
-                      onPointerDown={(e) => {
-                        if (!(e.target as HTMLElement).closest("button,a"))
-                          remember(item.id);
-                      }}
-                    >
-                      <div className={styles.meta}>
-                        <b>{String(index + 1).padStart(2, "0")}</b>
-                        <Label item={item} />
-                        <div className={styles.spacer} />
-                        <button
-                          aria-label={t("moveUp")}
-                          title={t("moveUp")}
-                          disabled={busy || !index}
-                          onClick={() =>
-                            void change({ action: "move", id: item.id, by: -1 })
-                          }
-                        >
-                          <ArrowUp />
-                        </button>
-                        <button
-                          aria-label={t("moveDown")}
-                          title={t("moveDown")}
-                          disabled={busy || index === data.items.length - 1}
-                          onClick={() =>
-                            void change({ action: "move", id: item.id, by: 1 })
-                          }
-                        >
-                          <ArrowDown />
-                        </button>
-                        <button
-                          aria-label={t("remove")}
-                          title={t("referenceOnly")}
-                          disabled={busy}
-                          onClick={() =>
-                            void change({ action: "remove", id: item.id })
-                          }
-                        >
-                          <Minus />
-                        </button>
-                      </div>
-                      <h3 tabIndex={-1}>{item.title}</h3>
-                      {(() => {
-                        const clip = resolveDeskClipAttachment(item);
-                        if (!clip) return null;
-                        return (
-                          <div className={styles.listClipPreview}>
-                            <LibraryClipImage
-                              src={clip.imageUrl}
-                              loading="lazy"
-                              alt={
-                                deskCaption(clip, locale) ||
-                                t("pageTitle", {
-                                  title: clip.paperShortTitle,
-                                  page: clip.page,
-                                })
-                              }
-                            />
-                            <div className={styles.listClipMeta}>
-                              <strong>
-                                {deskCaption(clip, locale) ||
-                                  t("clip", { page: clip.page })}
-                              </strong>
-                              <span>
-                                {t("pageTitle", {
-                                  title: clip.paperShortTitle,
-                                  page: clip.page,
-                                })}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                      <Excerpt
-                        key={String(item.changed)}
-                        item={item}
-                        memory={memory}
-                      />
-                      {item.anchor && item.paperId ? (
-                        <button
-                          data-source-jump=""
-                          className={styles.jump}
-                          onClick={(event) => {
-                            returnPoint.current = {
-                              id: item.id,
-                              offset:
-                                event.currentTarget.getBoundingClientRect()
-                                  .top -
-                                list.current!.getBoundingClientRect().top,
-                            };
+                  <MagneticSortableList
+                    as="div"
+                    items={data.items}
+                    getKey={(item) => item.id}
+                    disabled={busy || data.items.length < 2}
+                    dragHandleLabel={(item) =>
+                      t("dragReorder", { title: item.title })
+                    }
+                    onReorder={({ item, fromIndex, toIndex }) =>
+                      void moveItemByDrag(item.id, fromIndex, toIndex)
+                    }
+                    renderItem={({ item, index, handle }) => (
+                      <article
+                        className={styles.entry}
+                        data-desk-id={item.id}
+                        aria-current={focus === item.id}
+                        onPointerDown={(e) => {
+                          if (!(e.target as HTMLElement).closest("button,a"))
                             remember(item.id);
-                            setSource(item.id);
-                          }}
-                        >
-                          {t("backSource")}
-                          <ArrowUpRight />
-                        </button>
-                      ) : (
-                        item.paperId && (
-                          <Link
+                        }}
+                      >
+                        <div className={styles.meta}>
+                          {handle}
+                          <b>{String(index + 1).padStart(2, "0")}</b>
+                          <Label item={item} />
+                          <div className={styles.spacer} />
+                          <button
+                            aria-label={t("moveUp")}
+                            title={t("moveUp")}
+                            disabled={busy || !index}
+                            onClick={() =>
+                              void change({ action: "move", id: item.id, by: -1 })
+                            }
+                          >
+                            <ArrowUp />
+                          </button>
+                          <button
+                            aria-label={t("moveDown")}
+                            title={t("moveDown")}
+                            disabled={busy || index === data.items.length - 1}
+                            onClick={() =>
+                              void change({ action: "move", id: item.id, by: 1 })
+                            }
+                          >
+                            <ArrowDown />
+                          </button>
+                          <button
+                            aria-label={t("remove")}
+                            title={t("referenceOnly")}
+                            disabled={busy}
+                            onClick={() =>
+                              void change({ action: "remove", id: item.id })
+                            }
+                          >
+                            <Minus />
+                          </button>
+                        </div>
+                        <h3 tabIndex={-1}>{item.title}</h3>
+                        {(() => {
+                          const clip = resolveDeskClipAttachment(item);
+                          if (!clip) return null;
+                          return (
+                            <div className={styles.listClipPreview}>
+                              <LibraryClipImage
+                                src={clip.imageUrl}
+                                loading="lazy"
+                                alt={
+                                  deskCaption(clip, locale) ||
+                                  t("pageTitle", {
+                                    title: clip.paperShortTitle,
+                                    page: clip.page,
+                                  })
+                                }
+                              />
+                              <div className={styles.listClipMeta}>
+                                <strong>
+                                  {deskCaption(clip, locale) ||
+                                    t("clip", { page: clip.page })}
+                                </strong>
+                                <span>
+                                  {t("pageTitle", {
+                                    title: clip.paperShortTitle,
+                                    page: clip.page,
+                                  })}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                        <Excerpt
+                          key={String(item.changed)}
+                          item={item}
+                          memory={memory}
+                        />
+                        {item.anchor && item.paperId ? (
+                          <button
+                            data-source-jump=""
                             className={styles.jump}
-                            prefetch={false}
-                            href={"/reader/" + encodeURIComponent(item.paperId)}
-                            onNavigate={() => {
-                              if (item.paperId)
-                                leaveWorkspace(session, item.paperId, true);
-                              if (item.id !== focus)
-                                void edit({
-                                  action: "focus",
-                                  id: item.id,
-                                }).catch(() => {});
-                              close();
+                            onClick={(event) => {
+                              returnPoint.current = {
+                                id: item.id,
+                                offset:
+                                  event.currentTarget.getBoundingClientRect()
+                                    .top -
+                                  list.current!.getBoundingClientRect().top,
+                              };
+                              remember(item.id);
+                              setSource(item.id);
                             }}
                           >
-                            {t("read")}
+                            {t("backSource")}
                             <ArrowUpRight />
-                          </Link>
-                        )
-                      )}
-                    </article>
-                  ))
+                          </button>
+                        ) : (
+                          item.paperId && (
+                            <Link
+                              className={styles.jump}
+                              prefetch={false}
+                              href={"/reader/" + encodeURIComponent(item.paperId)}
+                              onNavigate={() => {
+                                if (item.paperId)
+                                  leaveWorkspace(session, item.paperId, true);
+                                if (item.id !== focus)
+                                  void edit({
+                                    action: "focus",
+                                    id: item.id,
+                                  }).catch(() => {});
+                                close();
+                              }}
+                            >
+                              {t("read")}
+                              <ArrowUpRight />
+                            </Link>
+                          )
+                        )}
+                      </article>
+                    )}
+                  />
                 )}
               </div>
               {(message || undo) && (

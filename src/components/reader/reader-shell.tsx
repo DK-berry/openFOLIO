@@ -101,6 +101,7 @@ import {
   type Passage,
   type SelectionContext,
 } from "./types";
+import { SegmentedCapsule } from "../ui-craft";
 import styles from "./reader.module.css";
 
 const LEFT_DEFAULT = "(min-width: 1400px)";
@@ -1022,26 +1023,16 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
 
         {hasPdf && (
           <>
-            <div
-              className={styles.segmented}
+            <SegmentedCapsule
               role="group"
-              aria-label={t("pdfInteractionAria")}
-            >
-              <button
-                type="button"
-                aria-pressed={mode === "text"}
-                onClick={() => setMode("text")}
-              >
-                {t("modeTextSelect")}
-              </button>
-              <button
-                type="button"
-                aria-pressed={mode === "crop"}
-                onClick={() => setMode("crop")}
-              >
-                {t("modeAreaCrop")}
-              </button>
-            </div>
+              ariaLabel={t("pdfInteractionAria")}
+              value={mode}
+              onChange={setMode}
+              items={[
+                { id: "text", label: t("modeTextSelect") },
+                { id: "crop", label: t("modeAreaCrop") },
+              ]}
+            />
             <div
               className={styles.pdfControls}
               aria-label={t("pdfControlsAria")}
@@ -1574,28 +1565,17 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
             }}
           />
           <header className={styles.inspectorHeader}>
-            <div
-              className={styles.studioTabs}
+            <SegmentedCapsule
               role="tablist"
-              aria-label={t("rightWorkspaceAria")}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={studioTab === "notes"}
-                onClick={() => setStudioTab("notes")}
-              >
-                {t("studioNotesTab")}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={studioTab === "ai"}
-                onClick={() => setStudioTab("ai")}
-              >
-                {t("studioAiTab")}
-              </button>
-            </div>
+              fullWidth
+              ariaLabel={t("rightWorkspaceAria")}
+              value={studioTab}
+              onChange={setStudioTab}
+              items={[
+                { id: "notes", label: t("studioNotesTab") },
+                { id: "ai", label: t("studioAiTab") },
+              ]}
+            />
           </header>
           <div className={styles.studioPanel} hidden={studioTab !== "notes"}>
             {noteRes.error && !noteRes.changed && !noteRes.data ? (

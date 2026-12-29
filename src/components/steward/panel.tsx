@@ -15,7 +15,6 @@ import {
   FileStack,
   FileText,
   Library,
-  LoaderCircle,
   MessageSquarePlus,
   Radar,
   Settings2,
@@ -100,6 +99,18 @@ import workStyles from "../work/work.module.css";
 import { WorkItemsView } from "../work/work-items-view";
 import { WatchesView } from "../work/watches-view";
 import { useWorkItemsSummary } from "../work/use-work-items-summary";
+import {
+  AgentCurveLoader,
+  AgentStepStatus,
+  SegmentedCapsule,
+  TurnScrollbar,
+  extractAnswerLead,
+  hideNativeScrollbarClass,
+  type AgentCurveState,
+  type CompletedStepEntry,
+  type TurnScrollbarItem,
+} from "../ui-craft";
+import craftTactile from "../ui-craft/craft-tactile.module.css";
 
 const endpoint = "/api/steward/chat";
 const v7HistoryEndpoint = "/api/steward/chat?version=7";
@@ -1862,6 +1873,75 @@ function Conversation({
     (item) => item.state === "running",
   )?.labelZh;
 
+  const turnScrollbarItems = useMemo<TurnScrollbarItem[]>(() => {
+    if (!messages?.length) return [];
+    const items: TurnScrollbarItem[] = [];
+    let turnNum = 0;
+    for (let i = 0; i < messages.length; i += 1) {
+      const msg = messages[i]!;
+      if (msg.role !== "user") continue;
+      turnNum += 1;
+      let answerLead = "";
+      for (let j = i + 1; j < messages.length; j += 1) {
+        const next = messages[j]!;
+        if (next.role === "user") break;
+        if (next.role === "assistant" && next.content.trim()) {
+          answerLead = extractAnswerLead(next.content);
+          break;
+        }
+      }
+      items.push({
+        id: msg.id,
+        index: turnNum,
+        prompt: msg.content.trim(),
+        answerLead: answerLead || undefined,
+        groupLabel: msg.createdAt ? msg.createdAt.slice(0, 10) : undefined,
+        targetSelector: `[data-turn-id="${msg.id}"]`,
+      });
+    }
+    return items;
+  }, [messages]);
+
+  const completedLiveSteps = useMemo<CompletedStepEntry[]>(() => {
+    const entries: CompletedStepEntry[] = [];
+    const seen = new Set<string>();
+    for (const act of liveActivities) {
+      if (act.state === "running") continue;
+      const key = `act:${act.callId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push({
+        id: key,
+        label: act.summary
+          ? `${act.labelZh} · ${act.summary.split(/\r?\n/)[0]?.slice(0, 56) ?? ""}`
+          : act.labelZh,
+        elapsedMs: act.elapsedMs,
+        ok: act.state === "done",
+      });
+    }
+    if (entries.length === 0) {
+      for (const step of liveSteps) {
+        if (step.status !== "done" && step.status !== "failed") continue;
+        entries.push({
+          id: `step:${step.id}`,
+          label: step.title,
+          elapsedMs: step.elapsedMs,
+          ok: step.status === "done",
+        });
+      }
+    }
+    return entries;
+  }, [liveActivities, liveSteps]);
+
+  const liveCurveState: AgentCurveState = visiblePendingGrant
+    ? "waiting"
+    : runningToolLabel || liveSteps.some((step) => step.status === "in_progress")
+      ? "working"
+      : "thinking";
+
+  const activeModeTab: "chat" | "work" | "watches" =
+    subview === "work" ? "work" : subview === "watches" ? "watches" : "chat";
+
   function disengageAutoFollow() {
     if (!stickToBottomRef.current) return;
     stickToBottomRef.current = false;
@@ -1985,55 +2065,40 @@ function Conversation({
       </header>
 
       <div className={workStyles.stewardModeBar}>
-        <div
-          className={workStyles.stewardModeTrack}
+        <SegmentedCapsule
           role="tablist"
-          aria-label={t("mode")}
-        >
-          <button
-            type="button"
-            role="tab"
-            className={workStyles.stewardModeBtn}
-            aria-selected={
-              subview === "chat" ||
-              subview === "artifacts" ||
-              subview === "memory"
-            }
-            data-steward-tab="chat"
-            onClick={() => setSubview("chat")}
-          >
-            <span>{t("chat")}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            className={workStyles.stewardModeBtn}
-            aria-selected={subview === "work"}
-            data-steward-tab="work"
-            onClick={() => setSubview("work")}
-          >
-            <span>{t("tasks")}</span>
-            {openGateCount > 0 && (
-              <span
-                className={workStyles.gateDotBadge}
-                data-steward-gate-badge={openGateCount}
-                aria-label={t("decisions", { count: openGateCount })}
-              >
-                {openGateCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            className={workStyles.stewardModeBtn}
-            aria-selected={subview === "watches"}
-            data-steward-tab="watches"
-            onClick={() => setSubview("watches")}
-          >
-            <span>{t("watches")}</span>
-          </button>
-        </div>
+          fullWidth
+          ariaLabel={t("mode")}
+          value={activeModeTab}
+          onChange={(next) => setSubview(next)}
+          items={[
+            {
+              id: "chat",
+              label: <span>{t("chat")}</span>,
+              dataAttrs: { "data-steward-tab": "chat" },
+            },
+            {
+              id: "work",
+              label: <span>{t("tasks")}</span>,
+              badge:
+                openGateCount > 0 ? (
+                  <span
+                    className={workStyles.gateDotBadge}
+                    data-steward-gate-badge={openGateCount}
+                    aria-label={t("decisions", { count: openGateCount })}
+                  >
+                    {openGateCount}
+                  </span>
+                ) : undefined,
+              dataAttrs: { "data-steward-tab": "work" },
+            },
+            {
+              id: "watches",
+              label: <span>{t("watches")}</span>,
+              dataAttrs: { "data-steward-tab": "watches" },
+            },
+          ]}
+        />
       </div>
 
       {subview === "work" ? (
@@ -2175,7 +2240,7 @@ function Conversation({
           <div className={styles.streamWrap} data-reviewing={Boolean(visiblePendingGrant?.review)}>
             <div
               ref={log}
-              className={styles.stream}
+              className={`${styles.stream} ${hideNativeScrollbarClass}`}
               role="log"
               aria-label={t("conversation")}
               onWheel={(event) => {
@@ -2222,10 +2287,7 @@ function Conversation({
             )}
             {!error && !history && (
               <div className={styles.loading} role="status">
-                <LoaderCircle
-                  className="size-4 animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
+                <AgentCurveLoader state="thinking" size={18} tone="accent" />
                 {t("loadingChat")}
               </div>
             )}
@@ -2234,7 +2296,9 @@ function Conversation({
               if (message.role === "user") {
                 return (
                   <Fragment key={message.id}>
-                    <p className={styles.user}>{message.content}</p>
+                    <p className={styles.user} data-turn-id={message.id}>
+                      {message.content}
+                    </p>
                     {history?.recoveredDirections?.map(({ messageId, review }) =>
                       messageId === message.id && (
                         <DirectionReceipt key={review.planId} client={client} review={review} refresh={refreshDirections} />
@@ -2417,10 +2481,11 @@ function Conversation({
             {pending && (
               <>
                 <p className={styles.user}>{pending.text}</p>
-                {liveActivities.length > 0 && (
+                {liveActivities.some((a) => a.state !== "running" && (a.displayItems?.length || a.filterSummaryZh)) && (
                   <ToolActivityGroup
-                    activities={liveActivities}
+                    activities={liveActivities.filter((a) => a.state !== "running")}
                     onNavigate={go}
+                    suppressRunningSpinner={true}
                   />
                 )}
                 {streamText && (
@@ -2431,6 +2496,7 @@ function Conversation({
                     <MarkdownTableView
                       content={streamText}
                       compact={true}
+                      streaming={true}
                       paperIds={
                         livePaperIds.length > 0 ? livePaperIds : undefined
                       }
@@ -2446,24 +2512,38 @@ function Conversation({
                     onOpen={(item) => setOpenArtifact(item)}
                   />
                 ))}
-                {(runningToolLabel || !streamText) && (
-                  <div className={styles.loading} role="status">
-                    <LoaderCircle
-                      className="size-4 animate-spin motion-reduce:animate-none"
-                      aria-hidden="true"
-                    />
-                    {stopping
-                      ? t("stopping")
-                      : visiblePendingGrant
-                        ? t("waiting")
-                        : runningToolLabel
-                          ? t("working", { value: runningToolLabel })
-                          : t("processing")}
-                  </div>
+                {(runningToolLabel || !streamText || Boolean(visiblePendingGrant)) && (
+                  <AgentStepStatus
+                    state={liveCurveState}
+                    completedSteps={completedLiveSteps}
+                    loaderSize={20}
+                    tone="accent"
+                    statusText={
+                      stopping
+                        ? t("stopping")
+                        : visiblePendingGrant
+                          ? t("waiting")
+                          : runningToolLabel
+                            ? t("working", { value: runningToolLabel })
+                            : t("processing")
+                    }
+                  />
                 )}
               </>
             )}
             </div>
+
+            <TurnScrollbar
+              scrollRef={log}
+              turns={turnScrollbarItems}
+              recomputeKey={`${messages?.length ?? 0}:${pending ? 1 : 0}:${streamText.length}`}
+              ariaLabel={t("turnNavAria")}
+              turnBadgeLabel={(idx) => t("turnBadge", { value: idx })}
+              jumpToTurnLabel={(idx, promptText) =>
+                t("jumpToTurn", { value: idx, other: promptText.slice(0, 48) })
+              }
+              onJumpToTurn={() => disengageAutoFollow()}
+            />
 
             {autoFollowPaused && (Boolean(pending) || (messages?.length ?? 0) > 0) && (
               <button
@@ -2557,7 +2637,7 @@ function Conversation({
               {pending ? (
                 <button
                   type="button"
-                  className="secondary"
+                  className={`secondary ${craftTactile.tactilePress}`}
                   disabled={stopping}
                   data-steward-stop-btn="true"
                   onClick={stop}
@@ -2569,7 +2649,7 @@ function Conversation({
                   type="submit"
                   aria-label={t("send")}
                   disabled={!draft.trim() || clearing}
-                  className="send"
+                  className={`send ${craftTactile.tactilePress}`}
                 >
                   <ArrowUp />
                 </button>

@@ -266,4 +266,8 @@ export type Spec = {
   accountOpenAI: Record<never, never>;
   compatibleOpenAI: Record<never, never>;
   defaultEndpoint: Record<never, never>;
+  turnNavAria: Record<never, never>;
+  turnBadge: { value: string | number };
+  jumpToTurn: { value: string | number; other: string };
+  tableScrollAria: Record<never, never>;
 };

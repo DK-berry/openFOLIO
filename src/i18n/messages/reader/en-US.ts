@@ -438,6 +438,10 @@ const messages = {
   positionSaveFailed: "Couldn’t save reading position. Check your library or refresh.",
   positionPdfReplaced: "PDF file was replaced. Starting from page 1.",
   positionRestoreFailed: "Couldn’t restore reading position. Check your library or refresh.",
+  qaTurnNavAria: "Q&A turn navigation",
+  qaTurnBadge: "Turn {value}",
+  qaJumpToTurn: "Jump to Q&A turn {value}: {text}",
+  tableScrollAria: "Horizontal table scroll",
 } as const satisfies Catalog<Spec>;
 export type Check = Assert<Exact<Spec, typeof messages>>;
 export default messages;

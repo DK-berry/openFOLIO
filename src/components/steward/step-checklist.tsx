@@ -4,6 +4,7 @@ import { useStewardT } from "./messages";
 import { useState } from "react";
 import { Check, ChevronDown, CircleAlert, Minus } from "lucide-react";
 import type { PlanStep } from "@/shared/steward-v7";
+import { AgentCurveLoader, type AgentCurveState } from "../ui-craft";
 import styles from "./steward-v7.module.css";
 
 export function isMultiStepPlan(steps?: readonly PlanStep[] | null): boolean {
@@ -73,13 +74,13 @@ export function StepChecklist({
     steps.reduce((acc, s) => acc + (s.elapsedMs ?? 0), 0);
 
   let headline: string;
-  let leadIcon: "progress" | "done" | "failed" = "done";
+  let leadState: AgentCurveState = "done";
 
   if (waitingStep) {
-    leadIcon = "failed";
+    leadState = "waiting";
     headline = t("waitingFor", { value: waitingStep.title });
   } else if (live || activeStep) {
-    leadIcon = "progress";
+    leadState = activeStep ? "working" : "thinking";
     const stepIndex = activeStep
       ? Math.min(total, steps.indexOf(activeStep) + 1)
       : Math.min(total, doneCount + 1);
@@ -87,10 +88,10 @@ export function StepChecklist({
       ? t("progressTitle", { value: stepIndex, other: total, last: activeStep.title })
       : t("progress", { value: stepIndex, other: total });
   } else if (failedStep) {
-    leadIcon = "failed";
+    leadState = "error";
     headline = t("partialProgress", { value: doneCount, other: total });
   } else {
-    leadIcon = "done";
+    leadState = "done";
     headline = t("completeSteps", { value: doneCount, other: total });
   }
 
@@ -110,9 +111,9 @@ export function StepChecklist({
         aria-expanded={expanded}
         onClick={() => setExpanded((prev) => !prev)}
       >
-        {leadIcon === "progress" ? (
-          <span className={styles.pulseDot} aria-hidden="true" />
-        ) : leadIcon === "failed" ? (
+        {!archived ? (
+          <AgentCurveLoader state={leadState} size={18} tone="accent" />
+        ) : leadState === "error" ? (
           <span className={styles.stepDotFailed} aria-hidden="true">
             <CircleAlert aria-hidden="true" />
           </span>

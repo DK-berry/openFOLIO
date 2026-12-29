@@ -116,4 +116,5 @@ export type Spec = {
   noDetail: { detail: string | number };
   less: { detail: string | number };
   more: { detail: string | number };
+  dragReorder: { title: string };
 };

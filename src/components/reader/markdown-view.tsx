@@ -2,6 +2,11 @@
 
 import type { ReactNode } from "react";
 import { useT } from "@/i18n/client/use-t";
+import {
+  HorizontalThinScrollbar,
+  StreamingProse,
+  type StreamingProseMode,
+} from "../ui-craft";
 import styles from "./reader.module.css";
 
 const INLINE_TOKEN =
@@ -42,15 +47,32 @@ function renderInline(
   keyPrefix: string,
   jumpTitle: (page: number) => string,
   noSourceTitle: string,
+  streaming = false,
+  cadence: StreamingProseMode = "word",
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   const regex = new RegExp(INLINE_TOKEN.source, "g");
+  const pushPlain = (slice: string, idx: number) => {
+    if (!slice) return;
+    if (streaming) {
+      nodes.push(
+        <StreamingProse
+          key={`${keyPrefix}-sp-${idx}`}
+          text={slice}
+          streaming={true}
+          mode={cadence}
+        />,
+      );
+    } else {
+      nodes.push(slice);
+    }
+  };
 
   while ((match = regex.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+      pushPlain(text.slice(lastIndex, match.index), lastIndex);
     }
     if (match[1] && match[2]) {
       const pageNum = Number(match[2]);
@@ -90,7 +112,7 @@ function renderInline(
   }
 
   if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+    pushPlain(text.slice(lastIndex), lastIndex);
   }
   return nodes;
 }
@@ -100,22 +122,26 @@ export function MarkdownView({
   onJumpToPage: jump,
   allowedPages,
   streaming = false,
+  cadence = "word",
 }: {
   markdown: string;
   onJumpToPage: (page: number) => void;
   allowedPages?: number[];
   streaming?: boolean;
+  cadence?: StreamingProseMode;
 }) {
   const t = useT("reader");
   const onJumpToPage = (page: number) =>
     allowedPages && !allowedPages.includes(page) ? undefined : () => jump(page);
-  const inline = (text: string, prefix: string) =>
+  const inline = (text: string, prefix: string, allowStream = streaming) =>
     renderInline(
       text,
       onJumpToPage,
       prefix,
       (page) => t("jumpToPageTitle", { page }),
       t("noVerifiableSourceTitle"),
+      allowStream,
+      cadence,
     );
   const normalized = streaming
     ? markdown.replace(/\[(?:p\.?|P)\d*$/, "")
@@ -255,17 +281,18 @@ export function MarkdownView({
         i += 1;
       }
       blocks.push(
-        <div
+        <HorizontalThinScrollbar
           key={`tbl-${start}`}
-          className={styles.mdTableWrap}
-          data-reader-markdown-table="true"
+          scrollerClassName={styles.mdTableWrap}
+          dataAttr={{ "data-reader-markdown-table": "true" }}
+          ariaLabel={t("tableScrollAria")}
         >
           <table className={styles.mdTable}>
             <thead>
               <tr>
                 {headers.map((header, hIdx) => (
                   <th key={`th-${start}-${hIdx}`}>
-                    {inline(header, `th-${start}-${hIdx}`)}
+                    {inline(header, `th-${start}-${hIdx}`, false)}
                   </th>
                 ))}
               </tr>
@@ -275,14 +302,14 @@ export function MarkdownView({
                 <tr key={`tr-${start}-${rIdx}`}>
                   {headers.map((_, cIdx) => (
                     <td key={`td-${start}-${rIdx}-${cIdx}`}>
-                      {inline(row[cIdx] ?? "", `td-${start}-${rIdx}-${cIdx}`)}
+                      {inline(row[cIdx] ?? "", `td-${start}-${rIdx}-${cIdx}`, false)}
                     </td>
                   ))}
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>,
+        </HorizontalThinScrollbar>,
       );
       continue;
     }

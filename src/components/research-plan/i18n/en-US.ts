@@ -331,6 +331,7 @@ const messages = {
   reviewCardCountdown: "Card review window {value}",
   reviewCardExpiredBadge: "Card window expired",
   submissionConfirmedNotWritten: "Verified with the server: that request ID was not committed. Refreshed latest plan state.",
+  dragReorderAria: "Drag to reorder: {title}",
 } as const satisfies Catalog<Spec>;
 
 export type Check = Assert<Exact<Spec, typeof messages>>;

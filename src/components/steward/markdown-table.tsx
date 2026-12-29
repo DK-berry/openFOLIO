@@ -4,6 +4,7 @@ import { useStewardT } from "./messages";
 import { useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import { z } from "zod";
+import { HorizontalThinScrollbar, StreamingProse } from "../ui-craft";
 import styles from "./steward-v7.module.css";
 
 const httpUrl = z.httpUrl();
@@ -92,15 +93,31 @@ function renderInline(
   keyPrefix: string,
   paperIds?: readonly string[],
   onOpenPaper?: (paperId: string) => void,
+  streaming = false,
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
   const regex = new RegExp(INLINE_TOKEN.source, "g");
   let match: RegExpExecArray | null;
+  const pushPlain = (slice: string, idx: number) => {
+    if (!slice) return;
+    if (streaming) {
+      nodes.push(
+        <StreamingProse
+          key={`${keyPrefix}-sp-${idx}`}
+          text={slice}
+          streaming={true}
+          mode="word"
+        />,
+      );
+    } else {
+      nodes.push(slice);
+    }
+  };
 
   while ((match = regex.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+      pushPlain(text.slice(lastIndex, match.index), lastIndex);
     }
     if (match[1] && match[2] && match[3]) {
       const readerMatch = READER_LINK_RE.exec(match[3]);
@@ -198,7 +215,7 @@ function renderInline(
   }
 
   if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+    pushPlain(text.slice(lastIndex), lastIndex);
   }
   return nodes;
 }
@@ -206,11 +223,13 @@ function renderInline(
 export function MarkdownTableView({
   content,
   compact = false,
+  streaming = false,
   paperIds,
   onOpenPaper,
 }: {
   content: string;
   compact?: boolean;
+  streaming?: boolean;
   paperIds?: readonly string[];
   onOpenPaper?: (paperId: string) => void;
 }) {
@@ -292,21 +311,24 @@ export function MarkdownTableView({
         i += 1;
       }
       blocks.push(
-        <div
+        <HorizontalThinScrollbar
           key={`tbl-${start}`}
-          className={styles.tableWrap}
-          data-markdown-table="true"
+          scrollerClassName={styles.tableWrap}
+          dataAttr={{ "data-markdown-table": "true" }}
+          ariaLabel={t("tableScrollAria")}
         >
           <table className={styles.mdTable}>
             <thead>
               <tr>
                 {headers.map((header, hIdx) => (
                   <th key={`th-${start}-${hIdx}`}>
-                    {renderInline(t,
+                    {renderInline(
+                      t,
                       header,
                       `th-${start}-${hIdx}`,
                       paperIds,
                       onOpenPaper,
+                      false,
                     )}
                   </th>
                 ))}
@@ -317,11 +339,13 @@ export function MarkdownTableView({
                 <tr key={`tr-${start}-${rIdx}`}>
                   {headers.map((_, cIdx) => (
                     <td key={`td-${start}-${rIdx}-${cIdx}`}>
-                      {renderInline(t,
+                      {renderInline(
+                        t,
                         row[cIdx] ?? "",
                         `td-${start}-${rIdx}-${cIdx}`,
                         paperIds,
                         onOpenPaper,
+                        false,
                       )}
                     </td>
                   ))}
@@ -329,7 +353,7 @@ export function MarkdownTableView({
               ))}
             </tbody>
           </table>
-        </div>,
+        </HorizontalThinScrollbar>,
       );
       continue;
     }
@@ -348,7 +372,7 @@ export function MarkdownTableView({
       const Tag = level === 1 ? "h2" : level === 2 ? "h3" : "h4";
       blocks.push(
         <Tag key={`h-${i}`} className={cls}>
-          {renderInline(t, headingMatch[2], `h-${i}`, paperIds, onOpenPaper)}
+          {renderInline(t, headingMatch[2], `h-${i}`, paperIds, onOpenPaper, streaming)}
         </Tag>,
       );
       i += 1;
@@ -371,6 +395,7 @@ export function MarkdownTableView({
                 `ql-${start}-${qIdx}`,
                 paperIds,
                 onOpenPaper,
+                streaming,
               )}
             </p>
           ))}
@@ -390,7 +415,7 @@ export function MarkdownTableView({
         <ul key={`ul-${start}`} className={styles.mdList}>
           {items.map((item, idx) => (
             <li key={`li-${start}-${idx}`}>
-              {renderInline(t, item, `li-${start}-${idx}`, paperIds, onOpenPaper)}
+              {renderInline(t, item, `li-${start}-${idx}`, paperIds, onOpenPaper, streaming)}
             </li>
           ))}
         </ul>,
@@ -409,7 +434,7 @@ export function MarkdownTableView({
         <ol key={`ol-${start}`} className={styles.mdOrdered}>
           {items.map((item, idx) => (
             <li key={`oli-${start}-${idx}`}>
-              {renderInline(t, item, `oli-${start}-${idx}`, paperIds, onOpenPaper)}
+              {renderInline(t, item, `oli-${start}-${idx}`, paperIds, onOpenPaper, streaming)}
             </li>
           ))}
         </ol>,
@@ -442,7 +467,7 @@ export function MarkdownTableView({
         {paraLines.map((line, lIdx) => (
           <span key={`pl-${start}-${lIdx}`}>
             {lIdx > 0 && <br />}
-            {renderInline(t, line, `pl-${start}-${lIdx}`, paperIds, onOpenPaper)}
+            {renderInline(t, line, `pl-${start}-${lIdx}`, paperIds, onOpenPaper, streaming)}
           </span>
         ))}
       </p>,

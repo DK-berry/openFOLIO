@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
   Compass,
-  LoaderCircle,
   RefreshCw,
   Sparkles,
   Square,
@@ -47,6 +46,15 @@ import {
   type QaTurn,
 } from "./types";
 import { libraryFetch, request, useResource } from "../api";
+import {
+  AgentCurveLoader,
+  SegmentedCapsule,
+  TurnScrollbar,
+  extractAnswerLead,
+  hideNativeScrollbarClass,
+  type TurnScrollbarItem,
+} from "../ui-craft";
+import craftTactile from "../ui-craft/craft-tactile.module.css";
 import styles from "./reader.module.css";
 
 const qaHistorySchema = z.object({
@@ -249,7 +257,10 @@ export function AiInspector({
     paperId: string;
     items: QaTurn[];
   }>({ paperId: paper.id, items: [] });
-  const turns = turnsState.paperId === paper.id ? turnsState.items : [];
+  const turns = useMemo(
+    () => (turnsState.paperId === paper.id ? turnsState.items : []),
+    [turnsState, paper.id],
+  );
   function setTurns(updater: QaTurn[] | ((prev: QaTurn[]) => QaTurn[])) {
     setTurnsState((curr) => {
       const base = curr.paperId === paper.id ? curr.items : [];
@@ -266,6 +277,25 @@ export function AiInspector({
   const [asking, setAsking] = useState(false);
   const [waitingMs, setWaitingMs] = useState(0);
   const [scrollPaused, setScrollPaused] = useState(false);
+  const [freshBriefPaperId, setFreshBriefPaperId] = useState<string | null>(null);
+
+  async function triggerGenerateBrief(force: boolean) {
+    setFreshBriefPaperId(paper.id);
+    await onGenerateBrief(force);
+  }
+
+  const qaTurnItems = useMemo<TurnScrollbarItem[]>(
+    () =>
+      turns.map((turn, idx) => ({
+        id: turn.id,
+        index: idx + 1,
+        prompt: turn.question,
+        answerLead: extractAnswerLead(turn.answer) || undefined,
+        groupLabel: turn.selectedPage ? `p.${turn.selectedPage}` : undefined,
+        targetSelector: `[data-turn-id="${turn.id}"]`,
+      })),
+    [turns],
+  );
 
   const historyGeneration = useRef(0);
   const automaticallyAsked = useRef<Passage | null>(null);
@@ -666,28 +696,19 @@ export function AiInspector({
         </button>
       </div>
 
-      <div
-        className={styles.aiTabs}
-        role="tablist"
-        aria-label={t("aiTabsAria")}
-      >
-        {(
-          [
-            ["brief", "aiTabBrief"],
-            ["transfer", "aiTabTransfer"],
-            ["qa", "aiTabQa"],
-          ] as const
-        ).map(([tabKey, labelKey]) => (
-          <button
-            key={tabKey}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tabKey}
-            onClick={() => onTabChange(tabKey)}
-          >
-            {t(labelKey)}
-          </button>
-        ))}
+      <div className={styles.aiTabs}>
+        <SegmentedCapsule
+          role="tablist"
+          fullWidth
+          ariaLabel={t("aiTabsAria")}
+          value={activeTab}
+          onChange={onTabChange}
+          items={[
+            { id: "brief", label: t("aiTabBrief") },
+            { id: "transfer", label: t("aiTabTransfer") },
+            { id: "qa", label: t("aiTabQa") },
+          ]}
+        />
       </div>
 
       {activeTab === "brief" && (
@@ -705,12 +726,12 @@ export function AiInspector({
                 </div>
                 <button
                   type="button"
-                  className="secondary"
+                  className={`secondary ${craftTactile.tactilePress}`}
                   disabled={generatingBrief}
-                  onClick={() => void onGenerateBrief(true)}
+                  onClick={() => void triggerGenerateBrief(true)}
                 >
                   {generatingBrief ? (
-                    <LoaderCircle className="animate-spin" />
+                    <AgentCurveLoader state="working" size={16} tone="accent" />
                   ) : (
                     <RefreshCw />
                   )}
@@ -720,6 +741,8 @@ export function AiInspector({
               <p className={styles.evidenceHint}>{briefHint}</p>
               <MarkdownView
                 markdown={withoutVerdict(brief.briefMd)}
+                streaming={freshBriefPaperId === paper.id && !generatingBrief}
+                cadence="sentence"
                 {...briefLinks}
               />
             </>
@@ -732,12 +755,12 @@ export function AiInspector({
               </p>
               <button
                 type="button"
-                className="primary"
+                className={`primary ${craftTactile.tactilePress}`}
                 disabled={generatingBrief}
-                onClick={() => void onGenerateBrief(false)}
+                onClick={() => void triggerGenerateBrief(false)}
               >
                 {generatingBrief ? (
-                  <LoaderCircle className="animate-spin" />
+                  <AgentCurveLoader state="working" size={16} tone="ink" />
                 ) : (
                   <Sparkles />
                 )}
@@ -759,12 +782,12 @@ export function AiInspector({
                 </div>
                 <button
                   type="button"
-                  className="secondary"
+                  className={`secondary ${craftTactile.tactilePress}`}
                   disabled={generatingBrief}
-                  onClick={() => void onGenerateBrief(true)}
+                  onClick={() => void triggerGenerateBrief(true)}
                 >
                   {generatingBrief ? (
-                    <LoaderCircle className="animate-spin" />
+                    <AgentCurveLoader state="working" size={16} tone="accent" />
                   ) : (
                     <RefreshCw />
                   )}
@@ -774,6 +797,8 @@ export function AiInspector({
               <p className={styles.evidenceHint}>{briefHint}</p>
               <MarkdownView
                 markdown={withoutVerdict(brief.transferMd)}
+                streaming={freshBriefPaperId === paper.id && !generatingBrief}
+                cadence="sentence"
                 {...briefLinks}
               />
             </>
@@ -784,12 +809,12 @@ export function AiInspector({
               <p className="muted">{t("noTransferDesc")}</p>
               <button
                 type="button"
-                className="primary"
+                className={`primary ${craftTactile.tactilePress}`}
                 disabled={generatingBrief}
-                onClick={() => void onGenerateBrief(false)}
+                onClick={() => void triggerGenerateBrief(false)}
               >
                 {generatingBrief ? (
-                  <LoaderCircle className="animate-spin" />
+                  <AgentCurveLoader state="working" size={16} tone="ink" />
                 ) : (
                   <Sparkles />
                 )}
@@ -805,7 +830,7 @@ export function AiInspector({
           <div className={styles.qaBodyWrap}>
             <div
               ref={qaFeedRef}
-              className={styles.inspectorBody}
+              className={`${styles.inspectorBody} ${hideNativeScrollbarClass}`}
               onWheel={(e) => {
                 if (e.deltaY < 0) disengageAutoScroll();
               }}
@@ -903,6 +928,7 @@ export function AiInspector({
                       <div
                         key={turn.id}
                         className={styles.qaCard}
+                        data-turn-id={turn.id}
                         data-qa-status={turn.status ?? "done"}
                       >
                         <div className={styles.qaQuestion}>{turn.question}</div>
@@ -928,9 +954,10 @@ export function AiInspector({
 
                         {isConnecting && (
                           <div className={styles.qaPendingRow} role="status">
-                            <LoaderCircle
-                              className="animate-spin shrink-0"
-                              size={14}
+                            <AgentCurveLoader
+                              state="thinking"
+                              size={18}
+                              tone="accent"
                             />
                             <span>
                               {turn.selectedPage
@@ -976,6 +1003,7 @@ export function AiInspector({
                             <MarkdownView
                               markdown={withoutVerdict(turn.answer)}
                               streaming={isStreaming}
+                              cadence="word"
                               allowedPages={checked.map((cite) => cite.page)}
                               onJumpToPage={(page) => {
                                 const matches = checked.filter(
@@ -1112,6 +1140,18 @@ export function AiInspector({
               )}
             </div>
 
+            <TurnScrollbar
+              scrollRef={qaFeedRef}
+              turns={qaTurnItems}
+              recomputeKey={`${turns.length}:${lastAnswerLen}`}
+              ariaLabel={t("qaTurnNavAria")}
+              turnBadgeLabel={(idx) => t("qaTurnBadge", { value: idx })}
+              jumpToTurnLabel={(idx, text) =>
+                t("qaJumpToTurn", { value: idx, text: text.slice(0, 48) })
+              }
+              onJumpToTurn={() => disengageAutoScroll()}
+            />
+
             {scrollPaused && turns.length > 0 && (
               <button
                 type="button"
@@ -1176,7 +1216,7 @@ export function AiInspector({
                   type="button"
                   aria-label={t("stopGeneratingAria")}
                   title={t("stopGeneratingAria")}
-                  className={styles.qaStopFab}
+                  className={`${styles.qaStopFab} ${craftTactile.tactilePress}`}
                   data-qa-stop-btn="true"
                   onClick={stopQuestion}
                 >
@@ -1186,7 +1226,7 @@ export function AiInspector({
                 <button
                   type="submit"
                   aria-label={t("sendQuestionAria")}
-                  className="send"
+                  className={`send ${craftTactile.tactilePress}`}
                   disabled={!question.trim()}
                 >
                   <ArrowUp />

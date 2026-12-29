@@ -1,0 +1,218 @@
+/* 5-state mathematical curve morphing loader & minimalist step log (#031) */
+
+.loaderRoot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  vertical-align: middle;
+  color: light-dark(#3b4252, #cbd5e1);
+}
+
+.loaderRoot[data-tone="accent"] {
+  color: var(--accent);
+}
+
+.loaderRoot[data-state="done"] {
+  color: var(--emerald, #15803d);
+}
+
+.loaderRoot[data-state="error"] {
+  color: var(--danger, #c81e1e);
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.curveGroup {
+  opacity: 1;
+  transition: opacity 240ms var(--folio-ease-out, cubic-bezier(0.25, 0.1, 0.25, 1));
+}
+
+.curveGroupHidden {
+  opacity: 0;
+}
+
+.trackPath {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.1;
+  stroke-opacity: 0.16;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cometTail {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.2;
+  stroke-opacity: 0.26;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cometMid {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.35;
+  stroke-opacity: 0.56;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cometHead {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.6;
+  stroke-opacity: 0.94;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cometTip {
+  fill: currentColor;
+  fill-opacity: 0.98;
+}
+
+/* Terminal check & cross (240ms curve fade-out + 420ms draw) */
+.checkPath {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: strokeWrite 420ms var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1)) 120ms forwards;
+}
+
+.crossGroup {
+  animation: errorShake 380ms var(--folio-ease-out, cubic-bezier(0.25, 0.1, 0.25, 1)) 200ms both;
+}
+
+.crossPathA {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4.1;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: strokeWrite 260ms var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1)) 120ms forwards;
+}
+
+.crossPathB {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4.1;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: strokeWrite 260ms var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1)) 240ms forwards;
+}
+
+@keyframes strokeWrite {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes errorShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  22% {
+    transform: translateX(-3px);
+  }
+  48% {
+    transform: translateX(2.6px);
+  }
+  72% {
+    transform: translateX(-1.4px);
+  }
+}
+
+/* ── Minimalist Completed Steps + Single Bottom Morphing Status ── */
+.statusBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 2px;
+}
+
+.completedList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.completedRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.completedLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.completedRow[data-ok="false"] .completedLabel {
+  color: var(--amber, #b45309);
+}
+
+.completedDuration {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.82;
+}
+
+.activeStatusLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.activeStatusText {
+  min-width: 0;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .curveGroup {
+    transition: none !important;
+  }
+
+  .checkPath,
+  .crossPathA,
+  .crossPathB {
+    animation: none !important;
+    stroke-dashoffset: 0;
+  }
+
+  .crossGroup {
+    animation: none !important;
+  }
+}

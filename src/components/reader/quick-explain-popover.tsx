@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LoaderCircle, MessageCircle, NotebookPen, Sparkles, X } from "lucide-react";
+import { MessageCircle, NotebookPen, Sparkles, X } from "lucide-react";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import type {
@@ -10,6 +10,8 @@ import type {
 } from "@/shared/reader-companion-v1";
 import type { PopoverPlacement } from "./selection-popover";
 import { fetchQuickExplain } from "./companion-api";
+import { AgentCurveLoader, StreamingProse } from "../ui-craft";
+import craftTactile from "../ui-craft/craft-tactile.module.css";
 import styles from "./companion.module.css";
 
 const MODE_CHOICES: Array<{
@@ -175,13 +177,19 @@ export function QuickExplainPopover({
       <div className={styles.quickExplainBody}>
         {loading ? (
           <div className={styles.loadingInline} role="status">
-            <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+            <AgentCurveLoader state="thinking" size={18} tone="accent" />
             <span>{t("quickExplainLoading")}</span>
           </div>
         ) : result ? (
           <>
             <h4 className={styles.quickHeadline}>{result.headline}</h4>
-            <p className={styles.quickText}>{result.explanation}</p>
+            <p className={styles.quickText}>
+              <StreamingProse
+                text={result.explanation}
+                streaming={!useInitial}
+                mode="sentence"
+              />
+            </p>
             {result.formulaBreakdown && result.formulaBreakdown.length > 0 && (
               <ul
                 className={styles.formulaList}
@@ -204,7 +212,7 @@ export function QuickExplainPopover({
         <div className={styles.quickExplainFooter}>
           <button
             type="button"
-            className={styles.microActionBtn}
+            className={`${styles.microActionBtn} ${craftTactile.tactilePress}`}
             disabled={saving}
             data-quick-explain-save="true"
             onClick={() => void handleSave()}
@@ -214,7 +222,7 @@ export function QuickExplainPopover({
           </button>
           <button
             type="button"
-            className={`${styles.microActionBtn} ${styles.microActionPrimary}`}
+            className={`${styles.microActionBtn} ${styles.microActionPrimary} ${craftTactile.tactilePress}`}
             data-quick-explain-ask="true"
             onClick={() => onAskSteward(result)}
           >

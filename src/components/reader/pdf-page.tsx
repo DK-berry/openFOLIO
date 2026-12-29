@@ -28,6 +28,7 @@ import {
   type PageRect,
   type SelectionContext,
 } from "./types";
+import craftTactile from "../ui-craft/craft-tactile.module.css";
 import styles from "./reader.module.css";
 
 const LAST_COLOR_KEY = "folio:reader-highlight-color";
@@ -694,8 +695,10 @@ export const PdfPage = memo(function PdfPage({
               ? t("selectionToolbarAria")
               : t("cropToolbarAria")
           }
-          className={`${styles.selectionPopover} ${
-            visiblePopup.placement.above ? styles.popoverAbove : ""
+          className={`${styles.selectionPopover} ${craftTactile.selectionPlate} ${
+            visiblePopup.placement.above
+              ? styles.popoverAbove
+              : craftTactile.selectionPlateBelow
           }`}
           style={{
             left: `${visiblePopup.placement.leftPx}px`,
@@ -718,7 +721,10 @@ export const PdfPage = memo(function PdfPage({
           />
 
           {visiblePopup.mode === "text" ? (
-            <div className={styles.popoverCapsuleRow}>
+            <div
+              className={`${styles.popoverCapsuleRow} ${craftTactile.selectionInnerItems}`}
+              data-selection-items="true"
+            >
               <div
                 className={styles.colorBeads}
                 role="group"
@@ -731,7 +737,7 @@ export const PdfPage = memo(function PdfPage({
                     <button
                       key={choice.hex}
                       type="button"
-                      className={styles.colorBeadBtn}
+                      className={`${styles.colorBeadBtn} ${craftTactile.tactilePress}`}
                       data-highlight-bead={choice.hex}
                       data-active={
                         activeColor === choice.hex ? "true" : undefined
@@ -758,7 +764,7 @@ export const PdfPage = memo(function PdfPage({
 
               <button
                 type="button"
-                className={styles.popoverActionBtn}
+                className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 data-selection-quick-explain="true"
                 disabled={busy}
                 onClick={() => {
@@ -777,7 +783,7 @@ export const PdfPage = memo(function PdfPage({
 
               <button
                 type="button"
-                className={`${styles.popoverActionBtn} ${styles.popoverActionAi}`}
+                className={`${styles.popoverActionBtn} ${styles.popoverActionAi} ${craftTactile.tactilePress}`}
                 data-selection-ask-ai="true"
                 disabled={busy}
                 onClick={() => {
@@ -794,7 +800,7 @@ export const PdfPage = memo(function PdfPage({
 
               <button
                 type="button"
-                className={styles.popoverActionBtn}
+                className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 data-selection-quote-note="true"
                 disabled={busy}
                 onClick={() =>
@@ -825,9 +831,12 @@ export const PdfPage = memo(function PdfPage({
               )}
             </div>
           ) : (
-            <div className={styles.popoverCapsuleRow}>
+            <div
+              className={`${styles.popoverCapsuleRow} ${craftTactile.selectionInnerItems}`}
+              data-selection-items="true"
+            >
               <button
-                className={styles.popoverActionBtn}
+                className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 type="button"
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "note")}
@@ -836,7 +845,7 @@ export const PdfPage = memo(function PdfPage({
               </button>
               <span className={styles.popoverDivider} aria-hidden="true" />
               <button
-                className={`${styles.popoverActionBtn} ${styles.popoverActionAi}`}
+                className={`${styles.popoverActionBtn} ${styles.popoverActionAi} ${craftTactile.tactilePress}`}
                 type="button"
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "ai")}
@@ -846,7 +855,7 @@ export const PdfPage = memo(function PdfPage({
               </button>
               <span className={styles.popoverDivider} aria-hidden="true" />
               <button
-                className={styles.popoverActionBtn}
+                className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 type="button"
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "save")}
@@ -855,7 +864,7 @@ export const PdfPage = memo(function PdfPage({
               </button>
               <span className={styles.popoverDivider} aria-hidden="true" />
               <button
-                className={styles.popoverActionBtn}
+                className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 type="button"
                 disabled={busy}
                 onClick={() => setPopup(null)}
