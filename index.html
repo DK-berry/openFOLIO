@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fdfdfd">
+  <meta name="description" content="openFOLIO · 全学科本地优先科研工作台。追踪刊会、并排阅读 PDF、剪藏图表，在手边桌面演示。MIT 开源，支持 macOS 与 Windows。">
+  <meta name="referrer" content="no-referrer">
+  <title>openFOLIO · 本地优先的科研工作台</title>
+  <link rel="icon" type="image/webp" href="assets/prism.webp">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body id="top">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="zoom" viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="gh" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .6A11.7 11.7 0 0 0 8.3 23.4c.6.1.8-.3.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.3 1.8 1.3 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.3 1.3-3.2-.2-.3-.6-1.5.1-3.1 0 0 1-.3 3.3 1.2a11 11 0 0 1 5.9 0C17.4 4.8 18.4 5 18.4 5c.6 1.7.2 2.9 0 3.2a4.6 4.6 0 0 1 1.3 3.2c0 4.5-2.7 5.5-5.4 5.8.5.4.8 1.1.8 2.2v3.4c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/></symbol>
+    <symbol id="apple" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M17.2 1c.1 1.5-.6 2.9-1.4 3.8-.9 1-2.3 1.8-3.7 1.7-.2-1.4.5-2.9 1.4-3.8A5.7 5.7 0 0 1 17.2 1Zm3.4 7.7a5.1 5.1 0 0 0-2.5 4.4c0 3.2 2.9 4.4 3 4.5a13.4 13.4 0 0 1-1.6 3.3C18.5 22.3 17.6 23.6 16 23.5c-1.5 0-2.1-.9-3.9-.9-1.9 0-2.5.9-4 .9-1.4.1-2.6-1.4-3.5-2.7C2.8 18.1 1.3 13.2 3.2 10c.9-1.6 2.6-2.8 4.5-2.8 1.5-.1 3 .9 4 .9.9 0 2.8-1.2 4.8-1.1 1 .1 2.8.4 4.1 1.7Z"/></symbol>
+    <symbol id="win" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 3.9 10.3 2.8V11H2zm9.7-1.3L22 1v10H11.7zM2 12.4h8.3v8.4L2 19.6zm9.7 0H22v10.4l-10.3-1.6z"/></symbol>
+    <symbol id="pages" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16M5.5 9h3m-3 3h3m7-3h3m-3 3h3"/></symbol>
+    <symbol id="radar" viewBox="0 0 24 24"><path d="M21.8 10A10 10 0 1 1 15 2.45M17.8 10.5a6 6 0 1 1-5-4.4M12 12l8-9"/><circle cx="12" cy="12" r="1.4"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="2" y="3" width="8" height="12" rx="2"/><rect x="14" y="3" width="8" height="6" rx="2"/><rect x="14" y="13" width="8" height="8" rx="2"/><path d="M2 20h8"/></symbol>
+    <symbol id="db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8.5" ry="3"/><path d="M3.5 5v14c0 4 17 4 17 0V5M3.5 12c0 4 17 4 17 0"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M12 2 3.5 5v6c0 5 4 9 8.5 11 4.5-2 8.5-6 8.5-11V5L12 2Z"/><path d="m8 12 2.5 2.5L16 9"/></symbol>
+    <symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14.5 3l-5 18"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h5m6 0h7M3 17h9m6 0h3"/><circle cx="11" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap head">
+      <a class="brand" href="#top"><img src="assets/prism.webp" width="38" height="38" alt="">openFOLIO</a>
+      <nav>
+        <a href="#tour" data-en="Explore">功能一览</a>
+        <a href="#install" data-en="First launch">安装指南</a>
+        <a href="#direct" data-en="Download help">国内下载</a>
+        <a class="git" href="https://github.com/DK-berry/openFOLIO"><svg><use href="#gh"/></svg>GitHub<svg><use href="#arrow"/></svg></a>
+      </nav>
+      <div class="switch language" role="group" aria-label="语言 / Language">
+        <button lang="zh-CN" data-lang="zh" aria-pressed="true">简体中文</button>
+        <button lang="en" data-lang="en" aria-pressed="false">English</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section id="download" class="hero wrap">
+      <a class="release" data-tag href="https://github.com/DK-berry/openFOLIO/releases/tag/v0.16.0"><i></i><b data-version>v0.16.0</b><span data-en="Release notes">版本更新</span><svg><use href="#arrow"/></svg></a>
+      <h1><span data-en="Find papers worth reading.">找到值得读的论文，</span><br><strong data-en="Return to the page you need.">找回用得上的那一页</strong></h1>
+      <p class="intro" data-en="A local-first research workspace for every field. Follow venues, compare PDFs and keep figures linked to their source.">全学科本地优先科研工作台。追踪刊会、对照阅读，剪下的图表也能回到原文。</p>
+      <div class="phone">
+        <b data-en="Reading on your phone?">正在用手机看？</b>
+        <button id="share"><svg><use href="#copy"/></svg><span data-en="Copy the download page">一键复制下载页链接</span></button>
+        <p data-en="Send it to File Transfer in WeChat. Open it on your computer and double-click the installer.">发给微信「文件传输助手」，回电脑打开链接，双击安装。</p>
+      </div>
+      <div class="downloads">
+        <a class="download" id="mac" href="https://github.com/DK-berry/openFOLIO/releases/download/v0.16.0/openFOLIO_0.16.0_arm64.dmg">
+          <svg><use href="#apple"/></svg><span><b data-en="Download for Mac">下载 macOS 版</b><small>Apple Silicon · <span id="mac-size">60.8 MB</span></small></span><svg><use href="#down"/></svg>
+        </a>
+        <a class="download" id="windows" href="https://github.com/DK-berry/openFOLIO/releases/download/v0.16.0/openFOLIO-0.16.0-windows-x86_64-setup.exe">
+          <svg><use href="#win"/></svg><span><b data-en="Download for Windows">下载 Windows 版</b><small>x64 · <span id="windows-size">38.3 MB</span></small></span><svg><use href="#down"/></svg>
+        </a>
+      </div>
+      <div class="help-links"><span data-en="Free · MIT license">免费 · MIT 开源</span><a href="#install" data-en="First launch">首次打开指南</a><a href="#direct" data-en="Mirrors &amp; checksums">国内下载与校验</a></div>
+    </section>
+    <section id="tour" class="wrap tour">
+      <article class="focus">
+        <button type="button" class="screen" data-open="compare">
+          <span class="bar"><i></i><span data-en="openFOLIO  /  Split view">openFOLIO  /  双文对照</span><svg><use href="#zoom"/></svg></span>
+          <img src="assets/compare.webp" width="2400" height="1090" alt="两篇 PDF 并排，浮窗呈现三行核心差异" data-alt="Two PDFs side by side with a three-row comparison">
+        </button>
+        <div class="copy">
+          <h2><svg><use href="#pages"/></svg><span data-en="Read two papers side by side">两篇并排读，差异逐行看</span></h2>
+          <p data-en="With an optional model, compare the question, method and findings. Clip a figure and jump back to its PDF page.">接入模型后，用三行对照问题、方法和结论。剪藏图表，点一下就能回到 PDF 原页。</p>
+        </div>
+      </article>
+      <div class="pair">
+        <article class="scene">
+          <h2><svg><use href="#radar"/></svg><span data-en="Follow venues. Pick what to read.">追踪刊会，竖滑筛论文</span></h2>
+          <p data-en="Check upcoming deadlines and decisions. Swipe through the reading queue and save a paper for later.">截稿和放榜日期放在同一条时间线上。竖滑待审阅卡片，留下想细读的那篇。</p>
+          <div class="options"><button data-image="radar" aria-pressed="true" data-en="Deadlines">截稿雷达</button><button data-image="triage" aria-pressed="false" data-en="Reading queue">竖滑筛选</button></div>
+          <button class="screen" data-open="radar"><img src="assets/radar.webp" alt="刊会截稿与放榜时间线" data-alt="Deadline and decision timelines" width="2048" height="1280"><img hidden src="assets/triage.webp" alt="待审阅论文卡片和收藏按钮" data-alt="Paper card with save controls" width="2048" height="1280"><svg><use href="#zoom"/></svg></button>
+        </article>
+        <article class="scene">
+          <h2><svg><use href="#grid"/></svg><span data-en="From desk to presentation">在「手边」排好，直接开讲</span></h2>
+          <p data-en="Arrange papers, figures and notes on a 2D desk. Present in one click. Check figures against the source PDF.">把论文、图表和提纲放上二维桌面，连好线，一键全屏演示。示例数据以原文为准。</p>
+          <div class="options"><button data-image="desk" aria-pressed="true" data-en="Spatial desk">手边桌面</button><button data-image="present" aria-pressed="false" data-en="Presentation">全屏演示</button></div>
+          <button class="screen" data-open="desk"><img src="assets/desk.webp" alt="手边空间桌面上的论文、图表与提纲" data-alt="Linked figures, papers and notes on a spatial desk" width="2304" height="1440"><img hidden src="assets/present.webp" alt="带原文页码的图表全屏演示" data-alt="Full screen figure with a page reference" width="1920" height="1200"><svg><use href="#zoom"/></svg></button>
+        </article>
+      </div>
+    </section>
+    <section class="wrap trust">
+      <div><svg><use href="#db"/></svg><h3 data-en="100% local-first">100% 本地优先</h3><p data-en="Local SQLite database and PDFs">本地 SQLite 与 PDF</p></div>
+      <div><svg><use href="#code"/></svg><h3 data-en="MIT open source">MIT 开源</h3><p data-en="Free to use, inspect and modify">源码可查，免费使用</p></div>
+      <div><svg><use href="#check"/></svg><h3 data-en="Zero telemetry">零遥测</h3><p data-en="No sign-in required">无需注册，不强制登录</p></div>
+      <div><svg><use href="#sliders"/></svg><h3 data-en="AI is optional">AI 按需开启</h3><p data-en="Your API, CLI, Ollama or offline reading without AI">自带 API、本地 CLI、Ollama，或离线无 AI 阅读</p></div>
+    </section>
+    <section class="bottom">
+      <div class="wrap guides">
+        <article id="install">
+          <h2 data-en="First launch in three steps">首次打开，只需三步</h2>
+          <div class="switch os" role="tablist" aria-label="操作系统 / OS">
+            <button role="tab" aria-selected="true" aria-controls="mac-guide" id="mac-tab"><svg><use href="#apple"/></svg>macOS</button>
+            <button role="tab" aria-selected="false" aria-controls="windows-guide" id="windows-tab" tabindex="-1"><svg><use href="#win"/></svg>Windows</button>
+          </div>
+          <ol id="mac-guide" role="tabpanel" aria-labelledby="mac-tab">
+            <li data-en="Choose the Apple Silicon DMG. Verify the download, then open it and drag openFOLIO to Applications.">确认是 Apple 芯片 Mac。校验 DMG 后双击，将 openFOLIO 拖到「应用程序」。</li>
+            <li data-en="In Applications, Control-click openFOLIO and choose Open. This community build is not notarized by Apple.">在「应用程序」里右键点 openFOLIO，选「打开」。社区版未经 Apple 公证，首次可能提示无法验证开发者。</li>
+            <li data-en="If that is the only warning and you trust the source, go to System Settings → Privacy &amp; Security → Open Anyway for this app.">若仅提示无法验证开发者，且确认来源可信，进入「系统设置 → 隐私与安全性」，找到该应用，点「仍要打开」。</li>
+          </ol>
+          <ol id="windows-guide" role="tabpanel" aria-labelledby="windows-tab" hidden>
+            <li data-en="Download the x64 EXE for Windows 10 or 11 and verify the checksum before opening it.">Windows 10 或 11 请选 x64 版 EXE，先校验文件，再双击安装包。</li>
+            <li data-en="This community installer is unsigned. If SmartScreen only says the app is unrecognized, choose More info and check the filename.">社区版安装包未签名。若 SmartScreen 仅提示应用无法识别，点「更多信息」，核对文件名。</li>
+            <li data-en="If you trust the source and your device policy allows it, select Run anyway. Follow the setup prompts and launch openFOLIO.">确认来源可信、校验一致且设备策略允许后，选「仍要运行」。按安装向导完成安装，再打开 openFOLIO。</li>
+          </ol>
+          <p class="note" data-en="Stop if a file is damaged, flagged as malicious or blocked by device policy. Keep system protections on.">若提示已损坏、检测到恶意软件或被设备策略拦截，请停止安装，保留系统防护。</p>
+        </article>
+        <article id="direct">
+          <h2 data-en="Downloads &amp; verification">国内下载与校验</h2>
+          <p id="main-source" data-en="Use the official GitHub links. On a slow connection, try your system browser, another network or a trusted download manager that supports resume.">首选 GitHub 官方直连。访问慢时，试试系统浏览器、切换网络，或用可信下载工具续传官方链接。</p>
+          <div class="inline-links"><a data-tag href="https://github.com/DK-berry/openFOLIO/releases/tag/v0.16.0"><span data-en="Official release">官方直连</span> <span data-version>v0.16.0</span> ↗</a><a id="sums" href="https://github.com/DK-berry/openFOLIO/releases/download/v0.16.0/SHA256SUMS.txt">SHA256SUMS.txt ↓</a></div>
+          <div id="mirrors" hidden></div>
+          <details id="verify">
+            <summary data-en="How to check SHA-256">如何核对 SHA-256</summary>
+            <p data-en="Open Terminal or PowerShell in the download folder. Run the matching command and compare all 64 characters with the same file in the official list for that release. Stop if they differ.">在下载文件夹打开终端或 PowerShell，运行对应命令。逐位核对同版本官方清单中同名文件的 64 位校验值，不一致请停止安装。</p>
+            <div class="command"><b>macOS</b><button data-copy="mac-hash" data-en="Copy">复制命令</button><code id="mac-hash">shasum -a 256 "openFOLIO_0.16.0_arm64.dmg"</code></div>
+            <div class="command"><b>Windows</b><button data-copy="windows-hash" data-en="Copy">复制命令</button><code id="windows-hash">Get-FileHash -Algorithm SHA256 -LiteralPath ".\openFOLIO-0.16.0-windows-x86_64-setup.exe"</code></div>
+          </details>
+          <details><summary data-en="What stays on my computer?">哪些内容会联网？</summary><p data-en="Read and annotate local PDFs offline. Venue updates and paper searches use the network. A remote model or CLI service may receive text or figures you send. Check its settings first.">读本地 PDF、做批注可以离线。检索论文和更新刊会需要联网。远程模型或 CLI 背后的服务可能接收送出的文本和图片，使用前请确认设置。</p></details>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="#top"><img src="assets/prism.webp" alt="" width="30" height="30">openFOLIO</a>
+    <span>DK-berry/openFOLIO · MIT</span>
+    <div><a href="https://github.com/DK-berry/openFOLIO/issues">GitHub Issues ↗</a><a href="https://github.com/DK-berry/openFOLIO/releases">Releases ↗</a><a href="#download" data-en="Download ↑">免费下载 ↑</a></div>
+  </footer>
+  <dialog id="lightbox"><form method="dialog"><button aria-label="关闭 / Close"><svg><use href="#close"/></svg></button></form><div><img src="assets/compare.webp" alt=""></div></dialog>
+  <dialog id="manual"><form method="dialog"><label for="copy-text" data-en="Select the text and copy it manually">请选择下方内容手动复制</label><textarea id="copy-text" readonly rows="4"></textarea><button data-en="Close">关闭</button></form></dialog>
+  <div role="status" id="toast"></div>
+</body>
+</html>
