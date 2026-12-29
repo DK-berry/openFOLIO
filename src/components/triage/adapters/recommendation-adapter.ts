@@ -1,7 +1,8 @@
 "use client";
 
-import { createElement, Fragment, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
-import type { RadarFeedItem } from "@/shared";
+import { createElement, type ComponentType } from "react";
+import type { InterestExplanationBadgeProps } from "../../interests/interest-explanation-card";
+import type { InterestReasonPickerProps } from "../../interests/interest-reason-picker";
 import type { FeedPerspective } from "../feed-i18n";
 
 /**
@@ -139,98 +140,22 @@ export function emitFeedInterestSignal(
   return detail;
 }
 
-// ---------------------------------------------------------------------------
-// Single Integration Slots for Line D Embeddable Components (Zero Extra Listeners)
-// ---------------------------------------------------------------------------
+// Registered once by the client inbox, shared by all active feed cards.
+let Explainer: ComponentType<InterestExplanationBadgeProps>;
+let Picker: ComponentType<InterestReasonPickerProps>;
 
-export type RecommendationExplainProps = {
-  radarItemId?: string;
-  paperId?: string;
-  item: Pick<
-    RadarFeedItem,
-    "id" | "title" | "matchedDirectionIds" | "recommendReason" | "aiScore"
-  >;
-  directionNames: string[];
-  perspective: FeedPerspective;
-  compact?: boolean;
-};
-
-export type SaveReasonPickerSlotProps = {
-  paperId?: string;
-  radarItemId?: string;
-  compact?: boolean;
-};
-
-type InterestHostComponent = ComponentType<Record<string, never>>;
-type RecommendationExplainerComponent = ComponentType<RecommendationExplainProps>;
-type SaveReasonPickerComponent = ComponentType<SaveReasonPickerSlotProps>;
-
-let registeredInterestHost: InterestHostComponent | null = null;
-let registeredExplainer: RecommendationExplainerComponent | null = null;
-let registeredReasonPicker: SaveReasonPickerComponent | null = null;
-
-const slotListeners = new Set<() => void>();
-function notifySlots() {
-  for (const l of slotListeners) l();
-}
-function subscribeSlots(listener: () => void) {
-  slotListeners.add(listener);
-  return () => {
-    slotListeners.delete(listener);
-  };
+export function registerRecommendationExplainer(component: typeof Explainer) {
+  Explainer = component;
 }
 
-/** Merge hook: wire D's `<InterestSignalHost />` / `<TriageInterestBar />` once. */
-export function registerFeedInterestHost(component: InterestHostComponent | null) {
-  registeredInterestHost = component;
-  notifySlots();
+export function registerSaveReasonPicker(component: typeof Picker) {
+  Picker = component;
 }
 
-/** Merge hook: wire D's `<InterestExplanationBadge />`. */
-export function registerRecommendationExplainer(
-  component: RecommendationExplainerComponent | null,
-) {
-  registeredExplainer = component;
-  notifySlots();
+export function RecommendationExplainSlot(props: InterestExplanationBadgeProps) {
+  return createElement(Explainer, props);
 }
 
-/** Merge hook: wire D's `<InterestReasonPicker />`. */
-export function registerSaveReasonPicker(
-  component: SaveReasonPickerComponent | null,
-) {
-  registeredReasonPicker = component;
-  notifySlots();
-}
-
-export function FeedInterestHostSlot() {
-  const Host = useSyncExternalStore(
-    subscribeSlots,
-    () => registeredInterestHost,
-    () => null,
-  );
-  if (!Host) return null;
-  return createElement(Host);
-}
-
-export function RecommendationExplainSlot({
-  fallback,
-  ...props
-}: RecommendationExplainProps & { fallback?: ReactNode }) {
-  const Explainer = useSyncExternalStore(
-    subscribeSlots,
-    () => registeredExplainer,
-    () => null,
-  );
-  if (Explainer) return createElement(Explainer, props);
-  return createElement(Fragment, null, fallback ?? null);
-}
-
-export function SaveReasonSlot(props: SaveReasonPickerSlotProps) {
-  const Picker = useSyncExternalStore(
-    subscribeSlots,
-    () => registeredReasonPicker,
-    () => null,
-  );
-  if (!Picker) return null;
+export function SaveReasonSlot(props: InterestReasonPickerProps) {
   return createElement(Picker, props);
 }

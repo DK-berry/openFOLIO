@@ -11,7 +11,6 @@ import { annotationToken } from "@/shared/pdf-access";
 import {
   classifyRegionBucket,
   fetchReaderRegionsPage,
-  isReaderRegionsApiEnabled,
   type FeedNormalizedRect,
   type FeedRegion,
 } from "./adapters/regions-adapter";
@@ -1080,16 +1079,13 @@ export async function discoverPaperRegions(params: {
         );
         scannedPageLines.push({ page: pageNum, lines });
 
-        // First query Line B's POST /api/reader/regions if enabled/merged
-        let pageRegions: FeedRegion[] | null = null;
-        if (isReaderRegionsApiEnabled()) {
-          pageRegions = await fetchReaderRegionsPage({
-            paperId: paper.id,
-            page: pageNum,
-            attachment,
-            signal,
-          });
-        }
+        let pageRegions = await fetchReaderRegionsPage({
+          paperId: paper.id,
+          page: pageNum,
+          attachment,
+          signal,
+        });
+        signal.throwIfAborted();
 
         if (!pageRegions || pageRegions.length === 0) {
           const graphicBoxes = await extractGraphicBoxes(

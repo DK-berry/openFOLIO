@@ -89,11 +89,9 @@ function deduplicateRegions(regions: FeedRegion[]): FeedRegion[] {
   const seen = new Set<string>();
   const out: FeedRegion[] = [];
   for (const r of regions) {
-    // Prefer gallery clips if same page + kind + overlapping caption
-    const normCap = r.caption.toLowerCase().replace(/[^a-z0-9\p{Script=Han}]+/gu, "").slice(0, 32);
     const key = r.clipId
       ? `clip:${r.clipId}`
-      : `${r.kind}:p${r.page}:${normCap || (r.rect ? `${r.rect.y.toFixed(1)}` : r.id)}`;
+      : `${r.kind}:p${r.page}:${r.rect ? JSON.stringify(r.rect) : r.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(r);

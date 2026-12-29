@@ -27,7 +27,6 @@ import {
 } from "./adapters/regions-adapter";
 import {
   dispatchFeedExplore,
-  isFeedExploreHostMounted,
   type FeedExploreKind,
 } from "./adapters/explore-adapter";
 import { emitFeedInterestSignal } from "./adapters/recommendation-adapter";
@@ -336,13 +335,10 @@ export function HorizontalDeck({
       page: current.page,
       attachment: current.attachment,
       kind: exploreKind,
-      text: displayCaption || current.text,
+      text: current.kind === "formula" ? current.text || displayCaption : displayCaption || current.text,
       caption: displayCaption,
       rect: current.rect,
     });
-    if (!isFeedExploreHostMounted()) {
-      toast(t("exploreDispatchedFallback"));
-    }
   }
 
   return (
@@ -356,6 +352,7 @@ export function HorizontalDeck({
       data-deck-index={safeIndex}
       data-deck-total={items.length}
       data-deck-region-id={current.id}
+      data-region-source={current.source}
       data-deck-page={current.page}
       data-deck-zoomed={zoomed ? "true" : "false"}
       onPointerDown={onPointerDown}
@@ -442,6 +439,7 @@ export function HorizontalDeck({
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
+                  key={current.id}
                   src={current.cropImageUrl}
                   alt={displayCaption || t("pageTag", { page: current.page })}
                   className={styles.figureImg}
@@ -535,7 +533,7 @@ export function HorizontalDeck({
       </div>
 
       {/* Original Caption / Formula Text (Strictly Provenance-Tagged) */}
-      {displayCaption && (
+      {(displayCaption || (current.kind === "formula" && current.text)) && (
         <div className={styles.captionBlock} data-region-caption="true">
           <span className={styles.blockEyebrow}>
             {current.kind === "formula"

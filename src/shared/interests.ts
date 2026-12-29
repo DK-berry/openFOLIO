@@ -252,7 +252,7 @@ export const interestExplanationReason = z.strictObject({
 export type InterestExplanationReason = z.infer<typeof interestExplanationReason>;
 
 export const interestExplanation = z.strictObject({
-  radarItemId: z.string(),
+  radarItemId: z.string().nullable(),
   paperId: z.string().nullable(),
   delta: z.number(),
   explicitDelta: z.number(),

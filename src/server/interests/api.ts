@@ -71,13 +71,15 @@ export const putInterestSettings = (request: Request) =>
 
 export const getInterestExplanations = (request: Request) =>
   libraryEndpoint(request, (repo) => {
-    const rawIds = new URL(request.url).searchParams.get("ids") ?? "";
+    const params = new URL(request.url).searchParams;
+    const library = params.has("paperIds");
+    const rawIds = params.get(library ? "paperIds" : "ids") ?? "";
     const ids = rawIds
       .split(",")
       .map((s) => s.trim())
       .filter((s) => s.length > 0 && s.length <= 128)
       .slice(0, 50);
-    return explainRadarItems(repo, ids);
+    return explainRadarItems(repo, ids, Date.now(), library ? "library" : "radar");
   });
 
 export const patchInterest = (request: Request, context: Context) =>

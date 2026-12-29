@@ -207,6 +207,18 @@
   .bilingualColumns {
     grid-template-columns: minmax(0, 1fr);
   }
+  .panelRoot { gap: 8px; }
+  .previewThumbBtn {
+    width: 98px;
+    height: 66px;
+  }
+  .previewCaption {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  .clueMeta {
+    flex-wrap: wrap;
+  }
 }
 
 .explainColumn {

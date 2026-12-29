@@ -57,6 +57,9 @@ import { useDesk } from "../desk/provider";
 import { libraryFetch } from "../api";
 import { BusyIcon, BusyLabel, RefreshIcon } from "../ui/timing";
 import { useToast } from "../ui/feedback";
+import { FeedInterestActions } from "../interests/triage-interest-bar";
+import { isTemporaryExplorationActive } from "../interests/signal-adapter";
+import { INTEREST_TEMP_SESSION_EVENT } from "@/shared/interests";
 import { fetchGalleryClips } from "../gallery/gallery-api";
 import { cleanAcademicTitle } from "./editorial-abstract";
 import {
@@ -356,7 +359,8 @@ export function SwipeFeed({
   // Bounded on-demand clip lookup for ONLY the active visible paper
   useEffect(() => {
     if (!activePaperId) return;
-    if (clipsByPaperId.has(activePaperId)) return;
+    const clipKey = activeDiscoveryKey ?? activePaperId;
+    if (clipsByPaperId.has(clipKey)) return;
     const controller = new AbortController();
     void fetchGalleryClips(
       { paperId: activePaperId, limit: 16 },
@@ -366,7 +370,7 @@ export function SwipeFeed({
         if (controller.signal.aborted) return;
         setClipsByPaperId((prev) => {
           const next = new Map(prev);
-          next.set(activePaperId, res.items);
+          next.set(clipKey, res.items);
           return next;
         });
       })
@@ -374,7 +378,7 @@ export function SwipeFeed({
         // Non-blocking: missing clips must never block feed browsing
       });
     return () => controller.abort();
-  }, [activePaperId, clipsByPaperId]);
+  }, [activePaperId, activeDiscoveryKey, clipsByPaperId]);
 
   const hadDiscoveryMountRef = useRef(false);
 
@@ -407,6 +411,7 @@ export function SwipeFeed({
           if (controller.signal.aborted || !result) return;
           const resultKey = `${result.paperId}:${result.attachment}`;
           if (resultKey !== activeDiscoveryKey) return;
+          setDiscoveryRetryNonce(0);
           setDiscoveryByKey((prev) => {
             const next = new Map(prev);
             next.set(resultKey, result);
@@ -445,7 +450,7 @@ export function SwipeFeed({
     if (emittedDwellRef.current.has(dwellVisitKey)) return;
 
     let visibleStart =
-      typeof document !== "undefined" && document.visibilityState === "visible"
+      !isTemporaryExplorationActive() && document.visibilityState === "visible"
         ? Date.now()
         : null;
     let accumulatedMs = 0;
@@ -486,7 +491,7 @@ export function SwipeFeed({
     };
 
     const onVisChange = () => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && !isTemporaryExplorationActive()) {
         if (visibleStart === null) {
           visibleStart = Date.now();
           armTimer();
@@ -499,9 +504,12 @@ export function SwipeFeed({
     };
 
     armTimer();
+    const syncTemporary = () => queueMicrotask(onVisChange);
+    window.addEventListener(INTEREST_TEMP_SESSION_EVENT, syncTemporary);
     document.addEventListener("visibilitychange", onVisChange);
     return () => {
       if (timer) clearTimeout(timer);
+      window.removeEventListener(INTEREST_TEMP_SESSION_EVENT, syncTemporary);
       document.removeEventListener("visibilitychange", onVisChange);
     };
   }, [
@@ -908,7 +916,7 @@ export function SwipeFeed({
           const isDiscovering = Boolean(
             discoveryKey && discoveringKey === discoveryKey,
           );
-          const clips = paperId ? (clipsByPaperId.get(paperId) ?? []) : [];
+          const clips = paperId ? (clipsByPaperId.get(discoveryKey ?? paperId) ?? []) : [];
 
           const perspective: FeedPerspective =
             perspectivesByItem.get(item.id) ?? "overview";
@@ -1461,7 +1469,6 @@ export function SwipeFeed({
               item={item}
               perspective={perspective}
               bundle={bundle}
-              directionNames={matchedDirections}
               deckIndices={deckIndices}
               onDeckIndexChange={setDeckIndex}
               onSelectPerspective={setPerspective}
@@ -1531,6 +1538,12 @@ export function SwipeFeed({
 
                     <div className={styles.spreadMain}>
                       <div className={styles.cardBody} data-card-body="true">
+                        {isActive && (
+                          <FeedInterestActions
+                            paperId={bundle.paperId ?? undefined}
+                            radarItemId={sourceSurface === "feed_card" ? item.id : undefined}
+                          />
+                        )}
                         {panelsNode}
                       </div>
                     </div>

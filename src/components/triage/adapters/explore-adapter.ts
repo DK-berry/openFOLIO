@@ -1,6 +1,6 @@
 "use client";
 
-import { createElement, useSyncExternalStore, type ComponentType } from "react";
+import { createElement, type ComponentType } from "react";
 
 /**
  * Contract aligned with C.md (`folio:explore`).
@@ -97,34 +97,10 @@ export function buildFeedExploreDetail(input: {
   return detail;
 }
 
-type ExploreHostComponent = ComponentType<Record<string, never>>;
+let Host: ComponentType<Record<string, never>>;
 
-let registeredHost: ExploreHostComponent | null = null;
-const hostListeners = new Set<() => void>();
-
-export function registerFeedExploreHost(host: ExploreHostComponent | null) {
-  registeredHost = host;
-  for (const listener of hostListeners) listener();
-}
-
-function subscribeHost(listener: () => void) {
-  hostListeners.add(listener);
-  return () => {
-    hostListeners.delete(listener);
-  };
-}
-
-function getHostSnapshot() {
-  return registeredHost;
-}
-
-export function isFeedExploreHostMounted(): boolean {
-  if (registeredHost !== null) return true;
-  if (typeof window !== "undefined") {
-    const marker = (window as unknown as Record<string, unknown>).__folioExploreHostMounted;
-    if (marker === true) return true;
-  }
-  return false;
+export function registerFeedExploreHost(host: typeof Host) {
+  Host = host;
 }
 
 /**
@@ -146,12 +122,6 @@ export function dispatchFeedExplore(
   return detail;
 }
 
-/**
- * Single mount point in the Feed tree (Inbox) for C's `<ExploreHost />`.
- * Pre-merge renders null cleanly; on integration wire `registerFeedExploreHost(ExploreHost)`.
- */
 export function FeedExploreHostSlot() {
-  const Host = useSyncExternalStore(subscribeHost, getHostSnapshot, () => null);
-  if (!Host) return null;
   return createElement(Host);
 }

@@ -19,26 +19,19 @@ import type { RadarFeedItem } from "@/shared";
 import { pdfAccess } from "@/shared/pdf-access";
 import { LibraryClipImage } from "../clip-image";
 import { BusyIcon, BusyLabel } from "../ui/timing";
-import { useToast } from "../ui/feedback";
 import { EditorialAbstract } from "./editorial-abstract";
 import { HorizontalDeck } from "./horizontal-deck";
 import { useFeedT, type FeedPerspective } from "./feed-i18n";
 import type { PaperPerspectiveBundle } from "./feed-perspective-model";
 import {
   dispatchFeedExplore,
-  isFeedExploreHostMounted,
 } from "./adapters/explore-adapter";
-import {
-  RecommendationExplainSlot,
-  SaveReasonSlot,
-} from "./adapters/recommendation-adapter";
 import styles from "./perspective-panels.module.css";
 
 export type PerspectivePanelsProps = {
   item: RadarFeedItem;
   perspective: FeedPerspective;
   bundle: PaperPerspectiveBundle;
-  directionNames: string[];
   deckIndices: Record<"model" | "experiment" | "formula", number>;
   onDeckIndexChange: (
     bucket: "model" | "experiment" | "formula",
@@ -59,24 +52,10 @@ export type PerspectivePanelsProps = {
   onBeforeReaderJump?: () => void;
 };
 
-const BOILERPLATE_RECOMMEND_REASONS = new Set([
-  "手动导入",
-  "巡检入库",
-  "Manual import",
-  "Scheduled patrol",
-]);
-
-function meaningfulRecommendReason(reason?: string | null): string | null {
-  const trimmed = reason?.trim();
-  if (!trimmed || BOILERPLATE_RECOMMEND_REASONS.has(trimmed)) return null;
-  return trimmed;
-}
-
 export function PerspectivePanels({
   item,
   perspective,
   bundle,
-  directionNames,
   deckIndices,
   onDeckIndexChange,
   onSelectPerspective,
@@ -95,7 +74,6 @@ export function PerspectivePanels({
 }: PerspectivePanelsProps) {
   const t = useT("triage");
   const { locale, t: tFeed } = useFeedT();
-  const toast = useToast();
   const [explainBilingual, setExplainBilingual] = useState(false);
 
   const access = pdfAccess(item);
@@ -168,9 +146,6 @@ export function PerspectivePanels({
       kind,
       text: cue,
     });
-    if (!isFeedExploreHostMounted()) {
-      toast(tFeed("exploreDispatchedFallback"));
-    }
   }
 
   // ── 1. OVERVIEW (Default) ────────────────────────────────────────────────
@@ -181,27 +156,6 @@ export function PerspectivePanels({
         data-perspective-panel="overview"
         data-material-kind={bundle.materialKind}
       >
-        {/* Recommendation explanation slot for Line D */}
-        <RecommendationExplainSlot
-          radarItemId={sourceSurface === "feed_card" ? item.id : undefined}
-          paperId={bundle.paperId ?? undefined}
-          item={item}
-          directionNames={directionNames}
-          perspective="overview"
-          compact
-          fallback={
-            meaningfulRecommendReason(item.recommendReason) ? (
-              <div className={styles.clueMeta}>
-                <span>
-                  {tFeed("overviewRecommendationLabel")}
-                  {locale === "zh-CN" ? "：" : ": "}
-                  {meaningfulRecommendReason(item.recommendReason)}
-                </span>
-              </div>
-            ) : null
-          }
-        />
-
         {/* Core Contribution & Approach (De-nested Editorial Strip) */}
         {hasAiDigest && (
           <section
@@ -301,15 +255,6 @@ export function PerspectivePanels({
             </div>
           )}
 
-        {/* Saved Reason Picker slot for Line D when saved */}
-        {saved && (
-          <SaveReasonSlot
-            paperId={bundle.paperId ?? undefined}
-            radarItemId={sourceSurface === "feed_card" ? item.id : undefined}
-            compact
-          />
-        )}
-
         {/* Editorial Abstract (or on-demand PDF opening excerpts for newly imported PDFs without DB abstract) */}
         {item.abstract ? (
           <EditorialAbstract
@@ -390,6 +335,17 @@ export function PerspectivePanels({
             variant="card"
           />
         )}
+        <div className={styles.honestActions}>
+          <button
+            type="button"
+            className={styles.inlineLinkBtn}
+            data-overview-explore="true"
+            onClick={() => handleExploreClue(item.title, "text")}
+          >
+            <Compass />
+            {tFeed("exploreThisClue")}
+          </button>
+        </div>
       </div>
     );
   }
@@ -838,15 +794,6 @@ export function PerspectivePanels({
         <h3 className={styles.panelTitle}>{tFeed("inspSectionTitle")}</h3>
       </div>
 
-      {/* Line D Recommendation Explanation Slot */}
-      <RecommendationExplainSlot
-        radarItemId={sourceSurface === "feed_card" ? item.id : undefined}
-        paperId={bundle.paperId ?? undefined}
-        item={item}
-        directionNames={directionNames}
-        perspective="inspiration"
-      />
-
       <div className={styles.inspirationGrid}>
         {/* 1. Transparent Factual Basis & Research Profile Match */}
         <div className={styles.clueCard} data-inspiration-basis="true">
@@ -968,22 +915,15 @@ export function PerspectivePanels({
             <MessageCircle />
             {tFeed("inspAskDeepDive")}
           </button>
-          {inspiration.basisQuote && (
-            <button
-              type="button"
-              className="secondary"
-              data-inspiration-explore="true"
-              onClick={() =>
-                handleExploreClue(
-                  inspiration.basisQuote || item.title,
-                  "text",
-                )
-              }
-            >
-              <Compass />
-              {tFeed("exploreThisClue")}
-            </button>
-          )}
+          <button
+            type="button"
+            className="secondary"
+            data-inspiration-explore="true"
+            onClick={() => handleExploreClue(inspiration.basisQuote || item.title, "text")}
+          >
+            <Compass />
+            {tFeed("exploreThisClue")}
+          </button>
         </div>
       </div>
     </div>

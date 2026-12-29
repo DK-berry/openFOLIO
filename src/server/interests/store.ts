@@ -421,7 +421,13 @@ export function recordInterestSignal(
   }> = [];
   for (const rawConcept of input.concepts ?? []) {
     const clean = sanitizeConceptInput(rawConcept, inferredFacet);
-    if (clean) explicitConcepts.push(clean);
+    if (!clean) continue;
+    if (input.signalKind === "save_reason" && !input.facets?.length) {
+      // A typed concept can be the only reason. Prefer its known dimension
+      // over the generic paper fallback unless the reader chose a dimension.
+      clean.facet = getConceptFamily(clean.conceptKey)?.facet ?? inferredFacet;
+    }
+    explicitConcepts.push(clean);
   }
 
   const safeHintConcepts = extractSafeHintConcepts(input.hintText, inferredFacet);
@@ -689,6 +695,7 @@ export function recordTriageInterest(
   },
   now = Date.now(),
 ) {
+  if (params.temporarySessionId?.trim()) return;
   try {
     const clearByKinds = (kinds: InterestSignalKind[]) => {
       const list = JSON.stringify(kinds);
@@ -1077,7 +1084,7 @@ export function getInterestProfile(
   const entries: InterestProfileEntry[] = [];
   for (const bucket of buckets.values()) {
     let explicitWeight = bucket.explicitWeight;
-    const weakWeight = bucket.weakWeight;
+    let weakWeight = bucket.weakWeight;
     let effectiveWeight = explicitWeight + weakWeight;
 
     // Explicit user overrides always take precedence over weak/inferred signals.
@@ -1085,7 +1092,15 @@ export function getInterestProfile(
       explicitWeight = Math.min(-1.25, explicitWeight - 1.25);
       effectiveWeight = Math.min(-1.25, -Math.abs(effectiveWeight) - 1.0);
     } else if (bucket.overrideAction === "weaken") {
-      effectiveWeight = effectiveWeight > 0 ? effectiveWeight * 0.4 - 0.2 : effectiveWeight - 0.3;
+      // Apply the same reduction to the concept weights used by both the
+      // explanation and frozen feed, keeping the explicit correction separate.
+      if (effectiveWeight > 0) {
+        explicitWeight = explicitWeight * 0.4 - 0.2;
+        weakWeight *= 0.4;
+      } else {
+        explicitWeight -= 0.3;
+      }
+      effectiveWeight = explicitWeight + weakWeight;
     } else if (bucket.overrideAction === "pin" || bucket.overrideAction === "boost") {
       explicitWeight += bucket.overrideDelta;
       effectiveWeight += bucket.overrideDelta;
@@ -1290,16 +1305,19 @@ export function patchInterestEntry(
           .all(parsed.facet, parsed.conceptKey) as SignalRow[];
 
         for (const sig of signals) {
-          const nextDedupe = [
-            sig.strength,
-            sig.signal_kind,
-            sig.paper_id ?? sig.radar_item_id ?? "manual",
-            targetFacet,
-            targetConceptKey,
-            sig.strength === "weak" || sig.signal_kind === "desk_collect"
-              ? (sig.anchor_id ?? (sig.page ? `p${sig.page}` : ""))
-              : "",
-          ].join("|");
+          // Business actions keep their original identity across facet corrections.
+          const nextDedupe = ["save_paper", "dismiss_paper", "desk_collect"].includes(sig.signal_kind)
+            ? sig.dedupe_key
+            : [
+                sig.strength,
+                sig.signal_kind,
+                sig.paper_id ?? sig.radar_item_id ?? "manual",
+                targetFacet,
+                targetConceptKey,
+                sig.strength === "weak"
+                  ? (sig.anchor_id ?? (sig.page ? `p${sig.page}` : ""))
+                  : "",
+              ].join("|");
           const collision = repo.client
             .prepare(
               "SELECT id FROM interest_signals WHERE dedupe_key = ? AND deleted_at IS NULL AND id <> ?",

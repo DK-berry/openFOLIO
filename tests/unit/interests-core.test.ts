@@ -16,11 +16,14 @@ import {
   MAX_WEAK_PER_PAPER,
   patchInterestEntry,
   recordInterestSignal,
+  recordTriageInterest,
   restoreInterestTarget,
   updateInterestSettings,
   upsertInterestOverride,
 } from "@/server/interests/store";
-import { explainRadarItems } from "@/server/interests/ranking";
+import {
+  explainRadarItems, freezeInterestProfile, scoreCandidateFromFrozen,
+} from "@/server/interests/ranking";
 import { librarySession } from "@/server/library-session";
 import { annotationToken } from "@/shared/pdf-access";
 import {
@@ -230,6 +233,42 @@ describe("Multi-facet save reasons, explicit vs weak signals, deduplication, cap
     profile = getInterestProfile(repo);
     expect(profile.entries.some((e) => e.facet === "model")).toBe(false);
     expect(profile.entries.some((e) => e.facet === "data")).toBe(true);
+  });
+
+  it("applies a weakened concept to both the explanation and the paginated feed", () => {
+    const title = "State-space models for irregular observations";
+    const abstract = "Recovering dynamics with a selective state-space model.";
+    const { paperId, radarId } = seedPaperAndRadar({ id: "weaken", title, abstract });
+    recordInterestSignal(repo, { signalKind: "save_reason", paperId, concepts: ["state-space model"] });
+    expect(getInterestProfile(repo).entries[0]?.facet).toBe("model");
+    const scores = () => {
+      const frozen = freezeInterestProfile(getInterestProfile(repo));
+      return [
+        explainRadarItems(repo, [radarId]).items[radarId]!.explicitDelta,
+        scoreCandidateFromFrozen({ title, abstract, aiScore: 75 }, frozen).explicitDelta,
+      ];
+    };
+    const before = scores();
+    patchInterestEntry(repo, "model::state-space-sequence", { action: "weaken" });
+    scores().forEach((after, index) => {
+      expect(before[index]).toBeGreaterThan(0);
+      expect(after).toBeLessThan(before[index]! / 2);
+    });
+  });
+
+  it("keeps a corrected business action unique and intact across temporary actions", () => {
+    const { paperId, radarId } = seedPaperAndRadar({
+      id: "correction", title: "Observed dynamics", abstract: "A state-space model.",
+    });
+    const action = { paperId, radarItemId: radarId, action: "save" } as const;
+    recordTriageInterest(repo, action);
+    const entry = getInterestProfile(repo).entries[0]!;
+    patchInterestEntry(repo, entry.key, { facet: "formula" });
+    recordTriageInterest(repo, action);
+    expect(getInterestProfile(repo).summary.totalSignals).toBe(1);
+    const before = repo.client.prepare("SELECT * FROM interest_signals").all();
+    recordTriageInterest(repo, { ...action, action: "dismiss", temporarySessionId: "temporary" });
+    expect(repo.client.prepare("SELECT * FROM interest_signals").all()).toEqual(before);
   });
 
   it("enforces one-action-one-record idempotency for explicit saves and caps per-paper weak bursts", () => {
@@ -709,7 +748,7 @@ describe("Privacy minimization, HTTP APIs, correction/undo & client singleton ho
       abstract: "Contrastive learning embedding space for cell annotation.",
     });
     const secretText =
-      "My private note for alice@hospital.org at /Users/secret/patient-998877.txt with sk-secret123456789 about contrastive learning";
+      "My private note for sample@example.invalid at /tmp/fixture/record-998877.txt with sk-fake about contrastive learning";
     const receipt = recordInterestSignal(repo, {
       signalKind: "passage_select",
       paperId,
@@ -717,17 +756,17 @@ describe("Privacy minimization, HTTP APIs, correction/undo & client singleton ho
       anchorId: "sel-priv",
       kind: "selection",
       hintText: secretText,
-      concepts: ["alice@hospital.org", "/Users/secret/private.txt", "contrastive learning"],
+      concepts: ["sample@example.invalid", "/tmp/fixture/private.txt", "contrastive learning"],
     });
     expect(receipt.recorded).toBe(true);
 
     const dump = JSON.stringify(
       repo.client.prepare("SELECT * FROM interest_signals").all(),
     );
-    expect(dump).not.toContain("alice@hospital.org");
-    expect(dump).not.toContain("/Users/secret");
-    expect(dump).not.toContain("sk-secret");
-    expect(dump).not.toContain("patient-998877");
+    expect(dump).not.toContain("sample@example.invalid");
+    expect(dump).not.toContain("/tmp/fixture");
+    expect(dump).not.toContain("sk-fake");
+    expect(dump).not.toContain("record-998877");
     expect(dump).not.toContain("My private note");
     expect(dump).toContain("contrastive-representation");
   });

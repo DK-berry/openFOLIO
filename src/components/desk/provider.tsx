@@ -1,4 +1,5 @@
 "use client";
+import { getTemporarySessionHeaders } from "../interests/signal-adapter";
 import { useT } from "@/i18n/client/use-t";
 
 import {
@@ -156,6 +157,7 @@ export function DeskProvider({
 
   const edit = useCallback(
     async (change: DeskChange) => {
+      const temporaryHeaders = getTemporarySessionHeaders();
       const current = published.current;
       if (!current || writing.current) throw new Error(t("tryLater"));
       writing.current = true;
@@ -175,6 +177,7 @@ export function DeskProvider({
           headers: {
             "Content-Type": "application/json",
             "X-Library-Session": session,
+            ...temporaryHeaders,
           },
           body: JSON.stringify({ revision: current.revision, change }),
           keepalive: change.action === "focus",

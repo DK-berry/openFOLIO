@@ -14,12 +14,11 @@ import { useSWRConfig } from "swr";
 import { z } from "zod";
 import {
   INTEREST_FACETS,
-  interestExplainBatchResponse,
   type InterestExplanation,
   type InterestExplanationReason,
   type InterestFacet,
 } from "@/shared/interests";
-import { request, useResource } from "../api";
+import { request } from "../api";
 import { Select } from "../ui/select";
 import { useToast } from "../ui/feedback";
 import { getFacetLabel, getSignalKindLabel, useInterestsT } from "./i18n";
@@ -29,15 +28,15 @@ import styles from "./interests.module.css";
 const mutationSchema = z.object({ ok: z.boolean() });
 
 export type InterestExplanationBadgeProps = {
-  radarItemId: string;
-  explanation?: InterestExplanation;
+  subjectId: string;
+  explanation: InterestExplanation;
   defaultExpanded?: boolean;
   onChanged?: () => void;
 };
 
 export function InterestExplanationBadge({
-  radarItemId,
-  explanation: provided,
+  subjectId,
+  explanation,
   defaultExpanded = false,
   onChanged,
 }: InterestExplanationBadgeProps) {
@@ -48,16 +47,6 @@ export function InterestExplanationBadge({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [switchingKey, setSwitchingKey] = useState<string | null>(null);
   const [targetFacet, setTargetFacet] = useState<InterestFacet>("model");
-
-  const fetched = useResource(
-    provided
-      ? null
-      : `/api/profile/interests/explain?ids=${encodeURIComponent(radarItemId)}`,
-    interestExplainBatchResponse,
-  );
-
-  const explanation = provided ?? fetched.data?.items[radarItemId];
-  if (!explanation) return null;
 
   const summary =
     locale === "en-US" ? explanation.summaryEn : explanation.summaryZh;
@@ -163,7 +152,7 @@ export function InterestExplanationBadge({
   return (
     <div
       className={styles.explainWrap}
-      data-interest-explanation={radarItemId}
+      data-interest-explanation={subjectId}
       data-interest-mode={explanation.mode}
     >
       <button
@@ -176,6 +165,7 @@ export function InterestExplanationBadge({
       >
         <Sparkles className={styles.explainPillIcon} aria-hidden="true" />
         <span className={styles.explainPillText}>{summary}</span>
+        <span className={styles.compactLabel}>{t("explainLabel")}</span>
         {hasCrossDiscipline && (
           <span className={styles.crossBadge}>
             {t("explainCrossDisciplineBadge")}

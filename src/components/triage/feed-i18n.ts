@@ -145,7 +145,6 @@ export type FeedSpec = {
   exploreThisTable: Plain;
   exploreThisFormula: Plain;
   exploreThisClue: Plain;
-  exploreDispatchedFallback: Plain;
   openReaderManualCrop: Plain;
   pageTag: { page: number };
   moreActionsAria: Plain;
@@ -276,8 +275,7 @@ const zh = {
   exploreThisFigure: "沿此图探索",
   exploreThisTable: "沿此表探索",
   exploreThisFormula: "沿此公式探索",
-  exploreThisClue: "局部探索",
-  exploreDispatchedFallback: "已发出局部探索线索（待探索宿主合流后弹出并排重读）",
+  exploreThisClue: "继续探索",
   openReaderManualCrop: "打开阅读器核对",
   pageTag: "第 {page} 页",
   moreActionsAria: "更多操作",
@@ -408,8 +406,7 @@ const en = {
   exploreThisFigure: "Explore figure",
   exploreThisTable: "Explore table",
   exploreThisFormula: "Explore formula",
-  exploreThisClue: "Explore locally",
-  exploreDispatchedFallback: "Local exploration cue dispatched (connects to ExploreHost on integration)",
+  exploreThisClue: "Keep exploring",
   openReaderManualCrop: "Open reader to inspect",
   pageTag: "p. {page}",
   moreActionsAria: "More actions",

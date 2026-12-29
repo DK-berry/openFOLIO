@@ -74,8 +74,12 @@ import { SwipeFeed } from "./swipe-feed";
 import { useDesktop } from "../settings/desktop";
 import { useFeedT } from "./feed-i18n";
 import { libraryPaperToFeedItem } from "./feed-perspective-model";
-import { FeedExploreHostSlot } from "./adapters/explore-adapter";
-import { FeedInterestHostSlot } from "./adapters/recommendation-adapter";
+import { ExploreHost } from "../discover/explore";
+import { InterestReasonPicker } from "../interests/interest-reason-picker";
+import { InterestExplanationBadge } from "../interests/interest-explanation-card";
+import { INTEREST_UPDATED_EVENT } from "@/shared/interests";
+import { registerFeedExploreHost, FeedExploreHostSlot } from "./adapters/explore-adapter";
+import { registerRecommendationExplainer, registerSaveReasonPicker } from "./adapters/recommendation-adapter";
 import styles from "./inbox.module.css";
 
 const VIEW_MODE_KEY = "folio:triage-view-mode";
@@ -110,6 +114,10 @@ function setStoredViewMode(mode: ViewMode) {
   }
   for (const listener of viewModeListeners) listener();
 }
+
+registerFeedExploreHost(ExploreHost);
+registerRecommendationExplainer(InterestExplanationBadge);
+registerSaveReasonPicker(InterestReasonPicker);
 
 const TAB_KEYS = [
   ["new", "tabNew"],
@@ -478,6 +486,11 @@ export function Inbox({
     setSize,
     mutate: refreshFeed,
   } = radar;
+  useEffect(() => {
+    const refresh = () => void refreshFeed();
+    window.addEventListener(INTEREST_UPDATED_EVENT, refresh);
+    return () => window.removeEventListener(INTEREST_UPDATED_EVENT, refresh);
+  }, [refreshFeed]);
   const { mutate: refreshDirectionCounts } = directionCounts;
   const { mutate: refreshStatusCounts } = statusCounts;
   const hasMore = pages.at(-1)?.meta.hasMore ?? false;
@@ -1248,7 +1261,7 @@ export function Inbox({
                   key === "new" &&
                   status === "new" &&
                   scoreMode === "curated"
-                    ? statusCounts.data?.curatedNew ?? pages[0]?.meta.total ?? rawCount
+                    ? pages[0]?.meta.total ?? statusCounts.data?.curatedNew ?? rawCount
                     : rawCount;
                 return (
                   <button
@@ -1339,6 +1352,7 @@ export function Inbox({
           </div>
 
           <div className={styles.toolbarRight}>
+            {topSlot}
             <div ref={filterRef} className="popover-wrap">
               <button
                 type="button"
@@ -1509,7 +1523,6 @@ export function Inbox({
         </div>
       </ToolbarPortal>
 
-      {topSlot}
       {failure?.scope === radarUrl && (
         <InlineError message={failure.message} retry={failure.retry} disabled={pending || busyPdf} />
       )}
@@ -2022,9 +2035,7 @@ export function Inbox({
           </div>
         </div>
       )}
-      {/* Cross-line single host slots: C (ExploreHost) & D (InterestSignalHost) */}
       <FeedExploreHostSlot />
-      <FeedInterestHostSlot />
     </>
   );
 }

@@ -122,6 +122,29 @@
   background: light-dark(#ffffff, #141821);
 }
 
+@container (max-width: 580px) {
+  .imageViewport {
+    min-height: 84px;
+    padding: 8px;
+  }
+  .deckShell { gap: 6px; }
+  .deckShell .captionBlock {
+    padding: 7px 12px;
+    gap: 2px;
+  }
+  .deckShell .stageToolbar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .stageActionsLeft, .stageActionsRight {
+    flex: 1 0 auto;
+  }
+  .stageToolbar .microAction {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
 .imageViewport[data-zoomed="true"] {
   overflow: auto;
   align-items: flex-start;

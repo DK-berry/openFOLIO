@@ -831,6 +831,7 @@
   }
   .spreadMain .cardBody {
     padding: 12px 14px 14px;
+    gap: 9px;
   }
   .actionDock {
     padding: 8px 10px;

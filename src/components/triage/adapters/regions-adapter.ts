@@ -1,22 +1,13 @@
 "use client";
 
 import { z } from "zod";
+import { regionRect } from "@/shared/reader-regions";
 import { annotationToken } from "@/shared/pdf-access";
 import type { Paper } from "@/shared";
 import type { FigureClipItemV1 } from "@/shared/figure-gallery-v1";
 import { libraryFetch } from "@/components/api";
 
-/**
- * Line B (`B.md`) integration adapter.
- *
- * Pre-merge on branch A, `READER_REGIONS_API_ENABLED` stays false so the
- * browser never emits 404 console errors against the unmerged route.
- * On integration with B, flip `READER_REGIONS_API_ENABLED = true` (or set
- * `window.__folioReaderRegionsEnabled = true` in E2E) to query B's live
- * `POST /api/reader/regions` endpoint first, with A's bounded PDF.js
- * discovery as seamless fallback.
- */
-export const READER_REGIONS_API_ENABLED = false;
+export const READER_REGIONS_API_ENABLED = true;
 
 export type FeedRegionKind = "figure" | "table" | "formula";
 
@@ -67,26 +58,22 @@ export type FeedRegion = {
   source: FeedRegionSource;
 };
 
-const normalizedRectSchema = z.object({
-  x: z.number().min(0).max(1),
-  y: z.number().min(0).max(1),
-  width: z.number().positive().max(1),
-  height: z.number().positive().max(1),
-});
-
 const regionEvidenceSchema = z.object({
   page: z.number().int().positive(),
   text: z.string(),
-  rect: normalizedRectSchema.optional(),
+  rect: regionRect.optional(),
 });
 
+const tableRow = z.array(z.object({ text: z.string() }));
 const readerRegionItemSchema = z.object({
   id: z.string().min(1),
   kind: z.enum(["figure", "table", "formula"]),
-  rect: normalizedRectSchema,
+  rect: regionRect,
   caption: z.string().default(""),
   text: z.string().default(""),
   evidence: z.array(regionEvidenceSchema).default([]),
+  table: z.object({ headers: tableRow, rows: z.array(tableRow) }).optional(),
+  symbols: z.array(z.object({ mentions: z.array(regionEvidenceSchema) })).optional(),
 });
 
 const readerRegionsResponseSchema = z.object({
@@ -97,22 +84,6 @@ const readerRegionsResponseSchema = z.object({
 });
 
 export type ReaderRegionsResponse = z.infer<typeof readerRegionsResponseSchema>;
-
-let endpointUnavailable = false;
-
-export function resetReaderRegionsAvailabilityForTests() {
-  endpointUnavailable = false;
-}
-
-export function isReaderRegionsApiEnabled(): boolean {
-  if (endpointUnavailable) return false;
-  if (typeof window !== "undefined") {
-    const override = (window as unknown as Record<string, unknown>)
-      .__folioReaderRegionsEnabled;
-    if (typeof override === "boolean") return override;
-  }
-  return READER_REGIONS_API_ENABLED;
-}
 
 const EXPERIMENT_FIGURE_RE =
   /\b(performance|accuracy|bleu|rouge|f1|loss|curve|ablation|benchmark|comparison|latency|throughput|speedup|scaling|result|error|roc|auc|precision|recall|distribution|correlation|eval(?:uation)?|dataset|training\s+cost)\b|实验|结果|消融|对比|曲线|准确率|性能|吞吐/i;
@@ -156,7 +127,8 @@ export function mapGalleryClipToFeedRegion(
     id: `clip:${clip.id}`,
     paperId: clip.paperId,
     page: clip.page,
-    attachment,
+    rect: clip.rect,
+    attachment: clip.rect ? attachment : undefined,
     kind,
     bucket,
     caption,
@@ -184,7 +156,7 @@ export async function fetchReaderRegionsPage(params: {
   rect?: FeedNormalizedRect;
   signal?: AbortSignal;
 }): Promise<FeedRegion[] | null> {
-  if (!isReaderRegionsApiEnabled()) return null;
+  if (!READER_REGIONS_API_ENABLED) return null;
   if (!params.attachment.trim() || params.page < 1) return null;
 
   try {
@@ -199,17 +171,15 @@ export async function fetchReaderRegionsPage(params: {
         ...(params.rect ? { rect: params.rect } : {}),
       }),
       signal: params.signal,
+      timeoutMs: 3000,
     });
-    if (res.status === 404) {
-      endpointUnavailable = true;
-      return null;
-    }
     if (!res.ok) return null;
     const raw: unknown = await res.json();
     const parsed = readerRegionsResponseSchema.safeParse(raw);
     if (!parsed.success) return null;
     if (
       parsed.data.paperId !== params.paperId ||
+      parsed.data.page !== params.page ||
       parsed.data.attachment !== params.attachment
     ) {
       return null;
@@ -224,11 +194,19 @@ export async function fetchReaderRegionsPage(params: {
       rect: r.rect,
       caption: r.caption,
       text: r.text,
+      tableRows: r.table && [r.table.headers, ...r.table.rows].map(
+        (row) => row.map((cell) => cell.text),
+      ),
+      symbolNotes: r.symbols && [
+        ...new Set(r.symbols.flatMap((symbol) =>
+          symbol.mentions.filter((m) => m.page === params.page).map((m) => m.text),
+        )),
+      ].slice(0, 4),
       evidence: r.evidence,
       source: "reader-regions",
     }));
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (params.signal?.aborted) {
       throw error;
     }
     return null;

@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { Repository } from "../db";
 import { papers, radarItems } from "../db/schema";
 import { isFrontMatter } from "../ai/scorer";
@@ -489,51 +489,40 @@ function buildSummaryCopy(
  */
 export function explainRadarItems(
   repo: Repository,
-  radarItemIds: readonly string[],
+  ids: readonly string[],
   now = Date.now(),
+  source: "library" | "radar" = "radar",
 ): InterestExplainBatchResponse {
   const profile = getInterestProfile(repo, now);
-  const uniqueIds = [...new Set(radarItemIds.filter(Boolean))].slice(0, 50);
+  const uniqueIds = [...new Set(ids.filter(Boolean))].slice(0, 50);
   const items: Record<string, InterestExplanation> = {};
   if (uniqueIds.length === 0) {
     return { settings: profile.settings, items };
   }
 
-  const radarRows = repo.db
-    .select()
-    .from(radarItems)
-    .where(inArray(radarItems.id, uniqueIds))
-    .all();
-  const linkedPapers = repo.db
-    .select({ id: papers.id, radarItemId: papers.radarItemId })
-    .from(papers)
-    .where(inArray(papers.radarItemId, uniqueIds))
-    .all();
-  const paperByRadarId = new Map(
-    linkedPapers
-      .filter((p): p is { id: string; radarItemId: string } => Boolean(p.radarItemId))
-      .map((p) => [p.radarItemId, p.id]),
-  );
+  const candidates = source === "library"
+    ? repo.db.select({
+        id: papers.id, title: papers.title, abstract: papers.abstract,
+        publishedAt: papers.publishedAt, matchedDirectionIds: papers.directionIds,
+        radarItemId: papers.radarItemId,
+      }).from(papers).where(inArray(papers.id, uniqueIds)).all()
+        .map((paper) => ({ ...paper, paperId: paper.id, aiScore: null }))
+    : repo.db.select({
+        id: radarItems.id, title: radarItems.title, abstract: radarItems.abstract,
+        aiScore: radarItems.aiScore, venueId: radarItems.venueId,
+        publishedAt: radarItems.publishedAt, matchedDirectionIds: radarItems.matchedDirectionIds,
+        paperId: papers.id, radarItemId: radarItems.id,
+      }).from(radarItems).leftJoin(papers, eq(papers.radarItemId, radarItems.id))
+        .where(inArray(radarItems.id, uniqueIds)).all();
 
-  for (const row of radarRows) {
-    const paperId = paperByRadarId.get(row.id) ?? null;
-    const score = scoreCandidateWithProfile(
-      {
-        id: row.id,
-        title: row.title,
-        abstract: row.abstract,
-        aiScore: row.aiScore,
-        venueId: row.venueId,
-        matchedDirectionIds: row.matchedDirectionIds,
-        publishedAt: row.publishedAt,
-      },
-      profile,
-    );
+  for (const row of candidates) {
+    const { paperId, radarItemId } = row;
+    const score = scoreCandidateWithProfile(row, profile);
     const copy = buildSummaryCopy(score, profile);
-    const paperSignals = getPaperInterestSignals(repo, paperId ?? undefined, row.id);
+    const paperSignals = getPaperInterestSignals(repo, paperId ?? undefined, radarItemId ?? undefined);
 
     items[row.id] = {
-      radarItemId: row.id,
+      radarItemId,
       paperId,
       delta: score.delta,
       explicitDelta: score.explicitDelta,

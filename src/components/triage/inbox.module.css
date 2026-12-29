@@ -498,6 +498,15 @@
   border-left: 1px solid color-mix(in srgb, var(--surface) 35%, transparent);
 }
 
+@container (min-width: 761px) and (max-width: 1040px) {
+  .toolbarLeft :global(.tabs) button {
+    padding-inline: 7px;
+  }
+  .toolbarLeft .statusCount:not(:first-child) {
+    margin-left: 2px;
+  }
+}
+
 @container (max-width: 760px) {
   .toolbarControls {
     flex-wrap: wrap;
@@ -511,6 +520,15 @@
     justify-content: space-between;
     width: 100%;
     gap: 6px;
+  }
+  .toolbarControls:not([data-backfill-toolbar]) .toolbarLeft {
+    display: contents;
+  }
+  .toolbarControls:not([data-backfill-toolbar]) .toolbarLeft > :first-child {
+    margin-right: auto;
+  }
+  .toolbarControls:not([data-backfill-toolbar]) .toolbarRight {
+    flex: 1 1 244px;
   }
   .toolbarRight {
     margin-left: 0;
