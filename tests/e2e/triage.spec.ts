@@ -532,6 +532,9 @@ test("default TikTok-style swipe feed, story anatomy, actions, responsive QA, an
     // Switch back to 刷流 mode
     await page.getByRole("button", { name: "刷流", exact: true }).click();
     await expect(page.locator('[data-swipe-feed="true"]')).toBeVisible();
+    // Unmount the live feed before removing its PDF. Discovery starts as
+    // soon as swipe mode returns and may still be loading the attachment.
+    await page.goto("about:blank");
   } finally {
     // Clean up shared in-memory workspace even on mid-test failure
     const paperIdsToDelete = new Set<string>();
