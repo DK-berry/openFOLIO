@@ -598,9 +598,9 @@ test("PDF fallback distinguishes 403 vs non-PDF, allows cancel without late-navi
     await expect(modal.locator("[data-venue-candidate-row]")).toHaveCount(3);
 
     // Uncheck first venue so we can verify selected venues are preserved across finder toggles
-    const firstSwitch = modal.locator('[data-venue-candidate-row] [role="switch"]').first();
-    await firstSwitch.click();
-    await expect(firstSwitch).toHaveAttribute("aria-checked", "false");
+    const firstCandidate = modal.locator('[data-venue-candidate-row] input[type="checkbox"]').first();
+    await firstCandidate.click();
+    await expect(firstCandidate).not.toBeChecked();
 
     await modal.locator("[data-onboarding-toggle-finder]").click();
     const rows = modal.locator("[data-first-paper-item]");
@@ -627,7 +627,7 @@ test("PDF fallback distinguishes 403 vs non-PDF, allows cancel without late-navi
     // Even if backend later turns ready, staying in modal does NOT hijack navigation
     slowReadyAfterCancel = true;
     await modal.locator("[data-onboarding-toggle-finder]").click(); // back to venues
-    await expect(firstSwitch).toHaveAttribute("aria-checked", "false");
+    await expect(firstCandidate).not.toBeChecked();
     await expect(page).toHaveURL(/\/triage$/);
 
     // Reopen finder: exact query, 3 items, and failed/cancelled statuses are preserved without wiping!
@@ -657,7 +657,7 @@ test("PDF fallback distinguishes 403 vs non-PDF, allows cancel without late-navi
     try {
       await first.getByRole("button", { name: "停止等待" }).click();
       await modal.locator("[data-onboarding-toggle-finder]").click();
-      await expect(firstSwitch).toHaveAttribute("aria-checked", "false");
+      await expect(firstCandidate).not.toBeChecked();
     } finally {
       release.resolve();
     }

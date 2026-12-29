@@ -1,0 +1,80 @@
+/* Soft AI streaming prose cadence: Blur-in / Rise with blur finishing before opacity (#030) */
+
+.root {
+  display: inline;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.wordToken {
+  display: inline-block;
+  vertical-align: baseline;
+  user-select: text;
+  -webkit-user-select: text;
+  animation: wordBlurRise var(--folio-duration-base, 240ms)
+    var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+
+/* Blur clears at 54% (~130ms) while opacity completes smoothly at 100% (240ms) */
+@keyframes wordBlurRise {
+  0% {
+    opacity: 0;
+    filter: blur(3.5px);
+    transform: translateY(3px);
+  }
+  54% {
+    opacity: 0.72;
+    filter: blur(0px);
+    transform: translateY(0.5px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0);
+  }
+}
+
+.sentenceUnit {
+  display: inline;
+  user-select: text;
+  -webkit-user-select: text;
+  animation: sentenceLand var(--folio-duration-panel, 300ms)
+    var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+
+@keyframes sentenceLand {
+  0% {
+    opacity: 0;
+    filter: blur(4px);
+  }
+  52% {
+    opacity: 0.78;
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+
+.sentencePending {
+  display: inline;
+  opacity: 0.56;
+  transition: opacity var(--folio-duration-fast, 160ms)
+    var(--folio-ease-out, cubic-bezier(0.25, 0.1, 0.25, 1));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wordToken,
+  .sentenceUnit {
+    animation: none !important;
+    filter: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .sentencePending {
+    opacity: 1 !important;
+    transition: none !important;
+  }
+}

@@ -1,4 +1,5 @@
 "use client";
+import { MiddleEllipsis } from "../ui/tooltip";
 
 import { useState } from "react";
 import { LazyScope } from "@/i18n/client/lazy-scope";
@@ -273,11 +274,11 @@ function PaperReviewBody({
             <div>
               DOI{" "}
               <a href={doiLink(doi)} target="_blank" rel="noopener noreferrer">
-                {doi}
+                <MiddleEllipsis text={doi} />
               </a>
             </div>
           )}
-          {arxivId && <div>arXiv {arxivId}</div>}
+          {arxivId && <div>arXiv <MiddleEllipsis text={arxivId} /></div>}
           {!!visible.length && (
             <ul>
               {visible.map((item, i) => (

@@ -5,6 +5,12 @@ const messages = {
   appTitle: "openFOLIO · 你的本地开源科研雷达",
   appDescription:
     "openFOLIO · 你的本地开源科研雷达 — 每天帮你挑出值得读的高相关论文，顺畅阅读与记录。",
+  scrollLeft: "向左滚动",
+  scrollRight: "向右滚动",
+  echoLookupFailed: "未能在文库中检索与本页相关的片段。",
+  savedSafe: "已保存的文献和笔记不受影响。",
+  searchOptions: "搜索选项",
+  noOptions: "未找到匹配的选项",
   retry: "重试",
   loading: "正在加载…",
   close: "关闭",
@@ -37,8 +43,7 @@ const messages = {
   remove: "删除",
   busy: "正在载入…",
   loadFailed: "无法载入数据",
-  loadHelp:
-    "本地数据暂时未能响应，请点击重试；若持续失败，可前往设置检查后台状态或重新打开应用。",
+  loadHelp: "无法读取本地数据。已保存的文献和笔记不受影响，请重试或在设置里检查后台服务。",
   importance: "论文重要度",
   panelHelp: "其余工作区与已保存数据不受影响，可点击重试局部恢复该面板。",
   retryPanel: "重试加载",

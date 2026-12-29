@@ -1,4 +1,5 @@
 "use client";
+import { useDelayedLoading } from "./timing";
 import { useT } from "@/i18n/client/use-t";
 
 import {
@@ -17,6 +18,7 @@ const ToastContext = createContext<(text: string, error?: boolean) => void>(
 );
 export const useToast = () => useContext(ToastContext);
 export function Feedback({ children }: { children: ReactNode }) {
+  const t = useT("core");
   const [toast, setToast] = useState<{ text: string; error?: boolean }>();
   const toastRegionRef = useRef<HTMLDivElement>(null);
   const showToast = useCallback((text: string, error?: boolean) => {
@@ -37,8 +39,8 @@ export function Feedback({ children }: { children: ReactNode }) {
         // Fallback cleanly to fixed z-index positioning if popover API is unavailable.
       }
     }
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(undefined), 3200);
+    if (!toast || toast.error) return;
+    const timer = setTimeout(() => setToast(undefined), 3000);
     return () => clearTimeout(timer);
   }, [toast]);
   return (
@@ -55,7 +57,10 @@ export function Feedback({ children }: { children: ReactNode }) {
         {toast && (
           <div className="toast">
             {toast.error ? <CircleAlert /> : <CheckCircle2 />}
-            {toast.text}
+            <span>{toast.text}</span>
+            {toast.error && (
+              <button type="button" aria-label={t("close")} onClick={() => showToast("")}><X /></button>
+            )}
           </div>
         )}
       </div>
@@ -141,10 +146,11 @@ export function ConfirmDialog({
     </Dialog>
   );
 }
-export function Loading() {
+export function Loading({ visible }: { visible?: boolean } = {}) {
+  const delayed = useDelayedLoading(visible === undefined);
   const t = useT("core");
   return (
-    <div role="status" className="center">
+    <div role="status" className="center" style={{ visibility: (visible ?? delayed) ? "visible" : "hidden" }}>
       <LoaderCircle className="animate-spin" />
       {t("busy")}
     </div>
@@ -163,23 +169,54 @@ export function LoadError({ retry }: { retry: () => void }) {
     </div>
   );
 }
-export function Empty({
+export function ListSkeleton() {
+  const t = useT("core");
+  return (
+    <div className="folio-skeleton" role="status" aria-label={t("busy")}>
+      {[0, 1, 2, 3, 4].map((i) => <div key={i}><i /><i /></div>)}
+    </div>
+  );
+}
+
+export function InlineError({ message, retry, disabled }: {
+  message: string;
+  retry: () => void;
+  disabled?: boolean;
+}) {
+  const t = useT("core");
+  return (
+    <div role="alert" className="folio-error">
+      <CircleAlert size={15} aria-hidden />
+      <span>{message} {t("savedSafe")}</span>
+      <button type="button" disabled={disabled} onClick={retry}>{t("retry")}</button>
+    </div>
+  );
+}
+
+export function EmptyState({
+  variant = "icon",
   icon,
   title,
   description,
   children,
 }: {
+  variant?: "preview" | "icon" | "compact" | "rows";
   icon: ReactNode;
   title: string;
   description: string;
   children?: ReactNode;
 }) {
   return (
-    <div className="center">
-      {icon}
+    <div className="center folio-empty" data-empty-variant={variant}>
+      {(variant === "preview" || variant === "rows") && (
+        <div className="folio-preview" aria-hidden="true"><i /><i /><i /></div>
+      )}
+      <span className="folio-empty-symbol">{icon}</span>
       <h2>{title}</h2>
       <p className="muted">{description}</p>
       {children}
     </div>
   );
 }
+
+export { EmptyState as Empty };

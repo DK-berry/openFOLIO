@@ -237,8 +237,10 @@ for (const [width, height] of [
       Math.max(...els.map((el) => el.querySelectorAll('[data-news-meta-tag="true"]').length)),
     );
     expect(maxTagsPerCard).toBeLessThanOrEqual(1);
+    await expect(serendipity).toHaveCSS("background-image", "none");
+    await expect(serendipity).toHaveCSS("box-shadow", "none");
     const lightSerBg = await serendipity.evaluate(
-      (el) => getComputedStyle(el).backgroundImage,
+      (el) => getComputedStyle(el).backgroundColor,
     );
     await page.evaluate(() =>
       window.dispatchEvent(
@@ -247,8 +249,10 @@ for (const [width, height] of [
     );
     await expect(dot).toHaveCSS("background-color", "rgb(88, 166, 255)");
     await expect(serendipity).toBeVisible();
+    await expect(serendipity).toHaveCSS("background-image", "none");
+    await expect(serendipity).toHaveCSS("box-shadow", "none");
     const darkSerBg = await serendipity.evaluate(
-      (el) => getComputedStyle(el).backgroundImage,
+      (el) => getComputedStyle(el).backgroundColor,
     );
     expect(darkSerBg).not.toBe(lightSerBg);
     const darkPaper = await serendipity.boundingBox();
@@ -377,8 +381,11 @@ test("refreshes Shanghai day keys at midnight and when the window regains focus"
   try {
     await expect(dayButton(page, nextDay)).toHaveAttribute("aria-pressed", "true");
     await started.promise;
+    const skeleton = page.getByRole("status", { name: "正在载入…" });
     await page.clock.runFor(40);
-    await expect(page.getByText("正在载入…")).toBeVisible();
+    await expect(skeleton).toHaveCount(0);
+    await page.clock.runFor(330);
+    await expect(skeleton).toBeVisible();
     // Today's in-flight refresh must not conceal a cached archive.
     await dayButton(page, tomorrow).click();
     await expect(cards(page)).toHaveText(/Anthropic 公布新一轮模型评测/);

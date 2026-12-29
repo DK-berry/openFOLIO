@@ -1,0 +1,141 @@
+/* Shared sliding SegmentedCapsule with subtle directional stretch-then-settle (#015) */
+
+.track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: calc(var(--folio-radius-chip, 7px) + 2px);
+  background: var(--fill);
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.trackFull {
+  display: flex;
+  width: 100%;
+}
+
+.indicator {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  bottom: 2px;
+  border-radius: var(--folio-radius-chip, 7px);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform, width;
+}
+
+.indicatorAnimated {
+  transition:
+    transform var(--folio-duration-base, 240ms)
+      var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1)),
+    width var(--folio-duration-base, 240ms)
+      var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.indicatorFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--raised);
+  box-shadow:
+    0 1px 3px light-dark(rgba(15, 23, 42, 0.1), rgba(0, 0, 0, 0.32)),
+    0 0 0 0.5px light-dark(rgba(15, 23, 42, 0.05), rgba(255, 255, 255, 0.08));
+}
+
+.indicatorStretchRight {
+  transform-origin: left center;
+  animation: capsuleStretch var(--folio-duration-base, 240ms)
+    var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.indicatorStretchLeft {
+  transform-origin: right center;
+  animation: capsuleStretch var(--folio-duration-base, 240ms)
+    var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+@keyframes capsuleStretch {
+  0% {
+    transform: scaleX(1);
+  }
+  30% {
+    transform: scaleX(1.075);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.item {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--folio-radius-chip, 7px);
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+  white-space: nowrap;
+  background: transparent;
+  transition:
+    color var(--folio-duration-fast, 160ms)
+      var(--folio-ease-out, cubic-bezier(0.25, 0.1, 0.25, 1)),
+    transform var(--folio-duration-fast, 160ms)
+      var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.trackMd .item {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 11px;
+}
+
+.trackFull .item {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.item:hover:not(:disabled):not([data-active="true"]) {
+  color: var(--ink);
+}
+
+.item:active:not(:disabled) {
+  scale: 0.98;
+}
+
+.item[data-active="true"] {
+  color: var(--ink);
+}
+
+/* SSR / pre-measurement fallback so active segment is always visibly marked */
+.itemActiveFallback {
+  background: var(--raised);
+  box-shadow: 0 1px 3px light-dark(rgba(15, 23, 42, 0.1), rgba(0, 0, 0, 0.32));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .indicatorAnimated,
+  .item {
+    transition: none !important;
+  }
+
+  .indicatorStretchRight,
+  .indicatorStretchLeft {
+    animation: none !important;
+  }
+
+  .item:active:not(:disabled) {
+    scale: 1;
+  }
+}

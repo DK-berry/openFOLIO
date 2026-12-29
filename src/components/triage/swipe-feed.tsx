@@ -20,9 +20,7 @@ import {
   ExternalLink,
   FileUp,
   Heart,
-  LoaderCircle,
   MessageCircle,
-  RefreshCw,
   RotateCcw,
   Sparkles,
   ThumbsDown,
@@ -46,6 +44,7 @@ import {
 } from "../scholars/scholar-context";
 import { PutAside } from "../desk/controls";
 import { libraryFetch } from "../api";
+import { BusyIcon, BusyLabel, RefreshIcon } from "../ui/timing";
 import { useToast } from "../ui/feedback";
 import { cleanAcademicTitle, EditorialAbstract } from "./editorial-abstract";
 import {
@@ -915,20 +914,8 @@ export function SwipeFeed({
                             disabled={isEnriching || actionsDisabled}
                             onClick={() => onEnrich(item)}
                           >
-                            {isEnriching ? (
-                              <>
-                                <LoaderCircle
-                                  size={12}
-                                  className="animate-spin"
-                                />
-                                {t("generating")}
-                              </>
-                            ) : (
-                              <>
-                                <Sparkles size={12} />
-                                {t("generateAiDigest")}
-                              </>
-                            )}
+                            <BusyIcon pending={isEnriching}><Sparkles size={12} /></BusyIcon>
+                            <BusyLabel pending={isEnriching} idle={t("generateAiDigest")} busy={t("generating")} />
                           </button>
                         ) : undefined
                       }
@@ -982,11 +969,7 @@ export function SwipeFeed({
                       onClick={() => onOpenReader(item)}
                     >
                       <span className={styles.railCircle}>
-                        {busyPdf ? (
-                          <LoaderCircle className="animate-spin" />
-                        ) : (
-                          <BookOpen />
-                        )}
+                        <BusyIcon pending={busyPdf}><BookOpen /></BusyIcon>
                       </span>
                       <span className={styles.railLabel}>
                         {t("openReaderShort")}
@@ -1002,11 +985,7 @@ export function SwipeFeed({
                       onClick={() => onDownloadAndRead(item)}
                     >
                       <span className={styles.railCircle}>
-                        {busyPdf ? (
-                          <LoaderCircle className="animate-spin" />
-                        ) : (
-                          <BookOpen />
-                        )}
+                        <BusyIcon pending={busyPdf}><BookOpen /></BusyIcon>
                       </span>
                       <span className={styles.railLabel}>
                         {t("downloadAndReadShort")}
@@ -1022,11 +1001,7 @@ export function SwipeFeed({
                       onClick={() => triggerUploadFor(item)}
                     >
                       <span className={styles.railCircle}>
-                        {busyPdf ? (
-                          <LoaderCircle className="animate-spin" />
-                        ) : (
-                          <FileUp />
-                        )}
+                        <BusyIcon pending={busyPdf}><FileUp /></BusyIcon>
                       </span>
                       <span className={styles.railLabel}>
                         {t("uploadAndReadShort")}
@@ -1166,11 +1141,9 @@ export function SwipeFeed({
               disabled={loadingMore}
               onClick={loadMoreError ? onRetryLoadMore : onLoadMore}
             >
-              {loadMoreError
-                ? t("retryLoad")
-                : loadingMore
-                  ? t("loadingMore")
-                  : t("loadMore")}
+              {loadMoreError ? t("retryLoad") : (
+                <BusyLabel pending={loadingMore} idle={t("loadMore")} busy={t("loadingMore")} />
+              )}
             </button>
           </section>
         )}
@@ -1213,7 +1186,7 @@ export function SwipeFeed({
                     disabled={syncing || emptyVenues}
                     onClick={onSync}
                   >
-                    <RefreshCw className={syncing ? "animate-spin" : ""} />
+                    <RefreshIcon pending={syncing} />
                     {resolvedRefreshLabel}
                   </button>
                 )}

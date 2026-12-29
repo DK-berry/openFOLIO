@@ -1,4 +1,6 @@
 "use client";
+import { BusyIcon, BusyLabel, RefreshIcon, StableLabel, useDelayedLoading } from "../ui/timing";
+import { Tooltip } from "../ui/tooltip";
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -8,9 +10,7 @@ import {
   Calendar,
   CalendarDays,
   Download,
-  LoaderCircle,
   Radar,
-  RefreshCw,
   Search,
 } from "lucide-react";
 import {
@@ -24,7 +24,7 @@ import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import { request, useResource } from "../api";
 import { ToolbarPortal } from "../layout/toolbar-portal";
-import { Empty, Loading, LoadError, useToast } from "../ui/feedback";
+import { Empty, InlineError, ListSkeleton, LoadError, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import {
   buildTimelineNodes,
@@ -77,6 +77,8 @@ export function DeadlinesView({
   const [rank, setRank] = useState<DeadlineRankFilter>("all");
   const [category, setCategory] = useState<DeadlineCategoryFilter>("all");
   const [query, setQuery] = useState("");
+  const showSkeleton = useDelayedLoading(!data);
+  const [failure, setFailure] = useState<{ message: string; retry: () => void }>();
   const [syncingCalendar, setSyncingCalendar] = useState(false);
   const [checkingAll, setCheckingAll] = useState(false);
   const [checkingId, setCheckingId] = useState<string | null>(null);
@@ -118,6 +120,7 @@ export function DeadlinesView({
 
   async function handleSyncCalendar() {
     if (syncingCalendar) return;
+    setFailure(undefined);
     setSyncingCalendar(true);
     try {
       const result = await request(
@@ -141,7 +144,10 @@ export function DeadlinesView({
         toast(t("syncUpToDateToast"));
       }
     } catch (err) {
-      toast(err instanceof Error ? err.message : t("syncFailedToast"), true);
+      setFailure({
+        message: err instanceof Error ? err.message : t("syncFailedToast"),
+        retry: handleSyncCalendar,
+      });
     } finally {
       setSyncingCalendar(false);
     }
@@ -156,6 +162,7 @@ export function DeadlinesView({
 
   async function handleCheckAllReleases() {
     if (checkingAll) return;
+    setFailure(undefined);
     setCheckingAll(true);
     try {
       const result = await request(
@@ -188,21 +195,21 @@ export function DeadlinesView({
           }),
         );
       } else if (errorCount > 0) {
-        toast(
-          t("releaseErrorToast", {
+        setFailure({
+          message: t("releaseErrorToast", {
             checked: result.items.length,
             errors: errorCount,
           }),
-          true,
-        );
+          retry: handleCheckAllReleases,
+        });
       } else {
         toast(t("releaseNoNewToast", { count: result.items.length }));
       }
     } catch (err) {
-      toast(
-        err instanceof Error ? err.message : t("releaseCheckFailedToast"),
-        true,
-      );
+      setFailure({
+        message: err instanceof Error ? err.message : t("releaseCheckFailedToast"),
+        retry: handleCheckAllReleases,
+      });
     } finally {
       setCheckingAll(false);
     }
@@ -210,6 +217,7 @@ export function DeadlinesView({
 
   async function handleCheckSingleRelease(item: ConferenceDeadlineItem) {
     if (checkingId || checkingAll) return;
+    setFailure(undefined);
     setCheckingId(item.id);
     try {
       const result = await request(
@@ -221,13 +229,13 @@ export function DeadlinesView({
       await mutate();
       const updated = result.items[0];
       if (!updated) {
-        toast(
-          t("singleReleaseNotFoundToast", {
+        setFailure({
+          message: t("singleReleaseNotFoundToast", {
             title: item.title,
             year: String(item.year),
           }),
-          true,
-        );
+          retry: () => void handleCheckSingleRelease(item),
+        });
         return;
       }
       await notifyIfImported(updated.importedCount);
@@ -247,13 +255,13 @@ export function DeadlinesView({
           }),
         );
       } else if (updated.status === "error") {
-        toast(
-          t("singleReleaseErrorToast", {
+        setFailure({
+          message: t("singleReleaseErrorToast", {
             title: item.title,
             year: String(item.year),
           }),
-          true,
-        );
+          retry: () => void handleCheckSingleRelease(item),
+        });
       } else {
         toast(
           t("singleReleaseRefreshedToast", {
@@ -263,10 +271,10 @@ export function DeadlinesView({
         );
       }
     } catch (err) {
-      toast(
-        err instanceof Error ? err.message : t("singleReleaseFailedToast"),
-        true,
-      );
+      setFailure({
+        message: err instanceof Error ? err.message : t("singleReleaseFailedToast"),
+        retry: () => void handleCheckSingleRelease(item),
+      });
     } finally {
       setCheckingId(null);
     }
@@ -275,6 +283,7 @@ export function DeadlinesView({
   async function handleToggleWatch(item: ConferenceDeadlineItem) {
     if (togglingId) return;
     const nextEnabled = !item.releaseWatch.enabled;
+    setFailure(undefined);
     setTogglingId(item.id);
     try {
       const result = await request(
@@ -295,10 +304,10 @@ export function DeadlinesView({
           : t("watchPausedToast", { title: item.title, year: String(item.year) }),
       );
     } catch (err) {
-      toast(
-        err instanceof Error ? err.message : t("watchToggleFailedToast"),
-        true,
-      );
+      setFailure({
+        message: err instanceof Error ? err.message : t("watchToggleFailedToast"),
+        retry: () => void handleToggleWatch(item),
+      });
     } finally {
       setTogglingId(null);
     }
@@ -315,12 +324,8 @@ export function DeadlinesView({
         data-deadlines-sync-btn="true"
         onClick={() => void handleSyncCalendar()}
       >
-        {syncingCalendar ? (
-          <LoaderCircle className="animate-spin" aria-hidden="true" />
-        ) : (
-          <RefreshCw aria-hidden="true" />
-        )}
-        <span>{syncingCalendar ? t("syncingBtn") : t("syncCalendarBtn")}</span>
+        <RefreshIcon pending={syncingCalendar} />
+        <BusyLabel pending={syncingCalendar} idle={t("syncCalendarBtn")} busy={t("syncingBtn")} />
       </button>
 
       <button
@@ -330,12 +335,8 @@ export function DeadlinesView({
         data-deadlines-check-btn="true"
         onClick={() => void handleCheckAllReleases()}
       >
-        {checkingAll ? (
-          <LoaderCircle className="animate-spin" aria-hidden="true" />
-        ) : (
-          <Radar aria-hidden="true" />
-        )}
-        <span>{checkingAll ? t("checkingBtn") : t("checkReleasesBtn")}</span>
+        <BusyIcon pending={checkingAll}><Radar aria-hidden /></BusyIcon>
+        <BusyLabel pending={checkingAll} idle={t("checkReleasesBtn")} busy={t("checkingBtn")} />
       </button>
 
       <a
@@ -359,11 +360,11 @@ export function DeadlinesView({
     );
   }
 
-  if (!data) {
+  if (!data || showSkeleton) {
     return (
       <>
         <ToolbarPortal>{toolbarActions}</ToolbarPortal>
-        <Loading />
+        {showSkeleton && <ListSkeleton />}
       </>
     );
   }
@@ -372,7 +373,8 @@ export function DeadlinesView({
     <>
       <ToolbarPortal>{toolbarActions}</ToolbarPortal>
 
-      <div className={styles.scrollArea} data-deadlines-view="true">
+      {failure && <InlineError {...failure} disabled={syncingCalendar || checkingAll || !!checkingId || !!togglingId} />}
+      <div className={styles.scrollArea + " folio-reveal"} data-deadlines-view="true">
         <div className={styles.container}>
           <section
             className={styles.controlCard}
@@ -393,7 +395,7 @@ export function DeadlinesView({
                     data-scope="tracked"
                     onClick={() => setScopeOverride("tracked")}
                   >
-                    {t("scopeTracked")}
+                    <StableLabel>{t("scopeTracked")}</StableLabel>
                     <span className={styles.scopeCount}>{summary.tracked}</span>
                   </button>
                   <button
@@ -402,7 +404,7 @@ export function DeadlinesView({
                     data-scope="all"
                     onClick={() => setScopeOverride("all")}
                   >
-                    {t("scopeAll")}
+                    <StableLabel>{t("scopeAll")}</StableLabel>
                     <span className={styles.scopeCount}>{summary.total}</span>
                   </button>
                 </div>
@@ -461,9 +463,7 @@ export function DeadlinesView({
                 </div>
               </div>
 
-              <span className={styles.tzNote} title={t("tzTooltip")}>
-                {t("tzBadge")}
-              </span>
+              <Tooltip className={styles.tzNote} text={t("tzTooltip")}>{t("tzBadge")}</Tooltip>
             </div>
 
             <div className={styles.filterRow}>
@@ -481,7 +481,7 @@ export function DeadlinesView({
                     data-stage-filter={key}
                     onClick={() => setStage(key)}
                   >
-                    {label}
+                    <StableLabel>{label}</StableLabel>
                   </button>
                 ))}
               </div>
@@ -503,6 +503,7 @@ export function DeadlinesView({
 
               <Select
                 size="md"
+                searchable
                 active={category !== "all"}
                 aria-label={t("categoryFilterAria")}
                 value={category}
@@ -810,19 +811,8 @@ export function DeadlinesView({
                           data-check-release={item.id}
                           onClick={() => void handleCheckSingleRelease(item)}
                         >
-                          {isCheckingThis ? (
-                            <LoaderCircle
-                              className="animate-spin"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <Radar aria-hidden="true" />
-                          )}
-                          <span>
-                            {isCheckingThis
-                              ? t("checkingBtn")
-                              : t("checkReleasesBtn")}
-                          </span>
+                          <BusyIcon pending={isCheckingThis}><Radar aria-hidden /></BusyIcon>
+                          <BusyLabel pending={isCheckingThis} idle={t("checkReleasesBtn")} busy={t("checkingBtn")} />
                         </button>
 
                         {item.websiteUrl && (

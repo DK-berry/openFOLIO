@@ -1,4 +1,5 @@
 "use client";
+import { StableLabel } from "@/components/ui/timing";
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useT } from "@/i18n/client/use-t";
@@ -42,7 +43,7 @@ export function VenuesView() {
             data-venues-tab="deadlines"
             onClick={() => switchTab("deadlines")}
           >
-            {t("tabDeadlines")}
+            <StableLabel>{t("tabDeadlines")}</StableLabel>
           </button>
           <button
             type="button"
@@ -50,7 +51,7 @@ export function VenuesView() {
             data-venues-tab="coverage"
             onClick={() => switchTab("coverage")}
           >
-            {t("tabCoverage")}
+            <StableLabel>{t("tabCoverage")}</StableLabel>
           </button>
         </div>
       </ToolbarPortal>

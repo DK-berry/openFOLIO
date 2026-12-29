@@ -1,4 +1,5 @@
 "use client";
+import { SmartTruncate } from "../ui/tooltip";
 
 import { useState } from "react";
 import { Bookmark, BookmarkPlus, Check, ChevronDown, Pencil, Trash2 } from "lucide-react";
@@ -210,13 +211,10 @@ export function SavedViews({
         aria-label={t("savedViewsAria")}
         aria-haspopup="dialog"
         data-active={Boolean(active)}
-        title={active?.name}
         onClick={() => setOpen(true)}
       >
         <Bookmark size={14} />
-        <span className={styles.triggerLabel}>
-          {active?.name ?? t("savedViewsTitle")}
-        </span>
+        <SmartTruncate className={styles.triggerLabel} text={active?.name ?? t("savedViewsTitle")} />
         <ChevronDown size={12} />
       </button>
       {modified && <span className="muted">{t("criteriaModified")}</span>}

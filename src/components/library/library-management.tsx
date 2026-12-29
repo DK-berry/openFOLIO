@@ -1,6 +1,8 @@
 "use client";
+import { SmartTruncate } from "../ui/tooltip";
+import { FloatingPanel } from "../ui/floating-panel";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Check,
   ChevronDown,
@@ -122,7 +124,7 @@ function CollectionDialog({
             />
           </label>
         )}
-        {error && <p role="alert">{error}</p>}
+        <div className="folio-feedback-line">{error && <p role="alert">{error}</p>}</div>
         <footer>
           <button
             type="button"
@@ -164,24 +166,6 @@ export function CollectionMenu({
   const wrapRef = useRef<HTMLDivElement>(null);
   const selected = groups.find(({ id }) => id === current);
 
-  useEffect(() => {
-    if (!open) return;
-    function onDown(event: MouseEvent) {
-      if (!wrapRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
   return (
     <div ref={wrapRef} className={styles.menuWrap}>
       <button
@@ -192,17 +176,10 @@ export function CollectionMenu({
         aria-haspopup="true"
         aria-expanded={open}
         aria-label={t("filterByCollectionAria")}
-        title={
-          selected
-            ? t("collectionTooltip", { name: selected.name })
-            : t("allCollections")
-        }
         onClick={() => setOpen((value) => !value)}
       >
         <Folder size={13} aria-hidden="true" className={styles.triggerIcon} />
-        <span className={styles.triggerLabel}>
-          {selected ? selected.name : t("allCollections")}
-        </span>
+        <SmartTruncate className={styles.triggerLabel} text={selected ? selected.name : t("allCollections")} />
         {selected && (
           <span className={styles.triggerCount}>
             {selected.paperIds.length}
@@ -216,7 +193,10 @@ export function CollectionMenu({
       </button>
 
       {open && (
-        <div
+        <FloatingPanel
+          anchor={wrapRef}
+          align="start"
+          onDismiss={() => setOpen(false)}
           className={styles.menuPopover}
           role="region"
           aria-label={t("collectionsRegionAria")}
@@ -260,9 +240,7 @@ export function CollectionMenu({
                       setOpen(false);
                     }}
                   >
-                    <span className="truncate" title={group.name}>
-                      {group.name}
-                    </span>
+                    <SmartTruncate text={group.name} />
                     <span className={styles.menuItemCount}>
                       {group.paperIds.length}
                     </span>
@@ -317,7 +295,7 @@ export function CollectionMenu({
               <span>{t("newCollection")}</span>
             </button>
           </div>
-        </div>
+        </FloatingPanel>
       )}
 
       {edit && (
@@ -436,6 +414,7 @@ export function BatchBar({
   return (
     <div
       className={styles.batchBar}
+      data-folio-bar="bottom"
       role="group"
       aria-label={t("batchManageAria")}
     >

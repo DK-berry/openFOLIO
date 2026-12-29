@@ -120,6 +120,7 @@ const messages = {
   noDetail: "没有可用的{detail}",
   less: "收起{detail}",
   more: "展开{detail}",
+  dragReorder: "拖拽调整顺序：{title}",
 } as const satisfies Catalog<Spec>;
 export type Check = Assert<Exact<Spec, typeof messages>>;
 export default messages;

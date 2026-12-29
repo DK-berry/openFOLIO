@@ -1,4 +1,6 @@
 "use client";
+import { StableLabel, useDelayedLoading } from "../ui/timing";
+import { InlineError } from "../ui/feedback";
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -125,14 +127,14 @@ function LanguagePreferenceCard() {
                 data-settings-locale-option={opt.value}
                 onClick={() => void choose(opt.value)}
               >
-                {opt.label}
+                <StableLabel>{opt.label}</StableLabel>
               </button>
             );
           })}
         </div>
       </div>
 
-      <div aria-live="polite" role="status" className="min-h-0">
+      <div aria-live="polite" role="status" className={styles.languageStatus}>
         {saving ? (
           <p className={styles.languageFeedback}>{t("languageSaving")}</p>
         ) : status ? (
@@ -250,6 +252,7 @@ function ProfileForm({
   const t = useT("settings");
   const toast = useToast();
   const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
   const submittingRef = useRef(false);
 
   const stackFields: Array<{
@@ -372,6 +375,7 @@ function ProfileForm({
       exclusions: [...details.exclusions, ...splitEntries(drafts.exclusions)],
     };
 
+    setFailed(false);
     setPending(true);
     try {
       const updated = await request("/api/profile", profile, "PUT", {
@@ -390,7 +394,7 @@ function ProfileForm({
       save(updated);
       toast(t("profileSavedToast"));
     } catch {
-      toast(t("profileSaveFailedToast"), true);
+      setFailed(true);
     } finally {
       submittingRef.current = false;
       setPending(false);
@@ -481,6 +485,9 @@ function ProfileForm({
         </div>
       </section>
 
+      <div className="folio-feedback-line">
+        {failed && <InlineError message={t("profileSaveFailedToast")} retry={() => void saveProfile()} />}
+      </div>
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -680,8 +687,9 @@ function SettingsInner() {
     }
   }
 
+  const showLoading = useDelayedLoading(!data);
   if (error) return <LoadError retry={() => void mutate()} />;
-  if (!data) return <Loading />;
+  if (!data || showLoading) return <Loading visible={showLoading} />;
 
   return (
     <div

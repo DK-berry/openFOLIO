@@ -1,3 +1,6 @@
+import { BusyIcon, BusyLabel, useDelayedLoading } from "../ui/timing";
+import { Tooltip } from "../ui/tooltip";
+import { InlineError } from "../ui/feedback";
 import { useRef, useState } from "react";
 import type { Locale } from "@/i18n/core/locale";
 import { useFormat, useLocale } from "@/i18n/client/provider";
@@ -388,6 +391,8 @@ export function Inspector({
   const { locale, nowMs } = useLocale();
   const [showAllAuthors, setShowAllAuthors] = useState(false);
   const [addedToReadingList, setAddedToReadingList] = useState(false);
+  const showPdf = useDelayedLoading(busyPdf);
+  const [listError, setListError] = useState<string>();
   const [addingReadingList, setAddingReadingList] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { findFollowedScholar } = useScholarDrawer();
@@ -395,6 +400,7 @@ export function Inspector({
 
   async function addToReadingList() {
     if (addingReadingList || addedToReadingList) return;
+    setListError(undefined);
     setAddingReadingList(true);
     try {
       const res = await libraryFetch("/api/tasks", {
@@ -420,11 +426,11 @@ export function Inspector({
           setAddedToReadingList(true);
           toast(raw?.error?.message || t("toastAlreadyReadingList"));
         } else {
-          toast(raw?.error?.message || t("toastAddReadingListFailed"), true);
+          setListError(raw?.error?.message || t("toastAddReadingListFailed"));
         }
       }
     } catch {
-      toast(t("toastAddReadingListFailed"), true);
+      setListError(t("toastAddReadingListFailed"));
     } finally {
       setAddingReadingList(false);
     }
@@ -692,12 +698,8 @@ export function Inspector({
                   disabled={enriching || disabled}
                   onClick={() => onEnrich(item)}
                 >
-                  {enriching ? (
-                    <LoaderCircle className="animate-spin" size={12} />
-                  ) : (
-                    <Sparkles size={12} />
-                  )}
-                  {enriching ? t("generating") : t("generateAiDigest")}
+                  <BusyIcon pending={enriching}><Sparkles size={12} /></BusyIcon>
+                  <BusyLabel pending={enriching} idle={t("generateAiDigest")} busy={t("generating")} />
                 </button>
               ) : undefined
             }
@@ -723,8 +725,9 @@ export function Inspector({
         </div>
       </div>
 
-      <div className={styles.actionsBar}>
-        <div className={styles.actionsInner}>
+      <div className={styles.actionsBar} data-folio-bar="bottom">
+        {listError && <InlineError message={listError} retry={() => void addToReadingList()} />}
+        <div className={styles.actionsInner} data-tooltip-group="">
           {saved ? (
             <button
               type="button"
@@ -732,7 +735,7 @@ export function Inspector({
               disabled={disabled}
               onClick={() => onOpenReader(item)}
             >
-              {busyPdf ? (
+              {showPdf ? (
                 <LoaderCircle className="animate-spin" />
               ) : (
                 <BookOpen />
@@ -746,7 +749,7 @@ export function Inspector({
               disabled={disabled}
               onClick={() => onDownloadAndRead(item)}
             >
-              {busyPdf ? (
+              {showPdf ? (
                 <LoaderCircle className="animate-spin" />
               ) : (
                 <Download />
@@ -761,7 +764,7 @@ export function Inspector({
                 disabled={disabled}
                 onClick={() => fileInputRef.current?.click()}
               >
-                {busyPdf ? (
+                {showPdf ? (
                   <LoaderCircle className="animate-spin" />
                 ) : (
                   <FileUp />
@@ -810,16 +813,18 @@ export function Inspector({
             )}
           </ImportancePicker>
 
-          <button
-            type="button"
-            className="secondary"
-            disabled={disabled || addingReadingList || addedToReadingList}
-            data-add-reading-list="true"
-            onClick={() => void addToReadingList()}
-          >
-            <ListPlus />
-            {addedToReadingList ? t("inReadingList") : t("addToReadingList")}
-          </button>
+          <Tooltip text={addedToReadingList ? t("inReadingList") : t("addToReadingList")}>
+            <button
+              type="button"
+              className="icon"
+              disabled={disabled || addingReadingList || addedToReadingList}
+              aria-label={addedToReadingList ? t("inReadingList") : t("addToReadingList")}
+              data-add-reading-list="true"
+              onClick={() => void addToReadingList()}
+            >
+              <ListPlus />
+            </button>
+          </Tooltip>
 
           {item.triageStatus === "new" && (
             <button
@@ -839,10 +844,11 @@ export function Inspector({
               type="button"
               className="secondary"
               disabled={disabled}
+              aria-label={t("notInterested")}
               onClick={() => act("dismiss")}
             >
               <X />
-              {t("notInterested")}
+              <span>{t("notInterested")}</span>
             </button>
           ) : (
             !saved && (
@@ -864,8 +870,10 @@ export function Inspector({
               target="_blank"
               rel="noreferrer"
               className={styles.externalAction}
+              aria-label={t("viewSource")}
+              title={t("viewSource")}
             >
-              {t("viewSource")}
+              <span>{t("viewSource")}</span>
               <ArrowUpRight />
             </a>
           )}

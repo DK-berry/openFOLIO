@@ -428,6 +428,10 @@ const messages = {
   positionSaveFailed: "阅读位置未保存，请检查文库或刷新后重试",
   positionPdfReplaced: "原 PDF 已更换，从新版首页开始阅读",
   positionRestoreFailed: "无法恢复阅读位置，请检查文库或刷新后重试",
+  qaTurnNavAria: "问答轮次导航",
+  qaTurnBadge: "第 {value} 问",
+  qaJumpToTurn: "跳转到第 {value} 问：{text}",
+  tableScrollAria: "宽表横向滚动",
 } as const satisfies Catalog<Spec>;
 export type Check = Assert<Exact<Spec, typeof messages>>;
 export default messages;

@@ -1,4 +1,6 @@
 "use client";
+import { RefreshIcon, useDelayedLoading } from "../ui/timing";
+import { FloatingPanel } from "../ui/floating-panel";
 
 import {
   useEffect,
@@ -21,7 +23,6 @@ import {
   MessageSquareQuote,
   Newspaper,
   Plus,
-  RefreshCw,
   RotateCcw,
   Shuffle,
   SlidersHorizontal,
@@ -47,7 +48,7 @@ import { useT } from "@/i18n/client/use-t";
 import type { Locale } from "@/i18n/core/locale";
 import { ToolbarPortal } from "../layout/toolbar-portal";
 import { libraryFetch } from "../api";
-import { Empty, Loading, useToast } from "../ui/feedback";
+import { Empty, InlineError, ListSkeleton, Loading, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import styles from "./pulse.module.css";
 
@@ -490,6 +491,15 @@ export function PulseView() {
     Record<string, "click" | "like" | "dismiss">
   >({});
 
+  const [failedFeedback, setFailedFeedback] = useState<Record<string, "like" | "dismiss">>({});
+  const [failedSave, setFailedSave] = useState<string>();
+  const [refreshError, setRefreshError] = useState<string>();
+  const [swapError, setSwapError] = useState<string>();
+  const [resetFailed, setResetFailed] = useState(false);
+  const [scheduleError, setScheduleError] = useState<{
+    message: string;
+    patch?: Partial<Pick<NewsScheduleConfig, "enabled" | "slots">>;
+  }>();
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [resettingPrefs, setResettingPrefs] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -535,6 +545,7 @@ export function PulseView() {
     },
   );
   const [bgRefreshing, setBgRefreshing] = useState(false);
+  const showSkeleton = useDelayedLoading(isLoading || bgRefreshing);
   const refreshedDay = useRef("");
   useEffect(() => {
     if (
@@ -622,40 +633,6 @@ export function PulseView() {
     return () =>
       window.removeEventListener("folio:state-mutated", handleStateMutated);
   }, [datesRes, mutate, serendipityRes]);
-
-  useEffect(() => {
-    if (!prefsOpen) return;
-    function onDown(e: MouseEvent) {
-      if (!prefsRef.current?.contains(e.target as Node)) setPrefsOpen(false);
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setPrefsOpen(false);
-    }
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [prefsOpen]);
-
-  useEffect(() => {
-    if (!scheduleOpen) return;
-    function onDown(e: MouseEvent) {
-      if (!scheduleRef.current?.contains(e.target as Node)) {
-        setScheduleOpen(false);
-      }
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setScheduleOpen(false);
-    }
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [scheduleOpen]);
 
   const payload = data?.payload?.day === activeDay ? data.payload : null;
   const serendipity =
@@ -812,6 +789,7 @@ export function PulseView() {
 
   async function handleRefresh() {
     if (refreshing) return;
+    setRefreshError(undefined);
     setRefreshing(true);
     try {
       const res = await libraryFetch("/api/news/refresh", {
@@ -820,7 +798,7 @@ export function PulseView() {
         body: JSON.stringify({}),
       });
       if (res.status === 404) {
-        toast(t("refreshUnavailableToast"), true);
+        setRefreshError(t("refreshUnavailableToast"));
         return;
       }
       const parsed = v6NewsResponseSchema.safeParse(await res.json());
@@ -836,7 +814,7 @@ export function PulseView() {
         );
       }
       if (!res.ok || !parsed.success) {
-        toast(t("refreshFailedToast"), true);
+        setRefreshError(t("refreshFailedToast"));
         return;
       }
       void datesRes.mutate();
@@ -847,7 +825,7 @@ export function PulseView() {
         }),
       );
     } catch {
-      toast(t("refreshFailedToast"), true);
+      setRefreshError(t("refreshFailedToast"));
     } finally {
       setRefreshing(false);
     }
@@ -855,6 +833,8 @@ export function PulseView() {
 
   async function handleSwapSerendipity() {
     if (swappingSerendipity || savingSerendipity) return;
+    setSwapError(undefined);
+    setFailedSave(undefined);
     setSwappingSerendipity(true);
     try {
       const res = await libraryFetch("/api/news/serendipity", {
@@ -863,7 +843,7 @@ export function PulseView() {
         body: JSON.stringify({ force: true }),
       });
       if (!res.ok) {
-        toast(t("swapUnavailableToast"), true);
+        setSwapError(t("swapUnavailableToast"));
         return;
       }
       const parsed = serendipityEnvelopeSchema.safeParse(await res.json());
@@ -880,7 +860,7 @@ export function PulseView() {
         await revalidateGlobal(serendipityKey(activeDay));
       }
     } catch {
-      toast(t("swapFailedToast"), true);
+      setSwapError(t("swapFailedToast"));
     } finally {
       setSwappingSerendipity(false);
     }
@@ -888,6 +868,7 @@ export function PulseView() {
 
   async function handleSaveSerendipity(paper: SerendipityPaper) {
     if (savingSerendipity || paper.savedPaperId) return;
+    setFailedSave(undefined);
     setSavingSerendipity(true);
     try {
       const res = await libraryFetch("/api/news/serendipity/save", {
@@ -896,7 +877,7 @@ export function PulseView() {
         body: JSON.stringify({ day: paper.day }),
       });
       if (!res.ok) {
-        toast(t("saveSerendipityFailedToast"), true);
+        setFailedSave(paper.day);
         return;
       }
       const parsed = serendipitySaveResponseSchema.safeParse(await res.json());
@@ -921,7 +902,7 @@ export function PulseView() {
       );
       toast(t("savedToLibraryToast"));
     } catch {
-      toast(t("saveSerendipityFailedToast"), true);
+      setFailedSave(paper.day);
     } finally {
       setSavingSerendipity(false);
     }
@@ -954,6 +935,11 @@ export function PulseView() {
   async function handleFeedback(itemId: string, action: "like" | "dismiss") {
     if (feedbackBusyRef.current.has(itemId)) return;
     feedbackBusyRef.current.add(itemId);
+    setFailedFeedback((prev) => {
+      const next = { ...prev };
+      delete next[itemId];
+      return next;
+    });
     const previousAction = localActions[itemId];
     setLocalActions((prev) => ({ ...prev, [itemId]: action }));
     try {
@@ -971,7 +957,8 @@ export function PulseView() {
       const parsed = interactResponseSchema.safeParse(
         await res.json().catch(() => null),
       );
-      if (parsed.success && parsed.data.profile) {
+      if (!parsed.success || !parsed.data.ok) throw new Error(t("feedbackFailedToast"));
+      if (parsed.data.profile) {
         void prefsRes.mutate(
           { profile: parsed.data.profile, supported: true },
           { revalidate: false },
@@ -987,7 +974,7 @@ export function PulseView() {
         else next[itemId] = previousAction;
         return next;
       });
-      toast(t("feedbackFailedToast"), true);
+      setFailedFeedback((prev) => ({ ...prev, [itemId]: action }));
     } finally {
       feedbackBusyRef.current.delete(itemId);
     }
@@ -995,6 +982,7 @@ export function PulseView() {
 
   async function handleResetPreferences() {
     if (resettingPrefs) return;
+    setResetFailed(false);
     setResettingPrefs(true);
     try {
       const res = await libraryFetch("/api/news/preferences", {
@@ -1018,10 +1006,10 @@ export function PulseView() {
         );
         toast(t("prefsResetLocalToast"));
       } else {
-        toast(t("prefsResetFailedToast"), true);
+        setResetFailed(true);
       }
     } catch {
-      toast(t("prefsResetFailedToast"), true);
+      setResetFailed(true);
     } finally {
       setResettingPrefs(false);
     }
@@ -1031,6 +1019,7 @@ export function PulseView() {
     patch: Partial<Pick<NewsScheduleConfig, "enabled" | "slots">>,
   ) {
     if (savingSchedule) return;
+    setScheduleError(undefined);
     setSavingSchedule(true);
     const nextPayload = {
       enabled: patch.enabled ?? scheduleConfig.enabled,
@@ -1053,17 +1042,12 @@ export function PulseView() {
         toast(t("scheduleStagedToast"));
         return;
       }
-      if (!res.ok) {
-        toast(t("scheduleSaveFailedToast"), true);
-        return;
-      }
-      const parsed = newsScheduleConfig.safeParse(await res.json());
-      if (parsed.success) {
-        await scheduleRes.mutate(
-          { config: parsed.data, supported: true },
-          { revalidate: false },
-        );
-      }
+      if (!res.ok) throw new Error(t("scheduleSaveFailedToast"));
+      const config = newsScheduleConfig.parse(await res.json());
+      await scheduleRes.mutate(
+        { config, supported: true },
+        { revalidate: false },
+      );
       toast(
         patch.enabled !== undefined
           ? nextPayload.enabled
@@ -1072,7 +1056,7 @@ export function PulseView() {
           : t("scheduleSavedToast"),
       );
     } catch {
-      toast(t("scheduleSaveFailedToast"), true);
+      setScheduleError({ message: t("scheduleSaveFailedToast"), patch });
     } finally {
       setSavingSchedule(false);
     }
@@ -1081,7 +1065,7 @@ export function PulseView() {
   function addScheduleSlot() {
     const cleaned = newSlot.trim();
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(cleaned)) {
-      toast(t("scheduleInvalidTimeToast"), true);
+      setScheduleError({ message: t("scheduleInvalidTimeToast") });
       return;
     }
     if (scheduleConfig.slots.includes(cleaned)) {
@@ -1089,7 +1073,7 @@ export function PulseView() {
       return;
     }
     if (scheduleConfig.slots.length >= 8) {
-      toast(t("scheduleMaxSlotsToast"), true);
+      setScheduleError({ message: t("scheduleMaxSlotsToast") });
       return;
     }
     const nextSlots = [...scheduleConfig.slots, cleaned].sort();
@@ -1099,7 +1083,7 @@ export function PulseView() {
 
   function removeScheduleSlot(slot: string) {
     if (scheduleConfig.slots.length <= 1) {
-      toast(t("scheduleMinSlotsToast"), true);
+      setScheduleError({ message: t("scheduleMinSlotsToast") });
       return;
     }
     const nextSlots = scheduleConfig.slots.filter((s) => s !== slot);
@@ -1256,7 +1240,10 @@ export function PulseView() {
             </button>
 
             {prefsOpen && (
-              <div
+              <FloatingPanel
+                anchor={prefsRef}
+                align="end"
+                onDismiss={() => setPrefsOpen(false)}
                 className={styles.prefsPopover}
                 role="region"
                 aria-label={t("prefsBtn")}
@@ -1287,6 +1274,9 @@ export function PulseView() {
                   </button>
                 </div>
 
+                {resetFailed && (
+                  <InlineError message={t("prefsResetFailedToast")} retry={handleResetPreferences} disabled={resettingPrefs} />
+                )}
                 {prefsProfile.topCategories.length === 0 &&
                 prefsProfile.topKeywords.length === 0 ? (
                   <p className={styles.prefsEmpty}>{t("prefsEmptyDesc")}</p>
@@ -1364,7 +1354,7 @@ export function PulseView() {
                     )}
                   </>
                 )}
-              </div>
+              </FloatingPanel>
             )}
           </div>
 
@@ -1374,12 +1364,13 @@ export function PulseView() {
             disabled={refreshing || data?.unavailable}
             onClick={() => void handleRefresh()}
           >
-            <RefreshCw className={refreshing ? "animate-spin" : ""} />
+            <RefreshIcon pending={refreshing} />
             {t("refreshBtn")}
           </button>
         </div>
       </ToolbarPortal>
 
+      {refreshError && <InlineError message={refreshError} retry={handleRefresh} disabled={refreshing} />}
       {!todayStr ? (
         <Loading />
       ) : error && !serendipity ? (
@@ -1528,6 +1519,12 @@ export function PulseView() {
                   )}
                 </div>
 
+                {swapError && (
+                  <InlineError message={swapError} retry={handleSwapSerendipity} disabled={swappingSerendipity || savingSerendipity} />
+                )}
+                {failedSave === serendipity.day && (
+                  <InlineError message={t("saveSerendipityFailedToast")} retry={() => void handleSaveSerendipity(serendipity)} />
+                )}
                 <div className={styles.serendipityActions}>
                   <button
                     type="button"
@@ -1650,7 +1647,10 @@ export function PulseView() {
                       </button>
 
                       {scheduleOpen && (
-                        <div
+                        <FloatingPanel
+                          anchor={scheduleRef}
+                          align="end"
+                          onDismiss={() => setScheduleOpen(false)}
                           className={styles.schedulePopover}
                           role="region"
                           aria-label={t("schedulePopoverAria")}
@@ -1698,7 +1698,10 @@ export function PulseView() {
                               type="time"
                               aria-label={t("addSlotAria")}
                               value={newSlot}
-                              onChange={(e) => setNewSlot(e.target.value)}
+                              onChange={(e) => {
+                                setNewSlot(e.target.value);
+                                setScheduleError(undefined);
+                              }}
                               className={styles.slotTimeInput}
                             />
                             <button
@@ -1711,7 +1714,14 @@ export function PulseView() {
                               {t("addSlotBtn")}
                             </button>
                           </div>
-                        </div>
+                          {scheduleError?.patch ? (
+                            <InlineError
+                              message={scheduleError.message}
+                              retry={() => scheduleError.patch && void saveSchedule(scheduleError.patch)}
+                              disabled={savingSchedule}
+                            />
+                          ) : scheduleError && <small role="alert">{scheduleError.message}</small>}
+                        </FloatingPanel>
                       )}
                     </div>
                   )}
@@ -1734,13 +1744,14 @@ export function PulseView() {
                 </details>
               )}
 
-              {isLoading || bgRefreshing ? (
+              {isLoading || bgRefreshing || showSkeleton ? (
                 <div className={styles.emptyArchiveCard}>
-                  <Loading />
+                  {showSkeleton && <ListSkeleton />}
                 </div>
               ) : !payload || items.length === 0 ? (
                 <div className={styles.emptyArchiveCard}>
                   <Empty
+                    variant="compact"
                     icon={<Newspaper size={36} className="accent" />}
                     title={
                       isViewingToday
@@ -1760,9 +1771,7 @@ export function PulseView() {
                         disabled={refreshing}
                         onClick={() => void handleRefresh()}
                       >
-                        <RefreshCw
-                          className={refreshing ? "animate-spin" : ""}
-                        />
+                        <RefreshIcon pending={refreshing} />
                         {t("refreshBtn")}
                       </button>
                     ) : (
@@ -1849,7 +1858,7 @@ export function PulseView() {
                     </div>
                   ) : (
                     <ol
-                      className={styles.newsList}
+                      className={styles.newsList + " folio-reveal"}
                       aria-label={
                         isViewingToday
                           ? t("newsListTodayAria")
@@ -1917,6 +1926,9 @@ export function PulseView() {
                             data-dismissed={isDismissed ? "true" : undefined}
                           >
                             <div className={styles.newsBody}>
+                              {failedFeedback[item.id] && (
+                                <InlineError message={t("feedbackFailedToast")} retry={() => void handleFeedback(item.id, failedFeedback[item.id])} />
+                              )}
                               <div className={styles.newsTopRow}>
                                 {primaryTag && (
                                   <span

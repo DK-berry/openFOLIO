@@ -67,6 +67,12 @@ import type {
   ReadingPlanReasonTag,
   ReadingPlanRow,
 } from "./types";
+import {
+  AgentCurveLoader,
+  MagneticSortableList,
+  SegmentedCapsule,
+  type AgentCurveState,
+} from "../ui-craft";
 import styles from "./reading-plan.module.css";
 
 type BusyAction = RetryActionKind;
@@ -1107,6 +1113,16 @@ export function ReadingPlanPreview(props: ReadingPlanPreviewProps) {
     : READING_PLAN_TARGET_COUNT;
 
   const isLoadingState = snapshot.state === "queued" || snapshot.state === "running";
+  const planCurveState: AgentCurveState =
+    isBusy || snapshot.state === "running"
+      ? "working"
+      : snapshot.state === "queued"
+        ? "thinking"
+        : snapshot.state === "delivered"
+          ? "done"
+          : snapshot.state === "failed"
+            ? "error"
+            : "waiting";
   const isEmptySelection = snapshot.selection.count === 0;
   const isEmptyDraft =
     !isLoadingState &&
@@ -1196,6 +1212,7 @@ export function ReadingPlanPreview(props: ReadingPlanPreviewProps) {
               }`}
               data-plan-state-badge="true"
             >
+              <AgentCurveLoader state={planCurveState} size={15} />
               {stateLabel(snapshot.state, deliveredMode, t)}
             </span>
           </div>
@@ -1651,7 +1668,11 @@ export function ReadingPlanPreview(props: ReadingPlanPreviewProps) {
       {isLoadingState ? (
         <div className={styles.workspace}>
           <div className={styles.emptyState} data-empty-state="loading">
-            <LoaderCircle className={`${styles.emptyIcon} ${styles.spin}`} aria-hidden="true" />
+            <AgentCurveLoader
+              state={snapshot.state === "running" ? "working" : "thinking"}
+              size={28}
+              tone="accent"
+            />
             <h3 className={styles.emptyTitle}>{t("loadingPlanTitle")}</h3>
             <p className={styles.emptyBody}>{t("loadingPlanBody")}</p>
           </div>
@@ -1813,8 +1834,30 @@ export function ReadingPlanPreview(props: ReadingPlanPreviewProps) {
                   </div>
                 )}
 
-                <ol className={styles.rowsList} data-priority-rows="true">
-                  {(draft?.rows ?? []).map((row, index) => {
+                <MagneticSortableList
+                  as="ol"
+                  items={draft?.rows ?? []}
+                  getKey={(row) => row.rowId}
+                  className={styles.rowsList}
+                  listDataAttrs={{ "data-priority-rows": "true" }}
+                  disabled={
+                    !canMutateDraft ||
+                    capabilities.editDraft === "unavailable" ||
+                    !onEditDraft
+                  }
+                  isItemDraggable={(row) =>
+                    !isDelivered &&
+                    !invalidatedRowIds.has(row.rowId) &&
+                    editingRow?.rowId !== row.rowId &&
+                    replacingRowId !== row.rowId
+                  }
+                  dragHandleLabel={(row) =>
+                    t("dragReorderAria", {
+                      title: paperMap.get(row.source.paperId)?.title ?? row.source.paperId,
+                    })
+                  }
+                  onReorder={({ item, toIndex }) => handleMove(item, toIndex)}
+                  renderItem={({ item: row, index, handle }) => {
                     const paper = paperMap.get(row.source.paperId);
                     const title = paper?.title ?? row.source.paperId;
                     const detail = rowDetails?.[row.rowId];
@@ -1882,7 +1925,6 @@ export function ReadingPlanPreview(props: ReadingPlanPreviewProps) {
                     }
 
                     return (
-                      <li key={row.rowId}>
                         <article
                           className={`${styles.rowCard} ${
                             isInvalidated
@@ -1901,23 +1943,26 @@ export function ReadingPlanPreview(props: ReadingPlanPreviewProps) {
                         >
                           <div className={styles.rowHead}>
                             {!isDelivered && (
-                              <label className={styles.checkboxLabel}>
-                                <input
-                                  type="checkbox"
-                                  className={styles.checkbox}
-                                  checked={isChecked}
-                                  disabled={
-                                    isBusy ||
-                                    isUnknownSubmitOutcome ||
-                                    isInvalidated ||
-                                    hasUnverifiedEligibility ||
-                                    !eligibleRowIds.includes(row.rowId)
-                                  }
-                                  aria-label={t("rowCheckboxAria", { index: index + 1, title })}
-                                  onChange={() => handleToggleRow(row.rowId)}
-                                  data-row-checkbox={row.rowId}
-                                />
-                              </label>
+                              <>
+                                {handle}
+                                <label className={styles.checkboxLabel}>
+                                  <input
+                                    type="checkbox"
+                                    className={styles.checkbox}
+                                    checked={isChecked}
+                                    disabled={
+                                      isBusy ||
+                                      isUnknownSubmitOutcome ||
+                                      isInvalidated ||
+                                      hasUnverifiedEligibility ||
+                                      !eligibleRowIds.includes(row.rowId)
+                                    }
+                                    aria-label={t("rowCheckboxAria", { index: index + 1, title })}
+                                    onChange={() => handleToggleRow(row.rowId)}
+                                    data-row-checkbox={row.rowId}
+                                  />
+                                </label>
+                              </>
                             )}
                             <div className={styles.rowTitleArea}>
                               <h4 className={styles.rowTitle}>{title}</h4>
@@ -2294,10 +2339,9 @@ export function ReadingPlanPreview(props: ReadingPlanPreviewProps) {
                             </div>
                           )}
                         </article>
-                      </li>
                     );
-                  })}
-                </ol>
+                  }}
+                />
               </>
             )}
           </div>
@@ -2308,34 +2352,31 @@ export function ReadingPlanPreview(props: ReadingPlanPreviewProps) {
               <h3 className={styles.sectionTitle}>{t("groupsSectionTitle")}</h3>
             </div>
 
-            <div className={styles.tabBar} role="tablist" aria-label={t("groupsSectionTitle")}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeSideTab === "overview"}
-                className={`${styles.tabBtn} ${
-                  activeSideTab === "overview" ? styles.tabBtnActive : ""
-                }`}
-                onClick={() => setActiveSideTab("overview")}
-                data-side-tab="overview"
-                data-tab-count={partition.overviewCount}
-              >
-                {t("tabOverview", { count: partition.overviewCount })}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeSideTab === "review"}
-                className={`${styles.tabBtn} ${
-                  activeSideTab === "review" ? styles.tabBtnActive : ""
-                }`}
-                onClick={() => setActiveSideTab("review")}
-                data-side-tab="review"
-                data-tab-count={partition.needsReviewCount}
-              >
-                {t("tabNeedsReview", { count: partition.needsReviewCount })}
-              </button>
-            </div>
+            <SegmentedCapsule
+              role="tablist"
+              fullWidth
+              ariaLabel={t("groupsSectionTitle")}
+              value={activeSideTab}
+              onChange={setActiveSideTab}
+              items={[
+                {
+                  id: "overview",
+                  label: t("tabOverview", { count: partition.overviewCount }),
+                  dataAttrs: {
+                    "data-side-tab": "overview",
+                    "data-tab-count": partition.overviewCount,
+                  },
+                },
+                {
+                  id: "review",
+                  label: t("tabNeedsReview", { count: partition.needsReviewCount }),
+                  dataAttrs: {
+                    "data-side-tab": "review",
+                    "data-tab-count": partition.needsReviewCount,
+                  },
+                },
+              ]}
+            />
 
             <div className={styles.sideScroll} data-side-scroll="true">
               {activeSideTab === "overview" ? (

@@ -306,6 +306,16 @@
   background: var(--accent);
   border-radius: 4px;
 }
+.flow [data-dragging="true"] .entry[aria-current="true"]::before {
+  content: none;
+}
+.flow [data-magnetic-dragging] {
+  margin-inline: -14px;
+  padding-inline: 14px;
+}
+.flow [data-magnetic-dragging] .entry {
+  border-bottom-color: transparent;
+}
 .meta {
   gap: 1px;
   color: var(--muted);

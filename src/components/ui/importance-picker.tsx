@@ -1,7 +1,8 @@
 "use client";
 import { useT } from "@/i18n/client/use-t";
 
-import { useId, useRef, type ComponentProps, type ReactNode } from "react";
+import { FloatingPanel } from "./floating-panel";
+import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { PAPER_IMPORTANCE_OPTIONS, type PaperImportance } from "@/shared";
 import styles from "./importance-picker.module.css";
@@ -18,37 +19,25 @@ export function ImportancePicker({
 }) {
   const t = useT("core");
   const id = useId();
-  const panel = useRef<HTMLDivElement>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   return (
     <>
       <button
         type="button"
         {...buttonProps}
-        popoverTarget={id}
-        onClick={(event) => {
-          if (!panel.current) return;
-          const anchor = event.currentTarget.getBoundingClientRect();
-          const width = Math.min(208, window.innerWidth - 16);
-          const left = Math.max(
-            8,
-            Math.min(anchor.right - width, window.innerWidth - width - 8),
-          );
-          const above =
-            window.innerHeight - anchor.bottom < 155 && anchor.top > 155;
-          Object.assign(panel.current.style, {
-            width: `${width}px`,
-            left: `${left}px`,
-            top: above ? "auto" : `${anchor.bottom + 6}px`,
-            bottom: above ? `${window.innerHeight - anchor.top + 6}px` : "auto",
-          });
-        }}
+        ref={anchor}
+        aria-controls={open ? id : undefined}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
       >
         {children}
       </button>
-      <div
-        ref={panel}
+      {open && <FloatingPanel
+        anchor={anchor}
+        align="end"
+        onDismiss={() => setOpen(false)}
         id={id}
-        popover="auto"
         className={styles.panel}
         role="group"
         aria-label={t("importance")}
@@ -59,7 +48,7 @@ export function ImportancePicker({
             type="button"
             aria-pressed={value === option}
             onClick={() => {
-              panel.current?.hidePopover();
+              setOpen(false);
               if (value !== option) onChoose(option);
             }}
           >
@@ -70,7 +59,7 @@ export function ImportancePicker({
             {value === option && <Check size={14} aria-hidden="true" />}
           </button>
         ))}
-      </div>
+      </FloatingPanel>}
     </>
   );
 }

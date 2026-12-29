@@ -1,0 +1,162 @@
+/* Magnetic ripple pointer-drag sortable list (#005) */
+
+.list {
+  position: relative;
+}
+
+.itemShell {
+  position: relative;
+}
+
+.list[data-dragging="true"] .itemShell:not(.itemDragging) {
+  transition:
+    transform var(--folio-duration-base, 240ms)
+      var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1)),
+    translate var(--folio-duration-fast, 160ms)
+      var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.itemDragging {
+  position: relative;
+  z-index: calc(var(--z-floating, 20) + 10);
+  transition: none;
+  pointer-events: none;
+  border-radius: var(--folio-radius-card, 16px);
+  background: var(--surface);
+  box-shadow:
+    0 12px 28px light-dark(rgba(15, 23, 42, 0.14), rgba(0, 0, 0, 0.46)),
+    0 0 0 1px var(--line-strong);
+}
+
+.list:has(.insertionLine) .itemDragging {
+  transition: transform var(--folio-duration-fast, 160ms)
+    var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+/* Hover drag grip handle: calm at rest, crisp grab cue on hover, grabbing when active */
+.handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 28px;
+  border-radius: var(--folio-radius-chip, 7px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  flex-shrink: 0;
+  transition:
+    opacity var(--folio-duration-fast, 160ms)
+      var(--folio-ease-out, cubic-bezier(0.25, 0.1, 0.25, 1)),
+    background-color var(--folio-duration-fast, 160ms)
+      var(--folio-ease-out, cubic-bezier(0.25, 0.1, 0.25, 1)),
+    color var(--folio-duration-fast, 160ms)
+      var(--folio-ease-out, cubic-bezier(0.25, 0.1, 0.25, 1));
+}
+
+.handle:active:not(:disabled) {
+  scale: 1;
+}
+
+.itemShell:hover .handle:not(:disabled),
+.itemShell:focus-within .handle:not(:disabled) {
+  opacity: 0.88;
+}
+
+.handle:hover:not(:disabled) {
+  opacity: 1;
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.handle[data-grabbing="true"] {
+  opacity: 1;
+  cursor: grabbing;
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.handle:disabled {
+  opacity: 0.22;
+  cursor: default;
+}
+
+.handle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.origin,
+.insertionLine {
+  position: absolute;
+  pointer-events: none;
+  list-style: none;
+  inset-inline: 6px;
+}
+
+.origin::before {
+  content: "";
+  position: absolute;
+  inset: 3px 0 7px;
+  border-radius: var(--folio-radius-chip, 7px);
+  background: var(--fill);
+}
+
+/* Center-expanding hairline, above the lifted surface even during a slot change. */
+.insertionLine {
+  z-index: calc(var(--z-floating, 20) + 11);
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  transform-origin: center center;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
+  animation: insertExpand var(--folio-duration-fast, 160ms)
+    var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+
+.insertionLine::before,
+.insertionLine::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateY(-50%);
+}
+
+.insertionLine::before {
+  left: -3px;
+}
+
+.insertionLine::after {
+  right: -3px;
+}
+
+@keyframes insertExpand {
+  from {
+    opacity: 0.3;
+    transform: scaleX(0.14);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .itemShell,
+  .handle {
+    transition: none !important;
+  }
+
+  .insertionLine {
+    animation: none !important;
+  }
+}

@@ -8,6 +8,13 @@
 - **Keep valid drafts.** If a background refresh fails, retry to resume editing suggestions that still apply. Withdrawn suggestions disappear, and drafts stay separate across new suggestions, restarts and library changes. Turning off learning clears pending feedback suggestions.
 - **Read later** lets you set a paper aside, undo the action or return it to your queue without giving negative feedback.
 
+### Interface refinements across openFOLIO
+
+- **Steadier controls.** Nested corners follow the same curve, lighter dividers clarify groups, and buttons keep their width as labels change. Loading indicators wait 300 ms before appearing and stay visible for at least 500 ms to avoid flicker.
+- **Clearer feedback.** Popovers stay within the window, clipped text reveals its full wording on hover, and empty views suggest a next step. You have five seconds to undo a triage decision.
+- **Easier conversation navigation.** Hover over a mark on the research assistant’s scrollbar to preview a turn, then click to jump. A curve changes shape across five activity states, and streamed replies appear in short, readable groups.
+- **Reading and reordering.** The PDF selection toolbar slides into the available space. When you drag an item on the Desk or in a reading plan, nearby items move aside to show where it will land.
+
 ### Safe upgrades and paired rollback
 
 The desktop app (`openFOLIO 0.17`, `org.openfolio.desktop.v017`) upgrades a separate copy under `v0.17/`, starting from the selected 0.16 library or the latest available earlier generation. Copied jobs and subscriptions are paused. Reading plans and their receipts stay in the original library.
@@ -21,6 +28,13 @@ To roll back, quit, back up your new work and reopen the original library with i
 - **双文并排精读**。从库内回响可在只读右栏打开核验过的对应段落，连续缩放时保持阅读位置。调整窗口大小会保留左栏选区，替换 PDF 会清空旧选区，旧窗口无法把标注写到其他版本。
 - **保留有效草稿**。后台刷新失败后，重试即可继续编辑仍有效的反馈建议。已撤回的建议会消失，新建议、重启或切库后都不会继承旧草稿。关闭学习会清除待处理的反馈建议。
 - **稍后看**。可以暂时搁置论文、撤销操作或将论文放回待看队列，暂缓阅读不会计入负反馈。
+
+### 全站交互更新
+
+- **控件更稳定**。内外圆角同心，分隔线变淡，分组更清晰。按钮切换文案时保持原宽。加载提示延后 300 毫秒出现，出现后至少显示 500 毫秒，减少闪烁。
+- **反馈更清楚**。浮层会避开窗口边缘，只有被截断的文字才会在悬停时显示全文。列表为空时会提示下一步操作，分拣论文后有 5 秒可撤销。
+- **快速回看对话**。科研助手滚动条按对话轮次标出刻度，悬停可预览，点击可跳转。数学曲线变换形态，区分五种处理状态，流式回复也会按短语或句子逐步显示。
+- **划词和拖拽更顺手**。PDF 划词后，胶囊工具栏会根据可用空间滑入。拖动「手边」或阅读计划中的条目时，相邻条目会自动让位，显示落点。
 
 ### 安全升级与成对回退
 

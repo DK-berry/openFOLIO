@@ -12,11 +12,21 @@ export type PopoverPlacement = {
   maxHeightPx?: number;
 };
 
-// Reserve the CSS maximum for both the text and screenshot toolbars.
-// A clipped action can scroll the pane on focus, dismissing its own toolbar.
-const POPOVER_HALF_WIDTH_EST = 380 / 2;
+const EXPLANATION_WIDTH_PX = 352;
 const EDGE_MARGIN_PX = 12;
 const ABOVE_CLEARANCE_PX = 64;
+
+/** Intersection of the page and the visible pane, in page-local coordinates. */
+export function selectionBounds(
+  page: { left: number; width: number },
+  pane?: { left: number; right: number },
+) {
+  const start = pane ? Math.min(page.width, Math.max(0, pane.left - page.left)) : 0;
+  const end = pane ? Math.min(page.width, pane.right - page.left) : page.width;
+  const available = Math.max(0, end - start);
+  const inset = Math.min(EDGE_MARGIN_PX, available / 2);
+  return { left: start + inset, maxWidth: available - 2 * inset };
+}
 
 /**
  * Compute viewport-clamped placement for the floating PDF selection capsule.
@@ -29,6 +39,7 @@ export function computeSelectionPopoverPlacement(input: {
   pageRectInViewport: { left: number; top: number; width: number; height: number };
   paneRectInViewport?: { left: number; right: number; top: number; bottom: number };
   halfWidth?: number;
+  toolbarHeight?: number;
   expanded?: boolean;
 }): PopoverPlacement {
   const {
@@ -37,7 +48,7 @@ export function computeSelectionPopoverPlacement(input: {
     pageHeight,
     pageRectInViewport,
     paneRectInViewport,
-    halfWidth = POPOVER_HALF_WIDTH_EST,
+    halfWidth = EXPLANATION_WIDTH_PX / 2,
   } = input;
 
   const first = rects[0] ?? { x: 0.5, y: 0.2, width: 0, height: 0.03 };
@@ -63,33 +74,18 @@ export function computeSelectionPopoverPlacement(input: {
   const paneBottom = paneRectInViewport?.bottom;
   const clearanceBelow = (paneBottom ?? 0) - pageRectInViewport.top - bottomEdgePx;
   const expanded = input.expanded && paneBottom !== undefined;
+  const clearance = Math.max(ABOVE_CLEARANCE_PX, (input.toolbarHeight ?? 0) + 14);
   const above = expanded
     ? clearanceAbove > clearanceBelow
-    : clearanceAbove >= ABOVE_CLEARANCE_PX && topEdgePx >= 46;
+    : clearanceAbove >= clearance && topEdgePx >= 46;
 
-  // Clamp horizontal center against BOTH the page card and visible scroll pane
-  let minCenterPx = Math.min(pageWidth / 2, halfWidth + EDGE_MARGIN_PX);
-  let maxCenterPx = Math.max(pageWidth / 2, pageWidth - halfWidth - EDGE_MARGIN_PX);
-
-  if (paneRectInViewport) {
-    const visibleLeftOnPage = paneRectInViewport.left - pageRectInViewport.left;
-    const visibleRightOnPage = paneRectInViewport.right - pageRectInViewport.left;
-    const paneMinCenter = visibleLeftOnPage + halfWidth + EDGE_MARGIN_PX;
-    const paneMaxCenter = visibleRightOnPage - halfWidth - EDGE_MARGIN_PX;
-    if (paneMinCenter <= paneMaxCenter) {
-      minCenterPx = Math.max(EDGE_MARGIN_PX, paneMinCenter);
-      maxCenterPx = Math.min(pageWidth - EDGE_MARGIN_PX, paneMaxCenter);
-    }
-    if (paneMinCenter > paneMaxCenter || minCenterPx > maxCenterPx) {
-      const mid = (visibleLeftOnPage + visibleRightOnPage) / 2;
-      minCenterPx = mid;
-      maxCenterPx = mid;
-    }
-  }
-
+  const { left, maxWidth } = selectionBounds(pageRectInViewport, paneRectInViewport);
+  const radius = Math.min(halfWidth, maxWidth / 2);
+  const minCenterPx = left + radius;
+  const maxCenterPx = left + maxWidth - radius;
   const clampedLeftPx = Math.max(minCenterPx, Math.min(maxCenterPx, idealCenterPx));
   const rawCaretOffset = idealCenterPx - clampedLeftPx;
-  const maxCaretShift = Math.max(12, halfWidth - 22);
+  const maxCaretShift = Math.max(0, radius - 22);
   const caretOffsetPx = Math.max(
     -maxCaretShift,
     Math.min(maxCaretShift, rawCaretOffset),

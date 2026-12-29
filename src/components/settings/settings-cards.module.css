@@ -65,29 +65,14 @@
   height: 13px;
 }
 
-.sequoiaIconBadge[data-tone="blue"] {
-  background: var(--tint);
+.sequoiaIconBadge {
+  background: var(--fill);
+  color: var(--muted);
+}
+
+.sequoiaNavItem[aria-current] .sequoiaIconBadge {
+  background: transparent;
   color: var(--accent);
-}
-
-.sequoiaIconBadge[data-tone="indigo"] {
-  background: var(--indigo-tint);
-  color: var(--indigo);
-}
-
-.sequoiaIconBadge[data-tone="emerald"] {
-  background: var(--emerald-tint);
-  color: var(--emerald);
-}
-
-.sequoiaIconBadge[data-tone="amber"] {
-  background: var(--amber-tint);
-  color: var(--amber);
-}
-
-.sequoiaIconBadge[data-tone="sky"] {
-  background: var(--sky-tint);
-  color: var(--sky);
 }
 
 .sequoiaNavLabelFull {
@@ -113,7 +98,7 @@
   padding: 22px 26px 56px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 24px;
 }
 
 .paneDivider {
@@ -126,10 +111,9 @@
   flex-direction: column;
   gap: 12px;
   padding: 14px 16px;
-  border-radius: 13px;
+  border-radius: var(--folio-radius-card);
   border: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: var(--card-specular), var(--shadow-card);
 }
 
 .languageRowTop {
@@ -160,9 +144,8 @@
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: var(--folio-radius-control);
   background: var(--fill);
-  border: 1px solid var(--line);
   flex-shrink: 0;
 }
 
@@ -172,7 +155,7 @@
   justify-content: center;
   height: 28px;
   padding: 0 11px;
-  border-radius: 7px;
+  border-radius: max(4px, var(--folio-radius-control) - 3px);
   font-size: 12.5px;
   font-weight: 500;
   color: var(--muted);
@@ -194,6 +177,11 @@
 .languageOption:disabled {
   opacity: 0.6;
   cursor: wait;
+}
+
+.languageStatus {
+  height: 20px;
+  overflow: auto;
 }
 
 .languageFeedback {
@@ -236,7 +224,7 @@
     align-items: center;
     gap: 3px;
     padding: 3px;
-    border-radius: 10px;
+    border-radius: var(--folio-radius-control);
     background: var(--fill);
     width: max-content;
     min-width: 100%;
@@ -250,7 +238,7 @@
     height: 30px;
     padding: 0 10px;
     gap: 6px;
-    border-radius: 7px;
+    border-radius: var(--folio-radius-chip);
     font-size: 12px;
     color: var(--muted);
   }
@@ -337,7 +325,7 @@
   font-weight: 600;
   color: var(--ink);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--folio-radius-chip);
   background: var(--tint);
   color: var(--accent);
   font-size: 12px;
@@ -352,7 +340,7 @@
 .providerCard {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 15px;
+  border-radius: var(--folio-radius-card);
   padding: 18px 20px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   display: flex;
@@ -497,7 +485,7 @@
   align-items: flex-start;
   gap: 8px;
   padding: 9px 11px;
-  border-radius: 10px;
+  border-radius: var(--folio-radius-control);
   border: 1px solid color-mix(in srgb, var(--amber) 34%, var(--line));
   background: color-mix(in srgb, var(--amber) 7%, var(--surface));
   color: var(--ink);
@@ -568,7 +556,7 @@
   display: grid;
   gap: 12px;
   padding: 16px;
-  border-radius: 13px;
+  border-radius: var(--folio-radius-card);
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--card-specular);
@@ -720,7 +708,7 @@
 
 .copyRow {
   padding: 9px 11px;
-  border-radius: 10px;
+  border-radius: var(--folio-radius-control);
   border: 1px solid var(--line);
   background: var(--surface-subtle);
 }

@@ -1,4 +1,7 @@
 "use client";
+import { FilterStrip } from "../ui/filter-strip";
+import { BusyLabel, RefreshIcon, StableLabel, UNDO_WINDOW, useDelayedLoading } from "../ui/timing";
+import { FloatingPanel } from "../ui/floating-panel";
 import { localizeStarterDirection } from "../onboarding/topic-direction";
 
 import {
@@ -22,7 +25,6 @@ import {
   Compass,
   Download,
   Plus,
-  RefreshCw,
   Search,
   X,
   SlidersHorizontal,
@@ -60,7 +62,7 @@ import { notifySuggestionChange } from "../memory/suggestion-updates";
 import { readReturnPoint, saveReturnPoint, forgetReturnPoint } from "../reader/return-point";
 import { ToolbarPortal } from "../layout/toolbar-portal";
 import { useSyncJobs } from "../sync/sync-context";
-import { Empty, LoadError, Loading, useToast } from "../ui/feedback";
+import { Empty, InlineError, ListSkeleton, LoadError, useToast } from "../ui/feedback";
 import { RadarArt } from "../ui/radar-art";
 import { Inspector, QueueEntry, type Action } from "./publication";
 import { partitionRows, type ScoreMode } from "./feed-filter";
@@ -139,6 +141,7 @@ const reverse = {
 } as const;
 
 type Undo = {
+  done?: boolean;
   item: TaggedRadarFeedItem;
   action: "save" | "dismiss" | "snooze";
   message: string;
@@ -291,17 +294,16 @@ export function Inbox({
   const [enrichingId, setEnrichingId] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [undo, setUndo] = useState<Undo>();
+  const [failure, setFailure] = useState<{
+    message: string;
+    scope: string;
+    retry: () => void;
+  }>();
 
   const [sessionStats, setSessionStats] = useState({ saved: 0, dismissed: 0, snoozed: 0 });
   const [focusItemId, setFocusItemId] = useState<string | null>(null);
-  const [directionFade, setDirectionFade] = useState({
-    left: false,
-    right: false,
-  });
-
   const queueRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
-  const directionBarRef = useRef<HTMLElement>(null);
 
   const effectiveDirection = externalDirection ?? direction;
   const venueItems = venues.data;
@@ -535,25 +537,6 @@ export function Inbox({
     resetSwipeSession,
   ]);
 
-  // Close filter popover on outside click or Escape
-  useEffect(() => {
-    if (!filterOpen) return;
-    function onDown(e: MouseEvent) {
-      if (!filterRef.current?.contains(e.target as Node)) {
-        setFilterOpen(false);
-      }
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setFilterOpen(false);
-    }
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [filterOpen]);
-
   const patch = (row: TaggedRadarFeedItem): TaggedRadarFeedItem => ({
     ...row,
     ...patches.get(row.id),
@@ -605,10 +588,10 @@ export function Inbox({
     (streamMode === "latest" && latestScope !== "latest");
 
   useEffect(() => {
-    if (!undo) return;
-    const timer = setTimeout(() => setUndo(undefined), 6500);
+    if (!undo || pending) return;
+    const timer = setTimeout(() => setUndo(undefined), undo.done ? 3000 : UNDO_WINDOW);
     return () => clearTimeout(timer);
-  }, [undo]);
+  }, [undo, pending]);
 
   const handleFocusHandled = useCallback(() => {
     setFocusItemId(null);
@@ -656,6 +639,7 @@ export function Inbox({
 
   async function handleEnrichItem(item: RadarFeedItem) {
     if (enrichingId) return;
+    setFailure(undefined);
     setEnrichingId(item.id);
     try {
       const enriched = await request(
@@ -669,7 +653,7 @@ export function Inbox({
       if (story.oneLineZh || story.transfer) toast(t("toastEnrichDone"));
       else toast(t("toastEnrichEmpty"));
     } catch {
-      toast(t("toastEnrichFailed"), true);
+      setFailure({ scope: radarUrl, message: t("toastEnrichFailed"), retry: () => void handleEnrichItem(item) });
     } finally {
       setEnrichingId(null);
     }
@@ -679,6 +663,7 @@ export function Inbox({
     if (syncing) return;
     setUndo(undefined);
     if (seed) {
+      setFailure(undefined);
       setSeeding(true);
       try {
         await request(
@@ -691,7 +676,7 @@ export function Inbox({
         window.dispatchEvent(new Event("folio:scholars-updated"));
         toast(t("toastSeedDone"));
       } catch {
-        toast(t("toastSeedFailed"), true);
+        setFailure({ scope: radarUrl, message: t("toastSeedFailed"), retry: () => void sync(true) });
       } finally {
         setSeeding(false);
       }
@@ -756,7 +741,8 @@ export function Inbox({
       }, false);
 
     setPending(true);
-    setUndo(undefined);
+    setFailure(undefined);
+    if (!revert) setUndo(undefined);
     patchRadar(item.id, { triageStatus: targetStatus });
     void setCount(previous, targetStatus);
 
@@ -814,7 +800,7 @@ export function Inbox({
         if (previous !== "new") {
           setSessionStats((s) => ({ ...s, [previous]: Math.max(0, s[previous] - 1) }));
         }
-        toast(t("toastUndone"));
+        setUndo({ ...revert, done: true, message: t("toastUndone") });
       } else {
         if (
           source !== "low" &&
@@ -873,11 +859,12 @@ export function Inbox({
           setFocusItemId(item.id);
         if (viewMode === "list" && !revert) setSelectedId(item.id);
       }
-      if (revert) setUndo(revert);
-      toast(
-        revert ? t("toastUndoFailed") : t("toastUpdateStatusFailed"),
-        true,
-      );
+      setUndo(undefined);
+      setFailure({
+        scope: radarUrl,
+        message: revert ? t("toastUndoFailed") : t("toastUpdateStatusFailed"),
+        retry: () => void act(action, revert, item, options),
+      });
     } finally {
       setPending(false);
     }
@@ -893,6 +880,7 @@ export function Inbox({
       return;
     }
     if (pending || busyPdf) return;
+    setFailure(undefined);
     setPending(true);
     try {
       const paperId = await resolveLibraryPaperId(item, item.savedPaper?.id);
@@ -910,7 +898,11 @@ export function Inbox({
         }),
       );
     } catch {
-      toast(t("toastUpdateImportanceFailed"), true);
+      setFailure({
+        scope: radarUrl,
+        message: t("toastUpdateImportanceFailed"),
+        retry: () => void chooseImportance(item, importance, source),
+      });
     } finally {
       setPending(false);
     }
@@ -1082,44 +1074,12 @@ export function Inbox({
     });
   }
 
-  const updateDirectionFade = useCallback(() => {
-    const el = directionBarRef.current;
-    if (!el) return;
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    const left = el.scrollLeft > 2;
-    const right = maxScroll > 2 && el.scrollLeft < maxScroll - 2;
-    setDirectionFade((prev) =>
-      prev.left === left && prev.right === right ? prev : { left, right },
-    );
-  }, [setDirectionFade]);
-
   const showDirectionBar =
     streamMode === "latest" &&
     (Boolean(direction) || (directionCounts.data?.directions.length ?? 0) > 0);
 
-  useEffect(() => {
-    if (!showDirectionBar) return;
-    const el = directionBarRef.current;
-    if (!el) return;
-    const raf = requestAnimationFrame(updateDirectionFade);
-    let observer: ResizeObserver | undefined;
-    if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(updateDirectionFade);
-      observer.observe(el);
-    }
-    window.addEventListener("resize", updateDirectionFade);
-    return () => {
-      cancelAnimationFrame(raf);
-      observer?.disconnect();
-      window.removeEventListener("resize", updateDirectionFade);
-    };
-  }, [
-    showDirectionBar,
-    direction,
-    directionCounts.data,
-    directions.data,
-    updateDirectionFade,
-  ]);
+  const waiting = !radar.data || !venues.data || !directions.data;
+  const showSkeleton = useDelayedLoading(waiting);
 
   const initialEmpty =
     !effectiveDirection &&
@@ -1206,7 +1166,7 @@ export function Inbox({
                       resetSwipeSession();
                     }}
                   >
-                    {label}
+                    <StableLabel>{label}</StableLabel>
                     {statusCounts.data?.statuses && !(key === "snoozed" && stream === "latest") && (
                       <span
                         className={styles.statusCount}
@@ -1266,7 +1226,10 @@ export function Inbox({
               </button>
 
               {filterOpen && (
-                <div
+                <FloatingPanel
+                  anchor={filterRef}
+                  align="end"
+                  onDismiss={() => setFilterOpen(false)}
                   className="popover-panel"
                   role="region"
                   aria-label={t("filterPanelAria")}
@@ -1384,7 +1347,7 @@ export function Inbox({
                       </button>
                     </div>
                   )}
-                </div>
+                </FloatingPanel>
               )}
             </div>
 
@@ -1419,19 +1382,11 @@ export function Inbox({
       </ToolbarPortal>
 
       {topSlot}
+      {failure?.scope === radarUrl && (
+        <InlineError message={failure.message} retry={failure.retry} disabled={pending || busyPdf} />
+      )}
       {showDirectionBar && (
-        <div
-          className={styles.directionBarWrap}
-          data-direction-bar-wrap="true"
-          data-fade-left={directionFade.left ? "true" : "false"}
-          data-fade-right={directionFade.right ? "true" : "false"}
-        >
-          <nav
-            ref={directionBarRef}
-            className={styles.directionBar}
-            aria-label={t("directionBarAria")}
-            onScroll={updateDirectionFade}
-          >
+        <FilterStrip directions className={styles.directionBar} label={t("directionBarAria")}>
             {direction && (
               <button
                 type="button"
@@ -1458,18 +1413,7 @@ export function Inbox({
                   </button>
                 ),
             )}
-          </nav>
-          <span
-            aria-hidden="true"
-            className={styles.directionFadeLeft}
-            data-direction-fade-left="true"
-          />
-          <span
-            aria-hidden="true"
-            className={styles.directionFadeRight}
-            data-direction-fade-right="true"
-          />
-        </div>
+        </FilterStrip>
       )}
 
       {(radar.error && !radar.data) || venues.error || directions.error ? (
@@ -1480,8 +1424,8 @@ export function Inbox({
             void directions.mutate();
           }}
         />
-      ) : !radar.data || !venues.data || !directions.data ? (
-        <Loading />
+      ) : waiting || showSkeleton ? (
+        showSkeleton ? <ListSkeleton /> : null
       ) : isFeedEmpty ? (
         initialEmpty ? (
           (() => {
@@ -1557,10 +1501,8 @@ export function Inbox({
                         data-triage-first-sync-btn="true"
                         onClick={() => void startLatestSync()}
                       >
-                        <RefreshCw
-                          className={syncing ? "animate-spin" : undefined}
-                        />
-                        {syncing ? t("syncingLatest") : t("syncLatestNow")}
+                        <RefreshIcon pending={syncing} />
+                        <BusyLabel pending={syncing} idle={t("syncLatestNow")} busy={t("syncingLatest")} />
                       </button>
                       <Link className="secondary" href="/venues">
                         <Plus />
@@ -1819,16 +1761,26 @@ export function Inbox({
       {undo && (
         <div role="status" className={"toast-region " + styles.undoRegion}>
           <div className="toast">
-            <CheckCircle2 />
+            {undo.done ? <CheckCircle2 /> : (
+              <svg
+                key={undo.item.id}
+                className="folio-countdown"
+                viewBox="0 0 20 20"
+                aria-hidden="true"
+                style={{ animationDuration: UNDO_WINDOW + "ms" }}
+              >
+                <circle cx="10" cy="10" r="8" pathLength="1" fill="none" stroke="currentColor" />
+              </svg>
+            )}
             <span>{undo.message}</span>
-            <button
+            {!undo.done && <button
               type="button"
               className={styles.undo}
               disabled={pending || busyPdf}
               onClick={() => void act(reverse[undo.item.triageStatus], undo)}
             >
               {t("undo")}
-            </button>
+            </button>}
           </div>
         </div>
       )}

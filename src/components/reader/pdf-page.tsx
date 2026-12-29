@@ -16,6 +16,7 @@ import { areaText, readPageText } from "./pdf-content";
 import { QuickExplainPopover } from "./quick-explain-popover";
 import {
   computeSelectionPopoverPlacement,
+  selectionBounds,
   type PopoverPlacement,
 } from "./selection-popover";
 import {
@@ -28,6 +29,7 @@ import {
   type PageRect,
   type SelectionContext,
 } from "./types";
+import craftTactile from "../ui-craft/craft-tactile.module.css";
 import styles from "./reader.module.css";
 
 const LAST_COLOR_KEY = "folio:reader-highlight-color";
@@ -115,7 +117,6 @@ type Popup =
   | {
       mode: "text";
       selection: SelectionContext;
-      placement: PopoverPlacement;
     }
   | {
       mode: "explain";
@@ -127,8 +128,31 @@ type Popup =
       attachment: string | undefined;
       rect: PageRect;
       image: Blob;
-      placement: PopoverPlacement;
     };
+
+function measurePopover(
+  page: HTMLElement,
+  rects: readonly PageRect[],
+  toolbar?: HTMLElement,
+): PopoverPlacement {
+  const pageRect = page.getBoundingClientRect();
+  const pane = page.closest("[data-pdf-pane]")?.getBoundingClientRect();
+  if (toolbar) {
+    const { maxWidth } = selectionBounds(pageRect, pane);
+    toolbar.style.maxWidth = `${maxWidth}px`;
+  }
+  return computeSelectionPopoverPlacement({
+    rects,
+    expanded: !toolbar,
+    pageWidth: pageRect.width,
+    pageHeight: pageRect.height,
+    pageRectInViewport: pageRect,
+    paneRectInViewport: pane,
+    // Layout width excludes the transient scale of the entrance animation.
+    halfWidth: toolbar ? parseFloat(getComputedStyle(toolbar).width) / 2 : undefined,
+    toolbarHeight: toolbar?.offsetHeight,
+  });
+}
 
 export const PdfPage = memo(function PdfPage({
   paper,
@@ -179,8 +203,10 @@ export const PdfPage = memo(function PdfPage({
   const t = useT("reader");
   const { locale } = useLocale();
   const card = useRef<HTMLDivElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
+  const currentScale = useRef(scale);
   const readyText = useRef<{
     doc: PDFDocumentProxy;
     page: number;
@@ -206,6 +232,7 @@ export const PdfPage = memo(function PdfPage({
   // PDF.js positions spans in page-relative coordinates. Keep their DOM ranges
   // intact across zooms and resize them with the canvas before the next paint.
   useLayoutEffect(() => {
+    currentScale.current = scale;
     const layer = readyText.current;
     const box = text.current;
     if (!layer || !box) return;
@@ -277,6 +304,12 @@ export const PdfPage = memo(function PdfPage({
         });
         await textLayer.render();
         if (cancelled) return;
+        // Fit-to-width may have committed while the first text layer was staged.
+        // Publish it at the current scale, just like the resize path above.
+        staged.style.setProperty(
+          "--total-scale-factor",
+          String(currentScale.current * viewport.userUnit),
+        );
         textBox.style.cssText = staged.style.cssText;
         textBox.dataset.mainRotation = String(viewport.rotation);
         const content = document.createRange();
@@ -378,38 +411,6 @@ export const PdfPage = memo(function PdfPage({
     };
   }, [popup]);
 
-  function computePlacement(rects: readonly PageRect[], expanded = false): PopoverPlacement {
-    const cardEl = card.current;
-    const pageRect = cardEl?.getBoundingClientRect() ?? {
-      left: 0,
-      top: 0,
-      width,
-      height,
-    };
-    const paneEl = cardEl?.closest<HTMLElement>("[data-pdf-pane]");
-    const paneRect = paneEl?.getBoundingClientRect();
-    return computeSelectionPopoverPlacement({
-      rects,
-      expanded,
-      pageWidth: pageRect.width || width,
-      pageHeight: pageRect.height || height,
-      pageRectInViewport: {
-        left: pageRect.left,
-        top: pageRect.top,
-        width: pageRect.width || width,
-        height: pageRect.height || height,
-      },
-      paneRectInViewport: paneRect
-        ? {
-            left: paneRect.left,
-            right: paneRect.right,
-            top: paneRect.top,
-            bottom: paneRect.bottom,
-          }
-        : undefined,
-    });
-  }
-
   const version = pdfDigest.safeParse(paper.metadata.pdfSha256).data;
 
   function handleMouseUp(event?: MouseEvent<HTMLDivElement>) {
@@ -465,7 +466,6 @@ export const PdfPage = memo(function PdfPage({
       setPopup({
         mode: "text",
         selection: { attachment, page, text: value, rects },
-        placement: computePlacement(rects),
       });
     }
   }
@@ -524,7 +524,6 @@ export const PdfPage = memo(function PdfPage({
         attachment,
         rect,
         image,
-        placement: computePlacement([rect]),
       });
     } catch {
       toast(t("cropFailedToast"), true);
@@ -579,6 +578,32 @@ export const PdfPage = memo(function PdfPage({
     popup && (popup.mode === mode || (mode === "text" && popup.mode === "explain"))
       ? popup
       : null;
+
+  useLayoutEffect(() => {
+    const plate = toolbar.current;
+    const page = card.current;
+    if (!plate || !page || !visiblePopup || visiblePopup.mode === "explain") return;
+    const rects = visiblePopup.mode === "crop" ? [visiblePopup.rect] : visiblePopup.selection.rects;
+    const pane = page.closest("[data-pdf-pane]");
+    const position = () => {
+      const placement = measurePopover(page, rects, plate);
+      plate.dataset.popoverAbove = String(placement.above);
+      plate.style.left = `${placement.leftPx}px`;
+      plate.style.top = `${placement.topPx}px`;
+      plate.style.setProperty("--selection-caret", `${placement.caretOffsetPx}px`);
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(plate);
+    observer.observe(page);
+    if (pane) observer.observe(pane);
+    pane?.addEventListener("scroll", position, { passive: true });
+    return () => {
+      observer.disconnect();
+      pane?.removeEventListener("scroll", position);
+    };
+  }, [visiblePopup]);
+
   const draftRect =
     marquee ?? (visiblePopup?.mode === "crop" ? visiblePopup.rect : null);
 
@@ -687,20 +712,14 @@ export const PdfPage = memo(function PdfPage({
         <div
           data-selection-popover="true"
           data-popover-mode={visiblePopup.mode}
-          data-popover-above={visiblePopup.placement.above ? "true" : "false"}
+          ref={toolbar}
           role="toolbar"
           aria-label={
             visiblePopup.mode === "text"
               ? t("selectionToolbarAria")
               : t("cropToolbarAria")
           }
-          className={`${styles.selectionPopover} ${
-            visiblePopup.placement.above ? styles.popoverAbove : ""
-          }`}
-          style={{
-            left: `${visiblePopup.placement.leftPx}px`,
-            top: `${visiblePopup.placement.topPx}px`,
-          }}
+          className={`${styles.selectionPopover} ${craftTactile.selectionPlate}`}
           onMouseDown={(event) => {
             // Preserve native text selection highlight while clicking action buttons
             event.preventDefault();
@@ -709,16 +728,13 @@ export const PdfPage = memo(function PdfPage({
             event.preventDefault();
           }}
         >
-          <span
-            className={styles.popoverCaret}
-            style={{
-              left: `calc(50% + ${visiblePopup.placement.caretOffsetPx}px)`,
-            }}
-            aria-hidden="true"
-          />
+          <span className={styles.popoverCaret} aria-hidden="true" />
 
           {visiblePopup.mode === "text" ? (
-            <div className={styles.popoverCapsuleRow}>
+            <div
+              className={`${styles.popoverCapsuleRow} ${craftTactile.selectionInnerItems}`}
+              data-selection-items="true"
+            >
               <div
                 className={styles.colorBeads}
                 role="group"
@@ -731,7 +747,7 @@ export const PdfPage = memo(function PdfPage({
                     <button
                       key={choice.hex}
                       type="button"
-                      className={styles.colorBeadBtn}
+                      className={`${styles.colorBeadBtn} ${craftTactile.tactilePress}`}
                       data-highlight-bead={choice.hex}
                       data-active={
                         activeColor === choice.hex ? "true" : undefined
@@ -758,14 +774,15 @@ export const PdfPage = memo(function PdfPage({
 
               <button
                 type="button"
-                className={styles.popoverActionBtn}
+                className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 data-selection-quick-explain="true"
                 disabled={busy}
                 onClick={() => {
+                  if (!card.current) return;
                   setPopup({
                     mode: "explain",
                     selection: visiblePopup.selection,
-                    placement: computePlacement(visiblePopup.selection.rects, true),
+                    placement: measurePopover(card.current, visiblePopup.selection.rects),
                   });
                 }}
               >
@@ -777,7 +794,7 @@ export const PdfPage = memo(function PdfPage({
 
               <button
                 type="button"
-                className={`${styles.popoverActionBtn} ${styles.popoverActionAi}`}
+                className={`${styles.popoverActionBtn} ${styles.popoverActionAi} ${craftTactile.tactilePress}`}
                 data-selection-ask-ai="true"
                 disabled={busy}
                 onClick={() => {
@@ -794,7 +811,7 @@ export const PdfPage = memo(function PdfPage({
 
               <button
                 type="button"
-                className={styles.popoverActionBtn}
+                className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 data-selection-quote-note="true"
                 disabled={busy}
                 onClick={() =>
@@ -825,9 +842,12 @@ export const PdfPage = memo(function PdfPage({
               )}
             </div>
           ) : (
-            <div className={styles.popoverCapsuleRow}>
+            <div
+              className={`${styles.popoverCapsuleRow} ${craftTactile.selectionInnerItems}`}
+              data-selection-items="true"
+            >
               <button
-                className={styles.popoverActionBtn}
+                className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 type="button"
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "note")}
@@ -836,7 +856,7 @@ export const PdfPage = memo(function PdfPage({
               </button>
               <span className={styles.popoverDivider} aria-hidden="true" />
               <button
-                className={`${styles.popoverActionBtn} ${styles.popoverActionAi}`}
+                className={`${styles.popoverActionBtn} ${styles.popoverActionAi} ${craftTactile.tactilePress}`}
                 type="button"
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "ai")}
@@ -846,7 +866,7 @@ export const PdfPage = memo(function PdfPage({
               </button>
               <span className={styles.popoverDivider} aria-hidden="true" />
               <button
-                className={styles.popoverActionBtn}
+                className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 type="button"
                 disabled={busy}
                 onClick={() => void saveClip(visiblePopup, "save")}
@@ -855,7 +875,7 @@ export const PdfPage = memo(function PdfPage({
               </button>
               <span className={styles.popoverDivider} aria-hidden="true" />
               <button
-                className={styles.popoverActionBtn}
+                className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 type="button"
                 disabled={busy}
                 onClick={() => setPopup(null)}

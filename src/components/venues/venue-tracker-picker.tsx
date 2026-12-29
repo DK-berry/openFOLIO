@@ -668,13 +668,12 @@ function VenueCandidateListBody({
               data-verified={r.verified ? "true" : "false"}
               data-venue-candidate-row="true"
             >
-              <button
-                type="button"
-                role="switch"
-                className="switch"
+              <input
+                type="checkbox"
+                className="folio-check"
                 aria-label={t("trackCandidateAria", { title: r.title })}
-                aria-checked={r.enabled}
-                onClick={() => onPatch(index, { enabled: !r.enabled })}
+                checked={r.enabled}
+                onChange={() => onPatch(index, { enabled: !r.enabled })}
               />
 
               <div className={styles.venueInfo}>

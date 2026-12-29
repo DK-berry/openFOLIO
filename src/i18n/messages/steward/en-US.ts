@@ -269,6 +269,10 @@ const messages = {
   accountOpenAI: "OpenAI account",
   compatibleOpenAI: "OpenAI-compatible API",
   defaultEndpoint: "Default model",
+  turnNavAria: "Conversation turn navigation",
+  turnBadge: "Turn {value}",
+  jumpToTurn: "Jump to turn {value}: {other}",
+  tableScrollAria: "Horizontal table scroll",
 } as const satisfies Catalog<Spec>;
 
 export type Check = Assert<Exact<Spec, typeof messages>>;

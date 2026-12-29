@@ -213,6 +213,7 @@ export type Spec = {
   defaultImportanceLabel: Record<never, never>;
   assignCollectionLabel: Record<never, never>;
   noCollectionOption: Record<never, never>;
+  searchHelp: Record<never, never>;
   searchQueryPlaceholder: Record<never, never>;
   searchingShort: Record<never, never>;
   searchBtn: Record<never, never>;

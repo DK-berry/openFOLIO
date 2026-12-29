@@ -5,6 +5,12 @@ const messages = {
   appTitle: "openFOLIO · Your local-first research radar",
   appDescription:
     "Find relevant papers each day, read them and keep notes in your local openFOLIO library.",
+  scrollLeft: "Scroll left",
+  scrollRight: "Scroll right",
+  echoLookupFailed: "Couldn’t search your library for passages related to this page.",
+  savedSafe: "Your saved papers and notes are safe.",
+  searchOptions: "Search options",
+  noOptions: "No matching options",
   retry: "Retry",
   loading: "Loading…",
   close: "Close",
@@ -39,8 +45,7 @@ const messages = {
   remove: "Delete",
   busy: "Loading…",
   loadFailed: "Couldn’t load data",
-  loadHelp:
-    "Local data is unavailable. Try again. If this continues, check background services in Settings or reopen the app.",
+  loadHelp: "Couldn’t read local data. Your saved papers and notes are safe. Retry or check background services in Settings.",
   importance: "Paper importance",
   panelHelp:
     "Your workspace and saved data are safe. Retry to restore just this panel.",

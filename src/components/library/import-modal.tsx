@@ -1,4 +1,6 @@
 "use client";
+import { BusyIcon, StableLabel, useDelayedLoading } from "../ui/timing";
+import { MiddleEllipsis } from "../ui/tooltip";
 
 import { errors, formatHttpErrorMessage, libraryFetch } from "../api";
 import { PublicationHint } from "./paper-review";
@@ -9,6 +11,7 @@ import {
   ChevronRight,
   FileUp,
   LoaderCircle,
+  Plus,
   Search,
 } from "lucide-react";
 import { z } from "zod";
@@ -23,7 +26,7 @@ import {
   type PaperCollection,
   type PaperImportance,
 } from "@/shared";
-import { Dialog, useToast } from "../ui/feedback";
+import { Dialog, EmptyState, InlineError, useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 import {
   isPreprintCandidate,
@@ -80,15 +83,20 @@ export function ImportModal({
   const [searchResult, setSearchResult] =
     useState<z.infer<typeof paperSearchResponse>>();
   const [searching, setSearching] = useState(false);
+  const showSearch = useDelayedLoading(searching);
+  const showSkeleton = useDelayedLoading(searching && !searchResult);
   const [searchError, setSearchError] = useState("");
+  const [failedAdd, setFailedAdd] = useState<{ key: string; message: string }>();
   const [adding, setAdding] = useState<string | null>(null);
   const [added, setAdded] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const showSubmit = useDelayedLoading(submitting);
   const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [editedTitle, setEditedTitle] = useState<string | null>(null);
   const pdfTitle = editedTitle ?? file?.name.replace(/\.pdf$/i, "") ?? "";
   const [dragging, setDragging] = useState(false);
+  const searchForm = useRef<HTMLFormElement>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const searchSeqRef = useRef(0);
 
@@ -187,6 +195,7 @@ export function ImportModal({
     evidence,
   }: PaperSearchCandidate) {
     if (adding) return;
+    setFailedAdd(undefined);
     setAdding(uniqueKey);
     try {
       const result = await saveMetadata({
@@ -208,10 +217,10 @@ export function ImportModal({
       setAdded((current) => ({ ...current, [uniqueKey]: result.paper.id }));
       await onImported(result.paper);
     } catch (error) {
-      toast(
-        error instanceof Error ? error.message : t("errorAddLibraryFailed"),
-        true,
-      );
+      setFailedAdd({
+        key: uniqueKey,
+        message: error instanceof Error ? error.message : t("errorAddLibraryFailed"),
+      });
     } finally {
       setAdding(null);
     }
@@ -300,6 +309,7 @@ export function ImportModal({
           <Select
             size="lg"
             fullWidth
+            searchable={collections.length > 6}
             value={collectionId}
             onChange={(event) => setCollectionId(event.target.value)}
           >
@@ -330,13 +340,14 @@ export function ImportModal({
                 setError("");
               }}
             >
-              {t(labelKey)}
+              <StableLabel>{t(labelKey)}</StableLabel>
             </button>
           ))}
         </div>
 
         <section hidden={mode !== "search"} className={modal.searchPanel}>
           <form
+            ref={searchForm}
             className={modal.searchForm}
             onSubmit={(event) => void search(event)}
           >
@@ -349,12 +360,14 @@ export function ImportModal({
                 required
               />
               <button type="submit" className="primary">
-                {searching ? (
+                {showSearch ? (
                   <LoaderCircle className="animate-spin" />
                 ) : (
                   <Search />
                 )}
-                {searching ? t("searchingShort") : t("searchBtn")}
+                <StableLabel alternate={showSearch ? t("searchBtn") : t("searchingShort")}>
+                  {showSearch ? t("searchingShort") : t("searchBtn")}
+                </StableLabel>
               </button>
             </div>
             <div className={modal.filters}>
@@ -382,7 +395,15 @@ export function ImportModal({
           </form>
           {mode === "search" && options}
           <div className={modal.results} aria-busy={searching}>
-            {searching && !searchResult && (
+            {!showSkeleton && !searchResult && !searchError && (
+              <EmptyState
+                variant="preview"
+                icon={<Search />}
+                title={t("searchQueryPlaceholder")}
+                description={t("searchHelp")}
+              />
+            )}
+            {showSkeleton && (
               <div
                 role="status"
                 aria-label={t("searchingAria")}
@@ -397,7 +418,7 @@ export function ImportModal({
                 ))}
               </div>
             )}
-            {searching && searchResult && (
+            {showSearch && !showSkeleton && searchResult && (
               <div
                 role="status"
                 className={modal.updatingBar}
@@ -407,12 +428,10 @@ export function ImportModal({
                 <span>{t("updatingResults")}</span>
               </div>
             )}
-            {searchError && (
-              <p role="alert" className={modal.error}>
-                {searchError}
-              </p>
+            {!showSkeleton && searchError && (
+              <InlineError message={searchError} retry={() => searchForm.current?.requestSubmit()} disabled={searching} />
             )}
-            {searchResult && (
+            {!showSkeleton && searchResult && (
               <>
                 {searchResult.unavailableSources.length > 0 && (
                   <p className={modal.notice} role="status">
@@ -475,7 +494,8 @@ export function ImportModal({
                               }} />
                             </div>
                           )}
-                          {(result.doi || result.arxivId) && <p>{[result.doi, result.arxivId && "arXiv " + result.arxivId].filter(Boolean).join(" · ")}</p>}
+                          {result.doi && <p><MiddleEllipsis text={result.doi} /></p>}
+                          {result.arxivId && <p><MiddleEllipsis text={"arXiv " + result.arxivId} /></p>}
                           {authorLine && <p>{authorLine}</p>}
                           {(publication || safeOaUrl || hasRadarOnly) && (
                             <p className={modal.publication}>
@@ -544,13 +564,14 @@ export function ImportModal({
                               disabled={adding !== null}
                               onClick={() => void addCandidate(result)}
                             >
-                              {adding === result.uniqueKey && (
-                                <LoaderCircle className="animate-spin" />
-                              )}
+                              <BusyIcon pending={adding === result.uniqueKey}><Plus aria-hidden /></BusyIcon>
                               {t("addToLibrary")}
                             </button>
                           )}
                         </div>
+                        {failedAdd?.key === result.uniqueKey && (
+                          <InlineError message={failedAdd.message} retry={() => void addCandidate(result)} disabled={!!adding} />
+                        )}
                       </li>
                     );
                   })}
@@ -601,8 +622,8 @@ export function ImportModal({
                     </span>
                     {file && (
                       <span className={styles.filePill}>
-                        {file.name} ·{" "}
-                        {Math.max(1, Math.round(file.size / 1024))} KB
+                        <MiddleEllipsis text={file.name} />
+                        <span>{Math.max(1, Math.round(file.size / 1024))} KB</span>
                       </span>
                     )}
                   </label>
@@ -681,11 +702,9 @@ export function ImportModal({
                   {options}
                 </>
               )}
-              {error && (
-                <p role="alert" className={modal.error}>
-                  {error}
-                </p>
-              )}
+              <div className="folio-feedback-line">
+                {error && <p role="alert" className={modal.error}>{error} {tCore("savedSafe")}</p>}
+              </div>
             </div>
             <footer>
               <button type="button" className="secondary" onClick={close}>
@@ -700,7 +719,7 @@ export function ImportModal({
                 value="open"
                 disabled={submitting}
               >
-                {submitting && <LoaderCircle className="animate-spin" />}{" "}
+                <LoaderCircle aria-hidden className={showSubmit ? "animate-spin" : "invisible"} />
                 {t("saveAndOpen")}
               </button>
             </footer>

@@ -9,9 +9,8 @@
 .routingCard {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--folio-radius-card);
   padding: 16px 18px;
-  box-shadow: var(--card-specular), var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -68,7 +67,7 @@
 .roleGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 24px;
 }
 
 .roleGridSingle {
@@ -82,17 +81,12 @@
 }
 
 .roleCard {
-  padding: 14px 15px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: var(--surface-subtle);
+  min-width: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 11px;
-}
-
-.roleCard[data-tier="deep"] {
-  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
 }
 
 .roleTop {

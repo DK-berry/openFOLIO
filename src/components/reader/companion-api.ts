@@ -297,6 +297,7 @@ export async function fetchLibraryEcho(
   page: number,
   query?: string,
   signal?: AbortSignal,
+  options?: { throwOnError: boolean },
 ): Promise<ReaderEchoResponseV1> {
   const params = new URLSearchParams({
     paperId,
@@ -307,9 +308,7 @@ export async function fetchLibraryEcho(
     const res = await libraryFetch(`/api/reader/echo?${params.toString()}`, {
       signal,
     });
-    if (!res.ok) {
-      return { paperId, page, items: [], elapsedMs: 0 };
-    }
+    if (!res.ok) throw new Error("echo_unavailable");
     const data = (await res.json()) as Partial<ReaderEchoResponseV1>;
     const safeItems = Array.isArray(data.items)
       ? data.items.filter((item) => item.paperId !== paperId).slice(0, 4)
@@ -322,7 +321,8 @@ export async function fetchLibraryEcho(
       elapsedMs: typeof data.elapsedMs === "number" ? data.elapsedMs : 0,
     };
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    // Background callers may still opt for the original quiet fallback.
+    if (options?.throwOnError || (error instanceof DOMException && error.name === "AbortError")) throw error;
     return { paperId, page, items: [], elapsedMs: 0 };
   }
 }
