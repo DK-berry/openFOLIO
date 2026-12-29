@@ -29,7 +29,7 @@
   animation: plateUnfold 200ms linear both;
 }
 
-.selectionPlateBelow {
+.selectionPlate[data-popover-above="false"] {
   transform-origin: center top;
 }
 

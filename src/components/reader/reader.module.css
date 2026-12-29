@@ -617,12 +617,12 @@
   transform: translateX(-50%);
   margin-top: 10px;
   width: max-content;
-  max-width: min(380px, calc(100vw - 24px));
-  height: 38px;
+  max-width: calc(100% - 24px);
+  min-height: 38px;
   display: inline-flex;
   align-items: center;
-  padding: 0 6px 0 8px;
-  border-radius: 999px;
+  padding: 4px 8px;
+  border-radius: 19px;
   border: 1px solid light-dark(rgba(15, 23, 42, 0.11), rgba(255, 255, 255, 0.14));
   background: light-dark(rgba(255, 255, 255, 0.85), rgba(24, 28, 38, 0.82));
   -webkit-backdrop-filter: blur(22px) saturate(185%);
@@ -633,13 +633,14 @@
     inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.08));
 }
 
-.popoverAbove {
+.selectionPopover[data-popover-above="true"] {
   transform: translate(-50%, -100%);
   margin-top: -10px;
 }
 
 .popoverCaret {
   position: absolute;
+  left: calc(50% + var(--selection-caret, 0px));
   top: -5px;
   width: 9px;
   height: 9px;
@@ -650,7 +651,7 @@
   pointer-events: none;
 }
 
-.popoverAbove .popoverCaret {
+.selectionPopover[data-popover-above="true"] .popoverCaret {
   top: auto;
   bottom: -5px;
   border-left: 0;
@@ -659,8 +660,15 @@
   border-bottom: 1px solid light-dark(rgba(15, 23, 42, 0.1), rgba(255, 255, 255, 0.14));
 }
 
+.popoverCapsuleRow > * {
+  flex-shrink: 0;
+}
+
 .popoverCapsuleRow {
   display: inline-flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 3px;
   position: relative;
@@ -2232,7 +2240,7 @@
   .panelToggle,.paperToneBtn,.backLink { min-width:34px; min-height:36px; }
   .paperToneBtn {padding:0 4px;}
   .paperToneBtn span {display:none;}
-  .selectionPopover[data-popover-mode="text"] {padding:0 4px;}
+  .selectionPopover[data-popover-mode="text"] {padding:4px;}
   .selectionPopover .popoverCapsuleRow, .selectionPopover .colorBeads {gap:1px;}
   .selectionPopover .popoverDivider {margin-inline:1px;}
   .selectionPopover[data-popover-mode="text"] .popoverActionBtn {font-size:11px;padding:0 3px;}
