@@ -80,14 +80,19 @@ export function useRadarPages(url: string | null, refreshFirstPage = false) {
   const t = useT("triage");
   const { session } = useDesk();
   const inflightRef = useRef<Map<string, AbortController>>(new Map());
-  // SWR starts the next filter's request in a layout effect. Dispose of
-  // the previous filter before that happens, or its cleanup aborts both.
+  const scopeRef = useRef<{ url: string | null; session: string }>({
+    url,
+    session,
+  });
+  // SWR starts the next filter's request in a layout effect. Dispose of the
+  // previous filter when url/session actually changes (before SWR fetches the
+  // new scope), without aborting the initial mount under React Strict Mode.
   useLayoutEffect(() => {
-    const map = inflightRef.current;
-    return () => {
-      for (const ctrl of map.values()) ctrl.abort();
-      map.clear();
-    };
+    if (scopeRef.current.url !== url || scopeRef.current.session !== session) {
+      for (const ctrl of inflightRef.current.values()) ctrl.abort();
+      inflightRef.current.clear();
+      scopeRef.current = { url, session };
+    }
   }, [url, session]);
   const key = useCallback(
     (index: number, previous: Page | null) => {

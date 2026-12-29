@@ -1,0 +1,409 @@
+.panelRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.panelHeadingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.panelTitle {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin: 0;
+}
+
+.langToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--fill);
+}
+
+.langToggle button {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 540;
+  color: var(--muted);
+}
+
+.langToggle button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 620;
+  box-shadow: var(--shadow);
+}
+
+/* De-nested Editorial Digest Strip (Replaces heavy grey card-in-card) */
+.digestEditorial {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0 4px 14px;
+  border-left: 2.5px solid color-mix(in srgb, var(--accent) 44%, transparent);
+}
+
+.digestItem {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.digestEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.digestEyebrow[data-accent="true"] {
+  color: var(--accent);
+}
+
+.digestEyebrow svg {
+  width: 12px;
+  height: 12px;
+}
+
+.digestLead {
+  font-size: 15px;
+  font-weight: 580;
+  line-height: 1.58;
+  color: var(--ink);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.digestBody {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: color-mix(in srgb, var(--ink) 88%, var(--muted));
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Inline Discovered Visual Preview on Overview */
+.previewBanner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+}
+
+.previewThumbBtn {
+  width: 136px;
+  height: 88px;
+  padding: 4px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.previewThumbBtn img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.previewMeta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.previewCaption {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+}
+
+.previewActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inlineLinkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 2px 0;
+}
+
+.inlineLinkBtn:hover {
+  text-decoration: underline;
+}
+
+.inlineLinkBtn svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Explain / Inference Block (Clearly Separated From Original Excerpts) */
+.inferenceBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tint) 55%, var(--surface-subtle));
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line));
+}
+
+.inferenceTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.inferenceTag svg {
+  width: 12px;
+  height: 12px;
+}
+
+.bilingualColumns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@container (max-width: 580px) {
+  .bilingualColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.explainColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.explainSubLabel {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Chips & Evidence Lists */
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.metricChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.datasetChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 560;
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.overlapChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 560;
+  background: var(--emerald-tint);
+  color: var(--emerald);
+}
+
+.clueList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+
+.clueRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.clueRow:last-child {
+  border-bottom: 0;
+}
+
+.clueCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+}
+
+.clueText {
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--ink);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.clueMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Honest Degradation & Status Notices */
+.honestNotice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  border: 1px dashed var(--line-strong);
+}
+
+.honestTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 620;
+  color: var(--ink);
+}
+
+.honestTitleRow svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.honestBody {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0;
+}
+
+.honestActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.discoveringRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 16px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.discoverMetaNote {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.inspirationGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dividerRule {
+  height: 1px;
+  background: var(--line);
+  margin: 2px 0;
+}
+
+.enrichPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.enrichPill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.enrichPill svg {
+  width: 12px;
+  height: 12px;
+}
