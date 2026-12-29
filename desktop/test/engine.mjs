@@ -14,7 +14,7 @@ const { version } = JSON.parse(
 const engine = resolve(process.argv[2] || "src-tauri/engine");
 // Use a physical library root even when the system temp directory is an alias.
 const data = mkdtempSync(join(realpathSync(tmpdir()), "of-engine-"));
-const library = join(data, "v0.17", randomBytes(16).toString("hex"));
+const library = join(data, "v0.18", randomBytes(16).toString("hex"));
 const backup = mkdtempSync(join(tmpdir(), "of-backup-"));
 const bind = createServer().listen(0, "127.0.0.1");
 await once(bind, "listening");
@@ -143,8 +143,8 @@ try {
 	assert.equal(
 		join(
 			data,
-			"v0.17",
-			readFileSync(join(data, "v0.17", "entry", "current"), "utf8"),
+			"v0.18",
+			readFileSync(join(data, "v0.18", "entry", "current"), "utf8"),
 		),
 		library,
 	);

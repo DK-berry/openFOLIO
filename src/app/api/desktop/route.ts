@@ -22,7 +22,7 @@ import {
 
 import { isPersonalDiscovery, workspaceStatus } from "@/server/seed/bootstrap";
 import { repository } from "@/server/db";
-const DESKTOP_VERSION = "0.17.0";
+const DESKTOP_VERSION = "0.18.0";
 
 function compareSemver(a: string, b: string): number {
   const pa = a.replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);

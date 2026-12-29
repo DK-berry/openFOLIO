@@ -30,7 +30,6 @@ import {
   normalizeConceptKey,
   sanitizeConceptInput,
 } from "./concepts";
-import { ensureInterestSchema } from "./schema";
 
 const DAY_MS = 86_400_000;
 const UNDO_WINDOW_MS = 6_000;
@@ -97,13 +96,6 @@ type SubjectInfo = {
   currentAttachment: string | undefined;
 };
 
-function safeEnsure(repo: Repository) {
-  const has = repo.client
-    .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='interest_settings'")
-    .get();
-  if (!has) ensureInterestSchema(repo.client);
-}
-
 /**
  * Extracts a non-empty temporary exploration session ID from the shared
  * `X-Folio-Temporary-Session` HTTP header (used by Track C and DeskProvider).
@@ -117,7 +109,6 @@ export function readTemporarySessionHeader(
 }
 
 export function getInterestSettings(repo: Repository): InterestSettings {
-  safeEnsure(repo);
   const row = repo.client
     .prepare(
       "SELECT learning_paused, paused_at, resumed_at, learning_epoch, updated_at FROM interest_settings WHERE id = 1",
@@ -146,7 +137,6 @@ export function updateInterestSettings(
   patch: { learningPaused: boolean },
   now = Date.now(),
 ): InterestSettings {
-  safeEnsure(repo);
   return repo.client
     .transaction(() => {
       const current = getInterestSettings(repo);
@@ -304,7 +294,6 @@ export function recordInterestSignal(
   input: InterestSignalInput,
   now = Date.now(),
 ): InterestSignalReceipt {
-  safeEnsure(repo);
   const settings = getInterestSettings(repo);
   const ignored = (
     reason: NonNullable<InterestSignalReceipt["ignoredReason"]>,
@@ -701,7 +690,6 @@ export function recordTriageInterest(
   now = Date.now(),
 ) {
   try {
-    safeEnsure(repo);
     const clearByKinds = (kinds: InterestSignalKind[]) => {
       const list = JSON.stringify(kinds);
       repo.client
@@ -803,7 +791,6 @@ export function recordDeskInterest(
   now = Date.now(),
 ) {
   try {
-    safeEnsure(repo);
     recordInterestSignal(
       repo,
       {
@@ -831,7 +818,6 @@ export function cleanupPaperInterestSignals(
   radarItemId?: string | null,
 ) {
   try {
-    safeEnsure(repo);
     repo.client
       .prepare("DELETE FROM interest_signals WHERE paper_id = ?")
       .run(paperId);
@@ -850,7 +836,6 @@ export function cleanupPaperInterestSignals(
 }
 
 export function pruneStaleAttachmentSignals(repo: Repository, paperId: string): number {
-  safeEnsure(repo);
   const paper = repo.getPaper(paperId);
   if (!paper) {
     return repo.client
@@ -885,7 +870,6 @@ export function getPaperInterestSignals(
   strength: InterestStrength;
   polarity: -1 | 1;
 }> {
-  safeEnsure(repo);
   if (!paperId && !radarItemId) return [];
   const rows = repo.client
     .prepare(
@@ -925,10 +909,6 @@ export function getInterestProfileFromClient(
   client: Database.Database,
   now = Date.now(),
 ): InterestProfileResponse {
-  const has = client
-    .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='interest_settings'")
-    .get();
-  if (!has) ensureInterestSchema(client);
   return getInterestProfile({ client } as Repository, now);
 }
 
@@ -951,7 +931,6 @@ export function getInterestProfile(
   repo: Repository,
   now = Date.now(),
 ): InterestProfileResponse {
-  safeEnsure(repo);
   purgeExpiredSoftDeletes(repo, now);
   const settings = getInterestSettings(repo);
 
@@ -1196,7 +1175,6 @@ export function upsertInterestOverride(
   input: InterestManualCreateInput,
   now = Date.now(),
 ) {
-  safeEnsure(repo);
   const sanitized = input.concept
     ? sanitizeConceptInput(input.concept, input.facet)
     : null;
@@ -1268,7 +1246,6 @@ export function patchInterestEntry(
   patch: InterestPatchInput,
   now = Date.now(),
 ): { ok: true; key: string } | undefined {
-  safeEnsure(repo);
   const iso = new Date(now).toISOString();
 
   return repo.client
@@ -1452,7 +1429,6 @@ export function deleteInterestTarget(
   idOrKey: string,
   now = Date.now(),
 ): { ok: true; undo: InterestRestoreInput } | undefined {
-  safeEnsure(repo);
   const iso = new Date(now).toISOString();
 
   return repo.client
@@ -1512,7 +1488,6 @@ export function restoreInterestTarget(
   input: InterestRestoreInput,
   now = Date.now(),
 ): boolean {
-  safeEnsure(repo);
   const cutoff = new Date(now - UNDO_WINDOW_MS).toISOString();
 
   return repo.client
@@ -1556,7 +1531,6 @@ export function clearInterests(
   repo: Repository,
   scope: "weak" | "all",
 ): { removedSignals: number; removedOverrides: number } {
-  safeEnsure(repo);
   return repo.client
     .transaction(() => {
       if (scope === "weak") {

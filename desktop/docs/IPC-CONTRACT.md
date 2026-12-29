@@ -1,4 +1,4 @@
-# openFOLIO 0.17.0 接口契约
+# openFOLIO 0.18.0 接口契约
 
 适用于完整引擎的 WebView。原 0.4 静态壳 invoke 命令已退役。组件使用同源相对路径和 fetch，无需读取原生密钥或端口。开发环境可用 GET /api/desktop 判断运行模式。
 

@@ -11,13 +11,13 @@
 **“Developer cannot be verified” or “app is damaged” / 无法验证开发者或应用已损坏**
 
 ```sh
-shasum -a 256 "openFOLIO_0.17.0_arm64.dmg"
+shasum -a 256 "openFOLIO_0.18.0_arm64.dmg"
 ```
 
-- **Unverified developer** — The example 0.17 package requires macOS 13 or later on Apple Silicon. Check the requirements for your release. Copy the app to Applications and try opening it once. If you trust the verified download and accept the signing status in the release notes, go to **System Settings → Privacy & Security → Open Anyway** for this app and confirm.
+- **Unverified developer** — The example 0.18 package requires macOS 13 or later on Apple Silicon. Check the requirements for your release. Copy the app to Applications and try opening it once. If you trust the verified download and accept the signing status in the release notes, go to **System Settings → Privacy & Security → Open Anyway** for this app and confirm.
 - **Damaged or malicious** — Stop. Delete a damaged download, download again and recheck the hash. If the alert persists or macOS warns of malware, do not run it. Leave Gatekeeper and quarantine protections on. See [Apple’s guide](https://support.apple.com/en-us/102445).
 
-- **无法验证开发者** — 示例中的 0.17 安装包需要 macOS 13 或更高版本及 Apple 芯片，请以对应发布说明为准。将应用拖到「应用程序」，尝试打开一次。仅在信任来源、校验一致且接受该版签名状态时，进入「系统设置 → 隐私与安全性」，找到对应应用，点「仍要打开」并确认。
+- **无法验证开发者** — 示例中的 0.18 安装包需要 macOS 13 或更高版本及 Apple 芯片，请以对应发布说明为准。将应用拖到「应用程序」，尝试打开一次。仅在信任来源、校验一致且接受该版签名状态时，进入「系统设置 → 隐私与安全性」，找到对应应用，点「仍要打开」并确认。
 - **已损坏或有恶意软件警告** — 先停止。删除损坏的下载文件，重新下载并校验。仍报错或系统提示会损害电脑时请勿运行。保留系统安全与隔离保护，参阅 [Apple 指南](https://support.apple.com/zh-cn/102445)。
 
 ## 2. Windows
@@ -25,7 +25,7 @@ shasum -a 256 "openFOLIO_0.17.0_arm64.dmg"
 **“Windows protected your PC” / SmartScreen 拦截**
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath ".\openFOLIO-0.17.0-windows-x86_64-setup.exe"
+Get-FileHash -Algorithm SHA256 -LiteralPath ".\openFOLIO-0.18.0-windows-x86_64-setup.exe"
 ```
 
 The example installer is for Windows 10 or 11 on x64. If [SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) only warns about an unrecognized app, check the release’s signing notes and the filename under **More info**. Choose **Run anyway** only if the hash matches, you trust the source and your device policy allows it. Stop for a malware detection or policy block. If the button is missing on a managed PC, contact your administrator. Keep Defender and SmartScreen enabled.
@@ -64,13 +64,13 @@ If you set `OPENFOLIO_DATA_DIR`, use that root instead. / 如设置了 `OPENFOLI
 
 1. **Routine backup** — In Preferences, open the backup section, save a trusted destination and choose **Back up now**. Check the latest result. Encrypted `.folio` snapshots require the original OS credential store key to restore. They omit some local state such as reading position.
 2. **Before upgrading** — Save drafts and fully quit every version. Preserve the old app and verify a separate copy of the **entire data root**, including selectors, SQLite sidecars, settings and attachments. Keep access to system credentials. Allow space for a full copy and a temporary database snapshot.
-3. **Rollback** — For example, 0.17 creates a separate library under `v0.17/` from the selected 0.16 library. Verify counts, notes and PDFs after migration. To go back, quit, save a separate copy of the new data, then reopen 0.16 with its original root. Changes do not merge. Never copy the new database over the old one or edit selectors.
+3. **Rollback** — For example, 0.18 creates a separate library under `v0.18/` from the selected 0.17 library. Verify counts, notes and PDFs after migration. To go back, quit, save a separate copy of the new data, then reopen 0.17 with its original root. Changes do not merge. Never copy the new database over the old one or edit selectors.
 
 **简体中文**
 
 1. **日常备份** — 「偏好与设置 → 备份、迁移与更新」中选择可信位置，保存目录，点「立即备份」，检查最近记录。恢复加密的 `.folio` 快照需要原系统凭据库中的密钥。快照会排除阅读位置等部分本机状态。
 2. **升级前** — 保存草稿，完全退出所有版本，保留旧应用，另存并核验**完整数据根目录**，包括入口指针、SQLite 配套文件、设置和附件。保留系统凭据，预留完整副本和数据库临时快照所需的空间。
-3. **跨代回退** — 例如，0.17 会从 0.16 选中的文库创建独立的 `v0.17/` 副本。升级后核对数量、笔记和 PDF。回退时完全退出，另存新版数据，再用 0.16 打开原数据根目录。两边修改不会自动合并。不要用新数据库覆盖旧库，勿手改入口指针。
+3. **跨代回退** — 例如，0.18 会从 0.17 选中的文库创建独立的 `v0.18/` 副本。升级后核对数量、笔记和 PDF。回退时完全退出，另存新版数据，再用 0.17 打开原数据根目录。两边修改不会自动合并。不要用新数据库覆盖旧库，勿手改入口指针。
 
 If migration stops, use the matching older app to check its selected library first. / 迁移中断时先用对应旧版确认原文库。详见[桌面架构与迁移流程](../desktop/docs/FULL-DESKTOP-ARCHITECTURE.md)。
 

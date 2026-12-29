@@ -6,6 +6,7 @@ import { requireSafe } from "./storage";
 import {
   currentGeneration,
   feedbackTables,
+  interestTables,
   readingPlanTables,
   SchemaCapabilityRegistry,
   spatialColumns,
@@ -61,6 +62,9 @@ export function generationLedger(db: Database.Database, generation?: string) {
   }
   if (!schema.required.memory_feedback_directions) {
     requireSafe(!feedbackTables.some((table) => has.get(table)));
+  }
+  if (!schema.required.interest_settings) {
+    requireSafe(!interestTables.some((table) => has.get(table)));
   }
   if (schema.work) {
     requireSafe(

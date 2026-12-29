@@ -14,7 +14,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.17.0-18181b?style=flat-square" alt="版本 v0.17.0" /></a>
+  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.18.0-18181b?style=flat-square" alt="版本 v0.18.0" /></a>
   <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Platforms-macOS%20Apple%20Silicon%20%26%20Windows%20x64-0066cc?style=flat-square" alt="支持 macOS Apple Silicon 与 Windows x64" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-15803d?style=flat-square" alt="MIT 开源协议" /></a>
   <img src="https://img.shields.io/badge/Local--First-Zero%20Telemetry-0f766e?style=flat-square" alt="本地优先 零遥测" />
@@ -121,13 +121,13 @@ npm run dev
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [CHANGELOG.md](CHANGELOG.md) | 版本演进记录、`v0.17.0` 核心变更与独立代际安全升级/回退指南 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本演进记录、`v0.18.0` 核心变更与独立代际安全升级/回退指南 |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | 桌面端首次打开放行、AI 通道配置、PDF 自动匹配与文库恢复排障 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 本地开发约定、验收门禁与 PR 协作指南 |
 | [SECURITY.md](SECURITY.md) | 本地优先隐私边界与安全漏洞负责任披露流程 |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | 开源社区行为准则 |
 | [Issues](https://github.com/DK-berry/openFOLIO/issues) · [Releases](https://github.com/DK-berry/openFOLIO/releases) | 缺陷反馈、需求建议与桌面安装包下载 |
 
-`v0.17.0` 内置预设、初始刊会目录与展示样例严格保持**全学科中性**，面向自然科学、工程、医学、计算与社会科学等所有研究领域。
+`v0.18.0` 内置预设、初始刊会目录与展示样例严格保持**全学科中性**，面向自然科学、工程、医学、计算与社会科学等所有研究领域。
 
 本项目基于 [MIT License](LICENSE) 开源。

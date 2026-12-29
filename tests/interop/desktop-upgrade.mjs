@@ -1,4 +1,4 @@
-// Execute historical releases and the pinned 0.16 release in fresh, offline processes.
+// Execute historical releases and the pinned 0.17 release in fresh, offline processes.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -29,11 +29,12 @@ const revisions = {
   "v0.13.0": "23db8e35ba98fbf4635f556a043cb665cc786f81",
   "v0.14.0": "fbbf1c2593e59ae4ec1c4ea7a1e511685077c4f6",
   "v0.15.0": "645cf9177fd56ef4bdbcd7719180ffc8b26313f2",
+  "v0.17.0": "5b583cb8192f087556221a52abbde794cc8920de",
   "v0.16.0": "1297bbcc187b9fb8216f5a26dbc0475871ce8754",
 };
 const priorRows = {
   "v0.10": 11, "v0.11": 12, "v0.12": 13, "v0.13": 14,
-  "v0.14": 15, "v0.15": 16, "v0.16": 17,
+  "v0.14": 15, "v0.15": 16, "v0.16": 17, "v0.17": 18,
 };
 
 async function engineProbe(engine, original, home, mode) {
@@ -43,7 +44,7 @@ async function engineProbe(engine, original, home, mode) {
   socket.close();
   await once(socket, "close");
   const token = randomBytes(32).toString("hex");
-  const versions = join(original, "v0.17");
+  const versions = join(original, "v0.18");
   const current = join(versions, "entry", "current");
   const generation = existsSync(current)
     ? readFileSync(current, "utf8")
@@ -134,7 +135,7 @@ if (!phase) {
     const base = join(tmp, "original");
     const restored = "restored-" + randomUUID();
     const old = join(base, restored);
-    const current = join(base, "v0.17", "entry", "current");
+    const current = join(base, "v0.18", "entry", "current");
     const home = join(tmp, "home");
     for (const path of [home, old, release]) mkdirSync(path, { recursive: true });
     writeFileSync(join(base, "active-library"), restored);
@@ -169,7 +170,7 @@ if (!phase) {
       const original = pair ?? (partial ? join(tmp, "partial") : base);
       const legacy = ["seed", "rollback", "confirm", "unsafe", "conflict"].includes(step);
       const prior = step.startsWith("prior-");
-      const version = prior ? basename(dirname(pair)).slice(5) : "v0.17";
+      const version = prior ? basename(dirname(pair)).slice(5) : "v0.18";
       const cwd = legacy ? release : prior ? previous.get(version) : checkout;
       const versions = join(original, version);
       const selector = join(versions, "entry", "current");
@@ -279,9 +280,9 @@ if (!phase) {
       assert.equal(run("pair-confirm", false, pair), upgraded);
       assert.deepEqual(fingerprint(), edited);
       assert.equal(run("prior-confirm", false, pair), prior);
-      if (version === "v0.16" && choice === "base") {
-        // Negative control: v0.16 engine must refuse to open a copied v0.17 DB.
-        const rejectedDir = join(tmp, "v016-rejects-v017");
+      if (version === "v0.17" && choice === "base") {
+        // Negative control: v0.17 engine must refuse to open a copied v0.18 DB.
+        const rejectedDir = join(tmp, "v017-rejects-v018");
         mkdirSync(rejectedDir, { recursive: true });
         copyFileSync(join(upgraded, "app.db"), join(rejectedDir, "app.db"));
         const probeReject = spawnSync(
@@ -314,12 +315,12 @@ if (!phase) {
             },
           },
         );
-        assert.equal(probeReject.status, 0, "v0.16 must refuse to open v0.17 DB");
+        assert.equal(probeReject.status, 0, "v0.17 must refuse to open v0.18 DB");
         assert.equal(digest(join(rejectedDir, "app.db")), digest(join(upgraded, "app.db")));
-        console.log("PASS v0.16 refused the v0.17 copy without changing it.");
+        console.log("PASS v0.17 refused the v0.18 copy without changing it.");
       }
       console.log(
-        `PASS ${version}.0 ${choice} → 0.17 → ${version}.0. Independent edits and intact selectors.`,
+        `PASS ${version}.0 ${choice} → 0.18 → ${version}.0. Independent edits and intact selectors.`,
       );
     }
     const partial = run("conflict");
@@ -327,7 +328,7 @@ if (!phase) {
     run("blocked");
     if (engine) await engineProbe(resolve(engine), partial, home, "blocked");
     assert.equal(digest(join(partial, "app.db")), hash);
-    assert(!existsSync(join(partial, "v0.17", "entry")));
+    assert(!existsSync(join(partial, "v0.18", "entry")));
     console.log(
       "PASS v0.9.0 recent_reading conflict. Original bytes unchanged, no entry.",
     );
@@ -428,7 +429,7 @@ if (!phase) {
     const choice = basename(source);
     const priorVersion = basename(dirname(source)).slice(5);
     const journalRows = db.prepare("SELECT count(*) FROM __drizzle_migrations").pluck().get();
-    assert.equal(journalRows, phase.startsWith("pair-") ? 18 : priorRows[priorVersion]);
+    assert.equal(journalRows, phase.startsWith("pair-") ? 19 : priorRows[priorVersion]);
     const profile = () =>
       db.prepare("SELECT markdown FROM research_profile").pluck().get();
     const update = (text) =>
@@ -454,7 +455,7 @@ if (!phase) {
       if (phase === "pair-copy") {
         assert.equal(
           db.prepare("SELECT generation FROM engine_generation").pluck().get(),
-          "v0.17",
+          "v0.18",
         );
         update("independent");
       }

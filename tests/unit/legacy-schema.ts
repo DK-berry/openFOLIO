@@ -1,6 +1,32 @@
 import type Database from "better-sqlite3";
 
+function dropInterests(db: Database.Database) {
+  db.exec(`
+    DROP TRIGGER IF EXISTS interest_desk_removed;
+    DROP TRIGGER IF EXISTS interest_desk_deleted;
+    DROP TRIGGER IF EXISTS interest_pdf_changed;
+    DROP TRIGGER IF EXISTS interest_highlight_deleted;
+    DROP TABLE IF EXISTS interest_signals;
+    DROP TABLE IF EXISTS interest_overrides;
+    DROP TABLE IF EXISTS interest_settings;
+  `);
+}
+
+export function beforeV018(db: Database.Database) {
+  dropInterests(db);
+  db.exec(`
+    DROP TABLE engine_generation;
+    CREATE TABLE engine_generation (
+      id INTEGER PRIMARY KEY CHECK(id=1),
+      generation TEXT NOT NULL CHECK(generation='v0.17')
+    );
+    INSERT INTO engine_generation VALUES(1,'v0.17');
+    DELETE FROM __drizzle_migrations WHERE created_at > 1797490017000;
+  `);
+}
+
 function dropFeedbackBindings(db: Database.Database) {
+  dropInterests(db);
   db.exec(`
     DROP TABLE IF EXISTS memory_suggestion_directions;
     DROP TABLE IF EXISTS memory_feedback_directions;

@@ -1,3 +1,15 @@
+# openFOLIO v0.18.0 · Release candidate / 候选版
+
+- Browse papers from five perspectives and open figures, tables and formulas on their original PDF pages.
+- Explore local evidence, find papers from partial clues and reread two sources side by side. Temporary sessions keep explicit saves without learning interests.
+- Inspect recommendation sources, edit save reasons, pause learning or undo a removal within six seconds.
+
+五视角刷流支持按需发现原图、实验表与公式，并可直达对应 PDF 区域精读。凭印象找、局部探索和并排重读支持回到原位。推荐支持查看来源、标注原因、纠正、暂停与六秒内撤销删除。
+
+Desktop upgrades create a separate `v0.18` copy with interest settings, signals and overrides. Return to the prior app with its own library to roll back. Changes stay in the copy where they were made.
+
+桌面端在独立的 `v0.18` 副本中升级并新增兴趣设置、信号和纠正规则。回退时请使用上一版应用和它自己的库。各版本后续编辑互相独立。
+
 # openFOLIO v0.17.0 · Release candidate / 候选版
 
 ## English

@@ -84,6 +84,9 @@ export function initializeReadModel(client: Client) {
         "venues",
         "scholars",
         "directions",
+        "interest_settings",
+        "interest_signals",
+        "interest_overrides",
       ]) {
         for (const op of ["insert", "delete", "update"]) {
           client.exec(`CREATE TRIGGER IF NOT EXISTS revision_${table}_${op} AFTER ${op} ON ${table}

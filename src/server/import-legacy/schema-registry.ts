@@ -93,6 +93,15 @@ const feedbackColumns = {
   memory_suggestion_directions: "suggestion_id direction_id",
 };
 export const feedbackTables = Object.keys(feedbackColumns);
+const interestColumns = {
+  interest_settings:
+    "id learning_paused paused_at resumed_at learning_epoch updated_at",
+  interest_signals:
+    "id dedupe_key paper_id radar_item_id subject_title signal_kind strength polarity facet concept_key concept_label direction_ids_json venue_id attachment_token page anchor_id anchor_kind source_surface base_weight event_count occurred_at created_at updated_at deleted_at",
+  interest_overrides:
+    "id facet concept_key concept_label action weight_delta note created_at updated_at deleted_at",
+};
+export const interestTables = Object.keys(interestColumns);
 const readingPlans = {
   ...scheduled,
   required: { ...scheduled.required, ...readingPlanColumns },
@@ -148,6 +157,12 @@ export const SchemaCapabilityRegistry: readonly SchemaCapability[] = [
     generation: "v0.17",
     prefix: 18,
     required: { ...readingPlans.required, ...feedbackColumns },
+  },
+  {
+    ...readingPlans,
+    generation: "v0.18",
+    prefix: 19,
+    required: { ...readingPlans.required, ...feedbackColumns, ...interestColumns },
   },
 ];
 export const currentGeneration = SchemaCapabilityRegistry.at(-1)!.generation;

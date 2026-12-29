@@ -1,4 +1,4 @@
-import { beforeV017, beforeV016, beforeV015, beforeLocale, beforeBoard, beforePlatform, beforeWork } from "./legacy-schema";
+import { beforeV018, beforeV017, beforeV016, beforeV015, beforeLocale, beforeBoard, beforePlatform, beforeWork } from "./legacy-schema";
 import Database from "better-sqlite3";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
@@ -57,7 +57,7 @@ beforeEach(() => {
   temp = realpathSync(mkdtempSync(join(tmpdir(), "offline-upgrade-")));
   original = join(temp, "original");
   mkdirSync(original);
-  versions = join(original, "v0.17");
+  versions = join(original, "v0.18");
   current = join(versions, "entry", "current");
   vi.stubEnv("OPENFOLIO_ORIGINAL_ROOT", original);
   vi.stubEnv("FOLIO_CLOUD_STORAGE_DIR", join(temp, "cloud"));
@@ -304,7 +304,10 @@ function priorDesktop(restored: boolean, version = "v0.10") {
   ]) {
     const fixture = join(temp, "fixture-" + version, label);
     const repo = openRepository(db(fixture));
-    if (version === "v0.16") {
+    if (version === "v0.17") {
+      beforeV018(repo.client);
+      repo.client.exec("INSERT INTO platform_due VALUES('social',12345)");
+    } else if (version === "v0.16") {
       beforeV017(repo.client);
       repo.client.exec("INSERT INTO platform_due VALUES('social',12345)");
     } else if (version === "v0.15") {
@@ -333,6 +336,7 @@ function priorDesktop(restored: boolean, version = "v0.10") {
 }
 
 function olderDesktop(version: string, restored = false) {
+  if (version === "v0.17") return priorDesktop(false, "v0.16");
   if (version === "v0.16") return priorDesktop(false, "v0.15");
   if (version === "v0.15") return priorDesktop(false, "v0.14");
   if (version === "v0.14") return priorDesktop(false, "v0.13");
@@ -365,6 +369,8 @@ it.each([
   ["v0.15", true],
   ["v0.16", false],
   ["v0.16", true],
+  ["v0.17", false],
+  ["v0.17", true],
 ] as const)(
   "selects the exact %s library (restored=%s) and preserves the rollback pair",
   async (version, restored) => {
@@ -386,15 +392,15 @@ it.each([
     expect(readFileSync(ui, "utf8")).toBe(saved);
     expect(existsSync(join(root, "ui-preferences.v1.json"))).toBe(false);
     expect(repo.client.prepare("SELECT COUNT(*) FROM platform_due").pluck().get()).toBe(0);
-    expect(() => repo.client.exec("UPDATE engine_generation SET generation='v0.16'")).toThrow(/CHECK/);
+    expect(() => repo.client.exec("UPDATE engine_generation SET generation='v0.17'")).toThrow(/CHECK/);
     const profile = "SELECT markdown FROM research_profile";
     expect(repo.client.prepare(profile).pluck().get()).toBe(expected);
     expect(
       repo.client.prepare("SELECT generation FROM engine_generation").pluck().get(),
-    ).toBe("v0.17");
+    ).toBe("v0.18");
     expect(
       repo.client.prepare("SELECT COUNT(*) FROM __drizzle_migrations").pluck().get(),
-    ).toBe(18);
+    ).toBe(19);
     expect(
       repo.client
         .prepare("SELECT object_id FROM work_holds WHERE kind='job'")
@@ -446,7 +452,7 @@ it.each([
   },
 );
 
-for (const version of ["v0.10", "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16"]) {
+for (const version of ["v0.10", "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16", "v0.17"]) {
   it.each([
     "orphan",
     "current",
@@ -515,8 +521,11 @@ it.each([
   "reading_plan_rows",
   "feedback_binding",
   "suggestion_binding",
+  "interest_overrides",
+  "interest_signals",
+  "interest_settings",
 ])(
-  "does not adopt a published database with a broken 0.17 %s",
+  "does not adopt a published database with a broken 0.18 %s",
   async (fault) => {
     const current = await start();
     if (fault === "due") current.client.exec("DROP TABLE platform_due");
@@ -526,15 +535,16 @@ it.each([
       );
     }
     if (fault === "reading_plan_rows") current.client.exec("DROP TABLE reading_plan_rows_v2");
+    if (fault.startsWith("interest_")) current.client.exec("DROP TABLE " + fault);
     if (fault === "feedback_binding") current.client.exec("DROP TABLE memory_feedback_directions");
     if (fault === "suggestion_binding") current.client.exec("DROP TABLE memory_suggestion_directions");
     if (fault === "marker") current.client.exec("DELETE FROM engine_generation");
     if (fault === "journal")
       current.client.exec(
-        "UPDATE __drizzle_migrations SET hash=lower(hex(randomblob(32))) WHERE created_at=1797490017000",
+        "UPDATE __drizzle_migrations SET hash=lower(hex(randomblob(32))) WHERE created_at=1797490018000",
       );
     if (fault === "missing_table") current.client.exec("DROP TABLE work_receipts");
-    if (fault === "replaced") beforeV017(current.client);
+    if (fault === "replaced") beforeV018(current.client);
     if (fault === "gallery") current.client.exec("DROP TABLE figure_clip_meta");
     if (fault === "board") current.client.exec("DROP TABLE desk_board_state");
     if (fault === "ops") current.client.exec("DROP TABLE desk_board_ops");
@@ -680,10 +690,11 @@ it.each(["manual import", "encrypted restore"])(
   },
 );
 
-it.each(["0.10", "0.11", "0.12", "0.13", "0.14", "0.15", "0.16"])("migrates and pauses an authenticated %s snapshot only inside the restored copy", async (version) => {
+it.each(["0.10", "0.11", "0.12", "0.13", "0.14", "0.15", "0.16", "0.17"])("migrates and pauses an authenticated %s snapshot only inside the restored copy", async (version) => {
   const legacy = join(temp, "prior-backup");
   const backup = openRepository(db(legacy));
-  if (version === "0.16") beforeV017(backup.client);
+  if (version === "0.17") beforeV018(backup.client);
+  else if (version === "0.16") beforeV017(backup.client);
   else if (version === "0.15") beforeV016(backup.client);
   else if (version === "0.14") beforeV015(backup.client);
   else if (version === "0.13") beforeLocale(backup.client);
@@ -714,7 +725,7 @@ it.each(["0.10", "0.11", "0.12", "0.13", "0.14", "0.15", "0.16"])("migrates and 
   ).toBe("from backup");
   expect(
     restored.client.prepare("SELECT generation FROM engine_generation").pluck().get(),
-  ).toBe("v0.17");
+  ).toBe("v0.18");
   expect(
     restored.client
       .prepare("SELECT object_id FROM work_holds WHERE kind='job'")
@@ -838,7 +849,7 @@ it("imports a 0.11 desk without copying its generation marker or inventing a cli
   await activate(root, runId);
   plan(basename(root), "restored-" + runId);
   const imported = await start();
-  expect(imported.client.prepare("SELECT generation FROM engine_generation").pluck().get()).toBe("v0.17");
+  expect(imported.client.prepare("SELECT generation FROM engine_generation").pluck().get()).toBe("v0.18");
   expect(snapshot(imported).items).toMatchObject([{ paperId: "ref", changed: false }]);
   expect(snapshot(imported).items[0].clipId).toBeUndefined();
   expect(readBoard(imported).board.presentationOrder).toEqual(["11111111-1111-4111-8111-111111111111"]);

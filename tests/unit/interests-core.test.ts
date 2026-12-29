@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -7,7 +7,6 @@ import * as db from "@/server/db";
 import { deletePaper } from "@/server/db/delete-paper";
 import { editDesk, snapshot as deskSnapshot } from "@/server/db/desk";
 import { highlights, papers, radarEntries, radarItems } from "@/server/db/schema";
-import { ensureInterestSchema, INTEREST_MIGRATION_SQL } from "@/server/interests/schema";
 import {
   clearInterests,
   computeSignalDecay,
@@ -162,18 +161,23 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("Track D incremental schema & migration", () => {
-  it("applies INTEREST_MIGRATION_SQL cleanly and idempotently on a minimal SQLite DB", () => {
+describe("Interest migration", () => {
+  it("applies the published migration twice without resetting preferences", () => {
     const raw = new Database(":memory:");
     try {
       raw.exec(`
+        CREATE TABLE engine_generation (id INTEGER, generation TEXT);
+        CREATE TABLE desk_entries (id TEXT PRIMARY KEY, removed INTEGER);
         CREATE TABLE papers (id TEXT PRIMARY KEY, pdf_path TEXT, metadata_json TEXT DEFAULT '{}');
         CREATE TABLE radar_items (id TEXT PRIMARY KEY);
         CREATE TABLE highlights (id TEXT PRIMARY KEY, paper_id TEXT);
       `);
-      expect(INTEREST_MIGRATION_SQL).toContain("CREATE TABLE IF NOT EXISTS interest_signals");
-      ensureInterestSchema(raw);
-      ensureInterestSchema(raw);
+      const migration = readFileSync("drizzle/0018_v018_generation.sql", "utf8");
+      raw.exec(migration);
+      raw.exec("UPDATE interest_settings SET learning_paused=1");
+      raw.exec(migration);
+      expect(raw.prepare("SELECT generation FROM engine_generation").pluck().get()).toBe("v0.18");
+      expect(raw.prepare("SELECT learning_paused FROM interest_settings").pluck().get()).toBe(1);
       const tables = raw
         .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'interest_%' ORDER BY name")
         .pluck()

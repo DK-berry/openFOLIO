@@ -14,7 +14,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.17.0-18181b?style=flat-square" alt="Release v0.17.0" /></a>
+  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.18.0-18181b?style=flat-square" alt="Release v0.18.0" /></a>
   <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Platforms-macOS%20Apple%20Silicon%20%26%20Windows%20x64-0066cc?style=flat-square" alt="macOS Apple Silicon and Windows x64" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-15803d?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Local--First-Zero%20Telemetry-0f766e?style=flat-square" alt="Local-First Zero Telemetry" />
@@ -121,13 +121,13 @@ Open `http://127.0.0.1:13210` in your browser.
 
 | Resource | Description |
 | :--- | :--- |
-| [CHANGELOG.md](CHANGELOG.md) | Release history, v0.17.0 highlights, and guidance on upgrading and rolling back |
+| [CHANGELOG.md](CHANGELOG.md) | Release history, v0.18.0 highlights, and guidance on upgrading and rolling back |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Desktop first-launch guide, AI channel setup, PDF matching, and library recovery |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, verification gates, and pull request workflow |
 | [SECURITY.md](SECURITY.md) | Local-first privacy boundaries and responsible vulnerability reporting |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community participation standards |
 | [Issues](https://github.com/DK-berry/openFOLIO/issues) · [Releases](https://github.com/DK-berry/openFOLIO/releases) | Bug reports, feature requests, and packaged desktop installers |
 
-Built-in presets, starter catalogs, and showcase examples in `v0.17.0` are strictly **discipline-neutral** across natural sciences, engineering, medicine, computing, and social sciences.
+Built-in presets, starter catalogs, and showcase examples in `v0.18.0` are strictly **discipline-neutral** across natural sciences, engineering, medicine, computing, and social sciences.
 
 Released under the [MIT License](LICENSE).

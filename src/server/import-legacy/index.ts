@@ -1,6 +1,6 @@
 import { freezeCopiedWork } from "../research/work/holds";
 import { generationLedger, requireCurrent } from "./generation";
-import { feedbackTables, readingPlanTables, spatialTables, workTables } from "./schema-registry";
+import { feedbackTables, interestTables, readingPlanTables, spatialTables, workTables } from "./schema-registry";
 import { restoredLibraryInUse } from "./lease";
 import {
   legacyCopiesResponseSchema,
@@ -8,7 +8,6 @@ import {
   legacyCleanupResponse,
 } from "@/shared/legacy-copies";
 import { derivedTables, rebuildFeed } from "../db/read-model";
-import { ensureInterestSchema } from "../interests/schema";
 import { reconcileRanks } from "../deadlines/ccf-7th";
 import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
@@ -147,16 +146,6 @@ function transfer(
         .prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")
         .pluck()
         .all() as string[];
-      if (
-        extra.some(
-          (t) =>
-            t === "interest_settings" ||
-            t === "interest_signals" ||
-            t === "interest_overrides",
-        )
-      ) {
-        ensureInterestSchema(db);
-      }
       for (const t of extra)
         if (
           !entities.includes(t) &&
@@ -305,6 +294,7 @@ function transfer(
           ...spatialTables,
           ...readingPlanTables,
           ...feedbackTables,
+          ...interestTables,
           "desk_entries",
           "import_job_holds",
           "import_runs",
