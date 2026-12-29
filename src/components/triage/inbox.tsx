@@ -24,6 +24,8 @@ import {
   Clock,
   Compass,
   Download,
+  Images,
+  LibraryBig,
   Plus,
   Search,
   X,
@@ -70,6 +72,10 @@ import { parsePaperStory } from "./story-parser";
 import { LowRelevance } from "./low-relevance";
 import { SwipeFeed } from "./swipe-feed";
 import { useDesktop } from "../settings/desktop";
+import { useFeedT } from "./feed-i18n";
+import { libraryPaperToFeedItem } from "./feed-perspective-model";
+import { FeedExploreHostSlot } from "./adapters/explore-adapter";
+import { FeedInterestHostSlot } from "./adapters/recommendation-adapter";
 import styles from "./inbox.module.css";
 
 const VIEW_MODE_KEY = "folio:triage-view-mode";
@@ -208,6 +214,7 @@ export function Inbox({
   refreshLabel,
 }: InboxProps = {}) {
   const t = useT("triage");
+  const { t: tFeed } = useFeedT();
   const tCore = useT("core");
   const { locale } = useLocale();
   const fmt = useFormat();
@@ -225,10 +232,16 @@ export function Inbox({
   const { startLatestSync, isSyncingLatest } = useSyncJobs();
 
   const [latestScope, setLatestScope] = useState<LatestScope>("latest");
+  const [feedSource, setFeedSource] = useState<"radar" | "library">("radar");
+  const [libraryFilter, setLibraryFilter] = useState<"all" | "visual">("all");
 
   const venues = useResource("/api/venues", venueList);
   const directions = useResource("/api/directions", directionList);
   const profileRes = useResource("/api/profile", profile);
+  const libraryPapersRes = useResource(
+    streamMode === "latest" ? "/api/papers" : null,
+    paperList,
+  );
   const desktopRes = useDesktop();
   const isDesktop = Boolean(desktopRes.data?.desktop);
   const autoOnboardingRef = useRef(false);
@@ -367,6 +380,20 @@ export function Inbox({
   useEffect(() => {
     scopeRef.current = radarUrl;
   }, [radarUrl]);
+
+  // Honor optional URL parameter for direct library回刷
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (streamMode === "latest" && sp.get("source") === "library") {
+      const wantVisual = sp.get("filter") === "visual";
+      const frame = requestAnimationFrame(() => {
+        setFeedSource("library");
+        if (wantVisual) setLibraryFilter("visual");
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [streamMode]);
 
   useEffect(() => {
     const timeout = setTimeout(() => setDebouncedQuery(query), 200);
@@ -564,6 +591,74 @@ export function Inbox({
     .map(patch)
     .filter((item) => item.triageStatus === status);
   const lowCount = pages[0]?.meta.lowCount ?? 0;
+
+  // Lightweight index of library papers (zero PDF scanning on startup!)
+  const libraryPaperList = useMemo(
+    () => libraryPapersRes.data ?? [],
+    [libraryPapersRes.data],
+  );
+  const libraryVisualCount = useMemo(
+    () =>
+      libraryPaperList.filter((p) => p.pdfStatus === "ready").length,
+    [libraryPaperList],
+  );
+
+  const libraryFeedItems = useMemo(() => {
+    const term = search.toLowerCase();
+    const filtered = libraryPaperList.filter((p) => {
+      if (libraryFilter === "visual" && p.pdfStatus !== "ready") return false;
+      if (effectiveDirection && !p.directionIds.includes(effectiveDirection)) {
+        return false;
+      }
+      if (term) {
+        const hay = `${p.title} ${p.abstract ?? ""} ${p.authors.join(" ")}`.toLowerCase();
+        if (!hay.includes(term)) return false;
+      }
+      return true;
+    });
+    // Prioritize newly imported & PDF-ready papers first so first-view visuals surface immediately
+    return [...filtered]
+      .sort((a, b) => {
+        const pdfDelta =
+          Number(b.pdfStatus === "ready") - Number(a.pdfStatus === "ready");
+        if (pdfDelta !== 0) return pdfDelta;
+        return b.createdAt.localeCompare(a.createdAt);
+      })
+      .map((p) => libraryPaperToFeedItem(p) as TaggedRadarFeedItem);
+  }, [libraryPaperList, libraryFilter, effectiveDirection, search]);
+
+  const linkedPapersByItemId = useMemo(() => {
+    const byId = new Map(libraryPaperList.map((p) => [p.id, p]));
+    const byRadarId = new Map(
+      libraryPaperList
+        .filter((p) => Boolean(p.radarItemId))
+        .map((p) => [p.radarItemId!, p]),
+    );
+    const byUniqueKey = new Map(libraryPaperList.map((p) => [p.uniqueKey, p]));
+    const result = new Map<string, (typeof libraryPaperList)[number]>();
+
+    for (const p of libraryPaperList) {
+      result.set(`lib:${p.id}`, p);
+    }
+    for (const row of swipeBaseRows) {
+      const matched =
+        (row.savedPaper?.id ? byId.get(row.savedPaper.id) : undefined) ??
+        byRadarId.get(row.id) ??
+        byUniqueKey.get(row.uniqueKey);
+      if (matched) result.set(row.id, matched);
+    }
+    return result;
+  }, [libraryPaperList, swipeBaseRows]);
+
+  const isLibrarySource = streamMode === "latest" && feedSource === "library";
+
+  const switchToLibraryVisuals = useCallback(() => {
+    setFeedSource("library");
+    setLibraryFilter(libraryVisualCount > 0 ? "visual" : "all");
+    setSelectedId(null);
+    setMobileDetailOpen(false);
+    resetSwipeSession();
+  }, [libraryVisualCount, resetSwipeSession]);
 
   const listPartition = partitionRows(baseRows, status, scoreMode);
   const {
@@ -1076,9 +1171,12 @@ export function Inbox({
 
   const showDirectionBar =
     streamMode === "latest" &&
+    !isLibrarySource &&
     (Boolean(direction) || (directionCounts.data?.directions.length ?? 0) > 0);
 
-  const waiting = !radar.data || !venues.data || !directions.data;
+  const waiting = isLibrarySource
+    ? !libraryPapersRes.data || !venues.data || !directions.data
+    : !radar.data || !venues.data || !directions.data;
   const showSkeleton = useDelayedLoading(waiting);
 
   const initialEmpty =
@@ -1157,8 +1255,9 @@ export function Inbox({
                     key={key}
                     type="button"
                     aria-label={label}
-                    aria-pressed={status === key}
+                    aria-pressed={!isLibrarySource && status === key}
                     onClick={() => {
+                      setFeedSource("radar");
                       setStatus(key);
                       setSelectedId(null);
                       setMobileDetailOpen(false);
@@ -1179,6 +1278,35 @@ export function Inbox({
                 );
               })}
             </div>
+
+            {streamMode === "latest" && libraryPaperList.length > 0 && (
+              <button
+                type="button"
+                className={styles.librarySourceBtn}
+                data-feed-source-library="true"
+                aria-pressed={isLibrarySource}
+                onClick={() => {
+                  if (isLibrarySource) {
+                    setFeedSource("radar");
+                  } else {
+                    setFeedSource("library");
+                    setLibraryFilter("all");
+                    setSelectedId(null);
+                    setMobileDetailOpen(false);
+                    resetSwipeSession();
+                  }
+                }}
+              >
+                <LibraryBig size={13} aria-hidden="true" />
+                <span>{tFeed("sourceLibraryTab")}</span>
+                <span
+                  className={styles.statusCount}
+                  title={tFeed("sourceLibraryCountTitle")}
+                >
+                  {libraryPaperList.length}
+                </span>
+              </button>
+            )}
 
             {!hideViewModeToggle && (
               <div
@@ -1385,6 +1513,29 @@ export function Inbox({
       {failure?.scope === radarUrl && (
         <InlineError message={failure.message} retry={failure.retry} disabled={pending || busyPdf} />
       )}
+      {isLibrarySource && (
+        <div className={styles.librarySubBar} data-library-feed-bar="true">
+          <span className={styles.librarySubLabel}>
+            {tFeed("librarySourceBadge")}
+          </span>
+          <div className="tabs" role="group" aria-label={tFeed("sourceLibraryTab")}>
+            <button
+              type="button"
+              aria-pressed={libraryFilter === "all"}
+              onClick={() => setLibraryFilter("all")}
+            >
+              {tFeed("sourceLibraryFilterAll")} ({libraryPaperList.length})
+            </button>
+            <button
+              type="button"
+              aria-pressed={libraryFilter === "visual"}
+              onClick={() => setLibraryFilter("visual")}
+            >
+              {tFeed("sourceLibraryFilterVisual")} ({libraryVisualCount})
+            </button>
+          </div>
+        </div>
+      )}
       {showDirectionBar && (
         <FilterStrip directions className={styles.directionBar} label={t("directionBarAria")}>
             {direction && (
@@ -1416,16 +1567,80 @@ export function Inbox({
         </FilterStrip>
       )}
 
-      {(radar.error && !radar.data) || venues.error || directions.error ? (
+      {(isLibrarySource
+        ? libraryPapersRes.error && !libraryPapersRes.data
+        : (radar.error && !radar.data)) ||
+      venues.error ||
+      directions.error ? (
         <LoadError
           retry={() => {
             void radar.mutate();
+            void libraryPapersRes.mutate();
             void venues.mutate();
             void directions.mutate();
           }}
         />
       ) : waiting || showSkeleton ? (
         showSkeleton ? <ListSkeleton /> : null
+      ) : isLibrarySource ? (
+        libraryFeedItems.length === 0 ? (
+          <Empty
+            icon={<Images size={30} />}
+            title={tFeed("libraryEmptyTitle")}
+            description={tFeed("libraryEmptyDesc")}
+          >
+            <Link href="/library" className="primary">
+              {tFeed("libraryEmptyGoImport")}
+            </Link>
+          </Empty>
+        ) : (
+          <SwipeFeed
+            items={libraryFeedItems}
+            showRank={false}
+            status="saved"
+            sourceSurface="library"
+            venueMap={venueMap}
+            directionMap={directionMap}
+            directions={directionItems}
+            profile={profileRes.data}
+            linkedPapersByItemId={linkedPapersByItemId}
+            libraryVisualCount={libraryVisualCount}
+            sessionStats={sessionStats}
+            lowRelevanceCount={0}
+            totalCount={libraryFeedItems.length}
+            hasMore={false}
+            loadingMore={false}
+            loadMoreError={false}
+            onLoadMore={() => {}}
+            onRetryLoadMore={() => void libraryPapersRes.mutate()}
+            initialActiveId={swipeAnchor}
+            scope={`library:${libraryFilter}:${search}`}
+            onActiveItemChange={keepSwipeAnchor}
+            onNavigate={endReadIntent}
+            lowRelevance={null}
+            emptyVenues={emptyVenues}
+            syncing={syncing}
+            pending={pending}
+            busyPdf={busyPdf}
+            enrichingId={enrichingId}
+            focusItemId={focusItemId}
+            onFocusHandled={handleFocusHandled}
+            onChooseImportance={(item, importance) =>
+              void chooseImportance(item, importance)
+            }
+            onDismiss={() => {}}
+            onSnooze={() => {}}
+            onRestore={() => {}}
+            onEnrich={() => {}}
+            onDownloadAndRead={(item) => void handleReadWithPdf(item)}
+            onUploadAndRead={(item, file) => void handleReadWithPdf(item, file)}
+            onOpenReader={(item) => void handleOpenReader(item)}
+            onOpenLibrary={() => {
+              endReadIntent();
+              router.push("/library");
+            }}
+          />
+        )
       ) : isFeedEmpty ? (
         initialEmpty ? (
           (() => {
@@ -1518,6 +1733,19 @@ export function Inbox({
                       <Link className="secondary" href="/venues">
                         {t("manageVenuesAndPatrol")}
                       </Link>
+                      {libraryVisualCount > 0 && (
+                        <button
+                          type="button"
+                          className="primary"
+                          data-switch-library-visuals="true"
+                          onClick={switchToLibraryVisuals}
+                        >
+                          <Images size={14} />
+                          {tFeed("switchToLibraryVisuals", {
+                            count: libraryVisualCount,
+                          })}
+                        </button>
+                      )}
                     </div>
                   ))}
               </Empty>
@@ -1551,8 +1779,18 @@ export function Inbox({
           items={swipeBaseRows}
           showRank={streamMode === "backfill"}
           status={status}
+          sourceSurface="feed_card"
           venueMap={venueMap}
           directionMap={directionMap}
+          directions={directionItems}
+          profile={profileRes.data}
+          linkedPapersByItemId={linkedPapersByItemId}
+          libraryVisualCount={libraryVisualCount}
+          onSwitchToLibraryVisuals={
+            streamMode === "latest" && libraryVisualCount > 0
+              ? switchToLibraryVisuals
+              : undefined
+          }
           sessionStats={sessionStats}
           lowRelevanceCount={lowCount}
           totalCount={
@@ -1784,6 +2022,9 @@ export function Inbox({
           </div>
         </div>
       )}
+      {/* Cross-line single host slots: C (ExploreHost) & D (InterestSignalHost) */}
+      <FeedExploreHostSlot />
+      <FeedInterestHostSlot />
     </>
   );
 }

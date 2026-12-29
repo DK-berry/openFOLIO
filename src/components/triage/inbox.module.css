@@ -794,6 +794,51 @@ button.lowTitle[aria-current="true"] {
   font-variant-numeric: tabular-nums;
 }
 
+.librarySourceBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--folio-radius-control);
+  font-size: 12.5px;
+  font-weight: 540;
+  color: var(--muted);
+  background: var(--fill);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.librarySourceBtn:hover {
+  color: var(--ink);
+  background: var(--fill-hover);
+}
+
+.librarySourceBtn[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--accent);
+  font-weight: 620;
+  box-shadow: var(--shadow), 0 0 0 1px color-mix(in srgb, var(--accent) 28%, var(--line));
+}
+
+.librarySubBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 80%, var(--canvas));
+  flex-shrink: 0;
+}
+
+.librarySubLabel {
+  font-size: 11.5px;
+  font-weight: 620;
+  color: var(--muted);
+}
+
 @container (max-width: 540px) {
   .actionsInner {
     gap: 5px;

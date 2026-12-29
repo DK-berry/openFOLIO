@@ -4,12 +4,14 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  type CSSProperties,
-  type ReactNode,
+  useMemo,
   useRef,
   useState,
+  type CSSProperties,
+  type ReactNode,
 } from "react";
 import {
+  BarChart3,
   BookmarkPlus,
   BookOpen,
   Check,
@@ -20,8 +22,12 @@ import {
   ExternalLink,
   FileUp,
   Heart,
+  Layers,
+  Lightbulb,
+  LoaderCircle,
   MessageCircle,
   RotateCcw,
+  Sigma,
   Sparkles,
   ThumbsDown,
 } from "lucide-react";
@@ -30,23 +36,29 @@ import { useT } from "@/i18n/client/use-t";
 import {
   DEFAULT_PAPER_IMPORTANCE,
   PAPER_IMPORTANCE,
+  type Direction,
+  type Paper,
   type PaperImportance,
   type RadarFeedItem,
+  type ResearchProfile,
   type Venue,
 } from "@/shared";
-import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
+import type { FigureClipItemV1 } from "@/shared/figure-gallery-v1";
 import { hasHighRadarMatch, isDegenerateRadarCopy } from "@/shared/radar-copy";
-import { pdfAccess } from "@/shared/pdf-access";
+import { annotationToken, pdfAccess } from "@/shared/pdf-access";
 import { formatVenueTierLabel } from "@/shared/venue-badge";
+import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import {
   dispatchOpenScholar,
   useScholarDrawer,
 } from "../scholars/scholar-context";
 import { PutAside } from "../desk/controls";
+import { useDesk } from "../desk/provider";
 import { libraryFetch } from "../api";
 import { BusyIcon, BusyLabel, RefreshIcon } from "../ui/timing";
 import { useToast } from "../ui/feedback";
-import { cleanAcademicTitle, EditorialAbstract } from "./editorial-abstract";
+import { fetchGalleryClips } from "../gallery/gallery-api";
+import { cleanAcademicTitle } from "./editorial-abstract";
 import {
   formatIngestedFreshness,
   formatVenueWithYear,
@@ -58,7 +70,6 @@ import type { TaggedRadarFeedItem } from "./use-radar-pages";
 import {
   extractStructuredAuthors,
   formatAuthorRoleLabel,
-  parsePaperStory,
   type StructuredAuthor,
 } from "./story-parser";
 import {
@@ -66,6 +77,22 @@ import {
   swipeWindow,
   type SwipeAnchor,
 } from "./swipe-window";
+import {
+  FEED_PERSPECTIVES,
+  useFeedT,
+  type FeedPerspective,
+} from "./feed-i18n";
+import {
+  discoverPaperRegions,
+  getCachedDiscovery,
+  type DiscoveryResult,
+} from "./feed-pdf-discovery";
+import { buildPaperPerspectiveBundle } from "./feed-perspective-model";
+import { PerspectivePanels } from "./perspective-panels";
+import {
+  emitFeedInterestSignal,
+  MIN_VIEW_DWELL_MS,
+} from "./adapters/recommendation-adapter";
 import styles from "./swipe-feed.module.css";
 
 export type AskPaperDetail = {
@@ -83,8 +110,14 @@ type SwipeFeedProps = {
   items: TaggedRadarFeedItem[];
   showRank: boolean;
   status: string;
+  sourceSurface?: "feed_card" | "library";
   venueMap: Map<string, Venue>;
   directionMap: Map<string, string>;
+  directions?: readonly Direction[];
+  profile?: ResearchProfile;
+  linkedPapersByItemId?: Map<string, Paper>;
+  libraryVisualCount?: number;
+  onSwitchToLibraryVisuals?: () => void;
   sessionStats: { saved: number; dismissed: number; snoozed: number };
   lowRelevanceCount: number;
   totalCount: number;
@@ -121,6 +154,12 @@ type SwipeFeedProps = {
   onOpenReader: (item: RadarFeedItem) => void;
   onOpenLibrary: () => void;
   onSync?: () => void;
+};
+
+const EMPTY_DECK_INDICES: Record<"model" | "experiment" | "formula", number> = {
+  model: 0,
+  experiment: 0,
+  formula: 0,
 };
 
 function getTierBadge(
@@ -177,20 +216,14 @@ function deriveVenueInfo(
         return { abbr: "ACL Anthology", fullName: null };
       if (host.includes("proceedings.mlr.press"))
         return { abbr: "PMLR", fullName: null };
-      if (host.includes("dl.acm.org"))
-        return { abbr: "ACM DL", fullName: null };
+      if (host.includes("dl.acm.org")) return { abbr: "ACM DL", fullName: null };
       if (host.includes("ieeexplore.ieee.org"))
         return { abbr: "IEEE", fullName: null };
       if (host.includes("sciencedirect.com"))
         return { abbr: "Elsevier", fullName: null };
       if (host.includes("link.springer.com"))
         return { abbr: "Springer", fullName: null };
-      if (host.includes("onlinelibrary.wiley.com"))
-        return { abbr: "Wiley", fullName: null };
-      if (host.includes("tandfonline.com"))
-        return { abbr: "Taylor & Francis", fullName: null };
-      if (host.includes("nature.com"))
-        return { abbr: "Nature", fullName: null };
+      if (host.includes("nature.com")) return { abbr: "Nature", fullName: null };
       if (host.includes("science.org"))
         return { abbr: "Science", fullName: null };
     } catch {
@@ -204,8 +237,14 @@ export function SwipeFeed({
   items,
   showRank,
   status,
+  sourceSurface = "feed_card",
   venueMap,
   directionMap,
+  directions,
+  profile,
+  linkedPapersByItemId,
+  libraryVisualCount = 0,
+  onSwitchToLibraryVisuals,
   sessionStats,
   lowRelevanceCount,
   totalCount,
@@ -241,10 +280,13 @@ export function SwipeFeed({
   onSync,
 }: SwipeFeedProps) {
   const t = useT("triage");
+  const { t: tFeed } = useFeedT();
   const { locale, nowMs } = useLocale();
   const fmt = useFormat();
+  const { session } = useDesk();
   const resolvedCompletionTitle = completionTitle ?? t("completionTitleDefault");
   const resolvedRefreshLabel = refreshLabel ?? t("refreshLabelDefault");
+
   const trackRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadTargetRef = useRef<RadarFeedItem | null>(null);
@@ -256,6 +298,220 @@ export function SwipeFeed({
   );
   const [addingTaskId, setAddingTaskId] = useState<string | null>(null);
 
+  // Per-paper remembered perspective & horizontal deck index (preserves position, zero cross-bleed)
+  const [perspectivesByItem, setPerspectivesByItem] = useState<
+    Map<string, FeedPerspective>
+  >(() => new Map());
+  const [deckIndicesByItem, setDeckIndicesByItem] = useState<
+    Map<string, Record<"model" | "experiment" | "formula", number>>
+  >(() => new Map());
+
+  // Bounded on-demand gallery clips & PDF region discovery state (keyed strictly by paperId / attachment)
+  const [clipsByPaperId, setClipsByPaperId] = useState<
+    Map<string, FigureClipItemV1[]>
+  >(() => new Map());
+  const [discoveryByKey, setDiscoveryByKey] = useState<
+    Map<string, DiscoveryResult>
+  >(() => new Map());
+  const [discoveringKey, setDiscoveringKey] = useState<string | null>(null);
+  const [discoveryRetryNonce, setDiscoveryRetryNonce] = useState(0);
+
+  const [anchor, setAnchor] = useState<SwipeAnchor & { scope: string }>(() => ({
+    id: initialActiveId,
+    index: 0,
+    scope,
+  }));
+  const [expandedAuthors, setExpandedAuthors] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [askedId, setAskedId] = useState<string | null>(null);
+
+  const showCompletion =
+    sourceSurface === "feed_card" && status === "new" && !hasMore;
+  const hasTail = showCompletion || hasMore;
+  const totalSlides = items.length + Number(hasTail);
+  const ids = useMemo(() => items.map((item) => item.id), [items]);
+  const clampedActiveIndex = resolveSwipeIndex(
+    anchor.scope === scope ? anchor : { id: anchor.id, index: 0 },
+    ids,
+    hasTail,
+  );
+  const isCompletionActive =
+    showCompletion && clampedActiveIndex === items.length;
+  const activeItem = items[clampedActiveIndex] ?? null;
+  const { start, end } = swipeWindow(clampedActiveIndex, totalSlides);
+
+  const activeLinkedPaper = activeItem
+    ? linkedPapersByItemId?.get(activeItem.id)
+    : undefined;
+  const activePaperId = activeLinkedPaper?.id ?? activeItem?.savedPaper?.id ?? null;
+  const activeAttachment = activeLinkedPaper
+    ? annotationToken(activeLinkedPaper)
+    : undefined;
+  const activeDiscoveryKey =
+    activePaperId && activeAttachment
+      ? `${activePaperId}:${activeAttachment}`
+      : null;
+
+  // Bounded on-demand clip lookup for ONLY the active visible paper
+  useEffect(() => {
+    if (!activePaperId) return;
+    if (clipsByPaperId.has(activePaperId)) return;
+    const controller = new AbortController();
+    void fetchGalleryClips(
+      { paperId: activePaperId, limit: 16 },
+      controller.signal,
+    )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setClipsByPaperId((prev) => {
+          const next = new Map(prev);
+          next.set(activePaperId, res.items);
+          return next;
+        });
+      })
+      .catch(() => {
+        // Non-blocking: missing clips must never block feed browsing
+      });
+    return () => controller.abort();
+  }, [activePaperId, clipsByPaperId]);
+
+  const hadDiscoveryMountRef = useRef(false);
+
+  // Bounded on-demand auto-discovery for ONLY the active visible paper's unclipped local PDF
+  useEffect(() => {
+    if (!activeLinkedPaper || !activeDiscoveryKey) {
+      return;
+    }
+    const existing =
+      discoveryByKey.get(activeDiscoveryKey) ??
+      getCachedDiscovery(activeLinkedPaper.id, activeAttachment);
+    if (existing && discoveryRetryNonce === 0) {
+      hadDiscoveryMountRef.current = true;
+      return;
+    }
+
+    const controller = new AbortController();
+    // Run immediately on first visible paper; debounce 80ms during rapid paper switching
+    const settleDelay = hadDiscoveryMountRef.current ? 80 : 0;
+    hadDiscoveryMountRef.current = true;
+    const timer = setTimeout(() => {
+      if (controller.signal.aborted) return;
+      setDiscoveringKey(activeDiscoveryKey);
+      void discoverPaperRegions({
+        paper: activeLinkedPaper,
+        session,
+        signal: controller.signal,
+      })
+        .then((result) => {
+          if (controller.signal.aborted || !result) return;
+          const resultKey = `${result.paperId}:${result.attachment}`;
+          if (resultKey !== activeDiscoveryKey) return;
+          setDiscoveryByKey((prev) => {
+            const next = new Map(prev);
+            next.set(resultKey, result);
+            return next;
+          });
+        })
+        .finally(() => {
+          setDiscoveringKey((curr) =>
+            curr === activeDiscoveryKey ? null : curr,
+          );
+        });
+    }, settleDelay);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    activeLinkedPaper,
+    activeAttachment,
+    activeDiscoveryKey,
+    discoveryByKey,
+    discoveryRetryNonce,
+    session,
+  ]);
+
+  // D.md real dwell tracker (>= 4000ms visible dwell on non-overview perspective ONLY)
+  const activePerspective: FeedPerspective = activeItem
+    ? (perspectivesByItem.get(activeItem.id) ?? "overview")
+    : "overview";
+  const emittedDwellRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!activeItem || activePerspective === "overview") return;
+    const dwellVisitKey = `${activeItem.id}:${activePerspective}`;
+    if (emittedDwellRef.current.has(dwellVisitKey)) return;
+
+    let visibleStart =
+      typeof document !== "undefined" && document.visibilityState === "visible"
+        ? Date.now()
+        : null;
+    let accumulatedMs = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const emitNow = (totalMs: number) => {
+      if (emittedDwellRef.current.has(dwellVisitKey)) return;
+      emittedDwellRef.current.add(dwellVisitKey);
+      emitFeedInterestSignal({
+        signalKind: "view_dwell",
+        paperId: activePaperId ?? undefined,
+        radarItemId: sourceSurface === "feed_card" ? activeItem.id : undefined,
+        view: activePerspective,
+        kind:
+          activePerspective === "model"
+            ? "model"
+            : activePerspective === "experiment"
+              ? "experiment"
+              : activePerspective === "formula"
+                ? "formula"
+                : "text",
+        attachment: activeAttachment,
+        dwellMs: totalMs,
+        sourceSurface,
+        occurredAt: Date.now(),
+      });
+    };
+
+    const armTimer = () => {
+      if (timer) clearTimeout(timer);
+      if (visibleStart === null) return;
+      const remaining = Math.max(0, MIN_VIEW_DWELL_MS - accumulatedMs);
+      timer = setTimeout(() => {
+        const now = Date.now();
+        const total = accumulatedMs + (visibleStart ? now - visibleStart : 0);
+        if (total >= MIN_VIEW_DWELL_MS) emitNow(total);
+      }, remaining);
+    };
+
+    const onVisChange = () => {
+      if (document.visibilityState === "visible") {
+        if (visibleStart === null) {
+          visibleStart = Date.now();
+          armTimer();
+        }
+      } else if (visibleStart !== null) {
+        accumulatedMs += Date.now() - visibleStart;
+        visibleStart = null;
+        if (timer) clearTimeout(timer);
+      }
+    };
+
+    armTimer();
+    document.addEventListener("visibilitychange", onVisChange);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisChange);
+    };
+  }, [
+    activeItem,
+    activePerspective,
+    activePaperId,
+    activeAttachment,
+    sourceSurface,
+  ]);
+
   async function handleAddReadingTask(item: TaggedRadarFeedItem) {
     if (addingTaskId === item.id || readingTaskIds.has(item.id)) return;
     setAddingTaskId(item.id);
@@ -266,7 +522,7 @@ export function SwipeFeed({
         body: JSON.stringify({
           kind: "reading",
           title: cleanAcademicTitle(item.title).slice(0, 300),
-          radarItemId: item.id,
+          ...(sourceSurface === "feed_card" ? { radarItemId: item.id } : {}),
           ...(item.externalUrl ? { sourceUrl: item.externalUrl } : {}),
           ...(item.savedPaper?.id ? { paperId: item.savedPaper.id } : {}),
         }),
@@ -292,30 +548,6 @@ export function SwipeFeed({
       setAddingTaskId(null);
     }
   }
-
-  const [anchor, setAnchor] = useState<SwipeAnchor & { scope: string }>(() => ({
-    id: initialActiveId,
-    index: 0,
-    scope,
-  }));
-  const [expandedAuthors, setExpandedAuthors] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [askedId, setAskedId] = useState<string | null>(null);
-
-  const showCompletion = status === "new" && !hasMore;
-  const hasTail = showCompletion || hasMore;
-  const totalSlides = items.length + Number(hasTail);
-  const ids = items.map((item) => item.id);
-  const clampedActiveIndex = resolveSwipeIndex(
-    anchor.scope === scope ? anchor : { id: anchor.id, index: 0 },
-    ids,
-    hasTail,
-  );
-  const isCompletionActive =
-    showCompletion && clampedActiveIndex === items.length;
-  const activeItem = items[clampedActiveIndex] ?? null;
-  const { start, end } = swipeWindow(clampedActiveIndex, totalSlides);
 
   function slideHeight(track: HTMLElement) {
     return (
@@ -378,6 +610,7 @@ export function SwipeFeed({
     return () => observer.disconnect();
   }, [clampedActiveIndex, scrollToSlide]);
 
+  // Vertical wheel handler: strictly vertical-dominant, ignores horizontal/diagonal swipes & inner scroll room
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
@@ -385,13 +618,11 @@ export function SwipeFeed({
 
     function onWheel(event: WheelEvent) {
       if (!track || totalSlides <= 1) return;
-      if (
-        Math.abs(event.deltaY) < 18 ||
-        Math.abs(event.deltaX) > Math.abs(event.deltaY)
-      ) {
+      const absY = Math.abs(event.deltaY);
+      const absX = Math.abs(event.deltaX);
+      if (absY < 20 || absY <= absX * 1.25) {
         return;
       }
-      // If wheel originated inside an inner scrollable body that still has room in the scroll direction, let it scroll naturally
       let node = event.target instanceof HTMLElement ? event.target : null;
       while (node && node !== track) {
         if (node.scrollHeight > node.clientHeight + 2) {
@@ -410,7 +641,7 @@ export function SwipeFeed({
 
       event.preventDefault();
       const now = performance.now();
-      if (now - lastAdvanceAt < 340) return;
+      if (now - lastAdvanceAt < 380) return;
       const step = slideHeight(track);
       if (!step) return;
       const current = Math.round(track.scrollTop / step);
@@ -468,7 +699,7 @@ export function SwipeFeed({
       item.publishedAt?.slice(0, 4) ??
       null;
     const detail: AskPaperDetail = {
-      id: item.id,
+      id: item.savedPaper?.id ?? item.id,
       title: item.title,
       venue: venue?.abbr ?? item.venueAbbr ?? null,
       year,
@@ -538,8 +769,12 @@ export function SwipeFeed({
   const actionsDisabled = pending || busyPdf;
 
   return (
-    <div className={styles.feedShell} data-swipe-feed="true">
-      {/* Hairline progress indicator */}
+    <div
+      className={styles.feedShell}
+      data-swipe-feed="true"
+      data-feed-composition="studio-spread"
+    >
+      {/* Delicate 2px progress track */}
       <div className={styles.progressTrack} aria-hidden="true">
         <div
           className={styles.progressFill}
@@ -547,12 +782,42 @@ export function SwipeFeed({
         />
       </div>
 
-      {/* Subtle counter pill */}
-      <div className={styles.counterPill} data-feed-counter="true">
-        {counterText}
+      {/* Unified top-right position + vertical step controls (zero action-dock overlap) */}
+      <div className={styles.topRightChrome}>
+        <div className={styles.counterPill} data-feed-counter="true">
+          {counterText}
+        </div>
+        {totalSlides > 1 && (
+          <div
+            className={styles.topStepGroup}
+            role="group"
+            aria-label={t("pageNavAria")}
+          >
+            <button
+              type="button"
+              className={styles.stepBtn}
+              aria-label={t("prevPaper")}
+              title={t("prevPaper")}
+              disabled={clampedActiveIndex <= 0}
+              onClick={() => scrollToSlide(clampedActiveIndex - 1, "smooth")}
+            >
+              <ChevronUp />
+            </button>
+            <button
+              type="button"
+              className={styles.stepBtn}
+              aria-label={t("nextPaper")}
+              title={t("nextPaper")}
+              disabled={clampedActiveIndex >= totalSlides - 1}
+              onClick={() => scrollToSlide(clampedActiveIndex + 1, "smooth")}
+            >
+              <ChevronDown />
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Shared hidden PDF upload input for non-OA papers */}
+      {/* Shared hidden PDF upload input */}
       <input
         ref={fileInputRef}
         type="file"
@@ -570,7 +835,7 @@ export function SwipeFeed({
         }}
       />
 
-      {/* Full-viewport vertical snap scroll container */}
+      {/* Full-viewport vertical snap scroll track */}
       <div
         ref={trackRef}
         className={styles.feedTrack}
@@ -585,6 +850,7 @@ export function SwipeFeed({
             style={{ "--skip": start } as CSSProperties}
           />
         )}
+
         {items.slice(start, end).map((item, offset) => {
           const idx = start + offset;
           const venue = venueMap.get(item.venueId ?? "");
@@ -605,7 +871,9 @@ export function SwipeFeed({
             Boolean(displayDate) &&
             !(venueBadge.yearIncluded && displayDate === venueBadge.year);
           const ingestedLabel =
-            !showRank && item.stream === "latest"
+            !showRank &&
+            sourceSurface === "feed_card" &&
+            item.stream === "latest"
               ? formatIngestedFreshness(item.fetchedAt, nowMs, locale)
               : null;
           const matchedDirections = item.matchedDirectionIds
@@ -617,13 +885,600 @@ export function SwipeFeed({
           const importance =
             item.savedPaper?.importance ?? DEFAULT_PAPER_IMPORTANCE;
           const stars = PAPER_IMPORTANCE[importance].stars;
-          const restorable = item.triageStatus === "dismissed" || item.triageStatus === "snoozed";
+          const restorable =
+            sourceSurface === "feed_card" &&
+            (item.triageStatus === "dismissed" ||
+              item.triageStatus === "snoozed");
           const isActive = clampedActiveIndex === idx;
           const authorsOpen = expandedAuthors.has(item.id);
           const isEnriching = enrichingId === item.id;
-          const story = parsePaperStory(item, locale);
           const authorLayout = extractStructuredAuthors(item);
-          const hasAiDigest = Boolean(story.oneLineZh || story.transfer);
+
+          const linkedPaper = linkedPapersByItemId?.get(item.id);
+          const paperId = linkedPaper?.id ?? item.savedPaper?.id ?? null;
+          const attachment = linkedPaper
+            ? annotationToken(linkedPaper)
+            : undefined;
+          const discoveryKey =
+            paperId && attachment ? `${paperId}:${attachment}` : null;
+          const discovery = discoveryKey
+            ? (discoveryByKey.get(discoveryKey) ??
+              getCachedDiscovery(paperId!, attachment))
+            : null;
+          const isDiscovering = Boolean(
+            discoveryKey && discoveringKey === discoveryKey,
+          );
+          const clips = paperId ? (clipsByPaperId.get(paperId) ?? []) : [];
+
+          const perspective: FeedPerspective =
+            perspectivesByItem.get(item.id) ?? "overview";
+          const deckIndices =
+            deckIndicesByItem.get(item.id) ?? EMPTY_DECK_INDICES;
+
+          const bundle = buildPaperPerspectiveBundle({
+            item,
+            linkedPaper,
+            clips,
+            discovery,
+            discovering: isDiscovering,
+            profile,
+            directions,
+            directionNames: matchedDirections,
+            locale,
+          });
+
+          const totalVisualCount =
+            bundle.counts.model +
+            bundle.counts.experiment +
+            bundle.counts.formula;
+
+          const materialLabel =
+            bundle.materialKind === "pdf_discovering"
+              ? tFeed("materialPdfDiscovering")
+              : bundle.materialKind === "pdf_with_visuals"
+                ? tFeed("materialPdfDiscovered", { count: totalVisualCount })
+                : bundle.materialKind === "gallery_clips"
+                  ? tFeed("materialGalleryClips", { count: totalVisualCount })
+                  : bundle.pageCount
+                    ? tFeed("materialPdfReady", { pages: bundle.pageCount })
+                    : tFeed("materialAbstractOnly");
+
+          const materialTone =
+            bundle.materialKind === "pdf_with_visuals" ||
+            bundle.materialKind === "gallery_clips"
+              ? "ready"
+              : bundle.materialKind === "pdf_discovering"
+                ? "discovering"
+                : "neutral";
+
+          const setPerspective = (next: FeedPerspective) => {
+            setPerspectivesByItem((prev) => {
+              const map = new Map(prev);
+              map.set(item.id, next);
+              return map;
+            });
+          };
+
+          const setDeckIndex = (
+            bucket: "model" | "experiment" | "formula",
+            next: number,
+          ) => {
+            setDeckIndicesByItem((prev) => {
+              const map = new Map(prev);
+              const curr = map.get(item.id) ?? EMPTY_DECK_INDICES;
+              map.set(item.id, { ...curr, [bucket]: next });
+              return map;
+            });
+          };
+
+          const perspectiveItems: Array<{
+            id: FeedPerspective;
+            label: ReactNode;
+            badge?: ReactNode;
+          }> = [
+            {
+              id: "overview",
+              label: (
+                <>
+                  <Sparkles className={styles.lensIcon} aria-hidden="true" />
+                  <span>{tFeed("perspectiveOverview")}</span>
+                </>
+              ),
+            },
+            {
+              id: "model",
+              label: (
+                <>
+                  <Layers className={styles.lensIcon} aria-hidden="true" />
+                  <span>{tFeed("perspectiveModel")}</span>
+                </>
+              ),
+              badge:
+                bundle.counts.model > 0 ? (
+                  <span className={styles.lensBadge} data-lens-count="model">
+                    {bundle.counts.model}
+                  </span>
+                ) : undefined,
+            },
+            {
+              id: "experiment",
+              label: (
+                <>
+                  <BarChart3 className={styles.lensIcon} aria-hidden="true" />
+                  <span>{tFeed("perspectiveExperiment")}</span>
+                </>
+              ),
+              badge:
+                bundle.counts.experiment > 0 ? (
+                  <span
+                    className={styles.lensBadge}
+                    data-lens-count="experiment"
+                  >
+                    {bundle.counts.experiment}
+                  </span>
+                ) : undefined,
+            },
+            {
+              id: "formula",
+              label: (
+                <>
+                  <Sigma className={styles.lensIcon} aria-hidden="true" />
+                  <span>{tFeed("perspectiveFormula")}</span>
+                </>
+              ),
+              badge:
+                bundle.counts.formula > 0 ? (
+                  <span className={styles.lensBadge} data-lens-count="formula">
+                    {bundle.counts.formula}
+                  </span>
+                ) : undefined,
+            },
+            {
+              id: "inspiration",
+              label: (
+                <>
+                  <Lightbulb className={styles.lensIcon} aria-hidden="true" />
+                  <span>{tFeed("perspectiveInspiration")}</span>
+                </>
+              ),
+            },
+          ];
+
+          const identityMeta = (
+            <div className={styles.identityMeta} data-venue-bar="true">
+              <div className={styles.identityPrimaryLine}>
+                <span
+                  className={styles.venueBadge}
+                  title={venueInfo.fullName ?? venueBadge.label}
+                >
+                  <span
+                    className={styles.venueAbbr}
+                    data-venue-badge="true"
+                    data-venue-kind={
+                      venueBadge.isConference ? "conference" : "journal"
+                    }
+                  >
+                    {venueBadge.label}
+                  </span>
+                </span>
+                {tierBadge && <span className={styles.pill}>{tierBadge}</span>}
+                {arrivalTag && (
+                  <span
+                    className={`${styles.pill} ${styles.arrivalPill}`}
+                    data-arrival-tag="true"
+                    title={arrivalTag}
+                  >
+                    {arrivalTag}
+                  </span>
+                )}
+                {item.classic && (
+                  <span className={styles.pill}>{t("highClassicBadge")}</span>
+                )}
+                {hasHighRadarMatch(item) && (
+                  <span className={styles.highMatch}>{t("highMatch")}</span>
+                )}
+                {showRank && <RadarRank item={item} ordinal={idx + 1} />}
+              </div>
+
+              {(showDisplayDate || ingestedLabel || (item.citationCount ?? 0) > 0 || (access && !linkedPaper)) && (
+                <div className={styles.identitySecondaryLine}>
+                  {showDisplayDate && (
+                    <span className={styles.metaText}>{displayDate}</span>
+                  )}
+                  {ingestedLabel && (
+                    <>
+                      {showDisplayDate && (
+                        <span className={styles.metaSep} aria-hidden="true">
+                          ·
+                        </span>
+                      )}
+                      <span
+                        className={styles.metaText}
+                        data-ingested-freshness="true"
+                      >
+                        {ingestedLabel}
+                      </span>
+                    </>
+                  )}
+                  {(item.citationCount ?? 0) > 0 && (
+                    <>
+                      {(showDisplayDate || ingestedLabel) && (
+                        <span className={styles.metaSep} aria-hidden="true">
+                          ·
+                        </span>
+                      )}
+                      <span className={styles.metaText}>
+                        {t("citationsCount", {
+                          count: item.citationCount ?? 0,
+                        })}
+                      </span>
+                    </>
+                  )}
+                  {access && !linkedPaper && (
+                    <>
+                      {(showDisplayDate || ingestedLabel || (item.citationCount ?? 0) > 0) && (
+                        <span className={styles.metaSep} aria-hidden="true">
+                          ·
+                        </span>
+                      )}
+                      <span className={styles.metaText}>
+                        {access === "open" ? t("freeFullText") : t("tryFetchPdf")}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className={styles.identityTagsLine}>
+                {matchedDirections.map((dirName) => (
+                  <span
+                    key={dirName}
+                    className={`${styles.pill} ${styles.directionPill}`}
+                    title={dirName}
+                  >
+                    {dirName}
+                  </span>
+                ))}
+                <span
+                  className={styles.materialPill}
+                  data-tone={materialTone}
+                  data-material-badge={bundle.materialKind}
+                >
+                  {isDiscovering && (
+                    <LoaderCircle size={11} className="animate-spin" />
+                  )}
+                  {materialLabel}
+                </span>
+              </div>
+            </div>
+          );
+
+          const heroBlock = (
+            <div className={styles.heroBlock}>
+              <h2 className={styles.headline}>
+                {cleanAcademicTitle(item.title)}
+              </h2>
+
+              {(authorLayout.featured.length > 0 || saved) && (
+                <div
+                  className={styles.authorPillsRow}
+                  role="group"
+                  aria-label={t("authorsAria")}
+                  data-author-chips="true"
+                >
+                  {authorLayout.featured.map((author, aIdx) => {
+                    const matchedScholar = findFollowedScholar(
+                      author.name,
+                      item.matchedScholarIds,
+                    );
+                    const isFollowed = Boolean(matchedScholar);
+                    const roleLabel = formatAuthorRoleLabel(author.role, locale);
+                    const isCorr =
+                      author.role === "corresponding" ||
+                      author.role === "first_corresponding";
+                    const displayName = isCorr ? `${author.name}*` : author.name;
+                    return (
+                      <button
+                        key={`${author.name}-${aIdx}`}
+                        type="button"
+                        className={styles.authorChip}
+                        data-author-pill="true"
+                        data-author-role={author.role}
+                        data-followed={isFollowed ? "true" : undefined}
+                        title={
+                          author.affiliation
+                            ? `${displayName} · ${author.affiliation}`
+                            : t("viewScholarTitle", { name: author.name })
+                        }
+                        onClick={() => openAuthorDrawer(author, item)}
+                      >
+                        {isFollowed && (
+                          <span
+                            className={styles.authorFollowedDot}
+                            aria-label={t("followedScholarAria")}
+                          />
+                        )}
+                        {roleLabel && (
+                          <span className={styles.authorRoleTag}>
+                            {roleLabel}
+                          </span>
+                        )}
+                        <span className={styles.authorChipName}>
+                          {displayName}
+                        </span>
+                        {author.affiliation && (
+                          <span className={styles.authorAffiliation}>
+                            · {author.affiliation}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+
+                  {authorsOpen &&
+                    authorLayout.coauthors.map((author, cIdx) => {
+                      const matchedScholar = findFollowedScholar(
+                        author.name,
+                        item.matchedScholarIds,
+                      );
+                      const isFollowed = Boolean(matchedScholar);
+                      return (
+                        <button
+                          key={`co-${author.name}-${cIdx}`}
+                          type="button"
+                          className={styles.authorPill}
+                          data-author-pill="true"
+                          data-followed={isFollowed ? "true" : undefined}
+                          title={
+                            author.affiliation
+                              ? `${author.name} · ${author.affiliation}`
+                              : t("viewScholarTitle", { name: author.name })
+                          }
+                          onClick={() => openAuthorDrawer(author, item)}
+                        >
+                          {isFollowed && (
+                            <span
+                              className={styles.authorFollowedDot}
+                              aria-label={t("followedScholarAria")}
+                            />
+                          )}
+                          <span>{author.name}</span>
+                          {author.affiliation && (
+                            <span className={styles.authorAffiliation}>
+                              · {author.affiliation}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+
+                  {authorLayout.coauthors.length > 0 && (
+                    <button
+                      type="button"
+                      className={styles.authorMorePill}
+                      aria-expanded={authorsOpen}
+                      onClick={() => toggleAuthors(item.id)}
+                    >
+                      {authorsOpen
+                        ? t("collapseCoauthors")
+                        : t("moreCoauthors", {
+                            count: authorLayout.coauthors.length,
+                          })}
+                    </button>
+                  )}
+
+                  {saved && (
+                    <span className={styles.savedChip}>{t("savedChip")}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+
+          const actionDock = (
+            <div
+              className={styles.actionDock}
+              role="group"
+              aria-label={t("quickActionsAria")}
+              data-feed-action-dock="true"
+            >
+              <div className={styles.dockPrimaryGroup}>
+                {saved || linkedPaper ? (
+                  <button
+                    type="button"
+                    className={styles.dockBtn}
+                    data-variant="primary"
+                    aria-label={t("openReader")}
+                    disabled={actionsDisabled}
+                    onClick={() => onOpenReader(item)}
+                  >
+                    <BusyIcon pending={busyPdf}>
+                      <BookOpen />
+                    </BusyIcon>
+                    <span>{t("openReaderShort")}</span>
+                  </button>
+                ) : access ? (
+                  <button
+                    type="button"
+                    className={styles.dockBtn}
+                    data-variant="primary"
+                    aria-label={t("downloadAndRead")}
+                    disabled={actionsDisabled}
+                    onClick={() => onDownloadAndRead(item)}
+                  >
+                    <BusyIcon pending={busyPdf}>
+                      <BookOpen />
+                    </BusyIcon>
+                    <span>{t("downloadAndReadShort")}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={styles.dockBtn}
+                    data-variant="primary"
+                    aria-label={t("uploadAndRead")}
+                    disabled={actionsDisabled}
+                    onClick={() => triggerUploadFor(item)}
+                  >
+                    <BusyIcon pending={busyPdf}>
+                      <FileUp />
+                    </BusyIcon>
+                    <span>{t("uploadAndReadShort")}</span>
+                  </button>
+                )}
+
+                <ImportancePicker
+                  className={styles.dockBtn}
+                  data-variant={saved ? "saved" : undefined}
+                  aria-label={
+                    saved ? t("savedWithStarsAria", { stars }) : t("saveFirst")
+                  }
+                  disabled={actionsDisabled}
+                  value={saved ? importance : undefined}
+                  onChoose={(value) => onChooseImportance(item, value)}
+                >
+                  <Heart fill={saved ? "currentColor" : "none"} />
+                  <span>
+                    {saved ? (
+                      <ImportanceStars>{stars}</ImportanceStars>
+                    ) : (
+                      t("saveShort")
+                    )}
+                  </span>
+                </ImportancePicker>
+
+                <PutAside
+                  variant="inline"
+                  className={styles.dockBtn}
+                  source={
+                    paperId
+                      ? { paperId }
+                      : { radarId: item.id }
+                  }
+                  disabled={actionsDisabled}
+                />
+
+                <button
+                  type="button"
+                  className={styles.dockBtn}
+                  data-variant={askedId === item.id ? "pulsed" : undefined}
+                  aria-label={t("askPaper")}
+                  onClick={() => handleAskPaper(item, venue)}
+                >
+                  <MessageCircle />
+                  <span>{t("askPaperShort")}</span>
+                </button>
+              </div>
+
+              <div className={styles.dockSecondaryGroup}>
+                <button
+                  type="button"
+                  className={styles.dockBtn}
+                  data-variant={
+                    readingTaskIds.has(item.id) ? "saved" : "subtle"
+                  }
+                  aria-label={
+                    readingTaskIds.has(item.id)
+                      ? t("inReadingList")
+                      : t("addToReadingList")
+                  }
+                  disabled={addingTaskId === item.id}
+                  data-swipe-add-reading-list="true"
+                  onClick={() => void handleAddReadingTask(item)}
+                >
+                  {readingTaskIds.has(item.id) ? <Check /> : <BookmarkPlus />}
+                  <span>
+                    {readingTaskIds.has(item.id)
+                      ? t("inReadingListShort")
+                      : t("readingListShort")}
+                  </span>
+                </button>
+
+                {sourceSurface === "feed_card" && item.triageStatus === "new" && (
+                  <button
+                    type="button"
+                    className={styles.dockBtn}
+                    data-variant="subtle"
+                    aria-label={t("readLater")}
+                    title={t("laterHint")}
+                    disabled={actionsDisabled}
+                    onClick={() => onSnooze(item)}
+                  >
+                    <Clock />
+                    <span>{t("tabLater")}</span>
+                  </button>
+                )}
+
+                {restorable ? (
+                  <button
+                    type="button"
+                    className={styles.dockBtn}
+                    data-variant="subtle"
+                    aria-label={t("restoreInbox")}
+                    disabled={actionsDisabled}
+                    onClick={() => onRestore(item)}
+                  >
+                    <RotateCcw />
+                    <span>{t("restoreShort")}</span>
+                  </button>
+                ) : (
+                  sourceSurface === "feed_card" &&
+                  status === "new" &&
+                  !saved && (
+                    <button
+                      type="button"
+                      className={styles.dockBtn}
+                      data-variant="subtle"
+                      aria-label={t("notInterested")}
+                      disabled={actionsDisabled}
+                      onClick={() => onDismiss(item)}
+                    >
+                      <ThumbsDown />
+                      <span>{t("notInterested")}</span>
+                    </button>
+                  )
+                )}
+
+                {item.externalUrl && (
+                  <a
+                    href={item.externalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={styles.dockBtn}
+                    data-variant="subtle"
+                    aria-label={t("viewSource")}
+                  >
+                    <ExternalLink />
+                    <span>{t("viewSourceShort")}</span>
+                  </a>
+                )}
+              </div>
+            </div>
+          );
+
+          const panelsNode = (
+            <PerspectivePanels
+              item={item}
+              perspective={perspective}
+              bundle={bundle}
+              directionNames={matchedDirections}
+              deckIndices={deckIndices}
+              onDeckIndexChange={setDeckIndex}
+              onSelectPerspective={setPerspective}
+              sourceSurface={sourceSurface}
+              libraryVisualCount={libraryVisualCount}
+              onSwitchToLibraryVisuals={onSwitchToLibraryVisuals}
+              isEnriching={isEnriching}
+              actionsDisabled={actionsDisabled}
+              onEnrich={onEnrich}
+              onDownloadAndRead={onDownloadAndRead}
+              onTriggerUpload={triggerUploadFor}
+              onOpenReader={onOpenReader}
+              onAskPaper={(paperItem) => handleAskPaper(paperItem, venue)}
+              onRetryDiscovery={() => setDiscoveryRetryNonce((n) => n + 1)}
+              onBeforeReaderJump={onNavigate}
+            />
+          );
 
           return (
             <section
@@ -632,521 +1487,86 @@ export function SwipeFeed({
               data-swipe-slide={idx}
               data-active-slide={isActive ? "true" : "false"}
               data-paper-id={item.id}
+              data-active-perspective={perspective}
               aria-label={t("slideAria", { index: idx + 1, title: item.title })}
             >
               <div className={styles.stage}>
-                <article className={styles.storyCard} data-story-card="true">
-                  {/* 1. Prominent Venue & Credibility Bar */}
-                  <div className={styles.eyebrowRow} data-venue-bar="true">
-                    <div className={styles.eyebrowLeft}>
-                      <span
-                        className={styles.venueBadge}
-                        title={venueInfo.fullName ?? venueBadge.label}
-                      >
-                        <span
-                          className={styles.venueAbbr}
-                          data-venue-badge="true"
-                          data-venue-kind={
-                            venueBadge.isConference ? "conference" : "journal"
-                          }
-                        >
-                          {venueBadge.label}
-                        </span>
-                      </span>
-                      {tierBadge && (
-                        <span className={`${styles.pill} ${styles.tierPill}`}>
-                          {tierBadge}
-                        </span>
-                      )}
-                      {arrivalTag && (
-                        <span
-                          className={`${styles.pill} ${styles.arrivalPill}`}
-                          data-arrival-tag="true"
-                          title={arrivalTag}
-                        >
-                          {arrivalTag}
-                        </span>
-                      )}
-                      {item.classic && (
-                        <span
-                          className={`${styles.pill} ${styles.classicPill}`}
-                        >
-                          {t("highClassicBadge")}
-                        </span>
-                      )}
-                      {showDisplayDate && (
-                        <span className={styles.metaText}>{displayDate}</span>
-                      )}
-                      {ingestedLabel && (
-                        <>
-                          {showDisplayDate && (
-                            <span className={styles.metaSep} aria-hidden="true">
-                              ·
-                            </span>
-                          )}
-                          <span
-                            className={styles.metaText}
-                            data-ingested-freshness="true"
-                          >
-                            {ingestedLabel}
-                          </span>
-                        </>
-                      )}
-                      {(item.citationCount ?? 0) > 0 && (
-                        <>
-                          <span className={styles.metaSep} aria-hidden="true">
-                            ·
-                          </span>
-                          <span className={styles.metaText}>
-                            {t("citationsCount", {
-                              count: item.citationCount ?? 0,
-                            })}
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    <div className={styles.eyebrowRight}>
-                      {showRank && <RadarRank item={item} ordinal={idx + 1} />}
-                      {matchedDirections.map((dirName) => (
-                        <span
-                          key={dirName}
-                          className={`${styles.pill} ${styles.directionPill}`}
-                          title={dirName}
-                        >
-                          {dirName}
-                        </span>
-                      ))}
-                      {hasHighRadarMatch(item) && (
-                        <span className={styles.highMatch}>
-                          {t("highMatch")}
-                        </span>
-                      )}
-                      {access && (
-                        <span className={styles.metaText}>
-                          {access === "open" ? t("freeFullText") : t("tryFetchPdf")}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Scrollable Core Body */}
-                  <div className={styles.cardBody} data-card-body="true">
-                    {/* 2. Original English Title (Primary Hero Typography — NEVER replaced by Chinese) */}
-                    <div className={styles.heroBlock}>
-                      <h2 className={styles.headline}>
-                        {cleanAcademicTitle(item.title)}
-                      </h2>
-
-                      {/* 3. First Author & Corresponding Author (*) WITH Institutions */}
-                      {(authorLayout.featured.length > 0 || saved) && (
-                        <div
-                          className={styles.authorPillsRow}
-                          role="group"
-                          aria-label={t("authorsAria")}
-                          data-author-chips="true"
-                        >
-                          {authorLayout.featured.map((author, aIdx) => {
-                            const matchedScholar = findFollowedScholar(
-                              author.name,
-                              item.matchedScholarIds,
-                            );
-                            const isFollowed = Boolean(matchedScholar);
-                            const roleLabel = formatAuthorRoleLabel(
-                              author.role,
-                              locale,
-                            );
-                            const isCorr =
-                              author.role === "corresponding" ||
-                              author.role === "first_corresponding";
-                            const displayName = isCorr
-                              ? `${author.name}*`
-                              : author.name;
-                            return (
-                              <button
-                                key={`${author.name}-${aIdx}`}
-                                type="button"
-                                className={styles.authorChip}
-                                data-author-pill="true"
-                                data-author-role={author.role}
-                                data-followed={isFollowed ? "true" : undefined}
-                                title={
-                                  author.affiliation
-                                    ? `${displayName} · ${author.affiliation}`
-                                    : t("viewScholarTitle", {
-                                        name: author.name,
-                                      })
-                                }
-                                onClick={() => openAuthorDrawer(author, item)}
-                              >
-                                {isFollowed && (
-                                  <span
-                                    className={styles.authorFollowedDot}
-                                    aria-label={t("followedScholarAria")}
-                                  />
-                                )}
-                                {roleLabel && (
-                                  <span className={styles.authorRoleTag}>
-                                    {roleLabel}
-                                  </span>
-                                )}
-                                <span className={styles.authorChipName}>
-                                  {displayName}
-                                </span>
-                                {author.affiliation && (
-                                  <span className={styles.authorAffiliation}>
-                                    · {author.affiliation}
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-
-                          {authorsOpen &&
-                            authorLayout.coauthors.map((author, cIdx) => {
-                              const matchedScholar = findFollowedScholar(
-                                author.name,
-                                item.matchedScholarIds,
-                              );
-                              const isFollowed = Boolean(matchedScholar);
-                              return (
-                                <button
-                                  key={`co-${author.name}-${cIdx}`}
-                                  type="button"
-                                  className={styles.authorPill}
-                                  data-author-pill="true"
-                                  data-followed={
-                                    isFollowed ? "true" : undefined
-                                  }
-                                  title={
-                                    author.affiliation
-                                      ? `${author.name} · ${author.affiliation}`
-                                      : t("viewScholarTitle", {
-                                          name: author.name,
-                                        })
-                                  }
-                                  onClick={() => openAuthorDrawer(author, item)}
-                                >
-                                  {isFollowed && (
-                                    <span
-                                      className={styles.authorFollowedDot}
-                                      aria-label={t("followedScholarAria")}
-                                    />
-                                  )}
-                                  <span>{author.name}</span>
-                                  {author.affiliation && (
-                                    <span className={styles.authorAffiliation}>
-                                      · {author.affiliation}
-                                    </span>
-                                  )}
-                                </button>
-                              );
-                            })}
-
-                          {authorLayout.coauthors.length > 0 && (
-                            <button
-                              type="button"
-                              className={styles.authorMorePill}
-                              aria-expanded={authorsOpen}
-                              onClick={() => toggleAuthors(item.id)}
-                            >
-                              {authorsOpen
-                                ? t("collapseCoauthors")
-                                : t("moreCoauthors", {
-                                    count: authorLayout.coauthors.length,
-                                  })}
-                            </button>
-                          )}
-
-                          {saved && (
-                            <span className={styles.savedChip}>
-                              {t("savedChip")}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 4. AI Concise Digest & Personalized Inspiration (Unified order: Title -> AI Digest -> Abstract) */}
-                    {hasAiDigest && (
-                      <section
-                        className={styles.aiDigestBox}
-                        aria-label={t("aiDigestAria")}
-                        data-ai-digest="true"
-                      >
-                        {story.oneLineZh && (
-                          <div className={styles.digestRow}>
-                            <span className={styles.digestLabel}>
-                              {t("oneLineLabel")}
-                            </span>
-                            <p className={styles.digestText}>
-                              {story.oneLineZh}
-                            </p>
-                          </div>
-                        )}
-                        {story.transfer && (
-                          <div className={styles.transferRow}>
-                            <span className={styles.transferLabel}>
-                              <Sparkles />
-                              {t("transferLabel")}
-                            </span>
-                            <p className={styles.transferText}>
-                              {story.transfer}
-                            </p>
-                          </div>
-                        )}
-                      </section>
-                    )}
-
-                    {/* 5. Nature / Readwise-Grade Editorial Abstract (generous 9-line budget when no AI digest) */}
-                    <EditorialAbstract
-                      key={item.id}
-                      itemId={item.id}
-                      abstract={item.abstract}
-                      defaultExpanded={false}
-                      collapsedLines={hasAiDigest ? 4 : 9}
-                      headerAction={
-                        !hasAiDigest ? (
-                          <button
-                            type="button"
-                            className={styles.enrichHeaderPill}
-                            data-ai-enrich-prompt="true"
-                            disabled={isEnriching || actionsDisabled}
-                            onClick={() => onEnrich(item)}
-                          >
-                            <BusyIcon pending={isEnriching}><Sparkles size={12} /></BusyIcon>
-                            <BusyLabel pending={isEnriching} idle={t("generateAiDigest")} busy={t("generating")} />
-                          </button>
-                        ) : undefined
-                      }
-                      emptyFallback={
-                        !hasAiDigest ? t("emptyAbstractCard") : undefined
-                      }
-                      variant="card"
-                    />
-                  </div>
-                </article>
-
-                {/* 6. Right Apple Liquid Glass Vertical Action Rail */}
-                <div
-                  className={styles.actionRail}
-                  role="group"
-                  aria-label={t("quickActionsAria")}
+                <article
+                  className={styles.storyCard}
+                  data-story-card="true"
+                  data-composition="studio-spread"
                 >
-                  {/* 1. Save / Heart */}
-                  <ImportancePicker
-                    className={styles.railAction}
-                    data-variant={saved ? "saved" : undefined}
-                    aria-label={
-                      saved
-                        ? t("savedWithStarsAria", { stars })
-                        : t("saveFirst")
-                    }
-                    disabled={actionsDisabled}
-                    value={saved ? importance : undefined}
-                    onChoose={(value) => onChooseImportance(item, value)}
-                  >
-                    <span className={styles.railCircle}>
-                      <Heart fill={saved ? "currentColor" : "none"} />
-                    </span>
-                    <span className={styles.railLabel}>
-                      {saved ? (
-                        <ImportanceStars>{stars}</ImportanceStars>
-                      ) : (
-                        t("saveShort")
-                      )}
-                    </span>
-                  </ImportancePicker>
-
-                  {/* 2. Immediate Deep Read */}
-                  {saved ? (
-                    <button
-                      type="button"
-                      className={styles.railAction}
-                      data-variant="primary"
-                      aria-label={t("openReader")}
-                      disabled={actionsDisabled}
-                      onClick={() => onOpenReader(item)}
-                    >
-                      <span className={styles.railCircle}>
-                        <BusyIcon pending={busyPdf}><BookOpen /></BusyIcon>
-                      </span>
-                      <span className={styles.railLabel}>
-                        {t("openReaderShort")}
-                      </span>
-                    </button>
-                  ) : access ? (
-                    <button
-                      type="button"
-                      className={styles.railAction}
-                      data-variant="primary"
-                      aria-label={t("downloadAndRead")}
-                      disabled={actionsDisabled}
-                      onClick={() => onDownloadAndRead(item)}
-                    >
-                      <span className={styles.railCircle}>
-                        <BusyIcon pending={busyPdf}><BookOpen /></BusyIcon>
-                      </span>
-                      <span className={styles.railLabel}>
-                        {t("downloadAndReadShort")}
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className={styles.railAction}
-                      data-variant="primary"
-                      aria-label={t("uploadAndRead")}
-                      disabled={actionsDisabled}
-                      onClick={() => triggerUploadFor(item)}
-                    >
-                      <span className={styles.railCircle}>
-                        <BusyIcon pending={busyPdf}><FileUp /></BusyIcon>
-                      </span>
-                      <span className={styles.railLabel}>
-                        {t("uploadAndReadShort")}
-                      </span>
-                    </button>
-                  )}
-
-                  <PutAside
-                    variant="rail"
-                    className={styles.railAction}
-                    source={{ radarId: item.id }}
-                    disabled={actionsDisabled}
-                  />
-                  {/* 3. Ask Assistant about this paper */}
-                  <button
-                    type="button"
-                    className={styles.railAction}
-                    data-variant={askedId === item.id ? "pulsed" : undefined}
-                    aria-label={t("askPaper")}
-                    onClick={() => handleAskPaper(item, venue)}
-                  >
-                    <span className={styles.railCircle}>
-                      <MessageCircle />
-                    </span>
-                    <span className={styles.railLabel}>
-                      {t("askPaperShort")}
-                    </span>
-                  </button>
-
-                  {/* 3b. Add to Reading List */}
-                  <button
-                    type="button"
-                    className={styles.railAction}
-                    data-variant={
-                      readingTaskIds.has(item.id) ? "saved" : undefined
-                    }
-                    aria-label={
-                      readingTaskIds.has(item.id)
-                        ? t("inReadingList")
-                        : t("addToReadingList")
-                    }
-                    disabled={addingTaskId === item.id}
-                    data-swipe-add-reading-list="true"
-                    onClick={() => void handleAddReadingTask(item)}
-                  >
-                    <span className={styles.railCircle}>
-                      {readingTaskIds.has(item.id) ? (
-                        <Check />
-                      ) : (
-                        <BookmarkPlus />
-                      )}
-                    </span>
-                    <span className={styles.railLabel}>
-                      {readingTaskIds.has(item.id)
-                        ? t("inReadingListShort")
-                        : t("readingListShort")}
-                    </span>
-                  </button>
-
-                  {item.triageStatus === "new" && (
-                    <button
-                      type="button"
-                      className={styles.railAction}
-                      aria-label={t("readLater")}
-                      title={t("laterHint")}
-                      disabled={actionsDisabled}
-                      onClick={() => onSnooze(item)}
-                    >
-                      <span className={styles.railCircle}><Clock /></span>
-                      <span className={styles.railLabel}>{t("tabLater")}</span>
-                    </button>
-                  )}
-                  {restorable ? (
-                    <button
-                      type="button"
-                      className={styles.railAction}
-                      aria-label={t("restoreInbox")}
-                      disabled={actionsDisabled}
-                      onClick={() => onRestore(item)}
-                    >
-                      <span className={styles.railCircle}>
-                        <RotateCcw />
-                      </span>
-                      <span className={styles.railLabel}>
-                        {t("restoreShort")}
-                      </span>
-                    </button>
-                  ) : (
-                    status === "new" &&
-                    !saved && (
-                      <button
-                        type="button"
-                        className={styles.railAction}
-                        aria-label={t("notInterested")}
-                        disabled={actionsDisabled}
-                        onClick={() => onDismiss(item)}
+                  <div className={styles.spreadGrid}>
+                    <div className={styles.spreadAside}>
+                      {identityMeta}
+                      {heroBlock}
+                      <div
+                        className={styles.spreadLensNav}
+                        role="tablist"
+                        aria-label={tFeed("perspectiveGroupAria")}
+                        data-perspective-bar="true"
                       >
-                        <span className={styles.railCircle}>
-                          <ThumbsDown />
-                        </span>
-                        <span className={styles.railLabel}>
-                          {t("notInterested")}
-                        </span>
-                      </button>
-                    )
-                  )}
+                        {FEED_PERSPECTIVES.map((pid) => {
+                          const entry = perspectiveItems.find(
+                            (p) => p.id === pid,
+                          )!;
+                          const activeTab = perspective === pid;
+                          return (
+                            <button
+                              key={pid}
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab}
+                              data-perspective-tab={pid}
+                              className={styles.spreadLensBtn}
+                              onClick={() => setPerspective(pid)}
+                            >
+                              {entry.label}
+                              {entry.badge}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
-                  {/* 5. Open Original External URL */}
-                  {item.externalUrl && (
-                    <a
-                      href={item.externalUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={styles.railAction}
-                      aria-label={t("viewSource")}
-                    >
-                      <span className={styles.railCircle}>
-                        <ExternalLink />
-                      </span>
-                      <span className={styles.railLabel}>
-                        {t("viewSourceShort")}
-                      </span>
-                    </a>
-                  )}
-                </div>
+                    <div className={styles.spreadMain}>
+                      <div className={styles.cardBody} data-card-body="true">
+                        {panelsNode}
+                      </div>
+                    </div>
+                  </div>
+                  {actionDock}
+                </article>
               </div>
             </section>
           );
         })}
 
-        {/* Graceful Completion Slide */}
+        {/* Load more slide */}
         {hasMore && end > items.length && (
           <section className={styles.slide} data-swipe-slide={items.length}>
-            <button
-              type="button"
-              className="secondary"
-              disabled={loadingMore}
-              onClick={loadMoreError ? onRetryLoadMore : onLoadMore}
-            >
-              {loadMoreError ? t("retryLoad") : (
-                <BusyLabel pending={loadingMore} idle={t("loadMore")} busy={t("loadingMore")} />
-              )}
-            </button>
+            <div className={styles.stage} style={{ alignItems: "center" }}>
+              <button
+                type="button"
+                className="secondary"
+                disabled={loadingMore}
+                onClick={loadMoreError ? onRetryLoadMore : onLoadMore}
+              >
+                {loadMoreError ? (
+                  t("retryLoad")
+                ) : (
+                  <BusyLabel
+                    pending={loadingMore}
+                    idle={t("loadMore")}
+                    busy={t("loadingMore")}
+                  />
+                )}
+              </button>
+            </div>
           </section>
         )}
+
+        {/* Completion Slide */}
         {showCompletion && end > items.length && (
           <section
             className={styles.slide}
@@ -1190,6 +1610,17 @@ export function SwipeFeed({
                     {resolvedRefreshLabel}
                   </button>
                 )}
+                {libraryVisualCount > 0 && onSwitchToLibraryVisuals && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={onSwitchToLibraryVisuals}
+                  >
+                    {tFeed("switchToLibraryVisuals", {
+                      count: libraryVisualCount,
+                    })}
+                  </button>
+                )}
                 <button
                   type="button"
                   className={showCompletionSync ? "secondary" : "primary"}
@@ -1202,6 +1633,7 @@ export function SwipeFeed({
             </div>
           </section>
         )}
+
         {end < totalSlides && (
           <div
             aria-hidden="true"
@@ -1211,32 +1643,6 @@ export function SwipeFeed({
         )}
         <div aria-hidden="true" className={styles.peekSpacer} />
       </div>
-
-      {/* Desktop Floating Up/Down Navigation Controls */}
-      {totalSlides > 1 && (
-        <div className={styles.desktopNav} role="group" aria-label={t("pageNavAria")}>
-          <button
-            type="button"
-            className={styles.navBtn}
-            aria-label={t("prevPaper")}
-            title={t("prevPaper")}
-            disabled={clampedActiveIndex <= 0}
-            onClick={() => scrollToSlide(clampedActiveIndex - 1, "smooth")}
-          >
-            <ChevronUp />
-          </button>
-          <button
-            type="button"
-            className={styles.navBtn}
-            aria-label={t("nextPaper")}
-            title={t("nextPaper")}
-            disabled={clampedActiveIndex >= totalSlides - 1}
-            onClick={() => scrollToSlide(clampedActiveIndex + 1, "smooth")}
-          >
-            <ChevronDown />
-          </button>
-        </div>
-      )}
     </div>
   );
 }
