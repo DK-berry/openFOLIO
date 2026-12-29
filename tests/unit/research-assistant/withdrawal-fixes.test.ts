@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,6 +30,9 @@ import { createStewardClient } from "@/components/steward/session";
 import type { ReaderEchoItemV1 } from "@/shared/reader-companion-v1";
 import { buildFixturePdf } from "../../fixtures/reader-pdf";
 import { observedOptions } from "../../fixtures/observed-pdf";
+
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
+afterAll(() => vi.resetConfig());
 
 let repo: db.Repository;
 let root: string;

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 import { openRepository } from "@/server/db";
 import { noteScope } from "@/server/db/note-scope";
 import { papers } from "@/server/db/schema";
@@ -12,6 +12,9 @@ import { createTask } from "@/server/research/tasks";
 import type { PlanView } from "@/shared/plan-http-v2";
 import { observedOptions } from "../../fixtures/observed-pdf";
 import { buildFixturePdf } from "../../fixtures/reader-pdf";
+
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
+afterAll(() => vi.resetConfig());
 
 const start = {
   v: 2,

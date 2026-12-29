@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, realpathSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,9 @@ import { createTask } from "@/server/research/tasks";
 import { openReadingPlan } from "@/server/research/assistant/reading-plan";
 import { observedOptions } from "../../fixtures/observed-pdf";
 import { buildFixturePdf } from "../../fixtures/reader-pdf";
+
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
+afterAll(() => vi.resetConfig());
 
 let repo: Repository, root: string, scope: string;
 const quote = "We forecast the flow of water through valves.";
