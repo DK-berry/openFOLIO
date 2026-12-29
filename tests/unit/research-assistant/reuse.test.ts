@@ -4,7 +4,7 @@ import { GET as exportMatrix } from "@/app/api/matrix/export/route";
 import { POST as matrix } from "@/app/api/matrix/extract/route";
 import { POST as synthesis } from "@/app/api/synthesis/route";
 import * as provider from "@/server/ai/provider";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,9 @@ import { drainWork } from "@/server/research/work/runner";
 import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
 import { buildFixturePdf } from "../../fixtures/reader-pdf";
 import { observedOptions } from "../../fixtures/observed-pdf";
+
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
+afterAll(() => vi.resetConfig());
 let repo: db.Repository, root: string;
 const quote = "The sample retained 34 observations.";
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });

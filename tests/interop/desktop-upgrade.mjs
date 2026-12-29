@@ -29,7 +29,7 @@ const revisions = {
   "v0.13.0": "23db8e35ba98fbf4635f556a043cb665cc786f81",
   "v0.14.0": "fbbf1c2593e59ae4ec1c4ea7a1e511685077c4f6",
   "v0.15.0": "645cf9177fd56ef4bdbcd7719180ffc8b26313f2",
-  "v0.16.0": "6a8a356bcbc64a14cc5f9b7d00d8ed3e59086755",
+  "v0.16.0": "1297bbcc187b9fb8216f5a26dbc0475871ce8754",
 };
 const priorRows = {
   "v0.10": 11, "v0.11": 12, "v0.12": 13, "v0.13": 14,
