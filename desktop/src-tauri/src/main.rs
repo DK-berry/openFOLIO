@@ -666,7 +666,9 @@ fn upgrade_only_proposes_an_unpublished_directory_in_this_generation() {
     let root = std::env::temp_dir().join(random());
     let id = "0123456789abcdef0123456789abcdef";
     let restored = "restored-00000000-0000-4000-8000-000000000000";
-    for version in ["v0.10", "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16"] {
+    for version in [
+        "v0.10", "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16",
+    ] {
         let previous = root.join(version);
         fs::create_dir_all(previous.join("entry")).unwrap();
         fs::write(previous.join("entry/current"), id).unwrap();
@@ -684,7 +686,9 @@ fn upgrade_only_proposes_an_unpublished_directory_in_this_generation() {
     assert_eq!(name.len(), 32);
     assert!(name.bytes().all(|c| c.is_ascii_hexdigit()));
     assert!(!root.join("v0.17").exists());
-    for version in ["v0.10", "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16"] {
+    for version in [
+        "v0.10", "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16",
+    ] {
         let previous = root.join(version);
         assert_eq!(
             fs::read_to_string(previous.join("entry/current")).unwrap(),
