@@ -1,4 +1,7 @@
 "use client";
+import { StableLabel, useDelayedLoading } from "../ui/timing";
+import { SmartTruncate } from "../ui/tooltip";
+import { InlineError } from "../ui/feedback";
 
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import Link from "next/link";
@@ -198,6 +201,7 @@ function FirstPaperFinderBody({
     cachedInit ? cachedInit.query : null,
   );
   const query = queryDraft ?? extractRecommendQuery(initialQuery);
+  const [operationError, setOperationError] = useState<{ message: string; retry: () => void }>();
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<PaperSearchCandidate[] | null>(
@@ -299,6 +303,7 @@ function FirstPaperFinderBody({
     setCandidates(null);
     setRecords({});
     scrollTopRef.current = 0;
+    setOperationError(undefined);
     setSearching(true);
     setError(null);
     try {
@@ -374,6 +379,7 @@ function FirstPaperFinderBody({
     );
     savedDuringOpenRef.current = null;
     setOpeningKey(item.uniqueKey);
+    setOperationError(undefined);
     setOpeningKind("check");
     try {
       const response = await libraryFetch("/api/papers/search", {
@@ -444,7 +450,10 @@ function FirstPaperFinderBody({
         activeRef.current &&
         intent === intentSeqRef.current
       ) {
-        toast(err instanceof Error ? err.message : t("finderOpenFailed"), true);
+        setOperationError({
+          message: err instanceof Error ? err.message : t("finderOpenFailed"),
+          retry: () => void saveAndOpen(item),
+        });
       }
     } finally {
       if (openingRef.current === controller && signal.aborted) cancelActiveOperation();
@@ -518,6 +527,7 @@ function FirstPaperFinderBody({
   async function handleDirectLocalPdf(file: File) {
     if (!activeRef.current || importingLocal || openingRef.current) return;
     const intent = ++intentSeqRef.current;
+    setOperationError(undefined);
     setImportingLocal(true);
     setError(null);
     try {
@@ -547,10 +557,10 @@ function FirstPaperFinderBody({
       router.push(`/reader/${encodeURIComponent(imported.paper.id)}`);
     } catch (err) {
       if (!activeRef.current || intent !== intentSeqRef.current) return;
-      toast(
-        err instanceof Error ? err.message : t("finderLocalPdfFailed"),
-        true,
-      );
+      setOperationError({
+        message: err instanceof Error ? err.message : t("finderLocalPdfFailed"),
+        retry: () => localPdfInputRef.current?.click(),
+      });
     } finally {
       setImportingLocal(false);
     }
@@ -570,6 +580,8 @@ function FirstPaperFinderBody({
     void runSearch(query);
   }
 
+  const showSearch = useDelayedLoading(searching);
+  const showImport = useDelayedLoading(importingLocal);
   const busyAny = openingKey !== null || importingLocal;
   const preprintFallbackOnly =
     candidates !== null && isPreprintOnlyFallback(unavailable, candidates);
@@ -611,12 +623,14 @@ function FirstPaperFinderBody({
             data-first-paper-local-upload="true"
             onClick={() => localPdfInputRef.current?.click()}
           >
-            {importingLocal ? (
+            {showImport ? (
               <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
             ) : (
               <FileUp size={13} aria-hidden="true" />
             )}
-            {importingLocal ? t("finderLocalPdfUploading") : t("finderLocalPdfBtn")}
+            <StableLabel alternate={showImport ? t("finderLocalPdfBtn") : t("finderLocalPdfUploading")}>
+              {showImport ? t("finderLocalPdfUploading") : t("finderLocalPdfBtn")}
+            </StableLabel>
           </button>
         </div>
       </div>
@@ -641,7 +655,7 @@ function FirstPaperFinderBody({
             onClick={cancelSearch}
           >
             <X size={14} aria-hidden="true" />
-            {t("finderCancel")}
+            <StableLabel alternate={t("finderSearchBtn")}>{t("finderCancel")}</StableLabel>
           </button>
         ) : (
           <button
@@ -652,12 +666,14 @@ function FirstPaperFinderBody({
             disabled={query.trim().length < 2 || busyAny}
           >
             <Search size={14} aria-hidden="true" />
-            {t("finderSearchBtn")}
+            <StableLabel alternate={t("finderCancel")}>{t("finderSearchBtn")}</StableLabel>
           </button>
         )}
       </form>
 
-      {searching && (
+      <div className={styles.feedback}>
+      {operationError && <InlineError {...operationError} disabled={busyAny} />}
+      {showSearch && !error && !operationError && (
         <div className={styles.statusRow} role="status" aria-live="polite">
           <span className={styles.statusMain}>
             <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
@@ -666,7 +682,7 @@ function FirstPaperFinderBody({
         </div>
       )}
 
-      {error && (
+      {error && !operationError && (
         <div
           className={styles.statusRow}
           role="alert"
@@ -698,6 +714,8 @@ function FirstPaperFinderBody({
           </div>
         </div>
       )}
+
+      </div>
 
       {!searching && unavailable.length > 0 && candidates && (
         <div
@@ -786,7 +804,7 @@ function FirstPaperFinderBody({
                 data-record-state={record?.state ?? ""}
               >
                 <div className={styles.resultBody}>
-                  <span className={styles.resultTitle}>{item.title}</span>
+                  <SmartTruncate className={styles.resultTitle} text={item.title} />
                   <div className={styles.resultMeta}>
                     {record && (
                       <span

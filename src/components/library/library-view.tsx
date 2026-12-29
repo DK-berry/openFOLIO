@@ -1,4 +1,8 @@
 "use client";
+import { FilterStrip } from "../ui/filter-strip";
+import { BusyIcon, StableLabel, useDebouncedValue, useDelayedLoading } from "../ui/timing";
+import { Tooltip, SmartTruncate } from "../ui/tooltip";
+import { FloatingPanel } from "../ui/floating-panel";
 import { localizeStarterDirection } from "../onboarding/topic-direction";
 
 import Link from "next/link";
@@ -17,14 +21,11 @@ import {
   ArrowUpRight,
   BookOpen,
   Check,
-  Download,
-  FileUp,
   Folder,
   GitBranch,
   Images,
   LayoutGrid,
   List,
-  LoaderCircle,
   Plus,
   Search,
   SlidersHorizontal,
@@ -70,7 +71,7 @@ import { parseAbstractStructure } from "@/shared/abstract-structure";
 import { decodeHtmlEntities } from "@/shared/html-entities";
 import { isDegenerateRadarCopy } from "@/shared/radar-copy";
 import { formatVenueWithYear, localizeVenueTier } from "../triage/publication";
-import { Dialog, Empty, LoadError, Loading, useToast } from "../ui/feedback";
+import { Dialog, Empty, InlineError, ListSkeleton, LoadError, useToast } from "../ui/feedback";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { Select } from "../ui/select";
 import { ImportModal } from "./import-modal";
@@ -396,13 +397,14 @@ export function LibraryView() {
     location.reload();
   }, [changed]);
 
+  const showLoading = useDelayedLoading(!checked);
   if (changed) return (
     <div role="alert" className="center">
       <p>{t("sessionChangedNotice")}</p>
       <button type="button" className="secondary" onClick={() => location.reload()}>{t("refreshPage")}</button>
     </div>
   );
-  if (!checked) return <Loading />;
+  if (!checked || showLoading) return showLoading ? <ListSkeleton /> : null;
   if (error || !data) return <LoadError retry={() => void mutate()} />;
   return (
     <ScopedLibrary
@@ -476,6 +478,7 @@ function ScopedLibrary(props: LibraryProps) {
     setSelection({ id: next, revision: revision + 1 });
   }
 
+  const showLoading = useDelayedLoading(valid && !named.data);
   if (id !== null) {
     if (!valid || named.error) {
       return (
@@ -495,7 +498,7 @@ function ScopedLibrary(props: LibraryProps) {
         </Empty>
       );
     }
-    if (!named.data) return <Loading />;
+    if (!named.data || showLoading) return showLoading ? <ListSkeleton /> : null;
   }
   return (
     <LibraryContents
@@ -575,6 +578,9 @@ function LibraryContents({
   );
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
+  const [failedChange, setFailedChange] = useState<PaperBatchInput>();
+  const [removeFailed, setRemoveFailed] = useState(false);
+  const [transferError, setTransferError] = useState<{ message: string; retry: () => void }>();
   const [reviewTarget, setReviewTarget] = useState<Paper | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Paper | null>(null);
   const [statusFilter, setStatusFilter] = useState(initial.statusFilter);
@@ -587,8 +593,9 @@ function LibraryContents({
   const [sortField, setSortField] = useState(initial.sortField);
   const [sortDir, setSortDir] = useState(initial.sortDir);
   const [query, setQuery] = useState(initial.query);
-  const [search, setSearch] = useState(initial.query.trim());
   const [composing, setComposing] = useState(false);
+  const debounced = useDebouncedValue(query.trim(), 160, composing);
+  const search = query || composing ? debounced : "";
 
   const current = useMemo(
     () => ({
@@ -620,63 +627,20 @@ function LibraryContents({
   const [showImport, setShowImport] = useState(false);
   const [relatedPaper, setRelatedPaper] = useState<Paper | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [failedTag, setFailedTag] = useState<{ paper: string; direction: string }>();
   const [taggingPaperId, setTaggingPaperId] = useState<string | null>(null);
   const [savingDirPaperId, setSavingDirPaperId] = useState<string | null>(null);
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const moreFiltersRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!moreFiltersOpen) return;
-    function onPointerDown(event: PointerEvent) {
-      if (
-        event.target instanceof Node &&
-        !moreFiltersRef.current?.contains(event.target)
-      ) {
-        setMoreFiltersOpen(false);
-      }
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setMoreFiltersOpen(false);
-    }
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [moreFiltersOpen]);
   const [editedDirectionPapers, setEditedDirectionPapers] = useState<
     Set<string>
   >(() => new Set());
   const [uploadTargetId, setUploadTargetId] = useState<string | null>(null);
 
-  const tagPopoverRef = useRef<HTMLDivElement>(null);
+  const tagPopoverRef = useRef<HTMLButtonElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (composing || query.trim() === search) return;
-    const timer = setTimeout(() => setSearch(query.trim()), 160);
-    return () => clearTimeout(timer);
-  }, [composing, query, search]);
-
-  useEffect(() => {
-    if (!taggingPaperId) return;
-    function onDown(e: MouseEvent) {
-      if (!tagPopoverRef.current?.contains(e.target as Node)) {
-        setTaggingPaperId(null);
-      }
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setTaggingPaperId(null);
-    }
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [taggingPaperId]);
 
   const draft = useMemo(() => {
     if (!activeView) return;
@@ -916,6 +880,7 @@ function LibraryContents({
 
   async function updatePapers(input: PaperBatchInput) {
     if (busyId || batchBusy || savingDirPaperId) return;
+    setFailedChange(undefined);
     setBatchBusy(true);
     try {
       const updated = await request(
@@ -930,7 +895,7 @@ function LibraryContents({
         input.collection && refreshCollections(),
       ]);
     } catch {
-      toast(t("toastUpdateFailed"), true);
+      setFailedChange(input);
     } finally {
       setBatchBusy(false);
     }
@@ -938,6 +903,7 @@ function LibraryContents({
 
   async function removePaper(entry: Paper) {
     if (busyId || batchBusy || savingDirPaperId) return;
+    setRemoveFailed(false);
     setBusyId(entry.id);
     try {
       await request(`/api/papers/${entry.id}`, paper, "DELETE");
@@ -951,7 +917,7 @@ function LibraryContents({
       window.dispatchEvent(new Event("folio:papers-changed"));
       toast(t("toastRemoved"));
     } catch {
-      toast(t("toastRemoveFailed"), true);
+      setRemoveFailed(true);
     } finally {
       setBusyId(null);
     }
@@ -965,6 +931,7 @@ function LibraryContents({
       ? current.filter((id) => id !== dirId)
       : [...current, dirId];
 
+    setFailedTag(undefined);
     setSavingDirPaperId(entry.id);
     try {
       const updated = await request(`/api/papers/${entry.id}`, paper, "PATCH", {
@@ -989,7 +956,7 @@ function LibraryContents({
             : t("toastUpdatedDirGeneric"),
       );
     } catch {
-      toast(t("toastDirFailed"), true);
+      setFailedTag({ paper: entry.id, direction: dirId });
     } finally {
       setSavingDirPaperId(null);
     }
@@ -998,6 +965,7 @@ function LibraryContents({
   async function triggerDownload(entry: Paper) {
     if (busyId || batchBusy || savingDirPaperId) return;
     setBusyId(entry.id);
+    setTransferError(undefined);
     try {
       const result = await fetchPaperPdf(entry.id);
       await refreshPapers((list) =>
@@ -1006,7 +974,7 @@ function LibraryContents({
       notifyArtifactSourceChanged({ paperId: entry.id, reason: "attachment_changed" });
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
-      toast(pdfDownloadError(error), true);
+      setTransferError({ message: pdfDownloadError(error), retry: () => void triggerDownload(entry) });
       await refreshPapers();
     } finally {
       setBusyId(null);
@@ -1016,6 +984,7 @@ function LibraryContents({
   async function triggerUpload(paperId: string, file: File) {
     if (busyId || batchBusy || savingDirPaperId) return;
     setBusyId(paperId);
+    setTransferError(undefined);
     try {
       const result = await fetchPaperPdf(paperId, file);
       await refreshPapers((list) =>
@@ -1024,7 +993,10 @@ function LibraryContents({
       notifyArtifactSourceChanged({ paperId, reason: "attachment_changed" });
       toast(t("toastPdfReady", { count: result.pageCount }));
     } catch (error) {
-      toast(pdfUploadError(error), true);
+      setTransferError({
+        message: pdfUploadError(error),
+        retry: () => { setUploadTargetId(paperId); uploadInputRef.current?.click(); },
+      });
       await refreshPapers();
     } finally {
       setBusyId(null);
@@ -1106,7 +1078,6 @@ function LibraryContents({
         label: t("chipSearch", { query: search }),
         onRemove: () => {
           setQuery("");
-          setSearch("");
         },
       });
     }
@@ -1130,13 +1101,15 @@ function LibraryContents({
   const hasAnyPapers = (totalRes.data?.total ?? allPapers.length) > 0;
   const pendingEmpty = rows.length === 0 && query.trim() !== search;
   const updating = Boolean(busyId || batchBusy || savingDirPaperId);
+  const waiting = !gallery && (!paperData || pendingEmpty);
+  const showSkeleton = useDelayedLoading(waiting);
+  const showTransfer = useDelayedLoading(Boolean(busyId));
 
   function clearFilters() {
     if (activeView) return selectView(null);
     setSortField("saved");
     setSortDir("desc");
     setQuery("");
-    setSearch("");
     setCollectionFilter("");
     setStatusFilter("all");
     setDirectionFilter("");
@@ -1206,10 +1179,12 @@ function LibraryContents({
         count={rows.length}
       />}
 
+      {failedChange && (
+        <InlineError message={t("toastUpdateFailed")} disabled={updating} retry={() => void updatePapers(failedChange)} />
+      )}
+      {transferError && <InlineError {...transferError} disabled={updating} />}
       {!gallery && (papersRes.error || preview.error) ? (
         <LoadError retry={() => void refreshPapers()} />
-      ) : !gallery && (!paperData || pendingEmpty) ? (
-        <Loading />
       ) : (
         <>
           <div
@@ -1233,7 +1208,7 @@ function LibraryContents({
                         aria-pressed={statusFilter === value}
                         onClick={() => setStatusFilter(value)}
                       >
-                        {t(labelKey)}
+                        <StableLabel>{t(labelKey)}</StableLabel>
                       </button>
                     ))}
                   </div>
@@ -1251,6 +1226,7 @@ function LibraryContents({
               <div data-filter-control="direction">
                 <Select
                   size="md"
+                  searchable={directions.length > 6}
                   active={Boolean(directionFilter)}
                   wrapperClassName={styles.filterSelectWrap}
                   selectClassName={styles.filterSelectInput}
@@ -1287,6 +1263,7 @@ function LibraryContents({
               >
                 <Select
                   size="md"
+                  searchable={availableYears.length > 6}
                   active={yearFilter !== "all"}
                   wrapperClassName={styles.filterSelectWrap}
                   selectClassName={styles.filterSelectYear}
@@ -1357,7 +1334,10 @@ function LibraryContents({
                         </span>
                       </button>
                       {moreFiltersOpen && (
-                        <div
+                        <FloatingPanel
+                          anchor={moreFiltersRef}
+                          align="end"
+                          onDismiss={() => setMoreFiltersOpen(false)}
                           className={styles.moreFiltersPanel}
                           role="region"
                           aria-label={t("moreFiltersPanelAria")}
@@ -1412,7 +1392,7 @@ function LibraryContents({
                               ))}
                             </Select>
                           </label>
-                        </div>
+                        </FloatingPanel>
                       )}
                     </>
                   );
@@ -1478,30 +1458,31 @@ function LibraryContents({
                   : t("papersCount", { count: rows.length })}
               </span>
               <div className="tabs" role="group" aria-label={t("displayModeAria")}>
-                <button
-                  type="button"
-                  aria-label={t("listView")}
-                  title={t("listView")}
-                  aria-pressed={compact}
-                  onClick={() => writeStoredViewMode("compact")}
-                >
-                  <List size={15} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={t("cardView")}
-                  title={t("cardView")}
-                  aria-pressed={viewMode === "cards"}
-                  onClick={() => writeStoredViewMode("cards")}
-                >
-                  <LayoutGrid size={14} />
-                </button>
+                <Tooltip text={t("listView")}>
+                  <button
+                    type="button"
+                    aria-label={t("listView")}
+                    aria-pressed={compact}
+                    onClick={() => writeStoredViewMode("compact")}
+                  >
+                    <List size={15} />
+                  </button>
+                </Tooltip>
+                <Tooltip text={t("cardView")}>
+                  <button
+                    type="button"
+                    aria-label={t("cardView")}
+                    aria-pressed={viewMode === "cards"}
+                    onClick={() => writeStoredViewMode("cards")}
+                  >
+                    <LayoutGrid size={14} />
+                  </button>
+                </Tooltip>
                 <button
                   type="button"
                   className={styles.galleryTabBtn}
                   data-library-gallery-tab="true"
                   aria-label={t("galleryView")}
-                  title={t("galleryTab")}
                   aria-pressed={gallery}
                   onClick={() => writeStoredViewMode("gallery")}
                 >
@@ -1524,7 +1505,7 @@ function LibraryContents({
               role="region"
               aria-label={t("activeFiltersAria")}
             >
-              <div className={styles.activeChips}>
+              <FilterStrip className={styles.activeChips} label={t("activeFiltersAria")}>
                 {activeChips.map((chip) => (
                   <button
                     key={chip.key}
@@ -1533,11 +1514,11 @@ function LibraryContents({
                     data-active-chip={chip.key}
                     onClick={chip.onRemove}
                   >
-                    <span className="truncate">{chip.label}</span>
+                    <SmartTruncate text={chip.label} />
                     <X size={12} aria-hidden="true" />
                   </button>
                 ))}
-              </div>
+              </FilterStrip>
               <button
                 type="button"
                 className={styles.clearAllBtn}
@@ -1548,11 +1529,14 @@ function LibraryContents({
             </div>
           )}
 
-          {gallery ? (
+          {waiting || showSkeleton ? (
+            showSkeleton ? <ListSkeleton /> : null
+          ) : gallery ? (
             <FigureGalleryView onTotalChange={setGalleryTotal} />
           ) : !hasAnyPapers && !hasFilters && !activeView ? (
             <Empty
               icon={<BookOpen size={42} className="accent" />}
+              variant="preview"
               title={t("emptyLibraryTitle")}
               description={t("emptyLibraryDesc")}
             >
@@ -1573,6 +1557,7 @@ function LibraryContents({
           ) : rows.length === 0 ? (
             <Empty
               icon={<Search size={32} />}
+              variant={compact ? "rows" : "icon"}
               title={t("noMatchingTitle")}
               description={t("noMatchingDesc")}
             >
@@ -1585,7 +1570,7 @@ function LibraryContents({
               </button>
             </Empty>
           ) : compact ? (
-            <div className={styles.scrollArea} ref={scrollArea}>
+            <div className={styles.scrollArea + " folio-reveal"} ref={scrollArea}>
               <div className={styles.tableShell}>
                 <div className={styles.tableFrame}>
                   <div
@@ -1724,18 +1709,12 @@ function LibraryContents({
                             <Link
                               href={`/reader/${entry.id}`} onNavigate={() => rememberRow(entry)}
                               className={styles.rowTitle}
-                              title={entry.title}
                             >
-                              {entry.title}
+                              <SmartTruncate text={entry.title} />
                             </Link>
                             <div className={styles.rowSubline}>
                               <PublicationHint paper={entry} onOpen={() => setReviewTarget(entry)} />
-                              <span
-                                className={styles.rowVenue}
-                                title={venueName}
-                              >
-                                {venueName}
-                              </span>
+                              <SmartTruncate className={styles.rowVenue} text={venueName} />
                               {tierLabel && (
                                 <span className={styles.rowTier}>
                                   {tierLabel}
@@ -1950,7 +1929,7 @@ function LibraryContents({
                                   collection,
                                 })
                               }
-                              onRemove={() => setRemoveTarget(entry)}
+                              onRemove={() => { setRemoveFailed(false); setRemoveTarget(entry); }}
                             />
                           </div>
                         </li>
@@ -1980,7 +1959,7 @@ function LibraryContents({
               </div>
             </div>
           ) : (
-            <div className={styles.scrollArea} ref={scrollArea}>
+            <div className={styles.scrollArea + " folio-reveal"} ref={scrollArea}>
               <ol
                 className={styles.list}
                 aria-label={t("myLibraryListAria")}
@@ -1990,7 +1969,7 @@ function LibraryContents({
                   const venue = venueMap.get(venueIdOf(entry) ?? "");
                   const pages = pageCountOf(entry);
                   const canDownload = pdfAccess(entry) !== null;
-                  const isBusy = busyId === entry.id;
+
                   const excerptSegments = excerptOf(entry);
                   const venueName =
                     venue?.abbr ??
@@ -2048,6 +2027,7 @@ function LibraryContents({
                       className={styles.card}
                       data-library-card={entry.id}
                       data-selected={selected.has(entry.id)}
+                      data-folio-card=""
                     >
                       <div className={styles.metaRow}>
                         <span className={styles.metaSource}>
@@ -2081,20 +2061,19 @@ function LibraryContents({
                             data-state={pdfReady ? "ready" : "none"}
                             aria-hidden="true"
                           />
-                          {pdfLabel}
+                          {showTransfer && busyId === entry.id ? t("pdfFetching") : pdfLabel}
                         </span>
                       </div>
 
                       <Link
                         href={`/reader/${entry.id}`} onNavigate={() => rememberRow(entry)}
                         className={styles.titleLink}
-                        title={entry.title}
                       >
                         {entry.title}
                       </Link>
                       <PublicationHint paper={entry} onOpen={() => setReviewTarget(entry)} />
                       {authorText && (
-                        <div className={styles.authors}>{authorText}</div>
+                        <SmartTruncate text={authorText} className={styles.authors} />
                       )}
 
                       <div className={styles.cardMetaStrip}>
@@ -2177,11 +2156,9 @@ function LibraryContents({
                             ))}
                           </div>
 
-                          <div
-                            ref={isTagOpen ? tagPopoverRef : undefined}
-                            className={styles.tagPopoverWrap}
-                          >
+                          <div className={styles.tagPopoverWrap}>
                             <button
+                              ref={isTagOpen ? tagPopoverRef : undefined}
                               type="button"
                               className={styles.addDirBtn}
                               aria-expanded={isTagOpen}
@@ -2194,19 +2171,15 @@ function LibraryContents({
                                 )
                               }
                             >
-                              {isSavingDir ? (
-                                <LoaderCircle
-                                  size={12}
-                                  className="animate-spin"
-                                />
-                              ) : (
-                                <Tag size={12} />
-                              )}
+                              <BusyIcon pending={isSavingDir}><Tag size={12} /></BusyIcon>
                               <span>{t("addDirectionBtn")}</span>
                             </button>
 
                             {isTagOpen && (
-                              <div
+                              <FloatingPanel
+                                anchor={tagPopoverRef}
+                                align="start"
+                                onDismiss={() => setTaggingPaperId(null)}
                                 className={styles.tagPopover}
                                 role="region"
                                 aria-label={t("tagDirectionPopoverAria", {
@@ -2222,6 +2195,13 @@ function LibraryContents({
                                     })}
                                   </span>
                                 </div>
+                                {failedTag?.paper === entry.id && (
+                                  <InlineError
+                                    message={t("toastDirFailed")}
+                                    retry={() => void togglePaperDirection(entry, failedTag.direction)}
+                                    disabled={isSavingDir}
+                                  />
+                                )}
                                 <div className={styles.tagPopoverList}>
                                   {directions.map((dir) => {
                                     const active = assignedDirIds.includes(
@@ -2252,7 +2232,7 @@ function LibraryContents({
                                     );
                                   })}
                                 </div>
-                              </div>
+                              </FloatingPanel>
                             )}
                           </div>
                         </div>
@@ -2274,58 +2254,37 @@ function LibraryContents({
                         </div>
                       )}
 
-                      <div className={styles.actionRow}>
+                      <div className={styles.actionRow} data-tooltip-group="">
                         <Link href={`/reader/${entry.id}`} onNavigate={() => rememberRow(entry)} className="primary">
                           <BookOpen />
                           {t("deepRead")}
                         </Link>
 
-                        <PutAside source={{paperId:entry.id}}/>
-                        <button
-                          type="button"
-                          className="secondary"
-                          data-open-related={entry.id}
-                          onClick={() => setRelatedPaper(entry)}
-                        >
-                          <GitBranch />
-                          {t("citationNetwork")}
-                        </button>
-
-                        {!pdfReady && !downloading && canDownload && (
+                        <PutAside variant="icon" source={{ paperId: entry.id }} />
+                        <Tooltip text={t("citationNetwork")}>
                           <button
                             type="button"
-                            className="secondary"
-                            disabled={isBusy}
-                            onClick={() => void triggerDownload(entry)}
+                            className="icon"
+                            aria-label={t("citationNetwork")}
+                            data-open-related={entry.id}
+                            onClick={() => setRelatedPaper(entry)}
                           >
-                            {isBusy ? (
-                              <LoaderCircle className="animate-spin" />
-                            ) : (
-                              <Download />
-                            )}
-                            {t("fetchPdf")}
+                            <GitBranch />
                           </button>
+                        </Tooltip>
+                        {entry.externalUrl && (
+                          <Tooltip text={t("viewSource")}>
+                            <a
+                              href={entry.externalUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="icon"
+                              aria-label={t("viewSource")}
+                            >
+                              <ArrowUpRight />
+                            </a>
+                          </Tooltip>
                         )}
-
-                        {!pdfReady && (
-                          <button
-                            type="button"
-                            className="secondary"
-                            disabled={isBusy}
-                            onClick={() => {
-                              setUploadTargetId(entry.id);
-                              uploadInputRef.current?.click();
-                            }}
-                          >
-                            {isBusy && uploadTargetId === entry.id ? (
-                              <LoaderCircle className="animate-spin" />
-                            ) : (
-                              <FileUp />
-                            )}
-                            {t("uploadPdf")}
-                          </button>
-                        )}
-
                         <div className={styles.rightActions}>
                           <Select
                             size="sm"
@@ -2349,6 +2308,11 @@ function LibraryContents({
                             ))}
                           </Select>
                           <PaperActions
+                            onDownload={!pdfReady && !downloading && canDownload ? () => void triggerDownload(entry) : undefined}
+                            onUpload={!pdfReady ? () => {
+                              setUploadTargetId(entry.id);
+                              uploadInputRef.current?.click();
+                            } : undefined}
                             onReview={() => setReviewTarget(entry)}
                             disabled={updating}
                             onAsk={() => window.dispatchEvent(new CustomEvent("folio:ask-paper", { detail:entry }))}
@@ -2403,19 +2367,8 @@ function LibraryContents({
                                 collection,
                               })
                             }
-                            onRemove={() => setRemoveTarget(entry)}
+                            onRemove={() => { setRemoveFailed(false); setRemoveTarget(entry); }}
                           />
-                          {entry.externalUrl && (
-                            <a
-                              href={entry.externalUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className={styles.extLink}
-                            >
-                              {t("viewSource")}
-                              <ArrowUpRight />
-                            </a>
-                          )}
                         </div>
                       </div>
                     </li>
@@ -2487,6 +2440,9 @@ function LibraryContents({
           <p className="muted">
             {t("removeDialogDesc", { title: removeTarget.title })}
           </p>
+          {removeFailed && (
+            <InlineError message={t("toastRemoveFailed")} disabled={!!busyId} retry={() => void removePaper(removeTarget)} />
+          )}
           <footer>
             <button
               type="button"

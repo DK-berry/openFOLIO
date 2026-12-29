@@ -261,6 +261,7 @@ const messages = {
   defaultImportanceLabel: "默认星级",
   assignCollectionLabel: "归入分组",
   noCollectionOption: "不分组",
+  searchHelp: "可按刊会、年份或作者进一步筛选。",
   searchQueryPlaceholder: "论文题目、DOI、PMID 或 arXiv ID",
   searchingShort: "更新中",
   searchBtn: "检索",

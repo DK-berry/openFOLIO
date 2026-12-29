@@ -271,6 +271,7 @@ const messages = {
   defaultImportanceLabel: "Default rating",
   assignCollectionLabel: "Collection",
   noCollectionOption: "No collection",
+  searchHelp: "Narrow your search by venue, year or author.",
   searchQueryPlaceholder: "Title, DOI, PMID, or arXiv ID",
   searchingShort: "Searching",
   searchBtn: "Search",

@@ -1,4 +1,5 @@
 "use client";
+import { SmartTruncate } from "../ui/tooltip";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import dynamic from "next/dynamic";
@@ -386,11 +387,11 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                       <Icon />
                       {subtitle ? (
                         <span className="nav-label-stack">
-                          <span>{t(name)}</span>
+                          <SmartTruncate text={t(name)} />
                           <span className="nav-subtitle">{subtitle}</span>
                         </span>
                       ) : (
-                        <span>{t(name)}</span>
+                        <SmartTruncate text={t(name)} />
                       )}
                       {url === "/triage" && unreadLatestCount > 0 && (
                         <span
@@ -483,7 +484,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                         className="nav-link nav-link-sub"
                       >
                         <Icon />
-                        <span>{t(name)}</span>
+                        <SmartTruncate text={t(name)} />
                       </Link>
                     ))}
                   </div>
@@ -506,7 +507,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                 {avatarInitial}
               </span>
               <div>
-                <strong>{researcherName}</strong>
+                <strong><SmartTruncate text={researcherName} /></strong>
                 <small>{t("profile")}</small>
               </div>
               <ChevronRight className="ml-auto muted" />
