@@ -49,6 +49,18 @@ test.describe("triage actions on the curated page", () => {
     await dismiss.click();
     await expect(dismiss).toBeEnabled();
     await expect(inbox).toContainText("2");
+    const error = page.getByRole("alert").filter({ hasText: "已保存的文献和笔记不受影响" });
+    await expect(error).toBeVisible();
+    await page.unroute("**/api/radar/*/triage");
+    await error.getByRole("button", { name: "重试" }).click();
+    await expect(error).toHaveCount(0);
+    await expect(inbox).toContainText("1");
+    const toast = page.locator('[role="status"].toast-region').filter({ has: page.locator(".toast") });
+    await expect(toast.locator(".folio-countdown")).toHaveCSS("animation-duration", "5s");
+    await toast.getByRole("button", { name: "撤销" }).click();
+    await expect(toast).toHaveText("已撤销");
+    await expect(toast.locator(".folio-countdown")).toHaveCount(0);
+    await expect(inbox).toContainText("2");
     expect(feed).toEqual([]);
   });
 

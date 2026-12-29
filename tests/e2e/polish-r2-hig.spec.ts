@@ -515,7 +515,7 @@ test.describe("Folio Round 2 Apple HIG Edge Details (PR-2C)", () => {
       await setTheme(page, theme);
       const wrap = page.locator('[data-direction-bar-wrap="true"]');
       const nav = page.getByRole("navigation", { name: "快速切换研究方向" });
-      const rightFade = page.locator('[data-direction-fade-right="true"]');
+      const rightArrow = wrap.getByRole("button", { name: "向右滚动" });
 
       await expect(wrap).toBeVisible();
       await nav.evaluate((el) => {
@@ -529,19 +529,10 @@ test.describe("Folio Round 2 Apple HIG Edge Details (PR-2C)", () => {
       expect(overflowPx).toBeGreaterThan(20);
       await expect(wrap).toHaveAttribute("data-fade-right", "true");
       await expect(wrap).toHaveAttribute("data-fade-left", "false");
-      await expect
-        .poll(() => rightFade.evaluate((el) => Number(getComputedStyle(el).opacity)))
-        .toBeGreaterThan(0.95);
-
-      const fadeStyle = await rightFade.evaluate((el) => {
-        const cs = getComputedStyle(el);
-        return {
-          backgroundImage: cs.backgroundImage,
-          pointerEvents: cs.pointerEvents,
-        };
-      });
-      expect(fadeStyle.backgroundImage).toContain("linear-gradient");
-      expect(fadeStyle.pointerEvents).toBe("none");
+      await expect(rightArrow).toBeVisible();
+      expect(await nav.evaluate((el) => getComputedStyle(el).maskImage)).toContain("40px");
+      await rightArrow.click();
+      await expect.poll(() => nav.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
 
       // Scroll to rightmost end -> right fade naturally disappears, left fade appears
       await nav.evaluate((el) => {
@@ -550,9 +541,8 @@ test.describe("Folio Round 2 Apple HIG Edge Details (PR-2C)", () => {
       });
       await expect(wrap).toHaveAttribute("data-fade-right", "false");
       await expect(wrap).toHaveAttribute("data-fade-left", "true");
-      await expect
-        .poll(() => rightFade.evaluate((el) => Number(getComputedStyle(el).opacity)))
-        .toBeLessThan(0.05);
+      await expect(rightArrow).toBeHidden();
+      await expect(wrap.getByRole("button", { name: "向左滚动" })).toBeVisible();
     }
 
     // Verify zero J/K/S/X keyboard shortcut responses
