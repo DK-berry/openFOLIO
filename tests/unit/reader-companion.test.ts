@@ -10,6 +10,7 @@ import * as ai from "@/server/ai/provider";
 import * as outbound from "@/server/outbound";
 import { storeAndParsePaperPdf } from "@/server/pipeline/pdf";
 import { scheduleReaderEcho } from "@/server/reader-companion/echo";
+import * as views from "@/server/synthesis/source-view";
 import { librarySession } from "@/server/library-session";
 import { POST as glance } from "@/app/api/reader/glance/route";
 import { GET as echo } from "@/app/api/reader/echo/route";
@@ -134,6 +135,27 @@ const echoes = (query = "", page = 1): Promise<ReaderEchoItemV1[]> => vi.waitUnt
   expect(result).toMatchObject({ paperId: "source", page, elapsedMs: expect.any(Number) });
   return result.warming ? false : result.items;
 }, { timeout: 10_000 });
+
+it("discards a page lookup racing a note edit and retries only on the same PDF revision", async () => {
+  attach("source", ["Hydrozoan"]);
+  paper("peer", { title: "Hydrozoan" });
+  const lookup = () => echo(request(undefined, "?paperId=source&page=1"));
+  const original = views.sourceView;
+  const project = vi.spyOn(views, "sourceView");
+  project.mockImplementationOnce(async (...args) => {
+    const view = await original(...args);
+    repo.db.insert(notes).values({ id: "edit", paperId: "source", title: "Note", markdown: "New memo" }).run();
+    return view;
+  });
+  expect(await read(lookup())).toMatchObject({ items: [], warming: true });
+  expect(await echoes()).toMatchObject([{ paperId: "peer" }]);
+  project.mockImplementationOnce(async (...args) => {
+    const view = await original(...args);
+    repo.db.update(papers).set({ metadata: { pdfVersion: 2 } }).where(eq(papers.id, "source")).run();
+    return view;
+  });
+  await read(lookup(), 409);
+});
 
 it("marks partial results until later batches have indexed the last paper", async () => {
   for (let i = 0; i < 50; i++) paper("filler-" + i);

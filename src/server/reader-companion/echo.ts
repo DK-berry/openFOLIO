@@ -5,8 +5,9 @@ import { id, type Paper } from "@/shared/domain";
 import { pageText, quotePreview, quoteRange, readerSource } from "@/shared/reader-source";
 import type { ReaderEchoItemV1, ReaderEchoResponseV1 } from "@/shared/reader-companion-v1";
 import type { Repository } from "@/server/db";
+import { InvalidInput } from "@/server/http";
 import { stopping } from "@/server/lifecycle";
-import { material } from "@/server/research/work/evidence";
+import { material, revision } from "@/server/research/work/evidence";
 import { sourceView, type SourceView } from "@/server/synthesis/source-view";
 import { paperDetails, savedOneLiner, usableBrief } from "./material";
 
@@ -415,10 +416,19 @@ export async function echo(
   if (!source) return;
   let text = query ?? "";
   if (!text) {
-    const view = await sourceView(repo, paperId);
-    const currentPages = await verifiedPages(source, view);
-    view.check();
-    text = currentPages.find((p) => p.page === page)?.text || "";
+    const version = revision(source);
+    try {
+      const view = await sourceView(repo, paperId);
+      const currentPages = await verifiedPages(source, view);
+      view.check();
+      text = currentPages.find((p) => p.page === page)?.text || "";
+    } catch (error) {
+      // Editing a note or highlight can invalidate the passive page lookup.
+      // Discard all hits and let the popover's bounded warm-up retry from scratch.
+      if (!(error instanceof InvalidInput) || error.status !== 409 ||
+          !repo.isOpen() || revision(repo.getPaper(paperId)) !== version) throw error;
+      return { paperId, page, items: [], warming: true, elapsedMs: Math.round(performance.now() - start) };
+    }
   }
   const words = [...terms(text.slice(0, 16_384))]
     .sort((a, b) => b[1] - a[1]).slice(0, 16).map(([word]) => word);
