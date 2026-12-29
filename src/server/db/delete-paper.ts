@@ -1,4 +1,5 @@
 import { removeEnglishCaptions } from "../gallery/caption-projection";
+import { cleanupPaperInterestSignals } from "../interests/store";
 import { and, eq } from "drizzle-orm";
 import type { Repository } from "./index";
 import { papers, radarItems } from "./schema";
@@ -9,6 +10,7 @@ export function deletePaper(repo: Repository, id: string) {
     (tx) => {
       removeEnglishCaptions(repo, id);
       const row = tx.delete(papers).where(eq(papers.id, id)).returning().get();
+      cleanupPaperInterestSignals(repo, id, row?.radarItemId);
       if (row?.radarItemId) {
         tx.update(radarItems)
           .set({ triageStatus: "new" })

@@ -1,6 +1,11 @@
 import { checkBrowserLibrary } from "@/server/library-session";
 import { radarTarget } from "@/server/papers/radar-evidence";
 import { rememberFeedback } from "@/server/ai/memory";
+import {
+  readTemporarySessionHeader,
+  recordTriageInterest,
+} from "@/server/interests/store";
+import { interestFacet } from "@/shared/interests";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { attachmentIds, radarPdfCandidate, sameRadarTitle } from "@/server/papers/attachment-identity";
@@ -40,6 +45,9 @@ const input = z
     action: z.enum(["save", "save_and_queue_pdf", "dismiss", "snooze", "restore"]),
     undoPaperId: id.optional(),
     importance: paperImportance.optional(),
+    interestFacets: z.array(interestFacet).max(6).optional(),
+    interestConcepts: z.array(z.string().trim().min(1).max(80)).max(6).optional(),
+    temporarySessionId: z.string().trim().min(1).max(128).optional(),
   })
   .refine((v) => !v.undoPaperId || status[v.action] !== "saved")
   .refine((v) => v.importance === undefined || status[v.action] === "saved");
@@ -56,7 +64,16 @@ export function POST(request: Request, context: Context) {
   if (denied) return denied;
   return respond(response, async (repo) => {
     const radarItemId = await getId(context);
-    const { action, undoPaperId, importance } = await body(request, input);
+    const {
+      action,
+      undoPaperId,
+      importance,
+      interestFacets,
+      interestConcepts,
+      temporarySessionId: bodyTemporarySessionId,
+    } = await body(request, input);
+    const temporarySessionId =
+      bodyTemporarySessionId ?? readTemporarySessionHeader(request);
     const triageStatus = status[action];
     const result = repo.db.transaction(
       (tx) => {
@@ -175,17 +192,29 @@ export function POST(request: Request, context: Context) {
           .where(eq(radarItems.id, radarItemId))
           .returning()
           .get();
-        rememberFeedback(
-          repo,
-          "triage:" + radarItemId,
-          item.matchedDirectionIds,
-          triageStatus === "saved"
-            ? "direction"
-            : triageStatus === "dismissed"
-              ? "dislike"
-              : null,
-          "triage_feedback",
-        );
+        if (!temporarySessionId) {
+          rememberFeedback(
+            repo,
+            "triage:" + radarItemId,
+            item.matchedDirectionIds,
+            triageStatus === "saved"
+              ? "direction"
+              : triageStatus === "dismissed"
+                ? "dislike"
+                : null,
+            "triage_feedback",
+          );
+        }
+        recordTriageInterest(repo, {
+          radarItemId,
+          paperId: saved?.id,
+          undoPaperId,
+          action,
+          importance,
+          interestFacets,
+          interestConcepts,
+          temporarySessionId,
+        });
         return {
           ok: true as const,
           item,

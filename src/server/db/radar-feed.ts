@@ -4,6 +4,11 @@ import { eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { AuthorProfile, RadarFeedItem } from "@/shared";
 import { CURATED_THRESHOLD } from "@/shared/radar-feed-contract";
+import {
+  getFrozenInterestSnapshot,
+  scoreCandidateFromFrozen,
+  type FrozenInterestTuple,
+} from "../interests/ranking";
 import { papers, radarEntries, radarItems, scholars } from "./schema";
 
 function scholarName(name: string) {
@@ -159,7 +164,11 @@ export function prioritizesFreshLatest(filters: RadarFeedFilters) {
 
 type Position = [rank: number, score: number, date: string, day: string, id: string];
 type Affinities = [string, number][];
-type Continuation = { position: Position; affinities: Affinities };
+type Continuation = {
+  position: Position;
+  affinities: Affinities;
+  interests?: FrozenInterestTuple[];
+};
 type RankedRow = {
   id: string;
   entry_id: string | null;
@@ -350,6 +359,7 @@ export function createRadarFeed(
     version: string | number;
     histories: Map<string, ReturnType<typeof getHistory>>;
     scholars?: ReturnType<typeof radarAffiliationLookup>;
+    interests?: FrozenInterestTuple[];
   };
   let cached: Lookups | undefined;
   // Read the version inside the same snapshot as the ranking inputs.
@@ -499,6 +509,10 @@ export function createRadarFeed(
       }
       const affinities = cursor?.affinities ?? history.affinities;
       const signals = new Map(affinities);
+      const frozenInterests =
+        cursor?.interests ??
+        (cache.interests ??= getFrozenInterestSnapshot(client));
+      const hasInterests = frozenInterests.length > 0;
       client.function("radar_affinity", (rawDirections, venue) => {
         const ids = JSON.parse(String(rawDirections)) as string[];
         const signal = ids.length
@@ -508,19 +522,80 @@ export function createRadarFeed(
         const venueSignal = venue ? (signals.get(`venue:${venue}`) ?? 0) : 0;
         return 6 * signal + 4 * venueSignal;
       });
+      const itemScoreCache = new Map<
+        string,
+        { delta: number; explicitDelta: number; hasAbstract: boolean }
+      >();
+      if (hasInterests) {
+        const preloadWhere = diversify
+          ? radarFeedSource({ ...filters, status: undefined }, latestSince, matches)
+              .where
+          : where;
+        const metaRows = db.all<{
+          id: string;
+          title: string;
+          abstract: string | null;
+          ai_score: number | null;
+        }>(
+          filters.stream === "all"
+            ? sql`SELECT i.id, i.title, i.abstract, i.ai_score FROM ${from} ${preloadWhere}`
+            : sql`SELECT r.id, r.title, r.abstract, r.ai_score
+                  FROM radar_items r
+                  WHERE r.id IN (SELECT i.id FROM ${from} ${preloadWhere})`,
+        );
+        for (const row of metaRows) {
+          const scored = scoreCandidateFromFrozen(
+            {
+              title: row.title,
+              abstract: row.abstract,
+              aiScore: row.ai_score,
+            },
+            frozenInterests,
+          );
+          itemScoreCache.set(row.id, {
+            delta: scored.delta,
+            explicitDelta: scored.explicitDelta,
+            hasAbstract: Boolean(row.abstract?.trim()),
+          });
+        }
+      }
+      client.function("radar_interest_delta", (itemId) =>
+        hasInterests ? (itemScoreCache.get(String(itemId))?.delta ?? 0) : 0,
+      );
+      client.function("radar_interest_curated", (itemId, rawScore) => {
+        const base = Number(rawScore ?? 0);
+        if (base >= CURATED_THRESHOLD) {
+          if (!hasInterests) return 1;
+          const res = itemScoreCache.get(String(itemId));
+          return res && res.delta <= -6 && base + res.delta < CURATED_THRESHOLD
+            ? 0
+            : 1;
+        }
+        if (!hasInterests || base < 50) return 0;
+        const res = itemScoreCache.get(String(itemId));
+        return res &&
+          res.hasAbstract &&
+          res.explicitDelta >= 6.5 &&
+          base + res.delta >= CURATED_THRESHOLD
+          ? 1
+          : 0;
+      });
+      const curatedCond = hasInterests
+        ? sql`radar_interest_curated(i.id, ${score}) = 1`
+        : sql`${score} >= ${CURATED_THRESHOLD}`;
       const counts = db.get<{
         total: number;
         gems: number;
         unscored: number;
       }>(sql`
-        SELECT count(*) total, count(*) FILTER (WHERE ${score} >= ${CURATED_THRESHOLD}) gems,
+        SELECT count(*) total, count(*) FILTER (WHERE ${curatedCond}) gems,
           count(*) FILTER (WHERE ${unscored}) unscored FROM ${from} ${where}
       `)!;
       const curated = filters.curated && !filters.relevance;
       const lowCount = curated ? counts.total - counts.gems - counts.unscored : 0;
       const eligible = curated
         ? counts.gems
-          ? sql`${score} >= ${CURATED_THRESHOLD}`
+          ? curatedCond
           : unscored
         : undefined;
       const candidateScope = diversify
@@ -554,8 +629,13 @@ export function createRadarFeed(
         : sql``;
       const byEntry = filters.stream !== "all";
       const personalize =
-        !diversify && signals.size > 0 && (!filters.status || filters.status === "new");
+        !diversify &&
+        (signals.size > 0 || hasInterests) &&
+        (!filters.status || filters.status === "new");
       const mixed = personalize && !filters.status;
+      const personalizedScore = hasInterests
+        ? sql`${score} + radar_affinity(${directions}, i.venue_id) + radar_interest_delta(i.id)`
+        : sql`${score} + radar_affinity(${directions}, i.venue_id)`;
       const freshRank = sql`
         coalesce(
           CAST(replace(date(datetime(i.fetched_at, '+8 hours')), '-', '') AS INTEGER),
@@ -568,11 +648,11 @@ export function createRadarFeed(
       const rank = freshLatest
         ? freshRank
         : personalize
-          ? sql`${score} + radar_affinity(${directions}, i.venue_id)`
+          ? personalizedScore
           : sql`0`;
       const base = freshLatest
         ? personalize
-          ? sql`${score} + radar_affinity(${directions}, i.venue_id)`
+          ? personalizedScore
           : sql`i.score`
         : byEntry
           ? sql`i.score`
@@ -705,6 +785,9 @@ export function createRadarFeed(
           ? {
               position: [last.rank, last.base, last.date, last.day, last.id],
               affinities: personalize ? structuredClone(affinities) : [],
+              ...(personalize && hasInterests
+                ? { interests: structuredClone(frozenInterests) }
+                : {}),
             }
           : undefined;
       return {
@@ -732,6 +815,7 @@ export function createRadarFeed(
         }),
         meta: {
           ...history.meta,
+          personalized: history.meta.personalized || hasInterests,
           total: curated ? counts.gems || counts.unscored : counts.total,
           lowCount,
           hasMore,

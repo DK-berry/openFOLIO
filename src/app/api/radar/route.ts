@@ -28,6 +28,10 @@ const position = z.tuple([
 const continuation = z.object({
   position,
   affinities: z.array(z.tuple([z.string(), z.number().min(-1).max(1)])),
+  interests: z
+    .array(z.tuple([z.string(), z.number().min(-1).max(1)]))
+    .max(64)
+    .optional(),
 });
 const filters = feedFilters.extend({
   arrivalTag: z.literal("1").optional(),
