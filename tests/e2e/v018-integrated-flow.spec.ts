@@ -241,6 +241,7 @@ test("an unclipped PDF links the second figure, local exploration, desk and corr
     expect(signals()).toEqual(before);
 
     await page.goto("/triage");
+    await expect(active.locator('[data-lens-count="model"]')).toHaveText("2");
     await active.locator("[data-triage-reason-toggle]").click();
     const picker = active.locator("[data-interest-reason-picker]");
     const reasons = count("save_reason");
@@ -396,5 +397,54 @@ test("an unclipped PDF links the second figure, local exploration, desk and corr
     for (const id of radarIds) db.prepare("DELETE FROM radar_items WHERE id=?").run(id);
     if (venue.id) await request.delete("/api/venues/" + venue.id);
     db.close();
+  }
+});
+
+test("empty regions fall back to PDF.js and a stale crop cannot reopen after A → B → A", async ({
+  page, request,
+}) => {
+  const caption = "Figure 1: Observation window.";
+  const buffer = buildFixturePdf(["Observation interval"], undefined, {
+    1: ["q 0.88 0.94 1 rg 95 540 360 100 re f Q", at("Morning", 180, 590),
+      at("Evening", 352, 590), at(caption, 95, 520)].join("\n"),
+  });
+  const imported = await request.post("/api/papers/import", { multipart: {
+    title: "Observation interval",
+    file: { name: "interval.pdf", mimeType: "application/pdf", buffer },
+  } });
+  expect(imported.ok(), await imported.text()).toBe(true);
+  const { paper } = await imported.json();
+  try {
+    const regions = page.waitForResponse((r) =>
+      r.url().endsWith("/api/reader/regions") && r.request().postDataJSON().paperId === paper.id,
+    );
+    await page.goto("/triage?source=library");
+    const body = await (await regions).json();
+    expect(body).toMatchObject({ attachment: annotationToken(paper), page: 1, regions: [] });
+    const active = page.locator('[data-active-slide="true"]');
+    await active.locator('[data-perspective-tab="model"]').click();
+    const deck = active.locator("[data-horizontal-deck]");
+    await expect(deck).toHaveAttribute("data-region-source", "pdf-discovery");
+    await expect(deck).toContainText(caption);
+    await expect(deck.locator("img")).toBeVisible();
+
+    // Replace the attachment twice outside the open feed. The bytes and
+    // digest are identical again, but the old crop belongs to generation 1.
+    let current = paper;
+    for (const data of [buildFixturePdf(["Different observations"]), buffer]) {
+      const replaced = await request.post(`/api/papers/${paper.id}/download`, { multipart: {
+        replacePdf: annotationToken(current)!,
+        file: { name: "interval.pdf", mimeType: "application/pdf", buffer: data },
+      } });
+      expect(replaced.ok(), await replaced.text()).toBe(true);
+      current = (await replaced.json()).paper;
+    }
+    expect(current.metadata.pdfSha256).toBe(paper.metadata.pdfSha256);
+    expect(annotationToken(current)).not.toBe(annotationToken(paper));
+    await deck.locator("[data-region-jump-btn]").click();
+    await expect(page.getByText(/附件已换版或无法核对/)).toBeVisible();
+    await expect(page.locator("[data-region-reader][open]")).toHaveCount(0);
+  } finally {
+    await request.delete("/api/papers/" + paper.id);
   }
 });

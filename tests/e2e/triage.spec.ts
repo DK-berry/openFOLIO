@@ -338,6 +338,10 @@ test("default TikTok-style swipe feed, story anatomy, actions, responsive QA, an
     await page.getByRole("button", { name: "上一篇" }).click();
     await expect(page.locator('[data-feed-counter="true"]')).toHaveText("1 / 2");
 
+    // The counter changes at the midpoint. Wait for the actual snap before
+    // opening the rating popover, which dismisses on any outside scroll.
+    await expect.poll(() => activeSlide.evaluate((el) => el.parentElement!.scrollTop)).toBe(0);
+
     // Save Paper 1 permanently -> advances smoothly to Paper 2 (1 / 1)
     const saveResp = page.waitForResponse(
       (r) => r.url().endsWith("/triage") && r.request().method() === "POST",
