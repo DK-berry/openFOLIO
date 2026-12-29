@@ -16,6 +16,7 @@ import {
 import { useToast } from "../../ui/feedback";
 import {
   checkRegion,
+  countFormulaVisit,
   exploreRegion,
   hit,
   localRegions,
@@ -92,13 +93,10 @@ export function RegionReader({
     element.showModal();
     return () => element.close();
   }, [shown]);
-  function noteVisit(r: ReadingRegion, q: RegionRequest, at: number) {
-    if (r.kind !== "formula" || temporarySessionId) return;
-    const key = [q.attachment, q.page, r.rect.x.toFixed(3), r.rect.y.toFixed(3)].join("/");
-    const count = (seen.current.get(key) ?? 0) + 1;
-    seen.current.set(key, count);
-    if (count > 1)
-      signalRegion({ ...q, rect: r.rect, kind: r.kind, temporarySessionId }, "formula_revisit", at, count);
+  function noteVisit(r: ReadingRegion, q: RegionRequest, at: number, symbol?: number) {
+    const source = { ...q, rect: r.rect, kind: r.kind, temporarySessionId };
+    const count = countFormulaVisit(seen.current, source, symbol);
+    if (count > 1) signalRegion(source, "formula_revisit", at, count);
   }
   async function inspect(action: InspectAction, automatic = false) {
     if (
@@ -288,6 +286,7 @@ export function RegionReader({
                   advanced={advanced}
                   temporarySessionId={temporarySessionId}
                   onSource={source}
+                  onSymbolVisit={(index) => noteVisit(region, current.query, Date.now(), index)}
                   changeKind={(kind) => void inspect({ ...current.query, rect: region.rect, kind })}
                 />
               ) : (

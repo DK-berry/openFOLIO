@@ -232,7 +232,8 @@ export function Formula({
   onSource,
   onExplore,
   supplement,
-}: WorkspaceProps) {
+  onSymbolVisit,
+}: WorkspaceProps & { onSymbolVisit: (index: number) => void }) {
   const t = useCopy();
   const [selected, select] = useState(0),
     [index, setIndex] = useState(0);
@@ -270,6 +271,7 @@ export function Formula({
     if (match >= 0) select(match);
   };
   const selectSymbol = (i: number) => {
+    onSymbolVisit(i);
     select(i);
     if (scaling && symbols[i].text === "√") {
       setIndex(1);

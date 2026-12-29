@@ -390,10 +390,23 @@
 .details pre {
   font-size: 12px;
 }
+.scrollFrame {
+  min-width: 0;
+  max-width: 100%;
+}
+.scrollHint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .grid,
 .scroll {
   max-width: 100%;
   overflow: auto;
+  overscroll-behavior-x: contain;
 }
 .grid {
   max-height: 330px;
@@ -444,6 +457,7 @@
   accent-color: var(--accent);
 }
 .chart {
+  min-width: 0;
   margin: 0;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -525,6 +539,7 @@
 
 .supplement {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }

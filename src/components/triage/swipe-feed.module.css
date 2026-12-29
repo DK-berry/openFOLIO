@@ -484,11 +484,22 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: auto;
-  padding: 18px 28px 20px;
+  padding: 18px 28px;
+  scroll-padding-block: 24px;
+  /* Leave space after the last line, beyond the scroll affordance at the dock. */
+  mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
   display: flex;
   flex-direction: column;
   gap: 14px;
   scrollbar-width: thin;
+}
+
+.cardBody > * {
+  flex-shrink: 0;
+}
+
+.cardBody > :last-child {
+  margin-bottom: 12px;
 }
 
 /* 5. Quiet Unified Bottom Action Dock (Replaces 10 floating circles!) */

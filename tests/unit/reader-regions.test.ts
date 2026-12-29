@@ -3,6 +3,8 @@ import { regionRequest, regionRect } from "@/shared/reader-regions";
 import { extractRegions } from "@/server/reader-regions/extract";
 import { parseValue } from "@/shared/region-value";
 import { inputBranches, tracePath, walk } from "@/components/reader/regions/trace";
+import { countFormulaVisit } from "@/components/reader/regions/actions";
+import { enterTemporarySession, leaveTemporarySession } from "@/components/interests/signal-adapter";
 
 const run = (text: string, x: number, y: number, width = 0.08) => ({
   text,
@@ -11,6 +13,25 @@ const run = (text: string, x: number, y: number, width = 0.08) => ({
 const rect = { x: 0.02, y: 0.1, width: 0.9, height: 0.6 };
 
 describe("versioned PDF regions", () => {
+  it("counts only deliberate revisits to the same symbol, formula and attachment", () => {
+    const seen = new Map<string, number>();
+    const source = { paperId: "p", page: 2, rect, attachment: "generation-a", kind: "formula" } as const;
+    expect(countFormulaVisit(seen, source)).toBe(1);
+    expect(countFormulaVisit(seen, source, 0)).toBe(1);
+    expect(countFormulaVisit(seen, source, 1)).toBe(1);
+    expect(countFormulaVisit(seen, { ...source, temporarySessionId: "trip" }, 0)).toBe(0);
+    enterTemporarySession("trip");
+    try {
+      expect(countFormulaVisit(seen, source, 0)).toBe(0);
+    } finally {
+      leaveTemporarySession("trip");
+    }
+    expect(countFormulaVisit(seen, { ...source, attachment: "generation-b" }, 0)).toBe(1);
+    expect(countFormulaVisit(seen, { ...source, page: 3 }, 0)).toBe(1);
+    expect(countFormulaVisit(seen, { ...source, rect: { ...rect, y: 0.2 } }, 0)).toBe(1);
+    expect(countFormulaVisit(seen, source, 0)).toBe(2);
+    expect(countFormulaVisit(seen, source)).toBe(2);
+  });
   it("rejects missing generations, out of bounds rectangles and unsafe page numbers", () => {
     expect(regionRect.safeParse({ ...rect, x: 0.8 }).success).toBe(false);
     expect(regionRequest.safeParse({ paperId: "p", page: 1 }).success).toBe(false);

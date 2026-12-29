@@ -16,6 +16,7 @@ type Props = Pick<WorkspaceProps, "region" | "advanced" | "onSource"> & {
   doc: PDFDocumentProxy;
   query: RegionRequest;
   temporarySessionId?: string;
+  onSymbolVisit: (index: number) => void;
   changeKind: (kind: RegionKind) => void;
 };
 export function RegionWorkspace({
@@ -24,6 +25,7 @@ export function RegionWorkspace({
   query,
   advanced,
   temporarySessionId,
+  onSymbolVisit,
   changeKind,
   onSource,
   onSave,
@@ -387,7 +389,7 @@ export function RegionWorkspace({
         {kind === "table" ? (
           <DataTable key={String(reviewed)} {...props} />
         ) : kind === "formula" ? (
-          <Formula key={String(reviewed)} {...props} />
+          <Formula key={String(reviewed)} {...props} onSymbolVisit={onSymbolVisit} />
         ) : (
           <Diagram key={String(reviewed)} {...props} />
         )}

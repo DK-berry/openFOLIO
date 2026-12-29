@@ -48,6 +48,18 @@ describe("v0.9.0 macOS Sequoia /settings group routing", () => {
       group: "research",
       subAnchor: "memory",
     });
+    expect(resolveSettingsTarget("research", "#interests")).toEqual({
+      group: "research",
+      subAnchor: "interests",
+    });
+    expect(resolveSettingsTarget(null, "#interests")).toEqual({
+      group: "research",
+      subAnchor: "interests",
+    });
+    expect(resolveSettingsTarget("profile", "#interests")).toEqual({
+      group: "research",
+      subAnchor: "profile",
+    });
     expect(resolveSettingsTarget("profile", "")).toEqual({
       group: "research",
       subAnchor: "profile",

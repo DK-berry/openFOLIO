@@ -936,6 +936,20 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     </Link>
   );
   if (paperRes.error) {
+    if (paperRes.error instanceof ApiFault && paperRes.error.fault.status === 404) {
+      return (
+        <div className={styles.shell}>
+          <div role="alert" className="center">
+            <FileText aria-hidden="true" />
+            <h2>{t("paperMissing")}</h2>
+            <Link className="primary" href="/library">
+              <ArrowLeft aria-hidden="true" />
+              {t("backLibraryTitle")}
+            </Link>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className={styles.shell}>
         <header className={styles.topbar}>{back}</header>
@@ -1521,7 +1535,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
               </PanelErrorBoundary>
             )}
             {preview && (
-              <div className={styles.previewBar}>
+              <div className={styles.previewBar} data-reader-preview>
                 <span role="status">{preview.message}</span>
                 <button type="button" onClick={returnToReading}>
                   <ArrowLeft size={14} aria-hidden="true" />

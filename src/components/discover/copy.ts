@@ -61,6 +61,8 @@ const en = {
   transferHint: "A shared method in a different subject or library topic may be worth comparing.",
   noYear:
     "No source year. Chronology is unavailable. Try similar structures or check the publication record.",
+  captionQuery: "No readable text in the box. Search terms come from the caption. You can edit them.",
+  nearbyQuery: "Search terms come from a nearby label. You can edit them.",
   missing: "No readable detail here. Add a label, variable or short description.",
   loading: "Checking the original…",
   exact: "Located",
@@ -147,6 +149,8 @@ const zh: typeof en = {
   chronology: "年份仅用于筛选线索。相似不能证明首创、传承或改进关系。",
   transferHint: "在不同学科或收藏方向中寻找相同方法，可进一步对照原文。",
   noYear: "缺少来源年份，无法判断先后。可改查相似结构或核对出版记录。",
+  captionQuery: "选区内无可提取文字，已按所在图注生成检索词，可自由修改。",
+  nearbyQuery: "已按选区附近的标签生成检索词，可自由修改。",
   missing: "没有可读的局部文字。可补充模块名、变量或简短描述。",
   loading: "正在核对原页…",
   exact: "已定位",

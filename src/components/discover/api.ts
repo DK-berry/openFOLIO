@@ -2,6 +2,7 @@ import { z } from "zod";
 import { libraryFetch } from "../api";
 import { box, type DiscoverHit, type DiscoverSource } from "@/shared/discover";
 import { pageText } from "@/shared/reader-source";
+import { selectionQuery, type QueryOrigin } from "./selection-query";
 import { readPageText } from "../reader/pdf-content";
 
 export async function lookup<T>(data: unknown, signal: AbortSignal, sessionId?: string): Promise<T> {
@@ -98,7 +99,7 @@ export async function regionFor(source: DiscoverSource, signal: AbortSignal) {
 
 async function selectedText(source: DiscoverSource, signal: AbortSignal) {
   const { rect, page, paperId } = source;
-  if (!rect || !page) return "";
+  if (!rect || !page) return { text: "", adjacent: [] };
   const { digest } = await check(source, signal);
   const { loadPdfJs } = await import("../reader/pdf-viewer");
   const pdf = await loadPdfJs();
@@ -118,6 +119,7 @@ async function selectedText(source: DiscoverSource, signal: AbortSignal) {
     const doc = await job.promise;
     const layer = await readPageText(await doc.getPage(page));
     const { viewport } = layer;
+    const adjacent: { distance: number; text: string }[] = [];
     const inside = layer.runs.filter(({ item }) => {
       const [a, b, , , x, y] = item.transform;
       const length = Math.hypot(a, b) || 1;
@@ -125,12 +127,15 @@ async function selectedText(source: DiscoverSource, signal: AbortSignal) {
         x + (a * item.width - b * item.height) / (2 * length),
         y + (b * item.width + a * item.height) / (2 * length),
       );
-      return (
-        left >= rect.x * viewport.width &&
-        left <= (rect.x + rect.width) * viewport.width &&
-        top >= rect.y * viewport.height &&
-        top <= (rect.y + rect.height) * viewport.height
-      );
+      const dx = Math.max(rect.x * viewport.width - left, left - (rect.x + rect.width) * viewport.width, 0);
+      const dy = Math.max(rect.y * viewport.height - top, top - (rect.y + rect.height) * viewport.height, 0);
+      if (!dx && !dy) return true;
+      // Limit the search to one type-height beyond the edge of the box.
+      const distance = Math.hypot(dx, dy);
+      if (distance <= Math.min(14, item.height * 1.25)) {
+        adjacent.push({ distance, text: item.str.trim() });
+      }
+      return false;
     });
     // PDF.js splits fonts and superscripts into runs, sometimes mid-word.
     // Retain the layer's spacing without including text outside the box.
@@ -142,14 +147,21 @@ async function selectedText(source: DiscoverSource, signal: AbortSignal) {
       last = offset + item.str.length;
       if (text.length >= 1000) break;
     }
-    return pageText(text).trim().slice(0, 1000);
+    return {
+      text: pageText(text).trim().slice(0, 1000),
+      adjacent: adjacent.sort((a, b) => a.distance - b.distance).map((run) => run.text),
+    };
   } finally {
     signal.removeEventListener("abort", stop);
     stop();
   }
 }
 
-export async function prepare(input: DiscoverSource, signal: AbortSignal) {
+export async function prepare(input: DiscoverSource, signal: AbortSignal): Promise<{
+  source: DiscoverSource;
+  query?: string;
+  origin?: QueryOrigin;
+}> {
   let source = input;
   if (input.clipId && !input.attachment) {
     const anchor = await lookup<DiscoverSource>(
@@ -159,8 +171,13 @@ export async function prepare(input: DiscoverSource, signal: AbortSignal) {
     ).catch(() => undefined);
     if (anchor) source = { ...source, ...anchor, kind: input.kind };
   }
-  if (!source.rect || source.text?.trim() || source.caption?.trim()) return source;
-  const nearby = await regionFor(source, signal);
-  const text = await selectedText(source, signal);
-  return { ...source, text: text || nearby?.text.slice(0, 1000), caption: nearby?.caption.slice(0, 512) };
+  if (!source.rect || (source.kind !== "area" && (source.text?.trim() || source.caption?.trim())))
+    return { source };
+  const [nearby, selection] = await Promise.all([regionFor(source, signal), selectedText(source, signal)]);
+  const caption = source.caption || nearby?.caption.slice(0, 512);
+  const text = source.text?.trim() || selection.text || nearby?.text.slice(0, 1000).trim();
+  return {
+    source: { ...source, text, caption },
+    ...(source.kind === "area" && selectionQuery(text ?? "", selection.adjacent, caption ?? "")),
+  };
 }

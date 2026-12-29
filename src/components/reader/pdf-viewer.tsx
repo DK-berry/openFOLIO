@@ -500,7 +500,7 @@ export function PdfViewer({
 
   useEffect(() => {
     const scroller = scrollRef.current;
-    if (!pdf || !scroller || !jumpTarget || lastJump.current === jumpTarget) return;
+    if (!pdf || !scroller || fitReadyKey !== pdfKey || !jumpTarget || lastJump.current === jumpTarget) return;
     lastJump.current = jumpTarget;
     if (jumpTarget.preview && origin.current?.key !== pdfKey) return;
     const page = Math.min(pdf.sizes.length, Math.max(1, jumpTarget.page));
@@ -512,7 +512,9 @@ export function PdfViewer({
     const card = target.getBoundingClientRect();
     const rect = page === jumpTarget.page ? jumpTarget.rects?.[0] : undefined;
     const pageTop = card.top - bounds.top + scroller.scrollTop;
-    const pageStart = pageTop - 18;
+    // Reserve the same gutter as the page stack for the badge above the
+    // sheet. Compute it only after fit-to-width has settled on narrow screens.
+    const pageStart = pageTop - 30;
     const pageEnd = Math.max(
       pageStart,
       pageTop + card.height - bounds.height + 18,
@@ -554,7 +556,8 @@ export function PdfViewer({
     onCurrentPageChange(page);
     if (pdfKey && origin.current?.key !== pdfKey) {
       restoredKeyRef.current = pdfKey;
-      save({ page, offset, horizontal: left / Math.max(1, scroller.scrollWidth - scroller.clientWidth) }, true);
+      const lead = Math.max(0, Math.min(1, (pageTop - top) / bounds.height));
+      save({ page, offset, lead, horizontal: left / Math.max(1, scroller.scrollWidth - scroller.clientWidth) }, true);
     }
     let dismiss: ReturnType<typeof setTimeout> | undefined;
     let frame = 0;
@@ -580,7 +583,7 @@ export function PdfViewer({
       cancelAnimationFrame(frame);
       clearTimeout(dismiss);
     };
-  }, [pdf, jumpTarget, pdfKey, save, onCurrentPageChange, t]);
+  }, [pdf, jumpTarget, pdfKey, fitReadyKey, save, onCurrentPageChange, t]);
 
   if (!hasPdf) {
     const downloading = paper.pdfStatus === "downloading";

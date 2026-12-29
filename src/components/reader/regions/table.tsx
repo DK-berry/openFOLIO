@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { MoveHorizontal } from "lucide-react";
 import type { ReadingTable, TableCell } from "@/shared/reader-regions";
 import { parseValue } from "@/shared/region-value";
 import { useCopy, type WorkspaceProps } from "./shared";
@@ -8,6 +9,58 @@ import styles from "./regions.module.css";
 type CellPoint = { r: number; c: number };
 type Edit = CellPoint & { text: string };
 type SeriesItem = { value: number | null; label: string; index: number; text: string };
+
+function ComparisonScroll({
+  children,
+  kind,
+  categorical,
+}: {
+  children: ReactNode;
+  kind: "table" | "chart";
+  categorical?: boolean;
+}) {
+  const t = useCopy();
+  const ref = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const view = ref.current;
+    if (!view) return;
+    const measure = () => setWide(view.scrollWidth > view.clientWidth + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(view);
+    if (view.firstElementChild) observer.observe(view.firstElementChild);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  const hint = kind === "chart"
+    ? t("横向滚动查看完整图表", "Scroll horizontally to see the entire chart")
+    : t("横向滚动查看完整表格", "Scroll horizontally to see every column");
+  return (
+    <div className={styles.scrollFrame}>
+      {wide && (
+        <small className={styles.scrollHint} data-scroll-hint={kind}>
+          <MoveHorizontal size={15} aria-hidden="true" /> {hint}
+        </small>
+      )}
+      <div
+        ref={ref}
+        data-comparison-scroll={kind}
+        data-categorical={categorical}
+        className={kind === "chart" ? styles.scroll : styles.grid}
+        role={wide ? "region" : undefined}
+        aria-label={wide ? hint : undefined}
+        tabIndex={wide ? 0 : undefined}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function axisLabel(text: string) {
+  return text.length > 24 ? text.slice(0, 10) + "…" + text.slice(-10) : text;
+}
+
 function Chart({
   values,
   line,
@@ -31,13 +84,17 @@ function Chart({
     );
   const low = Math.min(...numbers, 0),
     high = Math.max(...numbers, 0);
-  const width = Math.max(370, values.length * 144 + 62);
+  // Allow a full em per glyph, including for non-Latin labels at either edge.
+  const slot = Math.max(76, ...values.map(({ label, text }) =>
+    12 + 10 * Math.max(axisLabel(label).length, axisLabel(text).length),
+  ));
+  const width = Math.max(370, values.length * slot + 66);
   const y = (n: number) => 30 + ((high - n) / (high - low || 1)) * 130;
   const x = (i: number) => 58 + ((width - 66) / values.length) * (i + 0.5);
   return (
     <figure className={styles.chart}>
       <figcaption>{unit}</figcaption>
-      <div className={styles.scroll}>
+      <ComparisonScroll kind="chart">
         <svg viewBox={"0 0 " + width + " 208"} width={width} height="208" aria-label={unit} role="group">
           {[...new Set([high, low, 0])].map((v) => (
             <g key={v}>
@@ -100,16 +157,16 @@ function Chart({
                   textAnchor="middle"
                   fontWeight="650"
                 >
-                  {text || "—"}
+                  {axisLabel(text) || "—"}
                 </text>
                 <text x={x(i)} y="192" textAnchor="middle">
-                  {label.length > 24 ? label.slice(0, 10) + "…" + label.slice(-10) : label}
+                  {axisLabel(label)}
                 </text>
               </g>
             );
           })}
         </svg>
-      </div>
+      </ComparisonScroll>
     </figure>
   );
 }
@@ -270,7 +327,7 @@ function Grid({ table, onFocus, advanced, supplement }: WorkspaceProps & { table
           )}
         </small>
       )}
-      <div className={styles.grid} data-categorical={!!table.categorical}>
+      <ComparisonScroll kind="table" categorical={!!table.categorical}>
         <table>
           <thead>
             <tr>
@@ -322,7 +379,7 @@ function Grid({ table, onFocus, advanced, supplement }: WorkspaceProps & { table
             ))}
           </tbody>
         </table>
-      </div>
+      </ComparisonScroll>
       <small>
         {table.categorical
           ? t(

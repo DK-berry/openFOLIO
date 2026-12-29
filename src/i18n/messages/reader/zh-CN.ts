@@ -30,6 +30,7 @@ const messages = {
   backBackfillTitle: "返回历史补档",
   backLibrary: "我的文献",
   backLibraryTitle: "返回我的文献",
+  paperMissing: "该论文已移除或不存在",
   backPulse: "学术热点",
   backPulseTitle: "返回学术热点",
   backScholars: "学术洞察",

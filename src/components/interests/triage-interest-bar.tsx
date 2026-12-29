@@ -24,7 +24,7 @@ const settingsReplySchema = z.object({
   settings: interestSettingsSchema,
 });
 
-function useInterestDetails(query: string) {
+export function useInterestDetails(query: string) {
   const { data, mutate } = useResource(
     `/api/profile/interests/explain?${query}`,
     interestExplainBatchResponse,

@@ -1,3 +1,6 @@
+import { isModifier, qualifiers, qualify } from "./qualifiers";
+import { academic } from "./vocabulary";
+
 // Expand *concepts*, never particular titles. A hit must still be supported
 // by a small local window. Metadata is only a tie breaker.
 const concepts = {
@@ -56,7 +59,11 @@ const concepts = {
   ],
   flow: [/流程图|工作流|\b(?:flow ?chart|workflow|pipeline)\b/iu, "flowchart workflow pipeline 流程"],
   heatmap: [/热[力度]?图|\bheat ?maps?\b/iu, "heatmap heat 热图 热力"],
-  correlation: [/相关系数|相关矩阵|\bcorrelation (?:coefficient|matrix)\b/iu, "correlation 相关"],
+  correlation: [
+    /相关系数|相关矩阵|相关性|(?<=[正负])相关|\bcorrelat(?:ions?|ed)\b/iu,
+    "correlation correlations correlated 相关",
+  ],
+  ...academic,
 } satisfies Record<string, [RegExp, string]>;
 
 const suggestions: Partial<Record<keyof typeof concepts, string>> = {
@@ -71,8 +78,8 @@ const suggestions: Partial<Record<keyof typeof concepts, string>> = {
 };
 const ignore = new Set(
   (
-    "with from through and the are that for both how about between was this these those " +
-    "there our here which can not their has all have each two one using used based where its " +
+    "from through and the are that for both how about between was this these those " +
+    "there our here which can not their has all have each one using used based where its " +
     "present propose show shown paper method methods figure fig results model modeling modelling " +
     "equation table architecture data information new input network structure formula search find " +
     "time some values different left right page since given corresponding following over functions using also its step state " +
@@ -84,6 +91,27 @@ const ignore = new Set(
 
 type Concept = keyof typeof concepts;
 const keys = Object.keys(concepts) as Concept[];
+// Activities, media and study design can occur in many unrelated papers.
+// They remain searchable on their own, but cannot stand in for a named topic.
+const context = new Set<Concept>([
+  "teaching",
+  "learning",
+  "interaction",
+  "strategy",
+  "hint",
+  "feedback",
+  "dialogue",
+  "image",
+  "description",
+  "annotation",
+  "caption",
+  "sample",
+  "experiment",
+  "controls",
+  "algorithm",
+  "significance",
+  "randomization",
+]);
 
 function words(value: string) {
   const tokens = new Map<string, number>();
@@ -91,13 +119,14 @@ function words(value: string) {
     if (!ignore.has(token) && token.length <= 44) tokens.set(token, (tokens.get(token) ?? 0) + 1);
   };
   for (const [word] of value.toLowerCase().matchAll(/[a-z][a-z0-9]{2,}|[\p{Script=Han}]{2,}/gu)) {
-    if (/^[a-z]/.test(word)) add(word);
-    else for (let i = 1; i < word.length; i++) add(word.slice(i - 1, i + 1));
+    if (/^[a-z]/.test(word)) {
+      if (!isModifier(word)) add(word);
+    } else for (let i = 1; i < word.length; i++) add(word.slice(i - 1, i + 1));
   }
   return [...tokens].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).map(([term]) => term);
 }
 
-export function clues(raw: string) {
+export function clues(raw: string, fromCaption = false) {
   const text = raw.normalize("NFKC").replace(/\s+/g, " ");
   const groups = keys.filter((k) => concepts[k][0].test(text));
   const terms = words(text).slice(0, 32);
@@ -118,8 +147,11 @@ export function clues(raw: string) {
   return {
     text,
     groups,
+    topics: groups.filter((k) => !context.has(k)),
     terms,
     phrases,
+    fromCaption,
+    qualifiers: qualifiers(text, [...groups.map((k) => concepts[k][0]), ...phrases.map((p) => p.re)]),
     kind,
     year: year ? Number(year) : undefined,
     expanded: [...groups.map((k) => concepts[k][1]), ...terms].join(" "),
@@ -146,10 +178,23 @@ export function match(q: Clues, raw: string, kind: string, paired = false) {
     ...q.terms.filter((w) => !/^[a-z]/.test(w) && lower.includes(w)),
   ];
   const strong = groups.length + Number(layout);
+  // A familiar translated concept plus an independent untranslated clue
+  // (e.g. an acronym) can support an otherwise approximate mixed query.
+  const independent = matches.some(
+    (word) =>
+      /^[a-z]/.test(word) &&
+      !groups.some(({ k, term }) => term.toLowerCase().includes(word) || concepts[k][0].test(word)),
+  );
+  // An inferred name can span several concepts, only one of which is
+  // visible in the selected module. Similarity may use that local evidence,
+  // but a manual search still requires all explicit structural constraints.
+  const sharedConcept = q.fromCaption && strong > 0 && matches.length > 0;
   if (
     q.groups.length &&
+    !sharedConcept &&
     (!strong ||
-      (q.groups.length >= 3 && strong < 2 && !has("interval") && matches.length < 4) ||
+      (q.topics.length && !q.topics.some(has) && !independent && !layout) ||
+      (q.groups.length >= 3 && strong < 2 && !has("interval") && !independent && matches.length < 4) ||
       (q.groups.includes("scaled") &&
         !has("scaled") &&
         !(matches.includes("dot") && matches.includes("product"))) ||
@@ -163,7 +208,8 @@ export function match(q: Clues, raw: string, kind: string, paired = false) {
     return;
   if (!strong && matches.length < Math.min(2, q.terms.length)) return;
   if (!strong && !matches.length) return;
-  const evidence = [...new Set([...groups.map((g) => g.term), ...matches])];
+  const modifiers = qualify(q.qualifiers, text);
+  const evidence = [...new Set([...groups.map((g) => g.term), ...modifiers.terms, ...matches])];
   const terms = evidence.filter(
     (term, i) =>
       !evidence.some(
@@ -179,6 +225,7 @@ export function match(q: Clues, raw: string, kind: string, paired = false) {
     strong,
     score:
       groups.length * 7 +
+      modifiers.score +
       Number(layout) * 3 +
       Math.min(10, matches.length * 2) +
       (has("interval") ? 3 : 0) +

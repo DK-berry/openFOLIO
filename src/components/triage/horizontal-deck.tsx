@@ -141,8 +141,10 @@ export function HorizontalDeck({
     id: number;
     x: number;
     y: number;
+    dragged: boolean;
     target: EventTarget | null;
   } | null>(null);
+  const suppressClickUntil = useRef(0);
   const lastWheelAtRef = useRef(-1000);
   const formulaViewCountsRef = useRef<Map<string, number>>(new Map());
 
@@ -237,20 +239,30 @@ export function HorizontalDeck({
   }, [step, zoomed]);
 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (zoomed) return;
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClickUntil.current = 0;
     pointerRef.current = {
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
+      dragged: false,
       target: event.target,
     };
   }
 
-  function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+  function trackDrag(event: ReactPointerEvent<HTMLDivElement>) {
     const start = pointerRef.current;
-    pointerRef.current = null;
     if (!start || start.id !== event.pointerId) return;
+    start.dragged ||= Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8;
+    return start;
+  }
+
+  function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = trackDrag(event);
+    if (!start) return;
+    pointerRef.current = null;
+    // A rejected swipe can still generate a click on the image underneath.
+    if (start.dragged) suppressClickUntil.current = performance.now() + 400;
     if (zoomed || hasActiveTextSelection()) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
@@ -296,6 +308,12 @@ export function HorizontalDeck({
         ? t("exploreThisFormula")
         : t("exploreThisFigure");
 
+  const deskLabel =
+    current.kind === "table"
+      ? t("putTableOnDesk")
+      : current.kind === "formula"
+        ? t("putFormulaOnDesk")
+        : t("putFigureOnDesk");
   const deskSource = buildRegionDeskSource(current, radarItemId);
   const imageSrc = current.clipImageUrl || current.cropImageUrl;
 
@@ -356,9 +374,16 @@ export function HorizontalDeck({
       data-deck-page={current.page}
       data-deck-zoomed={zoomed ? "true" : "false"}
       onPointerDown={onPointerDown}
+      onPointerMove={trackDrag}
       onPointerUp={onPointerUp}
-      onPointerCancel={() => {
-        pointerRef.current = null;
+      onPointerCancel={(event) => {
+        if (pointerRef.current?.id === event.pointerId) pointerRef.current = null;
+      }}
+      onClickCapture={(event) => {
+        if (event.detail === 0 || performance.now() >= suppressClickUntil.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        suppressClickUntil.current = 0;
       }}
     >
       <div className={styles.deckHeader}>
@@ -484,6 +509,7 @@ export function HorizontalDeck({
               <PutAside
                 variant="inline"
                 className={styles.microAction}
+                label={deskLabel}
                 source={deskSource}
               />
               <button

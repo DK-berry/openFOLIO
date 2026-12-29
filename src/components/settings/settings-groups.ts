@@ -64,7 +64,18 @@ export function resolveSettingsTarget(
   tabParam?: string | null,
   hash?: string | null,
 ): ResolvedSettingsTarget {
-  const raw = (tabParam?.trim() || hash?.replace(/^#/, "").trim() || "").toLowerCase();
+  const tab = tabParam?.trim().toLowerCase();
+  const anchor = resolveAlias(hash?.replace(/^#/, "").trim().toLowerCase() ?? "");
+  if (!tab) return anchor;
+  const target = resolveAlias(tab);
+  // A section hash may refine a group, but never override an explicit
+  // destination or switch to a different group via a stale hash.
+  return !target.subAnchor && anchor.subAnchor && anchor.group === target.group
+    ? anchor
+    : target;
+}
+
+function resolveAlias(raw: string): ResolvedSettingsTarget {
   switch (raw) {
     case "appearance":
     case "general":

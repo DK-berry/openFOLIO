@@ -27,6 +27,7 @@ export type Spec = {
   backBackfillTitle: Record<never, never>;
   backLibrary: Record<never, never>;
   backLibraryTitle: Record<never, never>;
+  paperMissing: Record<never, never>;
   backPulse: Record<never, never>;
   backPulseTitle: Record<never, never>;
   backScholars: Record<never, never>;

@@ -31,6 +31,8 @@ export type InspirationTransferView = {
 
 export type PaperPerspectiveBundle = {
   materialKind: FeedMaterialKind;
+  pdfState: "missing" | "discovering" | "error" | "checked";
+  primaryVisual: FeedRegion | null;
   paperId: string | null;
   attachment?: string;
   pageCount: number | null;
@@ -339,20 +341,33 @@ export function buildPaperPerspectiveBundle(params: {
     discovery?.textEvidence.methodExcerpts[0]?.text ??
     null;
 
+  // A clip in one perspective says nothing about discovery in the other two.
+  let pdfState: PaperPerspectiveBundle["pdfState"];
+  if (linkedPaper?.pdfStatus !== "ready") pdfState = "missing";
+  else if (!attachment) pdfState = "error";
+  else if (discovering || !discovery) pdfState = "discovering";
+  else pdfState = discovery.status === "error" ? "error" : "checked";
+
   let materialKind: FeedMaterialKind;
-  if (linkedPaper?.pdfStatus === "ready") {
-    if (combined.length > 0) materialKind = "pdf_with_visuals";
-    else if (discovering) materialKind = "pdf_discovering";
-    else if (discovery?.status === "error") materialKind = "pdf_error";
-    else materialKind = "pdf_no_structure";
-  } else if (clipRegions.length > 0) {
-    materialKind = "gallery_clips";
-  } else {
-    materialKind = "abstract_only";
+  if (pdfState === "missing") {
+    materialKind = clipRegions.length ? "gallery_clips" : "abstract_only";
+  } else if (combined.length) materialKind = "pdf_with_visuals";
+  else if (pdfState === "discovering") materialKind = "pdf_discovering";
+  else if (pdfState === "error") materialKind = "pdf_error";
+  else materialKind = "pdf_no_structure";
+
+  const datasets = new Map<string, string>();
+  for (const raw of [...absSignals.datasets, ...(discovery?.textEvidence.datasets ?? [])]) {
+    const label = raw.trim().replace(/\s+/g, " ");
+    const key = label.toLowerCase();
+    if (key && !datasets.has(key)) datasets.set(key, label);
   }
 
   return {
     materialKind,
+    pdfState,
+    primaryVisual: [...modelRegions, ...experimentRegions, ...formulaRegions]
+      .find((r) => r.clipImageUrl || r.cropImageUrl) ?? null,
     paperId,
     attachment,
     pageCount,
@@ -362,12 +377,7 @@ export function buildPaperPerspectiveBundle(params: {
     formulaRegions,
     abstractMethodClues: absSignals.methodClues,
     abstractQuantSignals: absSignals.quantSignals,
-    abstractDatasets: [
-      ...new Set([
-        ...absSignals.datasets,
-        ...(discovery?.textEvidence.datasets ?? []),
-      ]),
-    ],
+    abstractDatasets: [...datasets.values()],
     abstractFormulas: absSignals.formulas,
     briefMethodSection,
     briefEvidenceSection,

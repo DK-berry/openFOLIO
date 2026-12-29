@@ -28,17 +28,10 @@
 }
 
 @media (max-width: 1540px) {
-  :global(html[data-locale="en-US"]) .triageBar .barActionBtn span {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
+  .triageBar .barActionBtn { padding: 0 7px; }
 }
 
 @media (max-width: 1380px) {
-  .triageBar .barActionBtn { padding: 0 7px; }
   .triageBar .barActionBtn span {
     position: absolute;
     clip-path: inset(50%);

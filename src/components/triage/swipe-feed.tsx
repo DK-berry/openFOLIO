@@ -91,6 +91,7 @@ import {
   type DiscoveryResult,
 } from "./feed-pdf-discovery";
 import { buildPaperPerspectiveBundle } from "./feed-perspective-model";
+import type { FeedPosition } from "./feed-position";
 import { PerspectivePanels } from "./perspective-panels";
 import {
   emitFeedInterestSignal,
@@ -127,9 +128,10 @@ type SwipeFeedProps = {
   hasMore: boolean;
   loadingMore: boolean;
   loadMoreError: boolean;
-  initialActiveId: string | null;
+  initialPosition?: FeedPosition;
   scope: string;
-  onActiveItemChange: (id: string | null) => void;
+  onPositionChange: (position: FeedPosition) => void;
+  onReaderJump: (item: RadarFeedItem, paperId: string, position: FeedPosition) => void;
   onNavigate: () => void;
   onLoadMore: () => void;
   onRetryLoadMore: () => void;
@@ -254,9 +256,10 @@ export function SwipeFeed({
   hasMore,
   loadingMore,
   loadMoreError,
-  initialActiveId,
+  initialPosition,
   scope,
-  onActiveItemChange,
+  onPositionChange,
+  onReaderJump,
   onNavigate,
   onLoadMore,
   onRetryLoadMore,
@@ -304,10 +307,19 @@ export function SwipeFeed({
   // Per-paper remembered perspective & horizontal deck index (preserves position, zero cross-bleed)
   const [perspectivesByItem, setPerspectivesByItem] = useState<
     Map<string, FeedPerspective>
-  >(() => new Map());
+  >(() => new Map(initialPosition ? [[initialPosition.item, initialPosition.view]] : []));
   const [deckIndicesByItem, setDeckIndicesByItem] = useState<
     Map<string, Record<"model" | "experiment" | "formula", number>>
-  >(() => new Map());
+  >(() => {
+    const indices = new Map<string, typeof EMPTY_DECK_INDICES>();
+    if (initialPosition?.slide) {
+      indices.set(initialPosition.item, {
+        ...EMPTY_DECK_INDICES,
+        [initialPosition.view]: initialPosition.slide,
+      });
+    }
+    return indices;
+  });
 
   // Bounded on-demand gallery clips & PDF region discovery state (keyed strictly by paperId / attachment)
   const [clipsByPaperId, setClipsByPaperId] = useState<
@@ -320,7 +332,7 @@ export function SwipeFeed({
   const [discoveryRetryNonce, setDiscoveryRetryNonce] = useState(0);
 
   const [anchor, setAnchor] = useState<SwipeAnchor & { scope: string }>(() => ({
-    id: initialActiveId,
+    id: initialPosition?.item ?? null,
     index: 0,
     scope,
   }));
@@ -678,9 +690,12 @@ export function SwipeFeed({
     return () => cancelAnimationFrame(frame);
   }, [focusItemId, items, onFocusHandled, scope, scrollToSlide]);
 
+  const activeId = activeItem?.id;
+  const activeSlide = activeId && activePerspective !== "overview" && activePerspective !== "inspiration"
+    ? deckIndicesByItem.get(activeId)?.[activePerspective] ?? 0 : 0;
   useEffect(() => {
-    onActiveItemChange(activeItem?.id ?? null);
-  }, [activeItem?.id, onActiveItemChange]);
+    if (activeId) onPositionChange({ item: activeId, view: activePerspective, slide: activeSlide });
+  }, [activeId, activePerspective, activeSlide, onPositionChange]);
 
   useEffect(() => {
     if (hasMore && clampedActiveIndex >= items.length - 4) onLoadMore();
@@ -947,9 +962,11 @@ export function SwipeFeed({
                 ? tFeed("materialPdfDiscovered", { count: totalVisualCount })
                 : bundle.materialKind === "gallery_clips"
                   ? tFeed("materialGalleryClips", { count: totalVisualCount })
-                  : bundle.pageCount
-                    ? tFeed("materialPdfReady", { pages: bundle.pageCount })
-                    : tFeed("materialAbstractOnly");
+                  : bundle.materialKind === "abstract_only"
+                    ? tFeed("materialAbstractOnly")
+                    : bundle.pageCount
+                      ? tFeed("materialPdfReady", { pages: bundle.pageCount })
+                      : tFeed("materialLocalPdf");
 
           const materialTone =
             bundle.materialKind === "pdf_with_visuals" ||
@@ -1358,6 +1375,7 @@ export function SwipeFeed({
                 <PutAside
                   variant="inline"
                   className={styles.dockBtn}
+                  label={tFeed("putPaperOnDesk")}
                   source={
                     paperId
                       ? { paperId }
@@ -1483,7 +1501,14 @@ export function SwipeFeed({
               onOpenReader={onOpenReader}
               onAskPaper={(paperItem) => handleAskPaper(paperItem, venue)}
               onRetryDiscovery={() => setDiscoveryRetryNonce((n) => n + 1)}
-              onBeforeReaderJump={onNavigate}
+              onBeforeReaderJump={() => {
+                onNavigate();
+                if (paperId) onReaderJump(item, paperId, {
+                  item: item.id,
+                  view: perspective,
+                  slide: perspective === "overview" || perspective === "inspiration" ? 0 : deckIndices[perspective],
+                });
+              }}
             />
           );
 

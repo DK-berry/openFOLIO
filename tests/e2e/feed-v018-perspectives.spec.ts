@@ -434,13 +434,13 @@ test.describe("v0.18.0 Line A five-perspective feed, unclipped PDF discovery & c
       await expect(activeSlide.locator('[data-deck-counter="true"]')).toHaveText("2 / 2");
       await page.evaluate(() => window.getSelection()?.removeAllRanges());
 
-      // Put 2nd figure on Desk ("放到手边") and verify exact page=3 anchor in real PATCH /api/desk response
+      // Put 2nd figure on Desk and verify exact page=3 anchor in real PATCH /api/desk response
       const deskPatchPromise = page.waitForResponse(
         (res) =>
           new URL(res.url()).pathname === "/api/desk" &&
           res.request().method() === "PATCH",
       );
-      await deck.getByRole("button", { name: /放到手边/ }).click();
+      await deck.getByRole("button", { name: "此图存手边", exact: true }).click();
       const deskPatchRes = await deskPatchPromise;
       expect(deskPatchRes.ok(), await deskPatchRes.text()).toBe(true);
       const deskSnap = (await deskPatchRes.json()) as {

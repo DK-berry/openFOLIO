@@ -15,6 +15,7 @@ import { TemporaryAside } from "./aside";
 import { LibraryClipImage } from "../clip-image";
 import { location, lookup, prepare } from "./api";
 import { useCopy } from "./copy";
+import type { QueryOrigin } from "./selection-query";
 import { OriginalPage, located, type Original } from "./originals";
 import { PublicResults } from "./public-results";
 import styles from "./discover.module.css";
@@ -147,6 +148,8 @@ function SearchStep({ start, next, sessionId }: { start: Start; next: Navigate; 
   const [result, setResult] = useState<DiscoverResponse>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<"failed" | "changed">();
+  const [origin, setOrigin] = useState<QueryOrigin>();
+  const edited = useRef(false);
   const [submitted, setSubmitted] = useState<{ query?: string }>({});
   const [limit, setLimit] = useState(8);
   const list = useRef<HTMLDivElement>(null);
@@ -158,11 +161,15 @@ function SearchStep({ start, next, sessionId }: { start: Start; next: Navigate; 
     void (async () => {
       const prepared = start.source && (await prepare(start.source, signal));
       if (signal.aborted) return;
-      const query = (submitted.query ?? start.query ?? prepared?.text ?? prepared?.caption ?? "")
+      const query = (submitted.query ?? start.query ?? prepared?.query ??
+        (prepared?.source.text || prepared?.source.caption || ""))
         .trim()
         .slice(0, 8192);
-      setSource(prepared);
-      if (!submitted.query && !start.query && prepared) setText(query);
+      setSource(prepared?.source);
+      if (submitted.query === undefined && !start.query && prepared && !edited.current) {
+        setOrigin(prepared.origin);
+        setText(query);
+      }
       if (!query) {
         setLoading(false);
         return;
@@ -170,7 +177,7 @@ function SearchStep({ start, next, sessionId }: { start: Start; next: Navigate; 
       async function run(attempt: number) {
         try {
           const data = await lookup<DiscoverResponse>(
-            { query, source: prepared, scope, mode },
+            { query, source: prepared?.source, scope, mode },
             signal,
             sessionId,
           );
@@ -228,7 +235,11 @@ function SearchStep({ start, next, sessionId }: { start: Start; next: Navigate; 
               value={text}
               placeholder={t.example}
               aria-label={t.input}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                edited.current = true;
+                setOrigin(undefined);
+                setText(e.target.value);
+              }}
               maxLength={8192}
             />
           </label>
@@ -275,6 +286,7 @@ function SearchStep({ start, next, sessionId }: { start: Start; next: Navigate; 
               )}
               {result?.title}
             </div>
+            {origin && <p data-query-origin={origin}>{t[origin]}</p>}
             <p>{source.caption || source.text || t.missing}</p>
             <small>
               {temporal

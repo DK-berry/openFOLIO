@@ -4,6 +4,7 @@ import {
   extractGraphicBoxesFromOpList,
   extractPaperTextEvidence,
   groupTextItemsIntoLines,
+  type DiscoveryResult,
   type PdfGraphicBox,
 } from "@/components/triage/feed-pdf-discovery";
 import {
@@ -66,6 +67,20 @@ function makePaper(overrides: Partial<Paper> = {}): Paper {
 }
 
 describe("PDF layout region auto-discovery (unclipped PDFs)", () => {
+  it("distinguishes a wrapped reference from a separated caption in the same column", () => {
+    const raw = [
+      { str: "Unrelated text", transform: [10, 0, 0, 10, 45, 684], width: 100, height: 10 },
+      { str: "Sampling locations are detailed in", transform: [10, 0, 0, 10, 320, 684], width: 190, height: 10 },
+      { str: "Figure 7. Our survey continued.", transform: [10, 0, 0, 10, 320, 672], width: 180, height: 10 },
+      { str: "Figure 7: A map of the coast.", transform: [10, 0, 0, 10, 320, 450], width: 180, height: 10 },
+    ];
+    const regions = detectPageRegionsFromLayout({
+      lines: groupTextItemsIntoLines(raw, 612, 792), page: 1,
+      graphicBoxes: [], paperId: "survey", attachment: VALID_ATTACHMENT,
+    });
+    expect(regions.map((r) => r.caption)).toEqual(["Figure 7: A map of the coast."]);
+  });
+
   it("groups PDF.js spans into ordered visual lines and detects figures, tables, and formulas", () => {
     const rawItems = [
       // Architecture figure caption below a graphic box on page 2
@@ -355,6 +370,71 @@ describe("Cross-line adapters (B regions, C explore, D interest-signal)", () => 
 });
 
 describe("Five-perspective bundle differentiation (abstract-only vs unclipped PDF vs clips)", () => {
+  const checked: DiscoveryResult = {
+    paperId: "paper-1",
+    attachment: VALID_ATTACHMENT,
+    status: "no_structure",
+    scannedPages: 2,
+    totalPages: 2,
+    elapsedMs: 12,
+    regions: [],
+    textEvidence: {
+      openingExcerpts: [], methodExcerpts: [], experimentExcerpts: [],
+      datasets: [], ablationExcerpts: [],
+    },
+  };
+
+  function localBundle(discovery?: DiscoveryResult) {
+    const linkedPaper = makePaper({
+      title: "A field survey",
+      abstract: "We compare different sources using COCO and ERA5.",
+    });
+    return buildPaperPerspectiveBundle({
+      item: libraryPaperToFeedItem(linkedPaper), linkedPaper, discovery,
+      locale: "zh-CN", directionNames: [],
+    });
+  }
+
+  it("separates local PDF loading, failure and a completed empty scan from absent files", () => {
+    expect(localBundle()).toMatchObject({ pdfState: "discovering", materialKind: "pdf_discovering" });
+    expect(localBundle({ ...checked, status: "error", scannedPages: 0 })).toMatchObject({
+      pdfState: "error", materialKind: "pdf_error",
+    });
+    expect(localBundle(checked)).toMatchObject({
+      pdfState: "checked", materialKind: "pdf_no_structure", primaryVisual: null,
+      modelRegions: [], experimentRegions: [], formulaRegions: [],
+    });
+  });
+
+  it.each([
+    ["formula", "formula"],
+    ["table", "experiment"],
+  ] as const)("previews a lone %s in its own perspective without changing PDF availability", (kind, bucket) => {
+    const bundle = localBundle({
+      ...checked,
+      status: "ready",
+      regions: [{
+        id: "region", paperId: checked.paperId, page: 1, kind, bucket,
+        caption: "", text: "", cropImageUrl: "blob:crop", evidence: [], source: "reader-regions",
+      }],
+    });
+    expect(bundle.pdfState).toBe("checked");
+    expect(bundle.modelRegions).toHaveLength(0);
+    expect(bundle.primaryVisual).toMatchObject({ kind, bucket });
+    if (kind === "formula") expect(bundle.experimentRegions).toHaveLength(0);
+  });
+
+  it("deduplicates benchmark spellings within and across the PDF and abstract", () => {
+    const bundle = localBundle({
+      ...checked,
+      textEvidence: {
+        ...checked.textEvidence,
+        datasets: ["coco", "Field Atlas", "FIELD   ATLAS", "era5", "Field Atlas II"],
+      },
+    });
+    expect(bundle.abstractDatasets).toEqual(["COCO", "ERA5", "Field Atlas", "Field Atlas II"]);
+  });
+
   const profile: ResearchProfile = {
     id: "local",
     markdown: "# Researcher\nFocusing on efficient attention mechanisms.",
@@ -402,6 +482,7 @@ describe("Five-perspective bundle differentiation (abstract-only vs unclipped PD
       locale: "zh-CN",
     });
     expect(absBundle.materialKind).toBe("abstract_only");
+    expect(absBundle.pdfState).toBe("missing");
     expect(absBundle.modelRegions).toHaveLength(0);
     expect(absBundle.abstractQuantSignals).toContain("15%");
     expect(absBundle.abstractDatasets).toContain("BERT-large");

@@ -104,7 +104,9 @@ export async function discover(
       .sort((a, b) => b.weight - a.weight)[0];
   const query =
     mode === "echo" ? (focus && focus.excerpt) || "" : input.query || source?.text || source?.caption || "";
-  const q = clues(query);
+  const fromCaption = source?.kind === "area" && mode === "similar" &&
+    !!source.caption?.replace(/\s+/g, " ").includes(query);
+  const q = clues(query, fromCaption);
   const result: DiscoverResponse = {
     source:
       focus && source

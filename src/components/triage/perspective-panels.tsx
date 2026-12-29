@@ -77,18 +77,13 @@ export function PerspectivePanels({
   const [explainBilingual, setExplainBilingual] = useState(false);
 
   const access = pdfAccess(item);
-  const saved = item.triageStatus === "saved";
+  const { primaryVisual, pdfState } = bundle;
   const hasAiDigest = Boolean(bundle.story.oneLineZh || bundle.story.transfer);
-  const primaryVisual =
-    bundle.modelRegions[0] ??
-    bundle.experimentRegions[0] ??
-    bundle.formulaRegions[0] ??
-    null;
 
   function renderPdfUnlockActions() {
     return (
       <div className={styles.honestActions}>
-        {saved ? (
+        {pdfState !== "missing" || item.savedPaper ? (
           <button
             type="button"
             className="secondary"
@@ -96,7 +91,7 @@ export function PerspectivePanels({
             onClick={() => onOpenReader(item)}
           >
             <BookOpen />
-            {tFeed("openReaderManualCrop")}
+            {tFeed(pdfState === "missing" ? "openReaderGetPdf" : "openReaderManualCrop")}
           </button>
         ) : access ? (
           <button
@@ -137,6 +132,51 @@ export function PerspectivePanels({
     );
   }
 
+  function renderLocalNotice(bucket: "model" | "experiment" | "formula") {
+    if (pdfState === "discovering") {
+      return (
+        <div className={styles.discoveringRow} role="status">
+          <LoaderCircle className="animate-spin" size={16} />
+          <span>{tFeed("materialPdfDiscovering")}</span>
+        </div>
+      );
+    }
+    const { discovery } = bundle;
+    const error = pdfState === "error" || !discovery;
+    const keys = {
+      model: ["modelNoStructureTitle", "modelNoStructureBody"],
+      experiment: ["expNoStructureTitle", "expNoStructureBody"],
+      formula: ["formulaNoStructureTitle", "formulaNoStructureBody"],
+    } as const;
+    const [title, body] = keys[bucket];
+    return (
+      <div
+        className={styles.honestNotice}
+        data-local-pdf-notice={pdfState}
+        role={error ? "alert" : undefined}
+      >
+        <div className={styles.honestTitleRow}>
+          <AlertCircle />
+          <span>{tFeed(error ? "modelErrorTitle" : title)}</span>
+        </div>
+        <p className={styles.honestBody}>
+          {error
+            ? tFeed(bundle.attachment ? "modelErrorBody" : "materialAttachmentUnverified")
+            : tFeed(body, { scanned: discovery.scannedPages })}
+        </p>
+        {error && bundle.attachment && (
+          <div className={styles.honestActions}>
+            <button type="button" className="secondary" onClick={onRetryDiscovery}>
+              <RotateCcw />
+              {tFeed("modelRetryDiscovery")}
+            </button>
+          </div>
+        )}
+        {renderPdfUnlockActions()}
+      </div>
+    );
+  }
+
   function handleExploreClue(
     cue: string,
     kind: "model" | "experiment" | "formula" | "text",
@@ -150,6 +190,14 @@ export function PerspectivePanels({
 
   // ── 1. OVERVIEW (Default) ────────────────────────────────────────────────
   if (perspective === "overview") {
+    const preview = primaryVisual && {
+      model: { label: tFeed("overviewModelPreview"), jump: tFeed("overviewJumpModel") },
+      experiment: {
+        label: tFeed(primaryVisual.kind === "table" ? "overviewTablePreview" : "overviewChartPreview"),
+        jump: tFeed("overviewJumpExperiment"),
+      },
+      formula: { label: tFeed("overviewFormulaPreview"), jump: tFeed("overviewJumpFormula") },
+    }[primaryVisual.bucket];
     return (
       <div
         className={styles.panelRoot}
@@ -200,60 +248,59 @@ export function PerspectivePanels({
         )}
 
         {/* Inline Discovered Original Figure Preview when local PDF has figures */}
-        {primaryVisual &&
-          (primaryVisual.clipImageUrl || primaryVisual.cropImageUrl) && (
-            <div
-              className={styles.previewBanner}
-              data-overview-visual-preview="true"
+        {primaryVisual && preview && (
+          <div
+            className={styles.previewBanner}
+            data-overview-visual-preview="true"
+          >
+            <button
+              type="button"
+              className={styles.previewThumbBtn}
+              onClick={() => onSelectPerspective(primaryVisual.bucket)}
+              aria-label={preview.jump}
             >
-              <button
-                type="button"
-                className={styles.previewThumbBtn}
-                onClick={() => onSelectPerspective(primaryVisual.bucket)}
-                aria-label={tFeed("overviewJumpModel")}
-              >
-                {primaryVisual.clipImageUrl ? (
-                  <LibraryClipImage
-                    src={primaryVisual.clipImageUrl}
-                    alt={primaryVisual.caption || tFeed("overviewVisualPreviewLabel")}
-                  />
-                ) : (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={primaryVisual.cropImageUrl}
-                    alt={primaryVisual.caption || tFeed("overviewVisualPreviewLabel")}
-                  />
+              {primaryVisual.clipImageUrl ? (
+                <LibraryClipImage
+                  src={primaryVisual.clipImageUrl}
+                  alt={primaryVisual.caption || preview.label}
+                />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={primaryVisual.cropImageUrl}
+                  alt={primaryVisual.caption || preview.label}
+                />
+              )}
+            </button>
+            <div className={styles.previewMeta}>
+              <span className={styles.digestEyebrow}>
+                {preview.label} ·{" "}
+                {tFeed("pageTag", { page: primaryVisual.page })}
+              </span>
+              {primaryVisual.caption && (
+                <p className={styles.previewCaption}>{primaryVisual.caption}</p>
+              )}
+              <div className={styles.previewActions}>
+                <button
+                  type="button"
+                  className={styles.inlineLinkBtn}
+                  onClick={() => onSelectPerspective(primaryVisual.bucket)}
+                >
+                  {preview.jump}
+                  <ArrowRight />
+                </button>
+                {bundle.discovery && (
+                  <span className={styles.discoverMetaNote}>
+                    {tFeed("discoverElapsedNote", {
+                      pages: bundle.discovery.scannedPages,
+                      ms: bundle.discovery.elapsedMs,
+                    })}
+                  </span>
                 )}
-              </button>
-              <div className={styles.previewMeta}>
-                <span className={styles.digestEyebrow}>
-                  {tFeed("overviewVisualPreviewLabel")} ·{" "}
-                  {tFeed("pageTag", { page: primaryVisual.page })}
-                </span>
-                {primaryVisual.caption && (
-                  <p className={styles.previewCaption}>{primaryVisual.caption}</p>
-                )}
-                <div className={styles.previewActions}>
-                  <button
-                    type="button"
-                    className={styles.inlineLinkBtn}
-                    onClick={() => onSelectPerspective(primaryVisual.bucket)}
-                  >
-                    {tFeed("overviewJumpModel")}
-                    <ArrowRight />
-                  </button>
-                  {bundle.discovery && (
-                    <span className={styles.discoverMetaNote}>
-                      {tFeed("discoverElapsedNote", {
-                        pages: bundle.discovery.scannedPages,
-                        ms: bundle.discovery.elapsedMs,
-                      })}
-                    </span>
-                  )}
-                </div>
               </div>
             </div>
-          )}
+          </div>
+        )}
 
         {/* Editorial Abstract (or on-demand PDF opening excerpts for newly imported PDFs without DB abstract) */}
         {item.abstract ? (
@@ -370,7 +417,7 @@ export function PerspectivePanels({
       >
         <div className={styles.panelHeadingRow}>
           <h3 className={styles.panelTitle}>{tFeed("modelSectionTitle")}</h3>
-          {(modelExplainZh || modelExplainEn) && (
+          {bundle.modelRegions.length > 0 && modelExplainZh && modelExplainEn && (
             <div
               className={styles.langToggle}
               role="group"
@@ -403,77 +450,40 @@ export function PerspectivePanels({
             radarItemId={sourceSurface === "feed_card" ? item.id : undefined}
             sourceSurface={sourceSurface}
             onBeforeReaderJump={onBeforeReaderJump}
-            renderSupplement={(region) => {
-              const zhNote = region.captionZh || modelExplainZh;
-              const enNote = region.captionEn || modelExplainEn;
-              if (!zhNote && !enNote) return null;
+            renderSupplement={() => {
+              // The deck already shows the source caption. Abstract and PDF
+              // excerpts alone do not constitute an explanation of this figure.
+              if (!modelExplainZh) return null;
               return (
                 <div className={styles.inferenceBlock} data-explanation-block="model">
                   <span className={styles.inferenceTag}>
                     <Sparkles />
                     {tFeed("provenanceAiExplanation")}
                   </span>
-                  {explainBilingual && zhNote && enNote ? (
+                  {explainBilingual && modelExplainEn ? (
                     <div className={styles.bilingualColumns}>
                       <div className={styles.explainColumn}>
                         <span className={styles.explainSubLabel}>
                           {tFeed("modelExplainZhLabel")}
                         </span>
-                        <p className={styles.digestBody}>{zhNote}</p>
+                        <p className={styles.digestBody}>{modelExplainZh}</p>
                       </div>
                       <div className={styles.explainColumn}>
                         <span className={styles.explainSubLabel}>
                           {tFeed("modelExplainEnLabel")}
                         </span>
-                        <p className={styles.digestBody}>{enNote}</p>
+                        <p className={styles.digestBody}>{modelExplainEn}</p>
                       </div>
                     </div>
                   ) : (
-                    <p className={styles.digestBody}>
-                      {locale === "en-US" ? enNote || zhNote : zhNote || enNote}
-                    </p>
+                    <p className={styles.digestBody}>{modelExplainZh}</p>
                   )}
                 </div>
               );
             }}
           />
-        ) : bundle.materialKind === "pdf_discovering" ? (
-          <div className={styles.discoveringRow} role="status">
-            <LoaderCircle className="animate-spin" size={16} />
-            <span>{tFeed("materialPdfDiscovering")}</span>
-          </div>
-        ) : bundle.materialKind === "pdf_error" ? (
-          <div className={styles.honestNotice} role="alert">
-            <div className={styles.honestTitleRow}>
-              <AlertCircle />
-              <span>{tFeed("modelErrorTitle")}</span>
-            </div>
-            <p className={styles.honestBody}>{tFeed("modelErrorBody")}</p>
-            <div className={styles.honestActions}>
-              <button
-                type="button"
-                className="secondary"
-                onClick={onRetryDiscovery}
-              >
-                <RotateCcw />
-                {tFeed("modelRetryDiscovery")}
-              </button>
-              {renderPdfUnlockActions()}
-            </div>
-          </div>
-        ) : bundle.materialKind === "pdf_no_structure" ? (
-          <div className={styles.honestNotice}>
-            <div className={styles.honestTitleRow}>
-              <AlertCircle />
-              <span>{tFeed("modelNoStructureTitle")}</span>
-            </div>
-            <p className={styles.honestBody}>
-              {tFeed("modelNoStructureBody", {
-                scanned: bundle.discovery?.scannedPages ?? 1,
-              })}
-            </p>
-            {renderPdfUnlockActions()}
-          </div>
+        ) : pdfState !== "missing" ? (
+          renderLocalNotice("model")
         ) : (
           <div className={styles.honestNotice} data-abstract-only-notice="model">
             <div className={styles.honestTitleRow}>
@@ -586,43 +596,8 @@ export function PerspectivePanels({
             sourceSurface={sourceSurface}
             onBeforeReaderJump={onBeforeReaderJump}
           />
-        ) : bundle.materialKind === "pdf_discovering" ? (
-          <div className={styles.discoveringRow} role="status">
-            <LoaderCircle className="animate-spin" size={16} />
-            <span>{tFeed("materialPdfDiscovering")}</span>
-          </div>
-        ) : bundle.materialKind === "pdf_error" ? (
-          <div className={styles.honestNotice} role="alert">
-            <div className={styles.honestTitleRow}>
-              <AlertCircle />
-              <span>{tFeed("modelErrorTitle")}</span>
-            </div>
-            <p className={styles.honestBody}>{tFeed("modelErrorBody")}</p>
-            <div className={styles.honestActions}>
-              <button
-                type="button"
-                className="secondary"
-                onClick={onRetryDiscovery}
-              >
-                <RotateCcw />
-                {tFeed("modelRetryDiscovery")}
-              </button>
-              {renderPdfUnlockActions()}
-            </div>
-          </div>
-        ) : bundle.materialKind === "pdf_no_structure" ? (
-          <div className={styles.honestNotice}>
-            <div className={styles.honestTitleRow}>
-              <AlertCircle />
-              <span>{tFeed("expNoStructureTitle")}</span>
-            </div>
-            <p className={styles.honestBody}>
-              {tFeed("expNoStructureBody", {
-                scanned: bundle.discovery?.scannedPages ?? 1,
-              })}
-            </p>
-            {renderPdfUnlockActions()}
-          </div>
+        ) : pdfState !== "missing" ? (
+          renderLocalNotice("experiment")
         ) : (
           <div className={styles.honestNotice} data-abstract-only-notice="experiment">
             <div className={styles.honestTitleRow}>
@@ -716,43 +691,8 @@ export function PerspectivePanels({
               );
             }}
           />
-        ) : bundle.materialKind === "pdf_discovering" ? (
-          <div className={styles.discoveringRow} role="status">
-            <LoaderCircle className="animate-spin" size={16} />
-            <span>{tFeed("materialPdfDiscovering")}</span>
-          </div>
-        ) : bundle.materialKind === "pdf_error" ? (
-          <div className={styles.honestNotice} role="alert">
-            <div className={styles.honestTitleRow}>
-              <AlertCircle />
-              <span>{tFeed("modelErrorTitle")}</span>
-            </div>
-            <p className={styles.honestBody}>{tFeed("modelErrorBody")}</p>
-            <div className={styles.honestActions}>
-              <button
-                type="button"
-                className="secondary"
-                onClick={onRetryDiscovery}
-              >
-                <RotateCcw />
-                {tFeed("modelRetryDiscovery")}
-              </button>
-              {renderPdfUnlockActions()}
-            </div>
-          </div>
-        ) : bundle.materialKind === "pdf_no_structure" ? (
-          <div className={styles.honestNotice}>
-            <div className={styles.honestTitleRow}>
-              <AlertCircle />
-              <span>{tFeed("formulaNoStructureTitle")}</span>
-            </div>
-            <p className={styles.honestBody}>
-              {tFeed("formulaNoStructureBody", {
-                scanned: bundle.discovery?.scannedPages ?? 1,
-              })}
-            </p>
-            {renderPdfUnlockActions()}
-          </div>
+        ) : pdfState !== "missing" ? (
+          renderLocalNotice("formula")
         ) : (
           <div className={styles.honestNotice} data-abstract-only-notice="formula">
             <div className={styles.honestTitleRow}>

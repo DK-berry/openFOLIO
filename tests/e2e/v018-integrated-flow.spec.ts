@@ -179,7 +179,7 @@ test("an unclipped PDF links the second figure, local exploration, desk and corr
     await expect(deck).toHaveAttribute("data-deck-index", "1");
     const add = deskWrite();
     const prior = count("desk_collect");
-    await deck.getByRole("button", { name: /放到手边/ }).click();
+    await deck.getByRole("button", { name: "此图存手边", exact: true }).click();
     const added = await add;
     expect(added.ok()).toBe(true);
     expect((await added.json()).items).toContainEqual(expect.objectContaining({
@@ -230,6 +230,11 @@ test("an unclipped PDF links the second figure, local exploration, desk and corr
     await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBe(scroll);
     expect(signals()).toEqual(before);
     await inspect.locator("[data-region-close]").click();
+    await page.goBack();
+    await expect(active).toHaveAttribute("data-paper-id", first);
+    await expect(active).toHaveAttribute("data-active-perspective", "model");
+    await expect(deck).toHaveAttribute("data-deck-index", "1");
+    expect(new URL(page.url()).searchParams.get("source")).toBe("radar");
 
     await page.goto("/reader/" + paper.id + "?page=1&temporarySessionId=reading-preview");
     await page.locator('[data-desk-trigger="bar"]').click();

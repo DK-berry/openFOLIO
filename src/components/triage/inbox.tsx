@@ -70,6 +70,8 @@ import { Inspector, QueueEntry, type Action } from "./publication";
 import { partitionRows, type ScoreMode } from "./feed-filter";
 import { parsePaperStory } from "./story-parser";
 import { LowRelevance } from "./low-relevance";
+import { LibraryFeedList } from "./library-feed-list";
+import { readFeedContext, rememberFeed, type FeedPosition } from "./feed-position";
 import { SwipeFeed } from "./swipe-feed";
 import { useDesktop } from "../settings/desktop";
 import { useFeedT } from "./feed-i18n";
@@ -234,6 +236,11 @@ export function Inbox({
     const saved=readReturnPoint(session);
     if (saved && saved.route === (streamMode === "backfill" ? "backfill" : "triage")) return saved;
   });
+  // Consume this one-trip record on arrival. Leaving before the queue
+  // finishes loading must not replay it on a later fresh navigation.
+  useEffect(() => {
+    if (origin) forgetReturnPoint();
+  }, [origin]);
   const restored = useRef(false);
   const { mutate } = useSWRConfig();
   const toast = useToast();
@@ -304,10 +311,10 @@ export function Inbox({
   const [patches, setPatches] = useState<
     Map<string, Partial<TaggedRadarFeedItem>>
   >(() => new Map());
-  const [swipeAnchor, setSwipeAnchor] = useState<string | null>(origin?.item ?? null);
-  const keepSwipeAnchor = useCallback((id: string | null) => {
-    if (id) setSwipeAnchor(id);
-  }, []);
+  const [feedReady, setFeedReady] = useState(streamMode !== "latest");
+  const [position, setPosition] = useState<FeedPosition | undefined>(
+    origin && { item: origin.item, view: "overview", slide: 0 },
+  );
   const [selectedId, setSelectedId] = useState<string | null>(origin?.item ?? null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(origin?.detail ?? false);
   const [pending, setPending] = useState(false);
@@ -389,19 +396,18 @@ export function Inbox({
     scopeRef.current = radarUrl;
   }, [radarUrl]);
 
-  // Honor optional URL parameter for direct library回刷
+  // Seed the deck before mounting it, even on an immediate SWR cache hit.
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const sp = new URLSearchParams(window.location.search);
-    if (streamMode === "latest" && sp.get("source") === "library") {
-      const wantVisual = sp.get("filter") === "visual";
-      const frame = requestAnimationFrame(() => {
-        setFeedSource("library");
-        if (wantVisual) setLibraryFilter("visual");
-      });
-      return () => cancelAnimationFrame(frame);
-    }
-  }, [streamMode]);
+    if (streamMode !== "latest") return;
+    const context = readFeedContext(session, origin?.item);
+    const frame = requestAnimationFrame(() => {
+      setFeedSource(context.source);
+      setLibraryFilter(context.filter);
+      if (context.position) setPosition(context.position);
+      setFeedReady(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [streamMode, session, origin]);
 
   useEffect(() => {
     const timeout = setTimeout(() => setDebouncedQuery(query), 200);
@@ -523,6 +529,7 @@ export function Inbox({
   useEffect(() => {
     const pages = radar.data;
     if (!origin || restored.current || !pages?.length || !stateHydratedRef.current || isValidating) return;
+    if (origin.item.startsWith("lib:")) return;
     const found = pages.findIndex(p => p.items.some(i => i.id===origin.item));
     if (found<0 && hasMore && pages.length<=origin.page+1) {
       loadMore();
@@ -534,7 +541,6 @@ export function Inbox({
         return;
       }
       restored.current=true;
-      forgetReturnPoint();
       if (found<0) return;
       if (viewMode==="swipe") setFocusItemId(origin.item);
       else {
@@ -664,6 +670,18 @@ export function Inbox({
   }, [libraryPaperList, swipeBaseRows]);
 
   const isLibrarySource = streamMode === "latest" && feedSource === "library";
+
+  const activePosition = position?.item.startsWith("lib:") === isLibrarySource ? position : undefined;
+  const radarIndex = !isLibrarySource && activePosition
+    ? swipeBaseRows.findIndex((item) => item.id === activePosition.item) : -1;
+  useLayoutEffect(() => {
+    // A download first saves the paper, which can advance the radar queue.
+    // Do not let that internal change cancel the pending reader navigation.
+    if (!feedReady || busyPdf || streamMode !== "latest") return;
+    const untouched = !isLibrarySource && (radarIndex < 0 ||
+      (activePosition?.view === "overview" && (radarIndex === 0 || activePosition.item === origin?.item)));
+    rememberFeed(session, { source: feedSource, filter: libraryFilter, position: activePosition }, untouched);
+  }, [feedReady, busyPdf, session, streamMode, feedSource, isLibrarySource, libraryFilter, activePosition, radarIndex, origin]);
 
   const switchToLibraryVisuals = useCallback(() => {
     setFeedSource("library");
@@ -1055,7 +1073,14 @@ export function Inbox({
     };
   }
 
-  function readItem(item:RadarFeedItem,paperId:string) {
+  function saveReaderOrigin(item: RadarFeedItem, paperId: string, current?: FeedPosition) {
+    if (streamMode === "latest") {
+      rememberFeed(session, {
+        source: feedSource, filter: libraryFilter,
+        position: current ?? (activePosition?.item === item.id ? activePosition :
+          { item: item.id, view: "overview", slide: 0 }),
+      });
+    }
     const host=queueRef.current;
     const row=host?.querySelector<HTMLElement>(`[data-queue-id="${CSS.escape(item.id)}"]`);
     const body=document.querySelector<HTMLElement>(viewMode==="list" ? "[data-detail-body]" : '[data-active-slide=true] [data-card-body]');
@@ -1067,6 +1092,10 @@ export function Inbox({
       top:host && row ? row.getBoundingClientRect().top-host.getBoundingClientRect().top:0,
       body:body?.scrollTop ?? 0,
     });
+  }
+
+  function readItem(item: RadarFeedItem, paperId: string) {
+    saveReaderOrigin(item, paperId);
     router.push("/reader/"+encodeURIComponent(paperId));
   }
 
@@ -1187,9 +1216,9 @@ export function Inbox({
     !isLibrarySource &&
     (Boolean(direction) || (directionCounts.data?.directions.length ?? 0) > 0);
 
-  const waiting = isLibrarySource
+  const waiting = !feedReady || (isLibrarySource
     ? !libraryPapersRes.data || !venues.data || !directions.data
-    : !radar.data || !venues.data || !directions.data;
+    : !radar.data || !venues.data || !directions.data);
   const showSkeleton = useDelayedLoading(waiting);
 
   const initialEmpty =
@@ -1606,8 +1635,22 @@ export function Inbox({
               {tFeed("libraryEmptyGoImport")}
             </Link>
           </Empty>
+        ) : viewMode === "list" ? (
+          <LibraryFeedList
+            key={JSON.stringify([libraryFilter, effectiveDirection, search])}
+            items={libraryFeedItems}
+            linked={linkedPapersByItemId}
+            activeId={activePosition?.item}
+            onSelect={(item) => {
+              if (activePosition?.item !== item.id)
+                setPosition({ item: item.id, view: "overview", slide: 0 });
+              setStoredViewMode("swipe");
+            }}
+            onRead={(item) => void handleOpenReader(item)}
+          />
         ) : (
           <SwipeFeed
+            key="library"
             items={libraryFeedItems}
             showRank={false}
             status="saved"
@@ -1626,9 +1669,10 @@ export function Inbox({
             loadMoreError={false}
             onLoadMore={() => {}}
             onRetryLoadMore={() => void libraryPapersRes.mutate()}
-            initialActiveId={swipeAnchor}
+            initialPosition={activePosition}
             scope={`library:${libraryFilter}:${search}`}
-            onActiveItemChange={keepSwipeAnchor}
+            onPositionChange={setPosition}
+            onReaderJump={saveReaderOrigin}
             onNavigate={endReadIntent}
             lowRelevance={null}
             emptyVenues={emptyVenues}
@@ -1815,9 +1859,10 @@ export function Inbox({
           loadMoreError={Boolean(radar.error)}
           onLoadMore={loadMore}
           onRetryLoadMore={() => void radar.mutate()}
-          initialActiveId={swipeAnchor}
+          initialPosition={activePosition}
           scope={radarUrl}
-          onActiveItemChange={keepSwipeAnchor}
+          onPositionChange={setPosition}
+          onReaderJump={saveReaderOrigin}
           onNavigate={endReadIntent}
           lowRelevance={lowRelevance}
           emptyVenues={emptyVenues}

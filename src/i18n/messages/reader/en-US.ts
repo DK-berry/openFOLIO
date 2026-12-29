@@ -31,6 +31,7 @@ const messages = {
   backBackfillTitle: "Back to Backfill",
   backLibrary: "My Library",
   backLibraryTitle: "Back to My Library",
+  paperMissing: "This paper was removed or could not be found.",
   backPulse: "Pulse",
   backPulseTitle: "Back to Pulse",
   backScholars: "Insights",

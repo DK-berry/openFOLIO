@@ -40,16 +40,19 @@ export function PutAside({
   source,
   onAdded,
   variant = "inline",
+  label,
   className,
   disabled,
 }: {
   source: DeskReference;
   onAdded?: () => void;
   variant?: "inline" | "rail" | "icon";
+  label?: string;
   className?: string;
   disabled?: boolean;
 }) {
   const t = useT("core");
+  const buttonLabel = label ?? t("addDesk");
   const { data, edit, busy } = useDesk();
   const toast = useToast();
   const [sending, setSending] = useState(false);
@@ -70,8 +73,8 @@ export function PutAside({
     <button
       type="button"
       data-put-aside={variant}
-      aria-label={t("addDesk")}
-      title={t("addDesk")}
+      aria-label={buttonLabel}
+      title={buttonLabel}
       className={className ?? styles.put}
       disabled={disabled || busy || !data}
       onClick={() => void add()}
@@ -84,9 +87,9 @@ export function PutAside({
         )}
       </span>
       {variant !== "icon" ? (
-        <span>{t("addDesk")}</span>
+        <span>{buttonLabel}</span>
       ) : (
-        <span data-put-aside-label="true">{t("addDesk")}</span>
+        <span data-put-aside-label="true">{buttonLabel}</span>
       )}
     </button>
   );

@@ -10,6 +10,7 @@ import { stopping } from "@/server/lifecycle";
 import { material, revision } from "@/server/research/work/evidence";
 import { sourceView, type SourceView } from "@/server/synthesis/source-view";
 import { paperDetails, savedOneLiner, usableBrief } from "./material";
+import { readingOrder } from "../discover/reading-order";
 
 export const echoRequest = z.strictObject({
   paperId: id,
@@ -100,7 +101,11 @@ function createIndex(repo: Repository) {
   const removeAnchors = memory.prepare("DELETE FROM anchors WHERE paperId=?");
 
   function insert(doc: Document) {
-    const tokens = terms(doc.body.slice(0, 64_000));
+    // Index the same restored words as discovery, including pages from
+    // libraries imported before column-aware extraction.
+    const tokens = terms(doc.kind === "paper_snippet" && doc.page
+      ? readingOrder(doc.body)
+      : doc.body.slice(0, 64_000));
     if (!tokens.size) return;
     const row = add.run(doc.paperId, doc.kind, doc.sourceId, doc.page);
     post.run(row.lastInsertRowid, [...tokens.keys()].join(" "));

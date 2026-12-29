@@ -1644,6 +1644,9 @@ dialog::backdrop {
 .toast-region:popover-open {
   display: block;
 }
+body:has([data-reader-preview]) [data-toast-top-layer] {
+  bottom: 112px;
+}
 .toast {
   display: flex;
   align-items: center;

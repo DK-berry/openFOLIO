@@ -498,6 +498,16 @@
   border-left: 1px solid color-mix(in srgb, var(--surface) 35%, transparent);
 }
 
+/* Leave room for both interest controls and the entire search prompt. */
+@media (min-width: 1381px) and (max-width: 1540px) {
+  :global(html[data-locale="en-US"]) .toolbarControls:not([data-backfill-toolbar]) .toolbarLeft :global(.tabs) button {
+    padding-inline: 6px;
+  }
+  :global(html[data-locale="en-US"]) .toolbarControls:not([data-backfill-toolbar]) .toolbarLeft {
+    gap: 5px;
+  }
+}
+
 @container (min-width: 761px) and (max-width: 1040px) {
   .toolbarLeft :global(.tabs) button {
     padding-inline: 7px;
@@ -889,4 +899,60 @@ button.lowTitle[aria-current="true"] {
 .paperTools svg {
   width: 16px;
   height: 16px;
+}
+
+.libraryList {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+}
+.libraryRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding: 6px clamp(4px, 2vw, 36px);
+}
+.libraryRow .queueItem {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.libraryActions, .libraryPages {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.libraryActions > button, .libraryPages button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: var(--folio-radius-control);
+  color: var(--accent);
+}
+.libraryActions > button:hover, .libraryPages button:hover {
+  background: var(--fill);
+}
+.libraryPages {
+  padding: 8px;
+  justify-content: center;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 980px) {
+  .libraryRow {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0;
+  }
+  .libraryActions {
+    gap: 4px;
+    padding: 0 8px 4px;
+  }
 }

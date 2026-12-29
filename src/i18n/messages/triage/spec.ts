@@ -126,6 +126,10 @@ export type Spec = {
   arxivFree: Record<never, never>;
   freePdf: Record<never, never>;
   openReader: Record<never, never>;
+  libraryPdfReady: Record<never, never>;
+  libraryPdfNone: Record<never, never>;
+  libraryPdfFetching: Record<never, never>;
+  libraryPdfFailed: Record<never, never>;
   openReaderShort: Record<never, never>;
   downloadAndRead: Record<never, never>;
   downloadAndReadShort: Record<never, never>;

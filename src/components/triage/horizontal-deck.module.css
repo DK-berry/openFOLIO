@@ -122,6 +122,10 @@
   background: light-dark(#ffffff, #141821);
 }
 
+.deckShell[data-deck-perspective="formula"] .imageViewport {
+  min-height: 88px;
+}
+
 @container (max-width: 580px) {
   .imageViewport {
     min-height: 84px;

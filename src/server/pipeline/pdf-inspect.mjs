@@ -28,8 +28,21 @@ async function inspect() {
       const page = await document.getPage(number);
       const { items } = await page.getTextContent();
       let text = "";
+      let previous;
       for (const item of items) {
         if (!("str" in item)) continue;
+        // PDF.js normally emits columns in reading order, but hasEOL does
+        // not distinguish a wrap from a paragraph or a jump to the top of
+        // the next column. Preserve those boundaries in the offline index
+        // only. The physical quote verifier still sees the original runs.
+        if (workerData.mode === "builtin" && item.str.trim() && item.height > 0) {
+          if (previous && text.endsWith("\n") && !page.rotate) {
+            const height = Math.max(item.height, previous.height);
+            const dy = previous.transform[5] - item.transform[5];
+            if (dy < -height || dy > 1.9 * height) text += "\n";
+          }
+          previous = item;
+        }
         text += item.str + (item.hasEOL ? "\n" : "");
         if (text.length > 256000) throw new Error("PDF page text limit");
       }

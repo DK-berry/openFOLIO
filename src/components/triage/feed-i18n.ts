@@ -45,6 +45,7 @@ export type FeedSpec = {
 
   // Material provenance & readiness badges
   materialPdfReady: { pages: number };
+  materialLocalPdf: Plain;
   materialPdfDiscovering: Plain;
   materialPdfDiscovered: { count: number };
   materialGalleryClips: { count: number };
@@ -77,9 +78,14 @@ export type FeedSpec = {
   overviewContributionLabel: Plain;
   overviewApproachLabel: Plain;
   overviewFindingLabel: Plain;
-  overviewVisualPreviewLabel: Plain;
+  overviewModelPreview: Plain;
+  overviewTablePreview: Plain;
+  overviewChartPreview: Plain;
+  overviewFormulaPreview: Plain;
   overviewPdfOpeningLabel: Plain;
   overviewJumpModel: Plain;
+  overviewJumpExperiment: Plain;
+  overviewJumpFormula: Plain;
   overviewRecommendationLabel: Plain;
 
   // Model perspective
@@ -141,11 +147,15 @@ export type FeedSpec = {
   jumpOriginalPageShort: { page: number };
   jumpUnavailableNoAttachment: Plain;
   putFigureOnDesk: Plain;
+  putTableOnDesk: Plain;
+  putFormulaOnDesk: Plain;
+  putPaperOnDesk: Plain;
   exploreThisFigure: Plain;
   exploreThisTable: Plain;
   exploreThisFormula: Plain;
   exploreThisClue: Plain;
   openReaderManualCrop: Plain;
+  openReaderGetPdf: Plain;
   pageTag: { page: number };
   moreActionsAria: Plain;
   discoverElapsedNote: { pages: number; ms: number };
@@ -178,6 +188,7 @@ const zh = {
   perspectiveInspiration: "灵感",
 
   materialPdfReady: "本地 PDF · {pages} 页",
+  materialLocalPdf: "本地 PDF",
   materialPdfDiscovering: "按需定位原图表与公式…",
   materialPdfDiscovered: {
     one: "已定位 {count} 处原图/表/公式",
@@ -213,12 +224,17 @@ const zh = {
   overviewContributionLabel: "核心贡献",
   overviewApproachLabel: "研究思路",
   overviewFindingLabel: "关键结果",
-  overviewVisualPreviewLabel: "已发现原图预览",
+  overviewModelPreview: "模型图预览",
+  overviewTablePreview: "实验表预览",
+  overviewChartPreview: "实验图预览",
+  overviewFormulaPreview: "公式预览",
   overviewPdfOpeningLabel: "本地 PDF 原文摘录",
   overviewJumpModel: "进入模型视角",
+  overviewJumpExperiment: "进入实验视角",
+  overviewJumpFormula: "进入公式视角",
   overviewRecommendationLabel: "推荐依据",
 
-  modelSectionTitle: "模型结构与核心机制",
+  modelSectionTitle: "研究方法与配图",
   modelCaptionLabel: "原文图注",
   modelExplainZhLabel: "中文讲解",
   modelExplainEnLabel: "English Note",
@@ -229,7 +245,7 @@ const zh = {
   modelAbstractOnlyBody: "获取或上传该论文的本地 PDF 后，将按需定位架构图与流程图并支持点图回跳原页。",
   modelAbstractClueLabel: "摘要中的方法线索",
   modelNoStructureTitle: "未在本地 PDF 中可靠识别到模型图",
-  modelNoStructureBody: "已按需检查前 {scanned} 页，未发现可确认的架构/流程图区域。可打开阅读器手动框选纳入图鉴。",
+  modelNoStructureBody: "已检查本地 PDF 前 {scanned} 页，未发现可确认的模型图或方法配图。可在阅读器中核对原文或手动框选。",
   modelErrorTitle: "原图定位暂时受阻",
   modelErrorBody: "未能读取该 PDF 的页面结构，不影响继续浏览下一篇或直接打开阅读器。",
   modelRetryDiscovery: "重试定位",
@@ -244,7 +260,7 @@ const zh = {
   expAbstractOnlyBody: "下方仅展示摘要中真实出现的量化指标与评测线索；上传或下载 PDF 后可查看原页图表与消融表。",
   expNoMetricsInAbstract: "摘要未报告具体数值指标或数据集名称。",
   expNoStructureTitle: "未在本地 PDF 中可靠识别到实验图表",
-  expNoStructureBody: "已按需检查前 {scanned} 页，未发现独立结果图或消融表。可在阅读器中直接核对实验章节。",
+  expNoStructureBody: "已检查本地 PDF 前 {scanned} 页，未发现可确认的实验表或结果图。可在阅读器中核对原文或手动框选。",
 
   formulaSectionTitle: "核心公式与直观解释",
   formulaOriginalLabel: "原文公式区域",
@@ -254,7 +270,7 @@ const zh = {
   formulaAbstractOnlyBody: "载入本地 PDF 后，可按需定位编号公式、原文符号定义并点公式直达原页。",
   formulaAbstractExprLabel: "摘要中出现的数学表达",
   formulaNoStructureTitle: "本篇未检测到独立编号公式",
-  formulaNoStructureBody: "已按需检查前 {scanned} 页，未发现可靠编号公式（该论文可能偏实证、定性或非公式化表述）。",
+  formulaNoStructureBody: "已检查本地 PDF 前 {scanned} 页，未发现可确认的独立公式。可在阅读器中核对原文或手动框选。",
 
   inspSectionTitle: "与你研究的迁移灵感与依据",
   inspBasisLabel: "原文事实依据",
@@ -271,12 +287,16 @@ const zh = {
   jumpOriginalPage: "跳到原页第 {page} 页",
   jumpOriginalPageShort: "原页 P.{page}",
   jumpUnavailableNoAttachment: "附件版本未校验，暂不可回跳",
-  putFigureOnDesk: "放到手边",
+  putFigureOnDesk: "此图存手边",
+  putTableOnDesk: "此表存手边",
+  putFormulaOnDesk: "此式存手边",
+  putPaperOnDesk: "放到手边",
   exploreThisFigure: "沿此图探索",
   exploreThisTable: "沿此表探索",
   exploreThisFormula: "沿此公式探索",
   exploreThisClue: "继续探索",
   openReaderManualCrop: "打开阅读器核对",
+  openReaderGetPdf: "去阅读器获取或上传 PDF",
   pageTag: "第 {page} 页",
   moreActionsAria: "更多操作",
   discoverElapsedNote: "按需检查 {pages} 页 · {ms}ms",
@@ -309,6 +329,7 @@ const en = {
   perspectiveInspiration: "Inspiration",
 
   materialPdfReady: "Local PDF · {pages} pp",
+  materialLocalPdf: "Local PDF",
   materialPdfDiscovering: "Locating figures & formulas on demand…",
   materialPdfDiscovered: {
     one: "{count} source region located",
@@ -344,12 +365,17 @@ const en = {
   overviewContributionLabel: "Core contribution",
   overviewApproachLabel: "Approach",
   overviewFindingLabel: "Key finding",
-  overviewVisualPreviewLabel: "Located visual preview",
+  overviewModelPreview: "Model figure preview",
+  overviewTablePreview: "Experimental table preview",
+  overviewChartPreview: "Experimental chart preview",
+  overviewFormulaPreview: "Formula preview",
   overviewPdfOpeningLabel: "Local PDF opening excerpt",
   overviewJumpModel: "Open Model view",
+  overviewJumpExperiment: "Open Experiment view",
+  overviewJumpFormula: "Open Formula view",
   overviewRecommendationLabel: "Why surfaced",
 
-  modelSectionTitle: "Model architecture & mechanism",
+  modelSectionTitle: "Methods & illustrations",
   modelCaptionLabel: "Original caption",
   modelExplainZhLabel: "Chinese explanation",
   modelExplainEnLabel: "English explanation",
@@ -360,7 +386,7 @@ const en = {
   modelAbstractOnlyBody: "Download or upload the local PDF to automatically locate architecture diagrams and jump directly to the source page.",
   modelAbstractClueLabel: "Method cues from abstract",
   modelNoStructureTitle: "No reliable model diagram located in PDF",
-  modelNoStructureBody: "Checked the first {scanned} pages on demand without finding a confirmed architecture diagram. Open the reader to crop manually.",
+  modelNoStructureBody: "Checked the first {scanned} pages of the local PDF and found no clear method diagrams. Open the reader to verify or select a region manually.",
   modelErrorTitle: "Figure detection paused",
   modelErrorBody: "Could not inspect this PDF layout right now. You can continue swiping or open the reader directly.",
   modelRetryDiscovery: "Retry detection",
@@ -375,7 +401,7 @@ const en = {
   expAbstractOnlyBody: "Only quantitative signals actually present in the abstract are shown below. Load the local PDF to inspect result charts and ablation tables.",
   expNoMetricsInAbstract: "No explicit quantitative metrics or dataset names appear in the abstract.",
   expNoStructureTitle: "No reliable result chart or table located",
-  expNoStructureBody: "Checked the first {scanned} pages on demand without finding a standalone chart or ablation table. Open the reader to inspect the experiments section.",
+  expNoStructureBody: "Checked the first {scanned} pages of the local PDF and found no clear result tables or charts. Open the reader to verify or select a region manually.",
 
   formulaSectionTitle: "Core formulas & intuitive guide",
   formulaOriginalLabel: "Original equation crop",
@@ -385,7 +411,7 @@ const en = {
   formulaAbstractOnlyBody: "Load the local PDF to locate numbered equations, source symbol definitions, and jump straight to the source page.",
   formulaAbstractExprLabel: "Mathematical expressions in abstract",
   formulaNoStructureTitle: "No standalone numbered equations detected",
-  formulaNoStructureBody: "Checked the first {scanned} pages on demand without finding numbered display equations (this paper may be empirical, qualitative, or non-formulaic).",
+  formulaNoStructureBody: "Checked the first {scanned} pages of the local PDF and found no clear standalone equations. Open the reader to verify or select a region manually.",
 
   inspSectionTitle: "Transferable inspiration & evidence",
   inspBasisLabel: "Paper factual basis",
@@ -402,12 +428,16 @@ const en = {
   jumpOriginalPage: "Jump to source p. {page}",
   jumpOriginalPageShort: "Source p. {page}",
   jumpUnavailableNoAttachment: "Attachment version unverified; jump disabled",
-  putFigureOnDesk: "Add to desk",
+  putFigureOnDesk: "Clip to desk",
+  putTableOnDesk: "Clip to desk",
+  putFormulaOnDesk: "Clip to desk",
+  putPaperOnDesk: "Add paper to desk",
   exploreThisFigure: "Explore figure",
   exploreThisTable: "Explore table",
   exploreThisFormula: "Explore formula",
   exploreThisClue: "Keep exploring",
   openReaderManualCrop: "Open reader to inspect",
+  openReaderGetPdf: "Get or upload the PDF in the reader",
   pageTag: "p. {page}",
   moreActionsAria: "More actions",
   discoverElapsedNote: "Checked {pages} pp · {ms}ms",

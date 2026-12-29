@@ -516,6 +516,7 @@ function SettingsInner() {
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const { data, error, mutate } = useResource("/api/profile", profile);
+  const showLoading = useDelayedLoading(!data);
   const [activeGroup, setActiveGroup] = useState<SettingsGroupId>("appearance");
   const [pendingSubAnchor, setPendingSubAnchor] = useState<string | null>(null);
   const [profileDraft, setProfileDraft] = useState<ProfileDraftState | null>(
@@ -579,7 +580,7 @@ function SettingsInner() {
   }, [activeGroup]);
 
   useEffect(() => {
-    if (!data || !pendingSubAnchor) return;
+    if (!data || showLoading || !pendingSubAnchor) return;
     const anchorId = pendingSubAnchor;
     let cancelled = false;
     let attempts = 0;
@@ -596,12 +597,20 @@ function SettingsInner() {
         timer = null;
       }
       if (attachedScroller) {
-        attachedScroller.removeEventListener("wheel", cleanupWatch);
-        attachedScroller.removeEventListener("pointerdown", cleanupWatch);
-        attachedScroller.removeEventListener("touchstart", cleanupWatch);
+        attachedScroller.removeEventListener("wheel", finish);
+        attachedScroller.removeEventListener("pointerdown", finish);
+        attachedScroller.removeEventListener("touchstart", finish);
+        attachedScroller.removeEventListener("keydown", finish);
         attachedScroller = null;
       }
     };
+
+    function finish() {
+      cleanupWatch();
+      if (cancelled) return;
+      pendingSubAnchorRef.current = null;
+      setPendingSubAnchor(null);
+    }
 
     const scrollToTarget = (): boolean => {
       const scroller = detailScrollRef.current;
@@ -633,32 +642,26 @@ function SettingsInner() {
       }
 
       const settled = scrollToTarget();
-      if (!settled && typeof ResizeObserver !== "undefined") {
+      // The memory list above interests loads separately. Its final height
+      // can change even after the first scroll reached the requested offset.
+      const watchSiblings = anchorId === "interests";
+      if ((!settled || watchSiblings) && typeof ResizeObserver !== "undefined") {
         attachedScroller = scroller;
-        scroller.addEventListener("wheel", cleanupWatch, { passive: true });
-        scroller.addEventListener("pointerdown", cleanupWatch, {
+        scroller.addEventListener("wheel", finish, { passive: true });
+        scroller.addEventListener("pointerdown", finish, {
           passive: true,
         });
-        scroller.addEventListener("touchstart", cleanupWatch, {
+        scroller.addEventListener("touchstart", finish, {
           passive: true,
         });
+        scroller.addEventListener("keydown", finish);
         observer = new ResizeObserver(() => {
           if (cancelled) return;
-          if (scrollToTarget()) {
-            cleanupWatch();
-            pendingSubAnchorRef.current = null;
-            setPendingSubAnchor(null);
-          }
+          if (scrollToTarget() && !watchSiblings) finish();
         });
         const contentNode = scroller.firstElementChild ?? scroller;
         observer.observe(contentNode);
-        timer = setTimeout(() => {
-          cleanupWatch();
-          if (!cancelled) {
-            pendingSubAnchorRef.current = null;
-            setPendingSubAnchor(null);
-          }
-        }, 900);
+        timer = setTimeout(finish, 900);
         return;
       }
 
@@ -672,7 +675,7 @@ function SettingsInner() {
       cancelAnimationFrame(frame);
       cleanupWatch();
     };
-  }, [activeGroup, data, pendingSubAnchor]);
+  }, [activeGroup, data, showLoading, pendingSubAnchor]);
 
   function selectGroup(group: SettingsGroupId) {
     pendingSubAnchorRef.current = null;
@@ -688,7 +691,6 @@ function SettingsInner() {
     }
   }
 
-  const showLoading = useDelayedLoading(!data);
   if (error) return <LoadError retry={() => void mutate()} />;
   if (!data || showLoading) return <Loading visible={showLoading} />;
 

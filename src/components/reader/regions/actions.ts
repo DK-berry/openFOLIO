@@ -1,4 +1,5 @@
 import { libraryFetch } from "../../api";
+import { isTemporaryExplorationActive } from "../../interests/signal-adapter";
 import type {
   RegionKind,
   RegionPage,
@@ -33,6 +34,19 @@ export function exploreRegion(detail: Local, text?: string) {
       cancelable: true,
     }),
   );
+}
+
+// Count explicit opens and individual symbol selections separately. Keep
+// symbol identity local to the reader, never in the signal or its anchor.
+export function countFormulaVisit(seen: Map<string, number>, source: Local, symbol?: number) {
+  if (source.kind !== "formula" || source.temporarySessionId || isTemporaryExplorationActive()) return 0;
+  const { x, y, width, height } = source.rect;
+  const key = JSON.stringify([
+    source.paperId, source.attachment, source.page, x, y, width, height, symbol,
+  ]);
+  const count = Math.min(100, (seen.get(key) ?? 0) + 1);
+  seen.set(key, count);
+  return count;
 }
 
 export function signalRegion(

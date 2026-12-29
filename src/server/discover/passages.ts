@@ -1,6 +1,7 @@
 import type { DiscoverHit } from "@/shared/discover";
 import { pageText, quotePreview } from "@/shared/reader-source";
 import { match, type Clues } from "./rank";
+import { readingBlocks, readingOrder } from "./reading-order";
 
 export type Fragment = Pick<DiscoverHit, "kind" | "excerpt" | "quote">;
 
@@ -16,7 +17,11 @@ function excerpt(text: string, start: number, length: number) {
 // Caption labels and displayed equalities are anchors. Context is bounded to
 // the same physical page and is kept distinct from the anchored quotation.
 export function fragments(raw: string) {
-  const input = raw.slice(0, 64_000);
+  // Keep sliding windows and definition lookups inside the same column.
+  return readingBlocks(raw).flatMap(blockFragments);
+}
+
+function blockFragments(input: string) {
   const text = pageText(input).trim();
   const result: Fragment[] = [];
   if (
@@ -83,9 +88,9 @@ export function fragments(raw: string) {
 export function definitions(pages: { text: string }[]) {
   const result = new Map<string, string>();
   for (const { text } of pages) {
-    for (const m of text
-      .slice(0, 64000)
-      .matchAll(/\b((?:[A-Z][a-z-]+[ \t]+){1,5}[A-Z][a-z-]+) \(([A-Z]{2,8})\)/g)) {
+    for (const m of readingOrder(text).matchAll(
+      /\b((?:[A-Z][a-z-]+[ \t]+){1,5}[A-Z][a-z-]+) \(([A-Z]{2,8})\)/g,
+    )) {
       const words = m[1].split(/\s+/).slice(-m[2].length);
       const initials = words.map((w) => w[0]).join("");
       if (initials !== m[2] && !(initials.length >= 3 && m[2].startsWith(initials))) continue;

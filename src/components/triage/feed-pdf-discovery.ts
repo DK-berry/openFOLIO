@@ -414,6 +414,25 @@ function extractTableRowsFromLines(
   );
 }
 
+// A line break can put a cross-reference at the left edge of a column.
+// Check the preceding prose in that column, even when the other column
+// contributes spans at the same height.
+function continuesReference(previous: PdfVisualLine | undefined, line: PdfVisualLine) {
+  if (!previous || line.y - previous.y > line.height * 1.6) return false;
+  const start = previous.spans.findIndex((span) => Math.abs(span.x - line.x) < 0.02);
+  if (start < 0) return false;
+  const first = previous.spans[start]!;
+  if (Math.abs(first.height - line.height) > line.height * 0.25) return false;
+  let text = first.str;
+  for (let i = start + 1; i < previous.spans.length; i++) {
+    const prior = previous.spans[i - 1]!;
+    const next = previous.spans[i]!;
+    if (next.x - prior.x - prior.width > 0.03) break;
+    text += " " + next.str;
+  }
+  return /(?:\b(?:see|in|from|on|to|of|by|as|compare|cf\.)|参见|见|如|示于|列于)\s*$/iu.test(text);
+}
+
 /**
  * Pure structural region detector operating on normalized page lines and
  * graphic bounding boxes. Exported for direct Vitest verification.
@@ -435,7 +454,7 @@ export function detectPageRegionsFromLayout(params: {
     if (usedLineIndices.has(i)) continue;
     const line = lines[i]!;
     const figMatch = FIGURE_CAPTION_RE.exec(line.text);
-    if (!figMatch) continue;
+    if (!figMatch || continuesReference(lines[i - 1], line)) continue;
     // Ignore inline cross-references like "Figure 1 shows..." when it's mid-paragraph prose
     const afterLabel = figMatch[2]?.trim() ?? "";
     const hasDelimiter =
@@ -540,7 +559,7 @@ export function detectPageRegionsFromLayout(params: {
     if (usedLineIndices.has(i)) continue;
     const line = lines[i]!;
     const tabMatch = TABLE_CAPTION_RE.exec(line.text);
-    if (!tabMatch) continue;
+    if (!tabMatch || continuesReference(lines[i - 1], line)) continue;
     const afterLabel = tabMatch[2]?.trim() ?? "";
     const hasDelimiter =
       /^(?:Table|Tab\.?|表)\s*[0-9A-Za-z]+(?:[.\-][0-9A-Za-z]+)?\s*[:.：—–\-]/i.test(
