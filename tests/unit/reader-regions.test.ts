@@ -121,6 +121,24 @@ describe("versioned PDF regions", () => {
     });
     expect(walk({ nodes, edges, transition }, 3)).toEqual({ path: [3, 4] });
   });
+  it("keeps the connected output beyond a short caption without including the next column", () => {
+    const box = (x: number) => ({
+      type: "box" as const, rect: { x, y: 0.15, width: 0.1, height: 0.06 },
+    });
+    const [region] = extractRegions({
+      page: 2,
+      context: [],
+      runs: [run("Figure 2: Two sensor streams.", 0.15, 0.25, 0.4)],
+      shapes: [
+        box(0.15), box(0.35), box(0.57), box(0.8),
+        { type: "line", rect: { x: 0.25, y: 0.18, width: 0.1, height: 0.001 } },
+        { type: "line", rect: { x: 0.45, y: 0.18, width: 0.114, height: 0.001 } },
+        { type: "tip", points: [[0.57, 0.18]], rect: { x: 0.56, y: 0.175, width: 0.01, height: 0.01 } },
+      ],
+    }, {});
+    expect(region.rect.x + region.rect.width).toBeGreaterThanOrEqual(0.67);
+    expect(region.rect.x + region.rect.width).toBeLessThan(0.8);
+  });
   it("does not infer graph edges from spatial order or cross disconnected subfigures", () => {
     expect(tracePath(4, [], 2)).toEqual([2]);
     expect(

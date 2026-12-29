@@ -19,6 +19,7 @@ export interface FigureClipItemV1 {
   venue?: string;
   year?: number;
   page: number;
+  rect?: { x: number; y: number; width: number; height: number };
   imageUrl: string;      // 经校验的受控本地图片访问路径
   mimeType: string;      // image/webp 或 image/png
   width?: number;

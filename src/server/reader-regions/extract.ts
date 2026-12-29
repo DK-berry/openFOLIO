@@ -6,7 +6,7 @@ import type {
   RegionEvidence,
   RegionKind,
 } from "@/shared/reader-regions";
-import { bottom, cx, cy, lines, paragraphs, union, within, type PhysicalLayout } from "./layout";
+import { bottom, contains, cx, cy, lines, paragraphs, union, within, type PhysicalLayout } from "./layout";
 import { readTable, tableBounds } from "./table";
 import { formulas, formulaData } from "./formula";
 import { readGraph } from "./graph";
@@ -95,22 +95,32 @@ function propose(layout: PhysicalLayout) {
     out.push({ kind: "figure", rect: union([rect], 0.004), label, caption: sub?.text });
   }
   for (const l of labels.filter((l) => !/^(?:Tab|表)/i.test(l.text) && !out.some((o) => o.label === l))) {
-    const above = shapes.filter(
+    const band = shapes.filter(
       (s) =>
         s.type !== "form" &&
         bottom(s.rect) <= l.rect.y + 0.005 &&
-        l.rect.y - bottom(s.rect) < 0.28 &&
-        Math.abs(cx(l.rect) - cx(s.rect)) < Math.max(0.16, l.rect.width / 2),
+        l.rect.y - bottom(s.rect) < 0.28,
     );
-    if (above.length >= 4)
-      out.push({
-        kind: "figure",
-        rect: union(
-          above.map((s) => s.rect),
-          0.006,
-        ),
-        label: l,
-      });
+    const above = band.filter(
+      (s) => Math.abs(cx(l.rect) - cx(s.rect)) < Math.max(0.16, l.rect.width / 2),
+    );
+    if (above.length < 4) continue;
+    // A short caption can end halfway through the last connector. Include
+    // its arrowhead and destination without widening into another column.
+    const bounds = union(above.map((s) => s.rect), 0.016);
+    const ends = band
+      .filter((s) => s.type === "tip" && within(bounds, s.rect))
+      .slice(0, 220)
+      .flatMap((s) => s.points?.slice(0, 1) ?? []);
+    const targets = band.filter((s) =>
+      (s.type === "box" || s.type === "round") &&
+      ends.some(([x, y]) => contains(s.rect, x, y, 0.012)),
+    );
+    out.push({
+      kind: "figure",
+      rect: union([...above, ...targets].map((s) => s.rect), 0.006),
+      label: l,
+    });
   }
   for (const mark of formulas(runs)) {
     if (!out.some((o) => within(o.rect, mark.rect)))

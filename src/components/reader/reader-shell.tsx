@@ -1150,7 +1150,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
 
         <div className={styles.rightTools}>
           <EchoPopover
-            {...{ attachment: annotationToken(currentPaper) }}
+            attachment={annotationToken(currentPaper)}
             paperId={paperId}
             currentPage={currentPage}
             onGlancePaper={(item) => glancePaper(item.paperId, item.paperTitle)}

@@ -17,7 +17,6 @@ type Props = Pick<WorkspaceProps, "region" | "advanced" | "onSource"> & {
   query: RegionRequest;
   temporarySessionId?: string;
   changeKind: (kind: RegionKind) => void;
-  onExplore: () => void;
 };
 export function RegionWorkspace({
   region,
@@ -28,7 +27,6 @@ export function RegionWorkspace({
   changeKind,
   onSource,
   onSave,
-  onExplore,
 }: Props) {
   const t = useCopy(),
     canvas = useRef<HTMLCanvasElement>(null);
@@ -157,7 +155,6 @@ export function RegionWorkspace({
       return;
     }
     if (signal.aborted) return;
-    onExplore();
     exploreRegion(
       { ...source, rect: box, kind: kind === "figure" && box !== rect ? "module" : kind },
       text,
@@ -231,7 +228,7 @@ export function RegionWorkspace({
           <button type="button" onClick={() => onSource({ page: query.page, rect, text: region.caption })}>
             {t("定位原页", "Show on page")} · {query.page}
           </button>
-          <button type="button" onClick={() => void explore(region.caption || region.text, rect)}>
+          <button type="button" onClick={() => void explore(kind === "formula" ? region.text || region.caption : region.caption || region.text, rect)}>
             <Compass size={15} />
             {t("继续探索", "Explore")}
           </button>

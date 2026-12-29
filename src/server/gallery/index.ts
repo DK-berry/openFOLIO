@@ -1,4 +1,5 @@
 import type { OutputContext } from "@/i18n/core/locale";
+import { regionRect } from "@/shared/reader-regions";
 import { z } from "zod";
 import type { Repository } from "@/server/db";
 import { isClipPaperId, clipFile } from "@/server/clips/storage";
@@ -21,6 +22,7 @@ type Row = Pick<FigureClipItemV1,
   "id" | "paperId" | "paperTitle" | "page" | "createdAt" | "updatedAt" |
   "clipType" | "captionZh" | "captionEn" | "captionStatus"
 > & {
+  rectJson: string | null;
   rowid: number; sourceAt: string; annotation: string | null; imagePath: string; label: string;
   venue: string | null; fullName: string | null; year: number | null;
   tagsJson: string | null; width: number | null; height: number | null; byteSize: number | null;
@@ -38,6 +40,9 @@ function fields(en: boolean) {
 function select(en: boolean) {
   return `
   SELECT h.rowid,h.id,h.paper_id AS paperId,h.page,h.image_path AS imagePath,
+    CASE WHEN json_valid(h.rects_json) THEN
+      CASE WHEN json_type(h.rects_json, '$[0]') = 'object' THEN json_extract(h.rects_json, '$[0]') END
+    END AS rectJson,
     h.created_at AS createdAt,h.updated_at AS sourceAt,h.text AS label,h.annotation,p.title AS paperTitle,
     coalesce(
       CASE WHEN json_valid(p.metadata_json) THEN nullif(trim(json_extract(p.metadata_json,'$.venueAbbr')),'') END,
@@ -76,6 +81,7 @@ export function clipItem(row: Row): FigureClipItemV1 {
     paperShortTitle: title.length > 56 ? title.slice(0, 55) + "…" : title,
     venue: row.venue || row.fullName || undefined,
     year: row.year && row.year >= 1000 && row.year <= 9999 ? row.year : undefined,
+    rect: row.rectJson ? regionRect.safeParse(JSON.parse(row.rectJson)).data : undefined,
     page: row.page, imageUrl: clipImageUrl(row.paperId, row.id),
     mimeType: row.imagePath.endsWith(".webp") ? "image/webp" : "image/png",
     width: row.width ?? undefined, height: row.height ?? undefined, byteSize: row.byteSize ?? undefined,

@@ -62,7 +62,7 @@ export function RegionReader({
   const t = useCopy(),
     toast = useToast(),
     params = useSearchParams();
-  const temporarySessionId = params.get("temporarySessionId")?.slice(0, 160) || undefined;
+  const temporarySessionId = params.get("temporarySessionId")?.slice(0, 128) || undefined;
   const [opened, setOpen] = useState<Opened | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [readingSource, setReadingSource] = useState(false);
@@ -288,7 +288,6 @@ export function RegionReader({
                   advanced={advanced}
                   temporarySessionId={temporarySessionId}
                   onSource={source}
-                  onExplore={() => close()}
                   changeKind={(kind) => void inspect({ ...current.query, rect: region.rect, kind })}
                 />
               ) : (

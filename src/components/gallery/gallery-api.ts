@@ -1,3 +1,4 @@
+import { regionRect } from "@/shared/reader-regions";
 import { z } from "zod";
 import type { Locale } from "@/i18n/core/locale";
 import type {
@@ -38,6 +39,7 @@ const count = z.int().nonnegative();
 const clip = z.object({
   id: z.string(), paperId: z.string(), paperTitle: z.string(), paperShortTitle: z.string(),
   venue: z.string().optional(), year: z.int().optional(), page: z.int().positive(),
+  rect: regionRect.optional(),
   imageUrl: z.string(), mimeType: z.enum(["image/png", "image/webp"]),
   width: count.optional(), height: count.optional(), byteSize: count.optional(),
   clipType, captionEn: z.string().optional(), captionZh: z.string(), tags: z.array(z.string()).max(5),
