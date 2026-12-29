@@ -4,8 +4,20 @@ import { expect, test, type Page } from "@playwright/test";
 async function openInbox(page: Page) {
   await page.goto("/triage");
   const retry = page.getByRole("button", { name: "重试", exact: true });
-  await expect(page.locator("[data-swipe-feed]").or(retry).first()).toBeVisible({ timeout: 20_000 });
+  // Deferring the only paper leaves the default queue without a swipe feed.
+  const later = page.getByRole("button", { name: "稍后看", exact: true });
+  await expect(later.or(retry).first()).toBeVisible({ timeout: 20_000 });
   if (await retry.isVisible()) await retry.click();
+}
+
+async function filterInbox(page: Page, token: string) {
+  // Wait for the debounced search before changing the matching paper's status.
+  const filtered = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/radar" &&
+    response.request().headers()["x-folio-query"] === token,
+  );
+  await page.getByRole("searchbox", { name: "搜索论文" }).fill(token);
+  expect((await filtered).status()).toBe(200);
 }
 
 test("read later can be undone or recovered from a new tab without dismissing", async ({
@@ -30,7 +42,7 @@ test("read later can be undone or recovered from a new tab without dismissing", 
   };
   try {
     await openInbox(page);
-    await page.getByRole("searchbox").last().fill(token);
+    await filterInbox(page, token);
     const active = page.locator(`[data-paper-id="${id}"][data-active-slide=true]`);
     await expect(active).toBeVisible({ timeout: 15_000 });
     const later = active.getByRole("button", { name: "稍后看这篇" });
@@ -42,7 +54,7 @@ test("read later can be undone or recovered from a new tab without dismissing", 
     await expect.poll(status).toBe("snoozed");
     const reopened = await page.context().newPage();
     await openInbox(reopened);
-    await reopened.getByRole("searchbox").last().fill(token);
+    await filterInbox(reopened, token);
     await reopened.getByRole("button", { name: "稍后看", exact: true }).click();
     await expect(reopened.locator(`[data-paper-id="${id}"][data-active-slide=true]`)).toContainText(title);
     await openInbox(reopened);
