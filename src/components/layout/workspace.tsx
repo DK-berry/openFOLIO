@@ -29,6 +29,7 @@ import {
 } from "@/shared/radar-feed-contract";
 import { useWorkItemsSummary } from "../work/use-work-items-summary";
 import workStyles from "../work/work.module.css";
+import { useFeedT } from "../triage/feed-i18n";
 import { useResource } from "../api";
 import { Feedback, Loading } from "../ui/feedback";
 import { PanelErrorBoundary } from "../ui/panel-error-boundary";
@@ -210,6 +211,7 @@ function LanguageSwitcher() {
 
 function WorkspaceShell({ children }: { children: ReactNode }) {
   const t = useT("shell");
+  const { t: tFeed } = useFeedT();
   const path = usePathname();
   const router = useRouter();
   const screen = useSyncExternalStore(subscribe, breakpoint, () => "desktop");
@@ -337,6 +339,87 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   }, [closeScholar]);
 
   const currentPage = pages.find((p) => p.path === path);
+  const dailyPages = primaryPages.filter(
+    (p) => p.path === "/triage" || p.path === "/pulse",
+  );
+  const researchPages = primaryPages.filter(
+    (p) => p.path !== "/triage" && p.path !== "/pulse",
+  );
+
+  function renderNavItem({ name, path: url, icon: Icon, subtitle }: (typeof primaryPages)[number]) {
+    return (
+      <Link
+        key={url}
+        href={url}
+        prefetch={false}
+        onClick={() => {
+          if (screen === "phone") setNav(false);
+        }}
+        aria-current={path === url ? "page" : undefined}
+        aria-description={
+          url === "/library" && savedRes.data
+            ? t("saved", { total: savedCount })
+            : undefined
+        }
+        className={subtitle ? "nav-link nav-link-stacked" : "nav-link"}
+      >
+        <Icon />
+        {subtitle ? (
+          <span className="nav-label-stack">
+            <SmartTruncate text={t(name)} />
+            <span className="nav-subtitle">{subtitle}</span>
+          </span>
+        ) : (
+          <SmartTruncate text={t(name)} />
+        )}
+        {url === "/triage" && unreadLatestCount > 0 && (
+          <span
+            className="nav-badge"
+            aria-label={t("pending", {
+              total: unreadLatestCount,
+            })}
+          >
+            {unreadLatestCount > 99 ? "99+" : unreadLatestCount}
+          </span>
+        )}
+        {url === "/library" && savedCount > 0 && (
+          <span className="nav-badge" aria-hidden="true">
+            {savedCount > 99 ? "99+" : savedCount}
+          </span>
+        )}
+        {url === "/scholars" && missingLinksCount > 0 && (
+          <span
+            className="nav-badge nav-badge-amber"
+            title={t("needsLinks", { total: missingLinksCount })}
+            aria-label={t("missingLinks", {
+              total: missingLinksCount,
+            })}
+          >
+            {missingLinksCount > 99 ? "99+" : missingLinksCount}
+          </span>
+        )}
+        {url === "/backfill" &&
+          backfillLoaded &&
+          (pendingBackfillCount > 0 ? (
+            <span
+              className="nav-badge"
+              aria-label={t("needsBackfill", {
+                total: pendingBackfillCount,
+              })}
+            >
+              {pendingBackfillCount > 99 ? "99+" : pendingBackfillCount}
+            </span>
+          ) : backfillTotalAll > 0 ? (
+            <span
+              className="nav-badge nav-badge-done"
+              aria-label={t("backfillDone")}
+            >
+              {t("cleared")}
+            </span>
+          ) : null)}
+      </Link>
+    );
+  }
 
   return (
     <ToolbarSlotContext.Provider value={toolbarSlot}>
@@ -363,99 +446,32 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
               </button>
             </header>
 
-            <nav aria-label={t("workspace")}>
-              <div className="nav-primary">
-                {primaryPages.map(
-                  ({ name, path: url, icon: Icon, subtitle }) => (
-                    <Link
-                      key={url}
-                      href={url}
-                      prefetch={false}
-                      onClick={() => {
-                        if (screen === "phone") setNav(false);
-                      }}
-                      aria-current={path === url ? "page" : undefined}
-                      aria-description={
-                        url === "/library" && savedRes.data
-                          ? t("saved", { total: savedCount })
-                          : undefined
-                      }
-                      className={
-                        subtitle ? "nav-link nav-link-stacked" : "nav-link"
-                      }
-                    >
-                      <Icon />
-                      {subtitle ? (
-                        <span className="nav-label-stack">
-                          <SmartTruncate text={t(name)} />
-                          <span className="nav-subtitle">{subtitle}</span>
-                        </span>
-                      ) : (
-                        <SmartTruncate text={t(name)} />
-                      )}
-                      {url === "/triage" && unreadLatestCount > 0 && (
-                        <span
-                          className="nav-badge"
-                          aria-label={t("pending", {
-                            total: unreadLatestCount,
-                          })}
-                        >
-                          {unreadLatestCount > 99 ? "99+" : unreadLatestCount}
-                        </span>
-                      )}
-                      {url === "/library" && savedCount > 0 && (
-                        <span className="nav-badge" aria-hidden="true">
-                          {savedCount > 99 ? "99+" : savedCount}
-                        </span>
-                      )}
-                      {url === "/scholars" && missingLinksCount > 0 && (
-                        <span
-                          className="nav-badge nav-badge-amber"
-                          title={t("needsLinks", { total: missingLinksCount })}
-                          aria-label={t("missingLinks", {
-                            total: missingLinksCount,
-                          })}
-                        >
-                          {missingLinksCount > 99 ? "99+" : missingLinksCount}
-                        </span>
-                      )}
-                      {url === "/backfill" &&
-                        backfillLoaded &&
-                        (pendingBackfillCount > 0 ? (
-                          <span
-                            className="nav-badge"
-                            aria-label={t("needsBackfill", {
-                              total: pendingBackfillCount,
-                            })}
-                          >
-                            {pendingBackfillCount > 99
-                              ? "99+"
-                              : pendingBackfillCount}
-                          </span>
-                        ) : backfillTotalAll > 0 ? (
-                          <span
-                            className="nav-badge nav-badge-done"
-                            aria-label={t("backfillDone")}
-                          >
-                            {t("cleared")}
-                          </span>
-                        ) : null)}
-                    </Link>
-                  ),
-                )}
+            <nav aria-label={t("workspace")} data-nav-hierarchy="v2">
+              <div className="nav-section" data-nav-group="daily">
+                <span className="nav-section-label">{tFeed("navGroupDaily")}</span>
+                <div className="nav-primary">
+                  {dailyPages.map(renderNavItem)}
+                </div>
               </div>
 
-              <Link
-                className="nav-link deadline-link"
-                prefetch={false}
-                onClick={() => {
-                  if (screen === "phone") setNav(false);
-                }}
-                href="/venues?tab=deadlines"
-              >
-                <CalendarDays />
-                {t("deadlines")}
-              </Link>
+              <div className="nav-section" data-nav-group="research">
+                <span className="nav-section-label">{tFeed("navGroupResearch")}</span>
+                <div className="nav-primary">
+                  {researchPages.map(renderNavItem)}
+                  <Link
+                    className="nav-link deadline-link"
+                    prefetch={false}
+                    onClick={() => {
+                      if (screen === "phone") setNav(false);
+                    }}
+                    href="/venues?tab=deadlines"
+                  >
+                    <CalendarDays />
+                    {t("deadlines")}
+                  </Link>
+                </div>
+              </div>
+
               <ReadingRail />
               <div className="nav-settings-group">
                 <div className="nav-divider" />
@@ -493,8 +509,10 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
             </nav>
 
             <UpdateBadge />
-            <ThemeSwitcher variant="compact" />
-            <LanguageSwitcher />
+            <div className="sidebar-utility-footer">
+              <ThemeSwitcher variant="compact" />
+              <LanguageSwitcher />
+            </div>
 
             <Link
               className="profile"
