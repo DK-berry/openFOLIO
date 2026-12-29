@@ -1,3 +1,35 @@
+# openFOLIO v0.17.0 · Release candidate / 候选版
+
+## English
+
+### Side-by-side reading and feedback drafts
+
+- **Read two PDFs together.** A verified Library Echo opens the matching passage in the read-only right pane. Repeated zooms keep the passage in view. Resizing preserves the selection on the left, while replacing the PDF clears it. Stale windows cannot annotate a different revision.
+- **Keep valid drafts.** If a background refresh fails, retry to resume editing suggestions that still apply. Withdrawn suggestions disappear, and drafts stay separate across new suggestions, restarts and library changes. Turning off learning clears pending feedback suggestions.
+- **Read later** lets you set a paper aside, undo the action or return it to your queue without giving negative feedback.
+
+### Safe upgrades and paired rollback
+
+The desktop app (`openFOLIO 0.17`, `org.openfolio.desktop.v017`) upgrades a separate copy under `v0.17/`, starting from the selected 0.16 library or the latest available earlier generation. Copied jobs and subscriptions are paused. Reading plans and their receipts stay in the original library.
+
+To roll back, quit, back up your new work and reopen the original library with its matching app. Changes in the two libraries stay separate.
+
+## 简体中文
+
+### 双文并排精读与反馈草稿保护
+
+- **双文并排精读**。从库内回响可在只读右栏打开核验过的对应段落，连续缩放时保持阅读位置。调整窗口大小会保留左栏选区，替换 PDF 会清空旧选区，旧窗口无法把标注写到其他版本。
+- **保留有效草稿**。后台刷新失败后，重试即可继续编辑仍有效的反馈建议。已撤回的建议会消失，新建议、重启或切库后都不会继承旧草稿。关闭学习会清除待处理的反馈建议。
+- **稍后看**。可以暂时搁置论文、撤销操作或将论文放回待看队列，暂缓阅读不会计入负反馈。
+
+### 安全升级与成对回退
+
+桌面版（`openFOLIO 0.17`、`org.openfolio.desktop.v017`）从 0.16 选中的文库或最近可用的更早代际创建独立副本，只在 `v0.17/` 下升级。副本中的任务和订阅默认暂停。阅读计划及其回执只保留在原文库中。
+
+回退前请退出新版，另存新增内容，再用对应旧版打开原库。两边修改互相独立，不会自动合并。
+
+---
+
 # openFOLIO v0.16.0 · Release candidate / 候选版
 
 ## English

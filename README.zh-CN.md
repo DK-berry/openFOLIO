@@ -14,7 +14,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.16.0-18181b?style=flat-square" alt="版本 v0.16.0" /></a>
+  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.17.0-18181b?style=flat-square" alt="版本 v0.17.0" /></a>
   <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Platforms-macOS%20Apple%20Silicon%20%26%20Windows%20x64-0066cc?style=flat-square" alt="支持 macOS Apple Silicon 与 Windows x64" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-15803d?style=flat-square" alt="MIT 开源协议" /></a>
   <img src="https://img.shields.io/badge/Local--First-Zero%20Telemetry-0f766e?style=flat-square" alt="本地优先 零遥测" />
@@ -28,7 +28,7 @@
 
 <br />
 
-<img src="docs/showcase/hero-bilingual-tour.gif" alt="openFOLIO v0.16.0 实机演示：侧栏一键中英切换、智能文献刷流、双文并排精读三行差异卡与手边二维研究桌面" width="100%" />
+<img src="docs/showcase/hero-bilingual-tour.gif" alt="openFOLIO 实机演示：侧栏一键中英切换、智能文献刷流、双文并排精读三行差异卡与手边二维研究桌面" width="100%" />
 
 </div>
 
@@ -58,7 +58,7 @@
 
 ### 2. 沉浸式 PDF 精读、视觉图鉴与二维研究桌面
 
-- **随手即得的原位精读工具**：划词一键弹出**原位速解**，纯点击查看**引文轻瞥**与跨篇**库内回响**，双文并排自动提炼**核心问题 / 核心方法 / 关键结论三行差异卡**。
+- **双文并排精读**时，连续缩放也能保持阅读位置。从**库内回响**跳到只读右栏核对原文，用三行差异卡对照关键结论，也可随手使用**原位速解**与**引文轻瞥**。
 - **从图表剪藏到组会演示**：框选论文架构图、曲线、数据表或公式自动汇入**我的文献 → 图鉴**（`列表 | 卡片 | 图鉴`），拖入**手边二维研究桌面**分区连线、自动起草提纲，一键开启纯净**演示模式**。
 
 <p align="center">
@@ -75,7 +75,7 @@
 
 - **基于 PDF 原页的阅读计划（`/reading-plans`）**：从近期收藏论文中核验物理 PDF 原文页码，审卡确认研究问题分组，先预览编辑草稿、再按勾选显式加入阅读任务，并支持重启查回执与按行无损撤销。
 - **断点可续的科研工单**：跨篇文献对比与方法审计按步骤持久化执行，遇到证据缺口自动停在**待你拍板（Needs-You）**审批卡，重启应用也能无缝接续。
-- **可回 PDF 原页证据表与透明记忆**：点击表格任意单元格直接核对原文逐字引文并跳回对应 PDF 页码，支持 `.md` / `.csv` 导出，科研偏好记忆逐条透明可改可撤。
+- **证据表与透明记忆**支持跳回原文、导出 `.md` 或 `.csv`，也能逐条编辑科研偏好。后台刷新失败后，重试即可找回仍有效的反馈建议草稿。
 
 <p align="center">
   <img src="docs/showcase/steward-work-items.gif" alt="Steward 2.0 可恢复科研工单、待决拍板卡、三列可回原页证据表与原文引文溯源窗格" width="100%" />
@@ -121,13 +121,13 @@ npm run dev
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [CHANGELOG.md](CHANGELOG.md) | 版本演进记录、`v0.16.0` 核心变更与独立代际安全升级/回退指南 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本演进记录、`v0.17.0` 核心变更与独立代际安全升级/回退指南 |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | 桌面端首次打开放行、AI 通道配置、PDF 自动匹配与文库恢复排障 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 本地开发约定、验收门禁与 PR 协作指南 |
 | [SECURITY.md](SECURITY.md) | 本地优先隐私边界与安全漏洞负责任披露流程 |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | 开源社区行为准则 |
 | [Issues](https://github.com/DK-berry/openFOLIO/issues) · [Releases](https://github.com/DK-berry/openFOLIO/releases) | 缺陷反馈、需求建议与桌面安装包下载 |
 
-`v0.16.0` 内置预设、初始刊会目录与展示样例严格保持**全学科中性**，面向自然科学、工程、医学、计算与社会科学等所有研究领域。
+`v0.17.0` 内置预设、初始刊会目录与展示样例严格保持**全学科中性**，面向自然科学、工程、医学、计算与社会科学等所有研究领域。
 
 本项目基于 [MIT License](LICENSE) 开源。

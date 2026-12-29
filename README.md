@@ -14,7 +14,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.16.0-18181b?style=flat-square" alt="Release v0.16.0" /></a>
+  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.17.0-18181b?style=flat-square" alt="Release v0.17.0" /></a>
   <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Platforms-macOS%20Apple%20Silicon%20%26%20Windows%20x64-0066cc?style=flat-square" alt="macOS Apple Silicon and Windows x64" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-15803d?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Local--First-Zero%20Telemetry-0f766e?style=flat-square" alt="Local-First Zero Telemetry" />
@@ -28,7 +28,7 @@
 
 <br />
 
-<img src="docs/showcase/hero-bilingual-tour.gif" alt="openFOLIO v0.16.0 live tour: instant English and Simplified Chinese toggle, Smart Radar triage, parallel PDF reading with 3-row diff card, and 2D Spatial Desk" width="100%" />
+<img src="docs/showcase/hero-bilingual-tour.gif" alt="openFOLIO live tour: instant English and Simplified Chinese toggle, Smart Radar triage, parallel PDF reading with 3-row diff card, and 2D Spatial Desk" width="100%" />
 
 </div>
 
@@ -58,7 +58,7 @@
 
 ### 2. Deep PDF Reader, Visual Figure Gallery & 2D Spatial Desk
 
-- **Inline reading companions**: Select any term or equation for **Inline Quick Explain**, peek at cited papers with **Pure-Click Citation Glance**, surface cross-paper **Library Echoes**, and read two PDFs side by side with a structured **3-row core delta card**.
+- **Side-by-side reading** keeps your place as you zoom. Open a verified **Library Echo** in the read-only pane, compare key findings in a three-row card, or use **Inline Quick Explain** and **Citation Glance**.
 - **From clipped figure to group seminar**: Crop diagrams, charts, tables, or formulas into **Library → Gallery** (`List | Cards | Gallery`), arrange clips and outlines with directional links on the **2D Spatial Desk**, and launch distraction-free **Present** mode in one click.
 
 <p align="center">
@@ -75,7 +75,7 @@
 
 - **Page-Verified Reading Plans (`/reading-plans`)**: Verify physical PDF passages across recently saved papers, review and group shared research questions, preview and edit drafts, explicitly confirm selected reading tasks, and undo commits safely per row without overwriting manual edits.
 - **Steward 2.0 Work Items**: Launch multi-paper evidence audits that run in checkpointed steps, pause at explicit **Needs-You Decision Gates** when human judgment is needed, and survive restarts cleanly.
-- **Verifiable Evidence Tables & Transparent Memory**: Click any cell to inspect the verbatim PDF quote and jump straight back to the source page, export to `.md` / `.csv`, and inspect or edit every research-memory preference.
+- **Evidence and memory** let you open source passages, export tables to `.md` or `.csv`, and edit research preferences. If a refresh fails, retry to recover drafts for suggestions that are still valid.
 
 <p align="center">
   <img src="docs/showcase/steward-work-items.gif" alt="Steward 2.0 Resumable Work Items with Needs-You Decision Gate, 3-column Verifiable Evidence Table, and verbatim PDF source jump pane" width="100%" />
@@ -121,13 +121,13 @@ Open `http://127.0.0.1:13210` in your browser.
 
 | Resource | Description |
 | :--- | :--- |
-| [CHANGELOG.md](CHANGELOG.md) | Release history, v0.16.0 highlights, and lossless generation upgrade / rollback notes |
+| [CHANGELOG.md](CHANGELOG.md) | Release history, v0.17.0 highlights, and guidance on upgrading and rolling back |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Desktop first-launch guide, AI channel setup, PDF matching, and library recovery |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, verification gates, and pull request workflow |
 | [SECURITY.md](SECURITY.md) | Local-first privacy boundaries and responsible vulnerability reporting |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community participation standards |
 | [Issues](https://github.com/DK-berry/openFOLIO/issues) · [Releases](https://github.com/DK-berry/openFOLIO/releases) | Bug reports, feature requests, and packaged desktop installers |
 
-Built-in presets, starter catalogs, and showcase examples in `v0.16.0` are strictly **discipline-neutral** across natural sciences, engineering, medicine, computing, and social sciences.
+Built-in presets, starter catalogs, and showcase examples in `v0.17.0` are strictly **discipline-neutral** across natural sciences, engineering, medicine, computing, and social sciences.
 
 Released under the [MIT License](LICENSE).
