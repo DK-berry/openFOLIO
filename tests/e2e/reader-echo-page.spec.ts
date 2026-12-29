@@ -120,11 +120,22 @@ test("replacing the attachment clears the old selectable text and its range", as
     window.getSelection()!.removeAllRanges();
     window.getSelection()!.addRange(range);
   });
-  await page.locator('input[type="file"][accept*="application/pdf"]').first().setInputFiles({
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toContain("Original measurements");
+  const replace = { name: "替换 PDF", exact: true };
+  const more = page.locator("[data-reader-more-btn]");
+  if (await more.isVisible()) await more.click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", replace).click();
+  await (await chooser).setFiles({
     name: "revised.pdf",
     mimeType: "application/pdf",
     buffer: buildFixturePdf(["Revised measurements", "Revised appendix"]),
   });
+  const confirmation = page.getByRole("dialog", replace);
+  await expect(confirmation).toContainText("revised.pdf");
+  const uploadResponse = page.waitForResponse(`**/api/papers/${id}/download`);
+  await confirmation.getByRole("button", replace).click();
+  expect((await uploadResponse).status()).toBe(200);
   await expect(layer).toContainText("Revised measurements");
   await expect(page.locator("[data-pdf-pane]")).not.toContainText("Original measurements");
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
