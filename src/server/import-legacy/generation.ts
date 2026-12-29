@@ -5,6 +5,7 @@ import { requireSafe } from "./storage";
 
 import {
   currentGeneration,
+  feedbackTables,
   readingPlanTables,
   SchemaCapabilityRegistry,
   spatialColumns,
@@ -57,6 +58,9 @@ export function generationLedger(db: Database.Database, generation?: string) {
   if (!schema.required.platform_due) requireSafe(!has.get("platform_due"));
   if (!schema.required.reading_plans_v2) {
     requireSafe(!readingPlanTables.some((table) => has.get(table)));
+  }
+  if (!schema.required.memory_feedback_directions) {
+    requireSafe(!feedbackTables.some((table) => has.get(table)));
   }
   if (schema.work) {
     requireSafe(

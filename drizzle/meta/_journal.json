@@ -92,6 +92,13 @@
       "when": 1797490016000,
       "tag": "0016_v016_reading_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797490017000,
+      "tag": "0017_v017_generation",
+      "breakpoints": true
     }
   ]
 }

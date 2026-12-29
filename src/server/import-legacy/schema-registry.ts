@@ -88,6 +88,11 @@ const platform = {
 };
 
 const scheduled = { ...platform, required: { ...board, platform_due: "name due_at" } };
+const feedbackColumns = {
+  memory_feedback_directions: "feedback_id direction_id",
+  memory_suggestion_directions: "suggestion_id direction_id",
+};
+export const feedbackTables = Object.keys(feedbackColumns);
 const readingPlans = {
   ...scheduled,
   required: { ...scheduled.required, ...readingPlanColumns },
@@ -138,6 +143,12 @@ export const SchemaCapabilityRegistry: readonly SchemaCapability[] = [
   { ...scheduled, generation: "v0.14", prefix: 15 },
   { ...scheduled, generation: "v0.15", prefix: 16 },
   { ...readingPlans, generation: "v0.16", prefix: 17 },
+  {
+    ...readingPlans,
+    generation: "v0.17",
+    prefix: 18,
+    required: { ...readingPlans.required, ...feedbackColumns },
+  },
 ];
 export const currentGeneration = SchemaCapabilityRegistry.at(-1)!.generation;
 export const managedGenerations = SchemaCapabilityRegistry.filter(

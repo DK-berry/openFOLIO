@@ -6,7 +6,7 @@ const ZERO_KEY_DESKTOP_STATE = {
   desktop: true,
   onboardingCompleted: false,
   totalPapersCount: 0,
-  app: { version: "0.16.0", build: "test" },
+  app: { version: "0.17.0", build: "test" },
   selection: { mode: "api", model: "", effort: "low" },
   accounts: [
     { id: "agy", installed: false, authorized: false, version: null, modelCount: 0 },
@@ -35,7 +35,7 @@ async function assertCleanLayout(page: Page, label: string) {
   expect(overflow, `${label}: zero horizontal overflow`).toBeLessThanOrEqual(2);
 }
 
-test.describe("v0.15.0 First-Run Onboarding, Directions & First Paper Contracts", () => {
+test.describe("v0.17.0 First-Run Onboarding, Directions & First Paper Contracts", () => {
   test("Zero-key fast-track skips model wall, creates enabled direction, triggers sync, and handles fallback/offline cleanly", async ({
     page,
   }) => {

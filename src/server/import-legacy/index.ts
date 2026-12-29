@@ -1,6 +1,6 @@
 import { freezeCopiedWork } from "../research/work/holds";
 import { generationLedger, requireCurrent } from "./generation";
-import { readingPlanTables, spatialTables, workTables } from "./schema-registry";
+import { feedbackTables, readingPlanTables, spatialTables, workTables } from "./schema-registry";
 import { restoredLibraryInUse } from "./lease";
 import {
   legacyCopiesResponseSchema,
@@ -293,6 +293,7 @@ function transfer(
           ...workTables,
           ...spatialTables,
           ...readingPlanTables,
+          ...feedbackTables,
           "desk_entries",
           "import_job_holds",
           "import_runs",

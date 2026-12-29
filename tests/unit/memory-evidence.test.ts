@@ -8,6 +8,7 @@ import { directionInput } from "@/shared";
 import { addMemory, memoryState, rememberFeedback, suggestMemory } from "@/server/ai/memory";
 import { decide, settings } from "@/server/ai/memory-api";
 import { librarySession } from "@/server/library-session";
+import { beforeV017 } from "./legacy-schema";
 
 let root: string, repo: db.Repository, direction: string;
 const request = (body: object, session = librarySession) =>
@@ -170,8 +171,8 @@ it("does not bless legacy evidence or pending rows without a durable binding", a
   for (const id of ["a", "b", "c"]) mark(id);
   mature();
   const [pending] = state().suggestions;
-  // Simulate a pre-upgrade file: old observations have only a display name.
-  repo.client.exec("DROP TABLE memory_feedback_directions; DROP TABLE memory_suggestion_directions");
+  // Reopen a 0.16 fixture through migration 0017. Old observations only have a name.
+  beforeV017(repo.client);
   reopen();
   expect((await accept(pending.id)).status).toBe(404);
   expect(state()).toMatchObject({ items: [], suggestions: [] });

@@ -113,7 +113,7 @@ afterEach(() => {
 });
 
 it("migrates an empty DB and a populated copy of 0000 without changing FTS, saved links or text highlights", () => {
-  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(17);
+  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(18);
   const source = join(process.cwd(), "src/server/db/migrations");
   mkdirSync(join(folder, "meta"));
   const journal = JSON.parse(
@@ -151,7 +151,7 @@ it("migrates an empty DB and a populated copy of 0000 without changing FTS, save
     expect(upgraded.db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
     expect(
       upgraded.db.all(sql`select * from __drizzle_migrations`),
-    ).toHaveLength(17);
+    ).toHaveLength(18);
   } finally {
     upgraded.close();
   }
