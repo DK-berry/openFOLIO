@@ -322,6 +322,24 @@ export function scheduleReaderEcho(repo: Repository) {
   }).unref();
 }
 
+// Discovery reuses the same library-scoped, disposable index. These are
+// candidate IDs only. Consumers must hydrate and validate their own sources.
+export async function echoCandidates(repo: Repository, query: string, exclude: string) {
+  const words = [...terms(query).keys()].slice(0, 80);
+  if (!words.length) return { ids: [], warming: false, limited: false };
+  const index = indexFor(repo);
+  const warming = await index.advance();
+  if (warming) scheduleReaderEcho(repo);
+  const expression = words.map(w => `"${w}"`).join(" OR ");
+  const ids = new Set<string>();
+  for (let offset = 0; offset < 256; offset += 32) {
+    const hits = index.search.all(expression, exclude, offset);
+    for (const { paperId } of hits) ids.add(paperId);
+    if (hits.length < 32) return { ids: [...ids], warming, limited: false };
+  }
+  return { ids: [...ids], warming, limited: true };
+}
+
 // Keep the card and its ranking intact. Use a single line around its first hit
 // so layout extraction cannot silently join adjacent columns into a quote.
 function bodyEvidence(paper: Paper, page: number, text: string, term: string, excerpt: string) {

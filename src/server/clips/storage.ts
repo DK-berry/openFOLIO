@@ -37,7 +37,7 @@ export function clipExtension(bytes: Buffer) {
 
 // Read only the fixed-size image headers. Never allocate a raster based on
 // an unchecked upload, including when the optional codec is unavailable.
-function dimensions(bytes: Buffer, format: "png" | "webp") {
+export function dimensions(bytes: Buffer, format: "png" | "webp") {
   if (format === "png") {
     if (bytes.length >= 33 && bytes.readUInt32BE(8) === 13 && bytes.toString("latin1", 12, 16) === "IHDR")
       return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
