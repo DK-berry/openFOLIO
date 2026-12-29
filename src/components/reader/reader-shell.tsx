@@ -44,7 +44,10 @@ import {
   type PaperImportance,
 } from "@/shared";
 import { EMPTY_NOTE, useLibraryNote } from "./library-note";
-import { pdfAccess, pdfCopy, replacementToken } from "@/shared/pdf-access";
+import { RegionReader } from "./regions/region-reader";
+import { checkRegion, type ReaderActions } from "./regions/actions";
+import type { RegionRect } from "@/shared/reader-regions";
+import { annotationToken, pdfAccess, pdfCopy, replacementToken } from "@/shared/pdf-access";
 import { ImportancePicker, ImportanceStars } from "../ui/importance-picker";
 import { ApiFault, decodeFault, LibraryChanged, libraryFetch, request, useResource } from "../api";
 import { Dialog, Feedback, LoadError, Loading, useToast } from "../ui/feedback";
@@ -165,10 +168,11 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
   const fromParam = searchParams.get("from");
   const initialPageParam = Number.parseInt(searchParams.get("page") ?? "", 10);
   const initialTargetPageRef = useRef<number | null>(
-    Number.isSafeInteger(initialPageParam) && initialPageParam >= 1
+    !searchParams.has("inspect") && Number.isSafeInteger(initialPageParam) && initialPageParam >= 1
       ? initialPageParam
       : null,
   );
+  const regionControls = useRef<ReaderActions | null>(null);
   const glanceAbortRef = useRef<AbortController | null>(null);
   const [glanceState, setGlanceState] = useState<{
     loading: boolean;
@@ -578,9 +582,13 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     return "saved";
   }
 
-  async function handleCreateClip(draft: ClipDraft, action: ClipAction): Promise<AnnotationResult> {
+  async function handleCreateClip(draft: ClipDraft, action: ClipAction, localLabel?: string): Promise<AnnotationResult> {
     const form = new FormData();
     if (draft.attachment) form.append("attachment", draft.attachment);
+    if (localLabel !== undefined) {
+      form.append("localOnly", "1");
+      form.append("label", localLabel.slice(0, 240));
+    }
     form.append("image", draft.image, "clip.png");
     form.append("page", String(draft.page));
     form.append("rects", JSON.stringify([draft.rect]));
@@ -811,10 +819,16 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     );
   }
 
-  const jumpFromAi: OpenSource = async (source, page, citation) => {
+  const jumpFromAi = async (
+    source: Parameters<OpenSource>[0],
+    page: number,
+    citation?: Parameters<OpenSource>[2],
+    region?: { rect: RegionRect; attachment: string },
+  ) => {
     const paper = paperRes.data;
     if (
       !paper ||
+      (region && annotationToken(paper) !== region.attachment) ||
       !currentSource(paper, source) ||
       !source.pages.includes(page) ||
       !doc ||
@@ -841,7 +855,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
     setPreview({ from, message: t("previewChecking") });
     if (!wideRight) setInspectorOpen(false);
     try {
-      const rects = citation?.context
+      const rects = region ? [region.rect] : citation?.context
         ? await doc
             .getPage(page)
             .then(readPageText)
@@ -862,6 +876,8 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
         !check.ok ||
         !check.headers.get("content-type")?.startsWith("application/pdf")
       )
+        throw new Error();
+      if (region && !(await checkRegion({ paperId, page, attachment: region.attachment }, controller.signal)))
         throw new Error();
       if (controller.signal.aborted) return;
       setJumpTarget({ page, rects, nonce, preview: true });
@@ -1033,6 +1049,27 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                 { id: "crop", label: t("modeAreaCrop") },
               ]}
             />
+            <RegionReader
+              key={annotationToken(currentPaper)}
+              ref={regionControls}
+              doc={doc}
+              paperId={paperId}
+              attachment={annotationToken(currentPaper)}
+              page={currentPage}
+              preview={Boolean(preview)}
+              onLocated={handleJumpToPage}
+              onCrop={() => setMode("crop")}
+              onSave={(draft, label) => handleCreateClip(draft, "save", label)}
+              onSource={(mark, attachment) => {
+                if (version)
+                  void jumpFromAi(
+                    { paperId, pdfSha256: version, pages: [mark.page] },
+                    mark.page,
+                    undefined,
+                    { rect: mark.rect, attachment },
+                  );
+              }}
+            />
             <div
               className={styles.pdfControls}
               aria-label={t("pdfControlsAria")}
@@ -1113,6 +1150,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
 
         <div className={styles.rightTools}>
           <EchoPopover
+            {...{ attachment: annotationToken(currentPaper) }}
             paperId={paperId}
             currentPage={currentPage}
             onGlancePaper={(item) => glancePaper(item.paperId, item.paperTitle)}
@@ -1436,6 +1474,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
                   jumpTarget={jumpTarget}
                   busyPdf={busyPdf}
                   onDocLoaded={handleDocLoaded}
+                  regions={regionControls}
                   onFitScaleChange={setFitScale}
                   onCurrentPageChange={setCurrentPage}
                   onCreateHighlight={handleCreateHighlight}

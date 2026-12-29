@@ -74,9 +74,10 @@ type Inspection = {
 
 function runWorker<T>(
   bytes: Buffer,
-  mode: "validate" | "identity" | "source-identity" | "builtin" | "page" | "count",
+  mode: "validate" | "identity" | "source-identity" | "builtin" | "page" | "count" | "regions",
   page?: number,
   expectedPages?: number,
+  signal?: AbortSignal,
 ) {
   let cleanup: (() => Promise<void>) | undefined;
   return new Promise<T>((resolve, reject) => {
@@ -92,6 +93,9 @@ function runWorker<T>(
     // 'online' precedes the PDF.js imports. Give cold module loading its own
     // bound without extending the time allowed to process untrusted bytes.
     let timer = setTimeout(() => reject(new PdfInspectionError("startup")), 45_000);
+    const cancel = () => reject(signal?.reason);
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) cancel();
     function ready(message: unknown) {
       if (message !== "ready") return fail();
       clearTimeout(timer);
@@ -102,11 +106,16 @@ function runWorker<T>(
     worker.once("error", fail);
     worker.once("exit", fail);
     cleanup = async () => {
+      signal?.removeEventListener("abort", cancel);
       worker.off("message", ready);
       clearTimeout(timer);
       await worker.terminate();
     };
   }).finally(() => cleanup?.());
+}
+
+export function regionLayoutInWorker(bytes: Buffer, page: number, expectedPages?: number, signal?: AbortSignal) {
+  return runWorker<import("../reader-regions/layout").PhysicalLayout>(bytes, "regions", page, expectedPages, signal);
 }
 
 export function inspectPdf(bytes: Buffer, mode: "validate" | "identity" | "source-identity" | "count") {
