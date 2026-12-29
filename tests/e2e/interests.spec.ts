@@ -102,7 +102,7 @@ test("Track D E2E: /triage explainable reasons, cross-route folio:interest-signa
             ${todayDay},
             ${row.publishedAt},
             ${row.baseScore},
-            '公开样例回放',
+            'Public corpus',
             ${JSON.stringify([dir.id])},
             '[]',
             0,
@@ -121,12 +121,15 @@ test("Track D E2E: /triage explainable reasons, cross-route folio:interest-signa
   await page.goto("/triage");
   const bar = page.locator('[data-triage-interest-bar="true"]');
   await expect(bar).toBeVisible({ timeout: 15_000 });
-  await expect(bar.locator('[data-interest-explain-toggle="true"]')).toBeVisible();
-  await expect(bar).toContainText("冷启动保底");
+  const card = page.locator('[data-active-slide="true"]');
+  await expect(bar.locator("[data-interest-explain-toggle], [data-triage-reason-toggle]")).toHaveCount(0);
+  await expect(page.locator("[data-interest-explain-toggle]")).toHaveCount(1);
+  await expect(card.locator("[data-interest-explain-toggle]")).toBeVisible();
+  await expect(card).toContainText("冷启动保底");
   await maybeShot(page, "01-triage-cold-start-zh-light.png");
 
   // 2. Open lightweight multi-facet reason picker on active paper -> select Model + Experiment
-  await bar.locator('[data-triage-reason-toggle="true"]').click();
+  await card.locator('[data-triage-reason-toggle="true"]').click();
   const picker = page.locator('[data-interest-reason-picker="true"]');
   await expect(picker).toBeVisible();
   await picker.locator('[data-interest-facet-option="model"]').click();
@@ -137,10 +140,10 @@ test("Track D E2E: /triage explainable reasons, cross-route folio:interest-signa
 
   // Picker closes & button reflects active saved reasons
   await expect(picker).toHaveCount(0);
-  await expect(bar.locator('[data-triage-reason-toggle="true"]')).toContainText("已标原因");
+  await expect(card.locator('[data-triage-reason-toggle="true"]')).toContainText("已标原因");
 
   // 3. Expand explanation panel -> shows real evidence, source provenance & 1-click correction controls
-  await bar.locator('[data-interest-explain-toggle="true"]').click();
+  await card.locator('[data-interest-explain-toggle="true"]').click();
   const panel = page.locator('[data-interest-explain-panel="true"]');
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("推荐解释");
@@ -274,8 +277,8 @@ test("Track D E2E: /triage explainable reasons, cross-route folio:interest-signa
   // Verify English /triage bar, zero <kbd> tags, and live cross-discipline curation elevation
   await page.goto("/triage");
   await expect(bar).toBeVisible();
-  await expect(bar.locator('[data-interest-explain-toggle="true"]')).toBeVisible();
-  const barTextEn = await bar.innerText();
+  await expect(card.locator('[data-interest-explain-toggle="true"]')).toBeVisible();
+  const barTextEn = (await bar.innerText()) + (await card.innerText());
   expect(barTextEn).toContain("Interests");
   expect(barTextEn).not.toMatch(/\p{Script=Han}/u);
   await expect(page.locator("kbd")).toHaveCount(0);
@@ -284,7 +287,7 @@ test("Track D E2E: /triage explainable reasons, cross-route folio:interest-signa
   // Capture settled dark-mode /triage via real sidebar Dark button with expanded explanation panel
   await page.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await bar.locator('[data-interest-explain-toggle="true"]').click();
+  await card.locator('[data-interest-explain-toggle="true"]').click();
   await expect(page.locator('[data-interest-explain-panel="true"]')).toBeVisible();
   await page.waitForTimeout(300);
   await maybeShot(page, "08-triage-en-dark.png");

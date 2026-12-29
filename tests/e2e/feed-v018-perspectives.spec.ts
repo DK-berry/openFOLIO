@@ -490,6 +490,14 @@ test.describe("v0.18.0 Line A five-perspective feed, unclipped PDF discovery & c
       expect(explores[0]!.temporarySessionId).toBeTruthy();
       expect((explores[0]!.text ?? "").length).toBeLessThanOrEqual(240);
 
+      const exploration = page.locator("[data-discover-dialog][open]");
+      await expect(exploration).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(exploration).toHaveCount(0);
+      await expect(activeSlide).toHaveAttribute("data-paper-id", r1.id);
+      await expect(activeSlide).toHaveAttribute("data-active-perspective", "model");
+      await expect(deck.locator("[data-deck-counter]")).toHaveText("2 / 2");
+
       // Zoom Figure 2 -> emits genuine figure_zoom signal AND blocks horizontal swipe while zoomed
       await deck.locator('[data-region-zoom-btn="true"]').click();
       await expect(deck.locator('[data-zoomed="true"]')).toBeVisible();
@@ -665,45 +673,11 @@ test.describe("v0.18.0 Line A five-perspective feed, unclipped PDF discovery & c
       });
       expect(clipRes.ok()).toBeTruthy();
 
-      // Enable Line B HTTP adapter path and mock POST /api/reader/regions for clipPaperId
-      const bRequests: Array<{ paperId?: string; page?: number; attachment?: string; hasSession: boolean }> = [];
-      await page.addInitScript(() => {
-        (window as unknown as Record<string, unknown>).__folioReaderRegionsEnabled = true;
-      });
-      await page.route("**/api/reader/regions", async (route) => {
-        const req = route.request();
-        const body = req.postDataJSON() as {
-          paperId?: string;
-          page?: number;
-          attachment?: string;
-        };
-        bRequests.push({
-          paperId: body.paperId,
-          page: body.page,
-          attachment: body.attachment,
-          hasSession: Boolean(req.headers()["x-library-session"]),
-        });
-        if (body.paperId === clipPaperId && body.page === 2) {
-          return route.fulfill({
-            json: {
-              regions: [
-                {
-                  id: "b-region-p2-1",
-                  paperId: clipPaperId,
-                  page: 2,
-                  attachment: body.attachment,
-                  kind: "figure",
-                  rect: { x: 0.1, y: 0.12, width: 0.78, height: 0.35 },
-                  caption: "Figure 1 (Line B): Encoder-Decoder Block",
-                  text: "Figure 1 (Line B): Encoder-Decoder Block",
-                  explanationZh: "由 B 线区域服务提供的结构化中文讲解",
-                  explanationEn: "Structured English explanation from Line B regions API",
-                },
-              ],
-            },
-          });
-        }
-        return route.fulfill({ json: { regions: [] } });
+      const regionResponse = page.waitForResponse((res) => {
+        if (new URL(res.url()).pathname !== "/api/reader/regions") return false;
+        const req = res.request();
+        const body = req.postDataJSON();
+        return req.method() === "POST" && body.paperId === clipPaperId && body.page === 2;
       });
 
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -718,8 +692,10 @@ test.describe("v0.18.0 Line A five-perspective feed, unclipped PDF discovery & c
       await expect(activeSlide.locator('[data-horizontal-deck="true"]')).toBeVisible({
         timeout: 15_000,
       });
-      await expect.poll(() => bRequests.length).toBeGreaterThan(0);
-      expect(bRequests[0]!.hasSession).toBe(true);
+      const response = await regionResponse;
+      expect(response.ok()).toBeTruthy();
+      expect(response.request().headers()["x-library-session"]).toBeTruthy();
+      expect(await response.json()).toMatchObject({ attachment: clipAttachment, page: 2 });
       await expect(activeSlide).toContainText("图鉴剪藏原图");
 
       // Step vertically to text-only Position Paper -> verifies honest PDF opening excerpts + no_structure degradation
