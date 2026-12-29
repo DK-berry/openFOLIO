@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Fragment,
   useCallback,
   useMemo,
   useRef,
@@ -14,6 +13,7 @@ import { GripVertical } from "lucide-react";
 import {
   computeInsertionSlot,
   computeMagneticRipples,
+  projectDragGap,
   resolveTargetIndex,
 } from "./magnetic-sortable-math";
 import styles from "./magnetic-sortable-list.module.css";
@@ -56,6 +56,7 @@ type DragState = Readonly<{
   activated: boolean;
   insertionSlot: number;
   midpoints: readonly number[];
+  boxes: readonly { top: number; bottom: number }[];
   scrollParent: HTMLElement | null;
   startScrollTop: number;
 }>;
@@ -143,12 +144,13 @@ export function MagneticSortableList<T>({
           }
         }
       }
-      const midpoints = items.map((entry) => {
-        const node = nodeMap.get(getKey(entry));
-        if (!node) return 0;
-        const rect = node.getBoundingClientRect();
-        return rect.top + rect.height / 2;
+      if (!host || nodeMap.size !== items.length) return;
+      const hostTop = host.getBoundingClientRect().top + host.clientTop;
+      const boxes = items.map((entry) => {
+        const rect = nodeMap.get(getKey(entry))!.getBoundingClientRect();
+        return { top: rect.top - hostTop, bottom: rect.bottom - hostTop };
       });
+      const midpoints = boxes.map(({ top, bottom }) => hostTop + (top + bottom) / 2);
       const firstNode = nodeMap.get(getKey(item)) ?? host;
       const scrollParent = findScrollParent(firstNode);
 
@@ -162,6 +164,7 @@ export function MagneticSortableList<T>({
         activated: false,
         insertionSlot: index,
         midpoints,
+        boxes,
         scrollParent,
         startScrollTop: scrollParent?.scrollTop ?? 0,
       };
@@ -227,15 +230,15 @@ export function MagneticSortableList<T>({
   );
 
   const activeDrag = effectiveDragState?.activated ? effectiveDragState : null;
-  const activeTargetIndex = activeDrag
-    ? resolveTargetIndex(
+  const preview = activeDrag
+    ? projectDragGap(
+        activeDrag.boxes,
         activeDrag.dragIndex,
         activeDrag.insertionSlot,
-        items.length,
+        activeDrag.deltaY,
       )
     : null;
-  const activeSlot =
-    activeDrag && activeTargetIndex !== null ? activeDrag.insertionSlot : null;
+  const activeSlot = preview && activeDrag ? activeDrag.insertionSlot : null;
 
   const ripples = useMemo(
     () =>
@@ -287,68 +290,65 @@ export function MagneticSortableList<T>({
           </button>
         );
 
-        const showLineBefore = activeSlot === index;
-
         return (
-          <Fragment key={key}>
-            {showLineBefore && (
-              <div className={styles.insertionLineWrap} aria-hidden="true">
-                <div
-                  className={styles.insertionLine}
-                  data-magnetic-insertion-line={index}
-                />
-              </div>
-            )}
-
-            <ItemTag
-              className={[
-                styles.itemShell,
-                isDragging ? styles.itemDragging : "",
-                itemClassName,
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              data-magnetic-item={key}
-              data-magnetic-dragging={isDragging ? "true" : undefined}
-              data-magnetic-distance={ripple ? ripple.distance : undefined}
-              data-magnetic-shift={
-                ripple ? Number(ripple.shiftPx.toFixed(2)) : undefined
-              }
-              data-magnetic-delay={ripple ? ripple.delayMs : undefined}
-              style={
-                isDragging
+          <ItemTag
+            key={key}
+            className={[
+              styles.itemShell,
+              isDragging ? styles.itemDragging : "",
+              itemClassName,
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            data-magnetic-item={key}
+            data-magnetic-dragging={isDragging ? "true" : undefined}
+            data-magnetic-distance={ripple ? ripple.distance : undefined}
+            data-magnetic-shift={
+              ripple ? Number(shiftPx.toFixed(2)) : undefined
+            }
+            data-magnetic-delay={ripple ? delayMs : undefined}
+            style={
+              isDragging
+                ? {
+                    transform: `translate3d(0, ${preview?.lift ?? activeDrag!.deltaY}px, 0)`,
+                  }
+                : ripple
                   ? {
-                      transform: `translate3d(0, ${activeDrag!.deltaY}px, 0) scale(1.012)`,
+                      translate: `0 ${preview?.offsetFor(index) ?? 0}px`,
+                      transform: shiftPx
+                        ? `translate3d(0, ${shiftPx}px, 0)`
+                        : undefined,
+                      transitionDelay: `${delayMs}ms, 0ms`,
                     }
-                  : ripple
-                    ? {
-                        transform: shiftPx
-                          ? `translate3d(0, ${shiftPx}px, 0)`
-                          : undefined,
-                        transitionDelay: `${delayMs}ms`,
-                      }
-                    : undefined
-              }
-            >
-              {renderItem({
-                item,
-                index,
-                isDragging,
-                canDrag,
-                handle,
-              })}
-            </ItemTag>
-          </Fragment>
+                  : undefined
+            }
+          >
+            {renderItem({
+              item,
+              index,
+              isDragging,
+              canDrag,
+              handle,
+            })}
+          </ItemTag>
         );
       })}
 
-      {activeSlot === items.length && (
-        <div className={styles.insertionLineWrap} aria-hidden="true">
-          <div
-            className={styles.insertionLine}
-            data-magnetic-insertion-line={items.length}
+      {preview && (
+        <>
+          <ItemTag
+            aria-hidden="true"
+            className={styles.origin}
+            style={{ top: preview.originTop, height: preview.originHeight }}
           />
-        </div>
+          <ItemTag
+            key={activeSlot}
+            aria-hidden="true"
+            className={styles.insertionLine}
+            data-magnetic-insertion-line={activeSlot}
+            style={{ top: preview.lineTop - 1 }}
+          />
+        </>
       )}
     </ContainerTag>
   );

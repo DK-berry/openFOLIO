@@ -6,11 +6,14 @@
 
 .itemShell {
   position: relative;
+}
+
+.list[data-dragging="true"] .itemShell:not(.itemDragging) {
   transition:
     transform var(--folio-duration-base, 240ms)
       var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1)),
-    opacity var(--folio-duration-fast, 160ms)
-      var(--folio-ease-out, cubic-bezier(0.25, 0.1, 0.25, 1));
+    translate var(--folio-duration-fast, 160ms)
+      var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 .itemDragging {
@@ -18,12 +21,16 @@
   z-index: calc(var(--z-floating, 20) + 10);
   transition: none;
   pointer-events: none;
-  opacity: 0.97;
-  border-radius: 12px;
+  border-radius: var(--folio-radius-card, 16px);
   background: var(--surface);
   box-shadow:
     0 12px 28px light-dark(rgba(15, 23, 42, 0.14), rgba(0, 0, 0, 0.46)),
     0 0 0 1px var(--line-strong);
+}
+
+.list:has(.insertionLine) .itemDragging {
+  transition: transform var(--folio-duration-fast, 160ms)
+    var(--folio-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 /* Hover drag grip handle: calm at rest, crisp grab cue on hover, grabbing when active */
@@ -33,7 +40,7 @@
   justify-content: center;
   width: 24px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--folio-radius-chip, 7px);
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -84,20 +91,25 @@
   height: 14px;
 }
 
-/* Center-expanding hairline insertion indicator */
-.insertionLineWrap {
-  position: relative;
-  height: 0;
-  width: 100%;
-  pointer-events: none;
-  z-index: calc(var(--z-floating, 20) + 2);
-}
-
+.origin,
 .insertionLine {
   position: absolute;
-  left: 6px;
-  right: 6px;
-  top: -1px;
+  pointer-events: none;
+  list-style: none;
+  inset-inline: 6px;
+}
+
+.origin::before {
+  content: "";
+  position: absolute;
+  inset: 3px 0 7px;
+  border-radius: var(--folio-radius-chip, 7px);
+  background: var(--fill);
+}
+
+/* Center-expanding hairline, above the lifted surface even during a slot change. */
+.insertionLine {
+  z-index: calc(var(--z-floating, 20) + 11);
   height: 2px;
   border-radius: 999px;
   background: var(--accent);

@@ -6,7 +6,7 @@
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 9px;
+  border-radius: calc(var(--folio-radius-chip, 7px) + 2px);
   background: var(--fill);
   flex-shrink: 0;
   user-select: none;
@@ -23,7 +23,7 @@
   top: 2px;
   left: 0;
   bottom: 2px;
-  border-radius: 7px;
+  border-radius: var(--folio-radius-chip, 7px);
   pointer-events: none;
   z-index: 0;
   will-change: transform, width;
@@ -82,7 +82,7 @@
   min-height: 28px;
   height: 28px;
   padding: 0 10px;
-  border-radius: 7px;
+  border-radius: var(--folio-radius-chip, 7px);
   font-size: 12px;
   font-weight: 550;
   color: var(--muted);

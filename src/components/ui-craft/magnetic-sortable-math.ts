@@ -82,6 +82,37 @@ export function computeMagneticRipples(
 }
 
 /**
+ * Project a compact origin and a landing space around the insertion line.
+ * Hit testing keeps using the original midpoints, even while rows are moving.
+ * Coordinates are relative to the list, so scrolling moves the preview with it.
+ */
+export function projectDragGap(
+  boxes: readonly { top: number; bottom: number }[],
+  source: number,
+  slot: number,
+  deltaY: number,
+) {
+  if (resolveTargetIndex(source, slot, boxes.length) === null) return null;
+  const row = boxes[source]!;
+  const height = row.bottom - row.top;
+  const originHeight = Math.min(20, height);
+  const collapse = height - originHeight;
+  const landing = height + 20;
+  const boundary = boxes[slot]?.top ?? boxes[boxes.length - 1]!.bottom;
+  const gap = boundary - (slot > source ? collapse : 0);
+  // Leave a little pointer travel without ever covering the line or next row.
+  const liftedTop = Math.max(gap + 10, Math.min(gap + 16, row.top + deltaY));
+  return {
+    originTop: row.top + (slot < source ? landing : 0),
+    originHeight,
+    lineTop: gap + 3,
+    lift: liftedTop - row.top,
+    offsetFor: (index: number) =>
+      (index >= slot ? landing : 0) - (index > source ? collapse : 0),
+  };
+}
+
+/**
  * Finds the gap slot (0..midpoints.length) for a given vertical pointer coordinate.
  */
 export function computeInsertionSlot(
