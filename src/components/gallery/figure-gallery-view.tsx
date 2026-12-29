@@ -1,4 +1,5 @@
 "use client";
+import { ExploreButton } from "../discover/explore";
 
 import dynamic from "next/dynamic";
 import { LibraryClipImage } from "../clip-image";
@@ -215,6 +216,7 @@ function FigureGalleryViewBody({
         </div>
 
         <div className={styles.toolbarRight}>
+          <ExploreButton query={queryInput} scope="visual" />
           {hasFilter && !loadError && !loading && (
             <span className={styles.matchCount} role="status">
               {t("matchCount", { count: items.length })}

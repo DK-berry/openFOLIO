@@ -1,4 +1,5 @@
 "use client";
+import { ExploreButton } from "../discover/explore";
 import { FilterStrip } from "../ui/filter-strip";
 import { BusyIcon, StableLabel, useDebouncedValue, useDelayedLoading } from "../ui/timing";
 import { Tooltip, SmartTruncate } from "../ui/tooltip";
@@ -1123,6 +1124,7 @@ function LibraryContents({
       <ToolbarPortal>
         <div className={styles.toolbarControls}>
           <div className={styles.toolbarRight}>
+            {!gallery && <ExploreButton query={query} />}
             {!gallery && <label className={"search " + styles.searchWrap}>
               <Search />
               <input
