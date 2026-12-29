@@ -93,6 +93,7 @@ export function PdfViewer({
   onSaveClip,
   onSaveQuickExplain,
   onGlanceCitation,
+  regions,
   onDownloadOa,
   onUploadPdf,
 }: Pick<
@@ -103,6 +104,7 @@ export function PdfViewer({
   | "onSaveClip"
   | "onSaveQuickExplain"
   | "onGlanceCitation"
+  | "regions"
 > & {
   previewControls: Ref<PreviewControls>;
   reading: ReturnType<typeof useReadingPosition>;
@@ -953,6 +955,7 @@ export function PdfViewer({
                     onSaveClip={onSaveClip}
                     onSaveQuickExplain={onSaveQuickExplain}
                     onGlanceCitation={onGlanceCitation}
+                    regions={regions}
                   />
                 )}
               </div>

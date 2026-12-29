@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import type { ReaderActions } from "./regions/actions";
 import { Lightbulb, NotebookPen, Sparkles } from "lucide-react";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import { useLocale } from "@/i18n/client/provider";
@@ -71,6 +72,15 @@ function writeLastColor(hex: string) {
   } catch {
     // Ignore storage errors
   }
+}
+
+function passageRect(rects: PageRect[]): PageRect {
+  return box(
+    Math.min(...rects.map((r) => r.x)),
+    Math.min(...rects.map((r) => r.y)),
+    Math.max(...rects.map((r) => r.x + r.width)),
+    Math.max(...rects.map((r) => r.y + r.height)),
+  );
 }
 
 function box(x1: number, y1: number, x2: number, y2: number): PageRect {
@@ -173,6 +183,7 @@ export const PdfPage = memo(function PdfPage({
   onSaveClip,
   onSaveQuickExplain,
   onGlanceCitation,
+  regions,
 }: {
   pdfjs: typeof import("pdfjs-dist");
   doc: PDFDocumentProxy;
@@ -198,11 +209,14 @@ export const PdfPage = memo(function PdfPage({
     selection: SelectionContext,
     result: QuickExplainResponseV1,
   ) => Promise<void> | void;
+  regions?: React.RefObject<ReaderActions | null>;
   onGlanceCitation?: (hint: { citationText: string; doi?: string }) => void;
 }) {
   const t = useT("reader");
   const { locale } = useLocale();
   const card = useRef<HTMLDivElement>(null);
+  const clickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(clickTimer.current), [doc, page, attachment]);
   const toolbar = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -415,6 +429,7 @@ export const PdfPage = memo(function PdfPage({
 
   function handleMouseUp(event?: MouseEvent<HTMLDivElement>) {
     if (mode !== "text" || !card.current) return;
+    clearTimeout(clickTimer.current);
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !selection.rangeCount) {
       if (
@@ -424,24 +439,52 @@ export const PdfPage = memo(function PdfPage({
         text.current?.contains(event.target)
       ) {
         const token = event.target.firstChild;
-        if (!(token instanceof Text)) return;
-        const target = event.target;
-        const hint = extractCitationHintFromText(token.data, (start, end) => {
-          const range = document.createRange();
-          range.setStart(token, start);
-          range.setEnd(token, end);
-          return Array.from(range.getClientRects()).some((rect) =>
-            event.clientX >= rect.left && event.clientX <= rect.right &&
-            event.clientY >= rect.top && event.clientY <= rect.bottom,
+        if (token instanceof Text) {
+          const target = event.target;
+          const hint = extractCitationHintFromText(
+            token.data,
+            (start, end) => {
+              const range = document.createRange();
+              range.setStart(token, start);
+              range.setEnd(token, end);
+              return Array.from(range.getClientRects()).some(
+                (rect) =>
+                  event.clientX >= rect.left &&
+                  event.clientX <= rect.right &&
+                  event.clientY >= rect.top &&
+                  event.clientY <= rect.bottom,
+              );
+            },
+            {
+              before: adjacentCitationText(target, true),
+              after: adjacentCitationText(target, false),
+            },
           );
-        }, {
-          before: adjacentCitationText(target, true),
-          after: adjacentCitationText(target, false),
-        });
-        if (hint) {
-          setPopup(null);
-          onGlanceCitation(hint);
+          if (hint) {
+            setPopup(null);
+            onGlanceCitation(hint);
+            return;
+          }
         }
+      }
+      if (
+        regions &&
+        attachment &&
+        event?.button === 0 &&
+        event.target instanceof HTMLElement &&
+        !event.target.closest("button") &&
+        (event.target.tagName !== "SPAN" ||
+          (event.target.textContent?.length ?? 0) < 55 ||
+          /^(Fig|Table|表|图)/i.test(event.target.textContent ?? ""))
+      ) {
+        const bounds = card.current.getBoundingClientRect();
+        const point: [number, number] = [
+          (event.clientX - bounds.left) / bounds.width,
+          (event.clientY - bounds.top) / bounds.height,
+        ];
+        clickTimer.current = setTimeout(() => {
+          if (window.getSelection()?.isCollapsed) regions.current?.inspect({ page, attachment, point });
+        }, 210);
       }
       return;
     }
@@ -463,6 +506,8 @@ export const PdfPage = memo(function PdfPage({
       })
       .slice(0, 48);
     if (rects.length) {
+      if (event?.isTrusted)
+        regions?.current?.selection({ page, attachment, rect: passageRect(rects) }, value);
       setPopup({
         mode: "text",
         selection: { attachment, page, text: value, rects },
@@ -516,6 +561,7 @@ export const PdfPage = memo(function PdfPage({
     const { x, y } = point(event);
     const rect = box(start.x, start.y, x, y);
     if (rect.width * width < 16 || rect.height * height < 16) return;
+    if (event.isTrusted) regions?.current?.selection({ page, attachment, rect });
     try {
       const image = await cropCanvas(readyCanvas.current, rect);
       if (!image) throw new Error("No crop image");
@@ -821,6 +867,23 @@ export const PdfPage = memo(function PdfPage({
                 <NotebookPen size={13} aria-hidden="true" />
                 <span>{t("quoteToNote")}</span>
               </button>
+              {regions && attachment && (
+                <button
+                  type="button"
+                  className={styles.popoverActionBtn}
+                  onClick={() => {
+                    regions.current?.selection(
+                      { attachment, page, rect: passageRect(visiblePopup.selection.rects) },
+                      visiblePopup.selection.text,
+                      true,
+                    );
+                    window.getSelection()?.removeAllRanges();
+                    setPopup(null);
+                  }}
+                >
+                  {locale === "en-US" ? "Explore" : "探索"}
+                </button>
+              )}
               {version && (
                 <PutAside
                   source={{
@@ -846,6 +909,39 @@ export const PdfPage = memo(function PdfPage({
               className={`${styles.popoverCapsuleRow} ${craftTactile.selectionInnerItems}`}
               data-selection-items="true"
             >
+              {regions && attachment && (
+                <>
+                  <button
+                    type="button"
+                    className={styles.popoverActionBtn}
+                    data-crop-inspect
+                    onClick={() => {
+                      regions.current?.inspect({
+                        attachment: visiblePopup.attachment,
+                        page,
+                        rect: visiblePopup.rect,
+                      });
+                      setPopup(null);
+                    }}
+                  >
+                    {locale === "en-US" ? "Inspect" : "精读"}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.popoverActionBtn}
+                    onClick={() => {
+                      regions.current?.selection(
+                        { attachment: visiblePopup.attachment, page, rect: visiblePopup.rect },
+                        undefined,
+                        true,
+                      );
+                      setPopup(null);
+                    }}
+                  >
+                    {locale === "en-US" ? "Explore" : "探索"}
+                  </button>
+                </>
+              )}
               <button
                 className={`${styles.popoverActionBtn} ${craftTactile.tactilePress}`}
                 type="button"
