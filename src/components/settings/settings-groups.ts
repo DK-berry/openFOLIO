@@ -90,6 +90,9 @@ export function resolveSettingsTarget(
       };
     case "memory":
       return { group: "research", subAnchor: "memory" };
+    case "interests":
+    case "interest":
+      return { group: "research", subAnchor: "interests" };
     case "publishers":
     case "pdf":
     case "connector":

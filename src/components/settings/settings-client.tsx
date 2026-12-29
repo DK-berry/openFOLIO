@@ -20,6 +20,7 @@ import { useT } from "@/i18n/client/use-t";
 import type { Preference } from "@/i18n/core/locale";
 import { useResource, request } from "@/components/api";
 import { MemoryManager } from "@/components/memory/memory-manager";
+import { InterestControlCenter } from "@/components/interests/interest-control-center";
 import { AiModelsCard } from "@/components/settings/ai-models-card";
 import { BackupCard } from "@/components/settings/backup-card";
 import {
@@ -769,6 +770,8 @@ function SettingsInner() {
               />
               <div className={styles.paneDivider} />
               <MemoryManager variant="settings" />
+              <div className={styles.paneDivider} />
+              <InterestControlCenter />
             </>
           )}
 
