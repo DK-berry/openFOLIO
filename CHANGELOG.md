@@ -1,3 +1,25 @@
+# openFOLIO v0.16.0 · Release candidate / 候选版
+
+## English
+
+### Interactive Reading Plans, unified PDF identity verification & evidence withdrawal safety
+
+- **Verifiable Reading Plans (`/reading-plans`)**: Added a dedicated bilingual sidebar entry and live interactive workflow backed by formal `reading_plan*_v2` SQLite tables. Papers pass shared PDF front-matter heading, DOI, and arXiv verification before entering card review (rejecting cross-DOI, dual-DOI, or forged copies as `identity_conflict` / `page_mismatch`). Users approve research-question groups, preview and edit drafts with draft undo, grant explicit per-row selection permits before creating tasks, look up persisted submission receipts across restarts, and execute conditional 5-state per-row undo (`removed`, `reused`, `changed`, `done`, `missing`).
+- **Research assistant withdrawal projection & late-response safety**: Projected Echo notes, highlights, and compare-brief matrix rows through a single verified source view; guarded opened artifact panels with `If-Match` / fingerprints so late responses cannot overwrite newer copies; rejected unbound Chinese and English free-text page claims during synthesis.
+- **Unified physical page index (`pdfPageIndexVersion: 2`) & legacy compatibility**: Standardized physical page indexing (`version 2`) across PDF upload and intake while providing safe on-demand backfill for existing legacy ready papers without touching original PDFs, notes, highlights, or `pdfVersion`.
+- **Standalone generation upgrade (`0.15 → 0.16`)**: Isolated `v0.16/` generation (`openFOLIO 0.16`, `org.openfolio.desktop.v016`, `engine_generation = 'v0.16'`) migrates an independent copy from `v0.15` (or earlier generations) with APFS copy-on-write attachment cloning on macOS, orphan plan-row cleanup on scrub/copy/import, lossless paired rollback, and older-engine rejection guards.
+
+## 简体中文
+
+### 可核验阅读计划、统一 PDF 身份核验与科研助手撤证保护
+
+- **交互式阅读计划（`/reading-plans`）**：侧边栏新增中英双语「阅读计划 / Reading Plans」入口与正式 `reading_plan*_v2` SQLite 迁移账本。论文经统一共享 PDF 题头/DOI/arXiv 身份核验与物理页定位后进入审卡分组（异 DOI 错件、双 DOI 冲突与伪造副本仍严格拦截为 `identity_conflict` 或 `page_mismatch`），支持审卡建组、草稿预览编辑与撤销、受控勾选显式落库、重启后凭请求号查回执以及五态逐行精准撤销（已撤回 / 保留既有复用 / 保留人工改动 / 保留已完成 / 已不存在）。
+- **科研助手撤证投影与迟到响应防护**：统一经 `sourceView` 投影库内回响笔记、高亮与双文对比矩阵；已开产物面板以 `If-Match` 与指纹防迟到响应覆写复制；综合输出阶段严格拒绝无原页绑定的中英文自由文本页码声明。
+- **统一物理页索引（`pdfPageIndexVersion: 2`）与存量兼容**：PDF 上传与下载解析入库链路统一产出版本 2 物理页索引，并为旧版迁入且磁盘原件完好的存量论文提供安全的按需补建路径（不改动原磁盘 PDF、历史笔记、历史高亮或 `pdfVersion`）。
+- **独立代际升级（`0.15 → 0.16`）**：`v0.16/` 独立代际（`openFOLIO 0.16`、`org.openfolio.desktop.v016`、`engine_generation = 'v0.16'`）支持 macOS 同卷 APFS 写时复制克隆、快照/拷贝/导入零孤儿行清理、无损成对回退及旧版引擎拒开保护。
+
+---
+
 # openFOLIO v0.15.0 · Release candidate / 候选版
 
 ## English

@@ -143,7 +143,7 @@ if (!phase) {
           "archive",
           // Use exact published revisions even in branch checkouts that predate the tags.
           tag === "v0.15.0"
-            ? "f47c19ec1769b51f56a359bda03a2d36b81545f2"
+            ? "645cf9177fd56ef4bdbcd7719180ffc8b26313f2"
             : tag === "v0.14.0"
               ? "fbbf1c2593e59ae4ec1c4ea7a1e511685077c4f6"
               : tag === "v0.13.0"

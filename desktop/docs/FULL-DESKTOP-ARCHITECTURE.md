@@ -39,6 +39,7 @@ Tauri 2 主进程 ── stdin/stdout 管道 ── Node boot.cjs → standalone
 | --- | --- |
 | /triage、/backfill | 双模式待审阅、新入库优先、负反馈和历史补档 |
 | /library、/reader/[id] | 八列表格、分组、星级、联网检索、PDF.js、笔记和 AI 精读 |
+| /reading-plans | 基于物理 PDF 原页核验的阅读计划审卡、分组预览、受控勾选落库与逐行撤销 |
 | /pulse | 破茧一文、热点和新闻 |
 | /venues、/directions | 追踪刊会、覆盖审计、研究兴趣、CCF 校准的截稿和放榜日历、ICS |
 | /insights、/scholars | 同一学术洞察组件、学者图谱与刊会交叉统计 |

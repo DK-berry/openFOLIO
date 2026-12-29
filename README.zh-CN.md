@@ -14,7 +14,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.15.0-18181b?style=flat-square" alt="版本 v0.15.0" /></a>
+  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.16.0-18181b?style=flat-square" alt="版本 v0.16.0" /></a>
   <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Platforms-macOS%20Apple%20Silicon%20%26%20Windows%20x64-0066cc?style=flat-square" alt="支持 macOS Apple Silicon 与 Windows x64" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-15803d?style=flat-square" alt="MIT 开源协议" /></a>
   <img src="https://img.shields.io/badge/Local--First-Zero%20Telemetry-0f766e?style=flat-square" alt="本地优先 零遥测" />
@@ -28,7 +28,7 @@
 
 <br />
 
-<img src="docs/showcase/hero-bilingual-tour.gif" alt="openFOLIO v0.15.0 实机演示：侧栏一键中英切换、智能文献刷流、双文并排精读三行差异卡与手边二维研究桌面" width="100%" />
+<img src="docs/showcase/hero-bilingual-tour.gif" alt="openFOLIO v0.16.0 实机演示：侧栏一键中英切换、智能文献刷流、双文并排精读三行差异卡与手边二维研究桌面" width="100%" />
 
 </div>
 
@@ -36,7 +36,7 @@
 
 ## 为什么选择 openFOLIO？
 
-- **一座工作台贯通科研全链路**：顶刊顶会追踪、截稿放榜日历、双栏 PDF 精读、全库视觉图鉴、二维研究桌面与可核验 AI 管家合而为一。
+- **一座工作台贯通科研全链路**：顶刊顶会追踪、截稿放榜日历、双栏 PDF 精读、全库视觉图鉴、原页可核阅读计划、二维研究桌面与可核验 AI 管家合而为一。
 - **100% 本地优先、数据完全自主**：SQLite 数据库与 PDF 附件全部存于本机，免注册账号、无云端锁定、零遥测，并内置独立代际无损升级与一键回退。
 - **零门槛自由接入 AI，也支持纯零 AI**：直接复用本机已登录的官方 CLI，或接入任意 OpenAI / Anthropic / DeepSeek / OpenRouter API，或本地 **Ollama**，不配任何模型同样完整可用。
 - **原生中英双语与可信精读保护**：全站 22 个业务域界面、浏览器扩展、导出模板与 AI 输出语言一键切换（`English ↔ 简体中文`），结合开箱零门槛首篇找论文引导与自动 PDF 身份验真防错件保护。
@@ -71,8 +71,9 @@
 
 ---
 
-### 3. 可恢复 AI 科研管家（Steward 2.0）
+### 3. 可核验阅读计划与可恢复 AI 科研管家（Steward 2.0）
 
+- **基于 PDF 原页的阅读计划（`/reading-plans`）**：从近期收藏论文中核验物理 PDF 原文页码，审卡确认研究问题分组，先预览编辑草稿、再按勾选显式加入阅读任务，并支持重启查回执与按行无损撤销。
 - **断点可续的科研工单**：跨篇文献对比与方法审计按步骤持久化执行，遇到证据缺口自动停在**待你拍板（Needs-You）**审批卡，重启应用也能无缝接续。
 - **可回 PDF 原页证据表与透明记忆**：点击表格任意单元格直接核对原文逐字引文并跳回对应 PDF 页码，支持 `.md` / `.csv` 导出，科研偏好记忆逐条透明可改可撤。
 
@@ -120,13 +121,13 @@ npm run dev
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [CHANGELOG.md](CHANGELOG.md) | 版本演进记录、`v0.15.0` 核心变更与独立代际安全升级/回退指南 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本演进记录、`v0.16.0` 核心变更与独立代际安全升级/回退指南 |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | 桌面端首次打开放行、AI 通道配置、PDF 自动匹配与文库恢复排障 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 本地开发约定、验收门禁与 PR 协作指南 |
 | [SECURITY.md](SECURITY.md) | 本地优先隐私边界与安全漏洞负责任披露流程 |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | 开源社区行为准则 |
 | [Issues](https://github.com/DK-berry/openFOLIO/issues) · [Releases](https://github.com/DK-berry/openFOLIO/releases) | 缺陷反馈、需求建议与桌面安装包下载 |
 
-`v0.15.0` 内置预设、初始刊会目录与展示样例严格保持**全学科中性**，面向自然科学、工程、医学、计算与社会科学等所有研究领域。
+`v0.16.0` 内置预设、初始刊会目录与展示样例严格保持**全学科中性**，面向自然科学、工程、医学、计算与社会科学等所有研究领域。
 
 本项目基于 [MIT License](LICENSE) 开源。
