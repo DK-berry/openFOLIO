@@ -4,6 +4,7 @@ import { htmlLang } from "@/i18n/core/locale";
 import { LocaleProvider, MessagesScope } from "@/i18n/client/provider";
 import { AUDIENCE_BOOT } from "@/components/desk/audience-session";
 import { DeskProvider } from "@/components/desk/provider";
+import { InterestSignalHost } from "@/components/interests/interest-signal-host";
 import { librarySession } from "@/server/library-session";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
@@ -49,7 +50,10 @@ export default async function RootLayout({
         <LocaleProvider seed={seed}>
           <MessagesScope pack={core}>
             <ThemeProvider>
-              <DeskProvider session={librarySession}>{children}</DeskProvider>
+              <DeskProvider session={librarySession}>
+                <InterestSignalHost />
+                {children}
+              </DeskProvider>
             </ThemeProvider>
           </MessagesScope>
         </LocaleProvider>

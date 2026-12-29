@@ -1,0 +1,423 @@
+[
+  {
+    "id": "pub-01-ssm-ml",
+    "group": "ssm-ml",
+    "discipline": "ml-sequence",
+    "openAlexId": "https://openalex.org/W4389326242",
+    "doi": "10.48550/arxiv.2312.00752",
+    "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces",
+    "year": 2023,
+    "publishedAt": "2023-12-01",
+    "venue": "arXiv",
+    "authors": [
+      "Albert Gu",
+      "Tri Dao"
+    ],
+    "citationCount": 14941,
+    "baseScore": 78,
+    "abstract": "Foundation models, now powering most of the exciting applications in deep learning, are almost universally based on the Transformer architecture and its core attention module. Many subquadratic-time architectures such as linear attention, gated convolution and recurrent models, and structured state space models (SSMs) have been developed to address Transformers' computational inefficiency on long sequences, but they have not performed as well as attention on important modalities such as language. We identify that a key weakness of such models is their inability to perform content-based reasoning, and make several improvements. First, simply letting the SSM parameters be functions of the input addresses their weakness with discrete modalities, allowing the model to selectively propagate or forget information along the sequence length dimension depending on the current token. Second, even though this change prevents the use of efficient convolutions, we design a hardware-aware parallel algorithm in recurrent mode. We integrate these selective SSMs into a simplified end-to-end neural network architecture without attention or even MLP blocks (Mamba). Mamba enjoys fast inference (5$\\times$ higher throughput than Transformers) and linear scaling in sequence length, and its performance improves on real data up to million-length sequences. As a general sequence model backbone, Mamba ac"
+  },
+  {
+    "id": "pub-02-ssm-bio",
+    "group": "ssm-bio",
+    "discipline": "genomics",
+    "openAlexId": "https://openalex.org/W4392575276",
+    "doi": "10.48550/arxiv.2403.03234",
+    "title": "Caduceus: Bi-Directional Equivariant Long-Range DNA Sequence Modeling",
+    "year": 2024,
+    "publishedAt": "2024-07-08",
+    "venue": "ICML",
+    "authors": [
+      "Yair Schiff",
+      "Chia-Hsiang Kao",
+      "Aaron Gokaslan",
+      "Tri Dao"
+    ],
+    "citationCount": 374,
+    "baseScore": 58,
+    "abstract": "Large-scale sequence modeling has sparked rapid advances that now extend into biology and genomics. However, modeling genomic sequences introduces challenges such as the need to model long-range token interactions, the effects of upstream and downstream regions of the genome, and the reverse complementarity (RC) of DNA Here, we propose an architecture motivated by these challenges that builds off the long-range Mamba block, and extends it to a BiMamba component that supports bi-directionality, and to a MambaDNA block that additionally supports RC equivariance. We use MambaDNA as the basis of Caduceus, the first family of RC equivariant bi-directional long-range DNA language models, and we introduce pre-training and fine-tuning strategies that yield Caduceus DNA foundation models. Caduceus outperforms previous long-range models on downstream benchmarks; on a challenging long-range variant effect prediction task, Caduceus exceeds the performance of 10 x larger models that do not leverage bi-directionality or equivariance. Code to reproduce our experiments is available here."
+  },
+  {
+    "id": "pub-03-ssm-climate",
+    "group": "ssm-climate",
+    "discipline": "time-series",
+    "openAlexId": "https://openalex.org/W2889928394",
+    "doi": null,
+    "title": "Deep State Space Models for Time Series Forecasting",
+    "year": 2018,
+    "publishedAt": "2018-01-01",
+    "venue": "NeurIPS",
+    "authors": [
+      "Syama Sundar Rangapuram",
+      "Matthias W. Seeger",
+      "Jan A. Gasthaus",
+      "Lorenzo Stella"
+    ],
+    "citationCount": 1167,
+    "baseScore": 62,
+    "abstract": "We present a novel approach to probabilistic time series forecasting that combines state space models with deep learning. By parametrizing a per-time-series linear state space model with a jointly-learned recurrent neural network, our method retains desired properties of state space models such as data efficiency and interpretability, while making use of the ability to learn complex patterns from raw data offered by deep learning approaches. Our method scales gracefully from regimes where little training data is available to regimes where data from millions of time series can be leveraged to learn accurate models. We provide qualitative as well as quantitative results with the proposed method, showing that it compares favorably to the state-of-the-art."
+  },
+  {
+    "id": "pub-04-diffusion-ml",
+    "group": "diffusion-ml",
+    "discipline": "ml-generative",
+    "openAlexId": "https://openalex.org/W4303647933",
+    "doi": "10.48550/arxiv.2210.02747",
+    "title": "Flow Matching for Generative Modeling",
+    "year": 2023,
+    "publishedAt": "2023-05-01",
+    "venue": "ICLR",
+    "authors": [
+      "Yaron Lipman",
+      "Ricky T. Q. Chen",
+      "Heli Ben-Hamu",
+      "Maximilian Nickel"
+    ],
+    "citationCount": 10837,
+    "baseScore": 80,
+    "abstract": "We introduce a new paradigm for generative modeling built on Continuous Normalizing Flows (CNFs), allowing us to train CNFs at unprecedented scale. Specifically, we present the notion of Flow Matching (FM), a simulation-free approach for training CNFs based on regressing vector fields of fixed conditional probability paths. Flow Matching is compatible with a general family of Gaussian probability paths for transforming between noise and data samples -- which subsumes existing diffusion paths as specific instances. Interestingly, we find that employing FM with diffusion paths results in a more robust and stable alternative for training diffusion models. Furthermore, Flow Matching opens the door to training CNFs with other, non-diffusion probability paths. An instance of particular interest is using Optimal Transport (OT) displacement interpolation to define the conditional probability paths. These paths are more efficient than diffusion paths, provide faster training and sampling, and result in better generalization. Training CNFs using Flow Matching on ImageNet leads to consistently better performance than alternative diffusion-based methods in terms of both likelihood and sample quality, and allows fast and reliable sample generation using off-the-shelf numerical ODE solvers."
+  },
+  {
+    "id": "pub-05-diffusion-mat",
+    "group": "diffusion-mat",
+    "discipline": "materials",
+    "openAlexId": "https://openalex.org/W4406472463",
+    "doi": "10.1038/s41586-025-08628-5",
+    "title": "A generative model for inorganic materials design",
+    "year": 2025,
+    "publishedAt": "2025-01-16",
+    "venue": "Nature",
+    "authors": [
+      "Claudio Zeni",
+      "Robert Pinsler",
+      "Daniel Zügner",
+      "Andrew T. Fowler"
+    ],
+    "citationCount": 1412,
+    "baseScore": 74,
+    "abstract": "The design of functional materials with desired properties is essential in driving technological advances in areas such as energy storage, catalysis and carbon capture1-3. Generative models accelerate materials design by directly generating new materials given desired property constraints, but current methods have a low success rate in proposing stable crystals or can satisfy only a limited set of property constraints4-11. Here we present MatterGen, a model that generates stable, diverse inorganic materials across the periodic table and can further be fine-tuned to steer the generation towards a broad range of property constraints. Compared with previous generative models4,12, structures produced by MatterGen are more than twice as likely to be new and stable, and more than ten times closer to the local energy minimum. After fine-tuning, MatterGen successfully generates stable, new materials with desired chemistry, symmetry and mechanical, electronic and magnetic properties. As a proof of concept, we synthesize one of the generated structures and measure its property value to be within 20% of our target. We believe that the quality of generated materials and the breadth of abilities of MatterGen represent an important advancement towards creating a foundational generative model for materials design."
+  },
+  {
+    "id": "pub-06-causal-econ",
+    "group": "causal-econ",
+    "discipline": "econometrics",
+    "openAlexId": "https://openalex.org/W3123436326",
+    "doi": "10.1111/ectj.12097",
+    "title": "Double/debiased machine learning for treatment and structural parameters",
+    "year": 2018,
+    "publishedAt": "2018-01-16",
+    "venue": "Econometrics J",
+    "authors": [
+      "Victor Chernozhukov",
+      "Denis Chetverikov",
+      "Mert Demirer",
+      "Esther Duflo"
+    ],
+    "citationCount": 6232,
+    "baseScore": 68,
+    "abstract": "We revisit the classic semi‐parametric problem of inference on a low‐dimensional parameter θ0 in the presence of high‐dimensional nuisance parameters η0. We depart from the classical setting by allowing for η0 to be so high‐dimensional that the traditional assumptions (e.g. Donsker properties) that limit complexity of the parameter space for this object break down. To estimate η0, we consider the use of statistical or machine learning (ML) methods, which are particularly well suited to estimation in modern, very high‐dimensional cases. ML methods perform well by employing regularization to reduce variance and trading off regularization bias with overfitting in practice. However, both regularization bias and overfitting in estimating η0 cause a heavy bias in estimators of θ0 that are obtained by naively plugging ML estimators of η0 into estimating equations for θ0. This bias results in the naive estimator failing to be N−1/2 consistent, where N is the sample size. We show that the impact of regularization bias and overfitting on estimation of the parameter of interest θ0 can be removed by using two simple, yet critical, ingredients: (1) using Neyman‐orthogonal moments/scores that have reduced sensitivity with respect to nuisance parameters to estimate θ0; (2) making use of cross‐fitting, which provides an efficient form of data‐splitting. We call the resulting set of methods dou"
+  },
+  {
+    "id": "pub-07-causal-med",
+    "group": "causal-med",
+    "discipline": "biostatistics",
+    "openAlexId": "https://openalex.org/W2314971059",
+    "doi": "10.1093/biostatistics/kxu032",
+    "title": "Doubly robust estimation and causal inference in longitudinal studies with dropout and truncation by death",
+    "year": 2014,
+    "publishedAt": "2014-07-04",
+    "venue": "Biostatistics",
+    "authors": [
+      "Michelle D Shardell",
+      "Gregory Evan Hicks",
+      "Luigi Ferrucci"
+    ],
+    "citationCount": 47,
+    "baseScore": 59,
+    "abstract": "Motivated by aging research, we propose an estimator of the effect of a time-varying exposure on an outcome in longitudinal studies with dropout and truncation by death. We use an inverse-probability weighted (IPW) estimator to derive a doubly robust augmented inverse-probability weighted (AIPW) estimator. IPW estimation involves weights for the exposure mechanism, dropout, and mortality; AIPW estimation additionally involves estimating data-generating models via regression. We demonstrate that the estimators identify a causal contrast that is a function of principal strata effects under a set of assumptions. Simulations show that AIPW estimation is unbiased when weights or outcome regressions are correct, and that AIPW estimation is more efficient than IPW estimation when all models are correct. We apply the method to a study of vitamin D and gait speed among older adults."
+  },
+  {
+    "id": "pub-08-causal-climate",
+    "group": "causal-climate",
+    "discipline": "epidemiology",
+    "openAlexId": "https://openalex.org/W2101536960",
+    "doi": "10.1191/0962280204sm351ra",
+    "title": "Instrumental variables and inverse probability weighting for causal inference from longitudinal observational studies",
+    "year": 2004,
+    "publishedAt": "2004-02-01",
+    "venue": "SMMR",
+    "authors": [
+      "Joseph W. Hogan",
+      "Tony Lancaster"
+    ],
+    "citationCount": 186,
+    "baseScore": 60,
+    "abstract": "Inferring causal effects from longitudinal repeated measures data has high relevance to a number of areas of research, including economics, social sciences and epidemiology. In observational studies in particular, the treatment receipt mechanism is typically not under the control of the investigator; it can depend on various factors, including the outcome of interest. This results in differential selection into treatment levels, and can lead to selection bias when standard routines such as least squares regression are used to estimate causal effects. Interestingly, both the characterization of and methodology for handling selection bias can differ substantially by disciplinary tradition. In social sciences and economics, instrumental variables (IV) is the standard method for estimating linear and nonlinear models in which the error term may be correlated with an observed covariate. When such correlation is not ruled out, the covariate is called endogenous and least squares estimates of the covariate effect are typically biased. The availability of an instrumental variable can be used to reduce or eliminate the bias. In public health and clinical medicine (e.g., epidemiology and biostatistics), selection bias is typically viewed in terms of confounders, and the prevailing methods are geared toward making proper adjustments via explicit use of observed confounders (e.g., stratifi"
+  },
+  {
+    "id": "pub-09-conformal-stat",
+    "group": "conformal-stat",
+    "discipline": "statistics",
+    "openAlexId": "https://openalex.org/W2936788460",
+    "doi": "10.48550/arxiv.1904.06019",
+    "title": "Conformal Prediction Under Covariate Shift",
+    "year": 2019,
+    "publishedAt": "2019-12-08",
+    "venue": "NeurIPS",
+    "authors": [
+      "Ryan J. Tibshirani",
+      "Rina Foygel Barber",
+      "Emmanuel J. Candès",
+      "Aaditya Kumar Ramdas"
+    ],
+    "citationCount": 1552,
+    "baseScore": 75,
+    "abstract": "We extend conformal prediction methodology beyond the case of exchangeable data. In particular, we show that a weighted version of conformal prediction can be used to compute distribution-free prediction intervals for problems in which the test and training covariate distributions differ, but the likelihood ratio between these two distributions is known---or, in practice, can be estimated accurately with access to a large set of unlabeled data (test covariate points). Our weighted extension of conformal prediction also applies more generally, to settings in which the data satisfies a certain weighted notion of exchangeability. We discuss other potential applications of our new conformal methodology, including latent variable and missing data problems."
+  },
+  {
+    "id": "pub-10-fno-physics",
+    "group": "fno-physics",
+    "discipline": "physics-pde",
+    "openAlexId": "https://openalex.org/W3118310857",
+    "doi": "10.48550/arxiv.2010.08895",
+    "title": "Fourier Neural Operator for Parametric Partial Differential Equations",
+    "year": 2021,
+    "publishedAt": "2021-05-03",
+    "venue": "ICLR",
+    "authors": [
+      "Zongyi Li",
+      "Nikola Kovachki",
+      "Kamyar Azizzadenesheli",
+      "Burigede Liu"
+    ],
+    "citationCount": 7539,
+    "baseScore": 76,
+    "abstract": "The classical development of neural networks has primarily focused on learning mappings between finite-dimensional Euclidean spaces. Recently, this has been generalized to neural operators that learn mappings between function spaces. For partial differential equations (PDEs), neural operators directly learn the mapping from any functional parametric dependence to the solution. Thus, they learn an entire family of PDEs, in contrast to classical methods which solve one instance of the equation. In this work, we formulate a new neural operator by parameterizing the integral kernel directly in Fourier space, allowing for an expressive and efficient architecture. We perform experiments on Burgers' equation, Darcy flow, and Navier-Stokes equation. The Fourier neural operator is the first ML-based method to successfully model turbulent flows with zero-shot super-resolution. It is up to three orders of magnitude faster compared to traditional PDE solvers. Additionally, it achieves superior accuracy compared to previous learning-based solvers under fixed resolution."
+  },
+  {
+    "id": "pub-11-fno-climate",
+    "group": "fno-climate",
+    "discipline": "climate-weather",
+    "openAlexId": "https://openalex.org/W4382048606",
+    "doi": "10.1145/3592979.3593412",
+    "title": "FourCastNet: Accelerating Global High-Resolution Weather Forecasting Using Adaptive Fourier Neural Operators",
+    "year": 2023,
+    "publishedAt": "2023-06-26",
+    "venue": "PASC",
+    "authors": [
+      "Thorsten Kurth",
+      "Shashank Subramanian",
+      "Peter Harrington",
+      "Jaideep Pathak"
+    ],
+    "citationCount": 628,
+    "baseScore": 60,
+    "abstract": "Extreme weather amplified by climate change is causing increasingly devastating impacts across the globe. The current use of physics-based numerical weather prediction (NWP) limits accuracy and resolution due to high computational cost and strict time-to-solution limits. We report that a data-driven deep learning Earth system emulator, FourCastNet, can predict global weather and generate medium-range forecasts five orders-of-magnitude faster than NWP while approaching state-of-the-art accuracy. FourCastNet is optimized and scales efficiently on three supercomputing systems: Selene, Perlmutter, and JUWELS Booster up to 3,808 NVIDIA A100 GPUs, attaining 140.8 petaFLOPS in mixed precision (11.9% of peak at that scale). The time-to-solution for training FourCastNet measured on JUWELS Booster on 3,072 GPUs is 67.4 minutes, resulting in an 80,000 times faster time-to-solution relative to state-of-the-art NWP, in inference. FourCastNet produces accurate instantaneous weather predictions for a week in advance and enables enormous ensembles that could be used to improve predictions of rare weather extremes."
+  },
+  {
+    "id": "pub-12-gnn-chem",
+    "group": "gnn-chem",
+    "discipline": "chemistry",
+    "openAlexId": "https://openalex.org/W3131204112",
+    "doi": "10.48550/arxiv.2102.09844",
+    "title": "E(n) Equivariant Graph Neural Networks",
+    "year": 2021,
+    "publishedAt": "2021-07-01",
+    "venue": "ICML",
+    "authors": [
+      "Víctor García Satorras",
+      "Emiel Hoogeboom",
+      "Max Welling"
+    ],
+    "citationCount": 1888,
+    "baseScore": 73,
+    "abstract": "This paper introduces a new model to learn graph neural networks equivariant to rotations, translations, reflections and permutations called E(n)-Equivariant Graph Neural Networks (EGNNs). In contrast with existing methods, our work does not require computationally expensive higher-order representations in intermediate layers while it still achieves competitive or better performance. In addition, whereas existing methods are limited to equivariance on 3 dimensional spaces, our model is easily scaled to higher-dimensional spaces. We demonstrate the effectiveness of our method on dynamical systems modelling, representation learning in graph autoencoders and predicting molecular properties."
+  },
+  {
+    "id": "pub-13-gnn-mat",
+    "group": "gnn-mat",
+    "discipline": "quantum-chemistry",
+    "openAlexId": "https://openalex.org/W2606780347",
+    "doi": "10.48550/arxiv.1704.01212",
+    "title": "Neural Message Passing for Quantum Chemistry",
+    "year": 2017,
+    "publishedAt": "2017-07-17",
+    "venue": "ICML",
+    "authors": [
+      "Justin Gilmer",
+      "Samuel S. Schoenholz",
+      "Patrick F. Riley",
+      "Oriol Vinyals"
+    ],
+    "citationCount": 12370,
+    "baseScore": 66,
+    "abstract": "Supervised learning on molecules has incredible potential to be useful in chemistry, drug discovery, and materials science. Luckily, several promising and closely related neural network models invariant to molecular symmetries have already been described in the literature. These models learn a message passing algorithm and aggregation procedure to compute a function of their entire input graph. At this point, the next step is to find a particularly effective variant of this general approach and apply it to chemical prediction benchmarks until we either solve them or reach the limits of the approach. In this paper, we reformulate existing models into a single common framework we call Message Passing Neural Networks (MPNNs) and explore additional novel variations within this framework. Using MPNNs we demonstrate state of the art results on an important molecular property prediction benchmark; these results are strong enough that we believe future work should focus on datasets with larger molecules or more accurate ground truth labels."
+  },
+  {
+    "id": "pub-14-ablation-ood",
+    "group": "ablation-ood",
+    "discipline": "robotics",
+    "openAlexId": "https://openalex.org/W4391621086",
+    "doi": "10.1109/lra.2024.3363530",
+    "title": "Diffusion Policies for Out-of-Distribution Generalization in Offline Reinforcement Learning",
+    "year": 2024,
+    "publishedAt": "2024-02-07",
+    "venue": "RA-L",
+    "authors": [
+      "Suzan Ece Ada",
+      "Erhan Öztop",
+      "Emre Uğur"
+    ],
+    "citationCount": 78,
+    "baseScore": 70,
+    "abstract": "Offline Reinforcement Learning (RL) methods leverage previous experiences to learn better policies than the behavior policy used for data collection. However, they face challenges handling distribution shifts due to the lack of online interaction during training. To this end, we propose a novel method named State Reconstruction for Diffusion Policies (SRDP) that incorporates state reconstruction feature learning in the recent class of diffusion policies to address the problem of out-of-distribution (OOD) generalization. Our method promotes learning of generalizable state representation to alleviate the distribution shift caused by OOD states. To illustrate the OOD generalization and faster convergence of SRDP, we design a novel 2D Multimodal Contextual Bandit environment and realize it on a 6-DoF real-world UR10 robot, as well as in simulation, and compare its performance with prior algorithms. In particular, we show the importance of the proposed state reconstruction via ablation studies. In addition, we assess the performance of our model on standard continuous control benchmarks (D4RL), namely the navigation of an 8-DoF ant and forward locomotion of half-cheetah, hopper, and walker2d, achieving state-of-the-art results. Finally, we demonstrate that our method can achieve 167% improvement over the competing baseline on a sparse continuous control navigation task where various"
+  },
+  {
+    "id": "pub-15-contrastive-ml",
+    "group": "contrastive-ml",
+    "discipline": "computer-vision",
+    "openAlexId": "https://openalex.org/W3005680577",
+    "doi": "10.48550/arxiv.2002.05709",
+    "title": "A Simple Framework for Contrastive Learning of Visual Representations",
+    "year": 2020,
+    "publishedAt": "2020-02-13",
+    "venue": "arXiv",
+    "authors": [
+      "Ting Chen",
+      "Simon Kornblith",
+      "Mohammad Norouzi",
+      "Geoffrey E. Hinton"
+    ],
+    "citationCount": 17861,
+    "baseScore": 81,
+    "abstract": "This paper presents SimCLR: a simple framework for contrastive learning of visual representations. We simplify recently proposed contrastive self-supervised learning algorithms without requiring specialized architectures or a memory bank. In order to understand what enables the contrastive prediction tasks to learn useful representations, we systematically study the major components of our framework. We show that (1) composition of data augmentations plays a critical role in defining effective predictive tasks, (2) introducing a learnable nonlinear transformation between the representation and the contrastive loss substantially improves the quality of the learned representations, and (3) contrastive learning benefits from larger batch sizes and more training steps compared to supervised learning. By combining these findings, we are able to considerably outperform previous methods for self-supervised and semi-supervised learning on ImageNet. A linear classifier trained on self-supervised representations learned by SimCLR achieves 76.5% top-1 accuracy, which is a 7% relative improvement over previous state-of-the-art, matching the performance of a supervised ResNet-50. When fine-tuned on only 1% of the labels, we achieve 85.8% top-5 accuracy, outperforming AlexNet with 100X fewer labels."
+  },
+  {
+    "id": "pub-16-contrastive-bio",
+    "group": "contrastive-bio",
+    "discipline": "single-cell-bio",
+    "openAlexId": "https://openalex.org/W4399986066",
+    "doi": "10.1101/2024.06.20.599868",
+    "title": "Contrastive Learning for Robust Cell Annotation and Representation from Single-Cell Transcriptomics",
+    "year": 2024,
+    "publishedAt": "2024-06-24",
+    "venue": "bioRxiv",
+    "authors": [
+      "Leo Andrekson",
+      "Rocío Mercado"
+    ],
+    "citationCount": 3,
+    "baseScore": 57,
+    "abstract": "Batch effects are a significant concern in single-cell RNA sequencing (scRNA-Seq) data analysis, where variations in the data can be attributed to factors unrelated to cell types. This can make downstream analysis a challenging task. In this study, we present a novel DL approach using contrastive learning and a carefully designed loss function for learning a generalizable embedding space from scRNA-Seq data. We call this model CELLULAR: CELLUlar contrastive Learning for Annotation and Representation. When benchmarked against multiple established methods for scRNA-Seq integration, CELLULAR outperforms existing methods in learning a generalizable embedding space on multiple datasets. Cell annotation was also explored as a downstream application for the learned embedding space. When compared against multiple well-established methods, CELLULAR demonstrates competitive performance with top cell classification methods in terms of accuracy, balanced accuracy, and F1 score. CELLULAR is also capable of performing novel cell type detection. These findings assess the biological relevance of the model’s learned embedding space by demonstrating the robustness of its cell representations across various applications. The model has been structured into an opensource Python package, specifically designed to simplify and streamline its usage for bioinformaticians and other scientists interested "
+  },
+  {
+    "id": "pub-17-ot-theory",
+    "group": "ot-theory",
+    "discipline": "statistical-physics",
+    "openAlexId": "https://openalex.org/W3133685742",
+    "doi": "10.1103/physrevresearch.3.043093",
+    "title": "Geometrical aspects of entropy production in stochastic thermodynamics based on Wasserstein distance",
+    "year": 2021,
+    "publishedAt": "2021-11-01",
+    "venue": "Phys Rev Res",
+    "authors": [
+      "Muka Nakazato",
+      "Sosuke Ito"
+    ],
+    "citationCount": 132,
+    "baseScore": 59,
+    "abstract": "We study a relationship between optimal transport theory and stochastic thermodynamics for the Fokker-Planck equation. We show that the lower bound on the entropy production is the action measured by the path length of the ${L}^{2}$-Wasserstein distance. Because the ${L}^{2}$-Wasserstein distance is a geometric measure of optimal transport theory, our result implies a geometric interpretation of the entropy production. Based on this interpretation, we obtain a thermodynamic trade-off relation between transition time and the entropy production. This thermodynamic trade-off relation is regarded as a thermodynamic speed limit which gives a tighter bound of the entropy production. We also discuss stochastic thermodynamics for the subsystem and derive a lower bound on the partial entropy production as a generalization of the second law of information thermodynamics. Our formalism also provides a geometric picture of the optimal protocol to minimize the entropy production. We illustrate these results by the optimal stochastic heat engine and show a geometrical bound of the efficiency."
+  },
+  {
+    "id": "pub-18-longitudinal-med",
+    "group": "longitudinal-med",
+    "discipline": "clinical-medicine",
+    "openAlexId": "https://openalex.org/W4402479158",
+    "doi": "10.1016/j.lanwpc.2024.101198",
+    "title": "Independent and joint associations of cardiometabolic multimorbidity and depression on cognitive function: findings from multi-regional cohorts and generalisation from community to clinic",
+    "year": 2024,
+    "publishedAt": "2024-09-12",
+    "venue": "Lancet Reg Health",
+    "authors": [
+      "Xuhao Zhao",
+      "Xiaolin Xu",
+      "Yifan Yan",
+      "Darren M. Lipnicki"
+    ],
+    "citationCount": 59,
+    "baseScore": 61,
+    "abstract": "Background: Cardiometabolic multimorbidity (CMM) and depression are often co-occurring in older adults and associated with neurodegenerative outcomes. The present study aimed to estimate the independent and joint associations of CMM and depression on cognitive function in multi-regional cohorts, and to validate the generalizability of the findings in additional settings, including clinical. Methods: Data harmonization was performed across 14 longitudinal cohort studies within the Cohort Studies of Memory in an International Consortium (COSMIC) group, spanning North America, South America, Europe, Africa, Asia, and Australia. Three external validation studies with distinct settings were employed for generalization. Participants were eligible for inclusion if they had data for CMM and were free of dementia at baseline. Baseline CMM was defined as: 1) CMM 5, ≥2 among hypertension, hyperlipidemia, diabetes, stroke, and heart disease and 2) CMM 3 (aligned with previous studies), ≥2 among diabetes, stroke, and heart disease. Baseline depression was primarily characterized by binary classification of depressive symptom measurements, employing the Geriatric Depression Scale and the Center for Epidemiological Studies-Depression scale. Global cognition was standardized as z-scores through harmonizing multiple cognitive measures. Longitudinal cognition was calculated as changes in global "
+  },
+  {
+    "id": "pub-19-diffusion-chem",
+    "group": "diffusion-chem",
+    "discipline": "chemistry",
+    "openAlexId": "https://openalex.org/W4221149941",
+    "doi": "10.48550/arxiv.2203.02923",
+    "title": "GeoDiff: a Geometric Diffusion Model for Molecular Conformation Generation",
+    "year": 2022,
+    "publishedAt": "2022-04-25",
+    "venue": "ICLR",
+    "authors": [
+      "Minkai Xu",
+      "Lantao Yu",
+      "Yang Song",
+      "Chence Shi"
+    ],
+    "citationCount": 935,
+    "baseScore": 61,
+    "abstract": "Predicting molecular conformations from molecular graphs is a fundamental problem in cheminformatics and drug discovery. Recently, significant progress has been achieved with machine learning approaches, especially with deep generative models. Inspired by the diffusion process in classical non-equilibrium thermodynamics where heated particles will diffuse from original states to a noise distribution, in this paper, we propose a novel generative model named GeoDiff for molecular conformation prediction. GeoDiff treats each atom as a particle and learns to directly reverse the diffusion process as a Markov chain. Modeling such a generation process is however very challenging as the likelihood of conformations should be roto-translational invariant. We theoretically show that Markov chains evolving with equivariant Markov kernels can induce an invariant distribution by design, and further propose building blocks for the Markov kernels to preserve the desirable equivariance property. The whole framework can be efficiently trained in an end-to-end fashion by optimizing a weighted variational lower bound."
+  },
+  {
+    "id": "pub-20-diffusion-audio",
+    "group": "diffusion-audio",
+    "discipline": "audio-signal",
+    "openAlexId": "https://openalex.org/W3087665158",
+    "doi": "10.48550/arxiv.2009.09761",
+    "title": "DiffWave: A Versatile Diffusion Model for Audio Synthesis",
+    "year": 2021,
+    "publishedAt": "2021-05-03",
+    "venue": "ICLR",
+    "authors": [
+      "Zhifeng Kong",
+      "Wei Ping",
+      "Jiaji Huang",
+      "Kexin Zhao"
+    ],
+    "citationCount": 1689,
+    "baseScore": 64,
+    "abstract": "In this work, we propose DiffWave, a versatile diffusion probabilistic model for conditional and unconditional waveform generation. The model is non-autoregressive, and converts the white noise signal into structured waveform through a Markov chain with a constant number of steps at synthesis. It is efficiently trained by optimizing a variant of variational bound on the data likelihood. DiffWave produces high-fidelity audios in different waveform generation tasks, including neural vocoding conditioned on mel spectrogram, class-conditional generation, and unconditional generation. We demonstrate that DiffWave matches a strong WaveNet vocoder in terms of speech quality while synthesizing orders of magnitude faster."
+  },
+  {
+    "id": "pub-21-no-abstract-guard",
+    "group": "no-abstract-guard",
+    "discipline": "guard-no-abstract",
+    "openAlexId": "https://openalex.org/W4389326242-noabs",
+    "doi": null,
+    "title": "State-Space Models for Genomic Sequences (Title-Only Record Without Abstract)",
+    "year": 2024,
+    "publishedAt": "2024-05-10",
+    "venue": "arXiv",
+    "authors": [
+      "Public Registry Entry"
+    ],
+    "citationCount": 0,
+    "baseScore": 49,
+    "abstract": null
+  },
+  {
+    "id": "pub-22-front-matter-guard",
+    "group": "front-matter-guard",
+    "discipline": "guard-front-matter",
+    "openAlexId": "https://openalex.org/W4214701469",
+    "doi": "10.1097/00007632-199504151-00001",
+    "title": "Statement and Editorial Board",
+    "year": 1995,
+    "publishedAt": "1995-04-01",
+    "venue": "Spine",
+    "authors": [],
+    "citationCount": 174,
+    "baseScore": 0,
+    "abstract": "Editorial board listing and monograph front matter."
+  }
+]

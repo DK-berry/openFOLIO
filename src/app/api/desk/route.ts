@@ -7,6 +7,7 @@ import {
   presentationEntry,
   snapshot,
 } from "@/server/db/desk";
+import { readTemporarySessionHeader } from "@/server/interests/store";
 import { boardSlide } from "@/server/desk/board";
 import { deskMutation, slideId } from "@/shared/desk";
 import { id } from "@/shared/domain";
@@ -58,7 +59,13 @@ export function PATCH(request: Request) {
     checkLibraryRequest(request) ??
     endpoint(async (repo) => {
       const { revision, change } = await body(request, mutation, 24576);
-      return editDesk(repo, revision, change);
+      const temporarySessionId = readTemporarySessionHeader(request);
+      return editDesk(
+        repo,
+        revision,
+        change,
+        temporarySessionId ? { temporarySessionId } : undefined,
+      );
     })
   );
 }

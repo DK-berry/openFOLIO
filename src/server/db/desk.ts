@@ -1,5 +1,7 @@
 import { publicationStatus } from "@/shared/publication-status";
 import { randomUUID } from "node:crypto";
+import { recordDeskInterest } from "../interests/store";
+import { annotationToken } from "@/shared/pdf-access";
 import { clipImageUrl } from "../clips/access";
 import { clipFile, isClipPaperId } from "../clips/storage";
 import { clipSource } from "../gallery";
@@ -259,6 +261,7 @@ export async function editDesk(
   repo: Repository,
   revision: number,
   change: DeskChange,
+  options?: { temporarySessionId?: string },
 ) {
   let verifiedIdentity: string | undefined;
   if (
@@ -306,6 +309,21 @@ export async function editDesk(
               ? JSON.stringify({ ...source.anchor, identity: source.identity })
               : null,
           );
+        const deskPaper = source.paperId ? repo.getPaper(source.paperId) : undefined;
+        recordDeskInterest(repo, {
+          deskEntryId: id,
+          paperId: source.paperId,
+          radarItemId: source.radarId,
+          attachment:
+            source.anchor && deskPaper ? annotationToken(deskPaper) : undefined,
+          page: source.anchor?.page,
+          anchorKind: source.clipId
+            ? "area"
+            : source.anchor?.selection
+              ? "selection"
+              : "paper",
+          temporarySessionId: options?.temporarySessionId,
+        });
         focus ??= id;
       } else if (change.action === "undo") {
         full();
@@ -319,6 +337,25 @@ export async function editDesk(
         repo.client
           .prepare("UPDATE desk_entries SET removed=0 WHERE id=?")
           .run(target.id);
+        const restoredPaper = target.paperId
+          ? repo.getPaper(target.paperId)
+          : undefined;
+        recordDeskInterest(repo, {
+          deskEntryId: target.id,
+          paperId: target.paperId,
+          radarItemId: target.radarId,
+          attachment:
+            target.anchor && restoredPaper
+              ? annotationToken(restoredPaper)
+              : undefined,
+          page: target.anchor?.page ?? target.page,
+          anchorKind: target.clipId
+            ? "area"
+            : target.anchor?.selection
+              ? "selection"
+              : "paper",
+          temporarySessionId: options?.temporarySessionId,
+        });
         focus ??= target.id;
       } else {
         const index = entries.findIndex((e) => e.id === change.id);
