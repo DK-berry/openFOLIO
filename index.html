@@ -46,7 +46,7 @@
   </header>
   <main>
     <section id="download" class="hero wrap">
-      <a class="release" data-tag href="https://github.com/DK-berry/openFOLIO/releases/tag/v0.16.0"><i></i><b data-version>v0.16.0</b><span data-en="Release notes">版本更新</span><svg><use href="#arrow"/></svg></a>
+      <a class="release" data-tag href="https://github.com/DK-berry/openFOLIO/releases/tag/v0.18.0"><i></i><b data-version>v0.18.0</b><span data-en="Release notes">版本更新</span><svg><use href="#arrow"/></svg></a>
       <h1><span data-en="Find papers worth reading.">找到值得读的论文，</span><br><strong data-en="Return to the page you need.">找回用得上的那一页</strong></h1>
       <p class="intro" data-en="A local-first research workspace for every field. Follow venues, compare PDFs and keep figures linked to their source.">全学科本地优先科研工作台。追踪刊会、对照阅读，剪下的图表也能回到原文。</p>
       <div class="phone">
@@ -55,11 +55,11 @@
         <p data-en="Send it to File Transfer in WeChat. Open it on your computer and double-click the installer.">发给微信「文件传输助手」，回电脑打开链接，双击安装。</p>
       </div>
       <div class="downloads">
-        <a class="download" id="mac" href="https://github.com/DK-berry/openFOLIO/releases/download/v0.16.0/openFOLIO_0.16.0_arm64.dmg">
-          <svg><use href="#apple"/></svg><span><b data-en="Download for Mac">下载 macOS 版</b><small>Apple Silicon · <span id="mac-size">60.8 MB</span></small></span><svg><use href="#down"/></svg>
+        <a class="download" id="mac" href="https://github.com/DK-berry/openFOLIO/releases/download/v0.18.0/openFOLIO_0.18.0_arm64.dmg">
+          <svg><use href="#apple"/></svg><span><b data-en="Download for Mac">下载 macOS 版</b><small>Apple Silicon · <span id="mac-size">61.2 MB</span></small></span><svg><use href="#down"/></svg>
         </a>
-        <a class="download" id="windows" href="https://github.com/DK-berry/openFOLIO/releases/download/v0.16.0/openFOLIO-0.16.0-windows-x86_64-setup.exe">
-          <svg><use href="#win"/></svg><span><b data-en="Download for Windows">下载 Windows 版</b><small>x64 · <span id="windows-size">38.3 MB</span></small></span><svg><use href="#down"/></svg>
+        <a class="download" id="windows" href="https://github.com/DK-berry/openFOLIO/releases/download/v0.18.0/openFOLIO-0.18.0-windows-x86_64-setup.exe">
+          <svg><use href="#win"/></svg><span><b data-en="Download for Windows">下载 Windows 版</b><small>x64 · <span id="windows-size">38.4 MB</span></small></span><svg><use href="#down"/></svg>
         </a>
       </div>
       <div class="help-links"><span data-en="Free · MIT license">免费 · MIT 开源</span><a href="#install" data-en="First launch">首次打开指南</a><a href="#direct" data-en="Mirrors &amp; checksums">国内下载与校验</a></div>
@@ -119,13 +119,13 @@
         <article id="direct">
           <h2 data-en="Downloads &amp; verification">国内下载与校验</h2>
           <p id="main-source" data-en="Use the official GitHub links. On a slow connection, try your system browser, another network or a trusted download manager that supports resume.">首选 GitHub 官方直连。访问慢时，试试系统浏览器、切换网络，或用可信下载工具续传官方链接。</p>
-          <div class="inline-links"><a data-tag href="https://github.com/DK-berry/openFOLIO/releases/tag/v0.16.0"><span data-en="Official release">官方直连</span> <span data-version>v0.16.0</span> ↗</a><a id="sums" href="https://github.com/DK-berry/openFOLIO/releases/download/v0.16.0/SHA256SUMS.txt">SHA256SUMS.txt ↓</a></div>
+          <div class="inline-links"><a data-tag href="https://github.com/DK-berry/openFOLIO/releases/tag/v0.18.0"><span data-en="Official release">官方直连</span> <span data-version>v0.18.0</span> ↗</a><a id="sums" href="https://github.com/DK-berry/openFOLIO/releases/download/v0.18.0/SHA256SUMS.txt">SHA256SUMS.txt ↓</a></div>
           <div id="mirrors" hidden></div>
           <details id="verify">
             <summary data-en="How to check SHA-256">如何核对 SHA-256</summary>
             <p data-en="Open Terminal or PowerShell in the download folder. Run the matching command and compare all 64 characters with the same file in the official list for that release. Stop if they differ.">在下载文件夹打开终端或 PowerShell，运行对应命令。逐位核对同版本官方清单中同名文件的 64 位校验值，不一致请停止安装。</p>
-            <div class="command"><b>macOS</b><button data-copy="mac-hash" data-en="Copy">复制命令</button><code id="mac-hash">shasum -a 256 "openFOLIO_0.16.0_arm64.dmg"</code></div>
-            <div class="command"><b>Windows</b><button data-copy="windows-hash" data-en="Copy">复制命令</button><code id="windows-hash">Get-FileHash -Algorithm SHA256 -LiteralPath ".\openFOLIO-0.16.0-windows-x86_64-setup.exe"</code></div>
+            <div class="command"><b>macOS</b><button data-copy="mac-hash" data-en="Copy">复制命令</button><code id="mac-hash">shasum -a 256 "openFOLIO_0.18.0_arm64.dmg"</code></div>
+            <div class="command"><b>Windows</b><button data-copy="windows-hash" data-en="Copy">复制命令</button><code id="windows-hash">Get-FileHash -Algorithm SHA256 -LiteralPath ".\openFOLIO-0.18.0-windows-x86_64-setup.exe"</code></div>
           </details>
           <details><summary data-en="What stays on my computer?">哪些内容会联网？</summary><p data-en="Read and annotate local PDFs offline. Venue updates and paper searches use the network. A remote model or CLI service may receive text or figures you send. Check its settings first.">读本地 PDF、做批注可以离线。检索论文和更新刊会需要联网。远程模型或 CLI 背后的服务可能接收送出的文本和图片，使用前请确认设置。</p></details>
         </article>
