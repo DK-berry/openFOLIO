@@ -5,14 +5,19 @@ import { waitForSelectionToolbar } from "./reader-selection";
 
 const historyApi = "/api/steward/chat";
 
-async function uploadPdf(page: Page, title: string, pages: string[]) {
+async function uploadPdf(
+  page: Page,
+  title: string,
+  pages: string[],
+  drawings?: Record<number, string>,
+) {
   const response = await page.request.post("/api/papers/import", {
     multipart: {
       title,
       file: {
         name: "sample.pdf",
         mimeType: "application/pdf",
-        buffer: buildFixturePdf(pages),
+        buffer: buildFixturePdf(pages, undefined, drawings),
       },
     },
   });
@@ -133,6 +138,67 @@ test("Steward TurnScrollbar renders turn ticks, hover preview, click-to-jump, an
   expect(errors).toEqual([]);
 });
 
+async function expectToolbarFits(page: Page, side: "left" | "right", wrapped = false) {
+  const popover = page.locator("[data-selection-popover]");
+  const geometry = await popover.evaluate((el) => {
+    const plate = el.getBoundingClientRect();
+    const pane = el.closest("[data-pdf-pane]")!.getBoundingClientRect();
+    const sheet = el.closest("[data-pdf-page]")!.getBoundingClientRect();
+    return {
+      height: plate.height,
+      start: el.querySelector("button")!.getBoundingClientRect().left - plate.left,
+      end: plate.right - el.querySelector("[data-put-aside]")!.getBoundingClientRect().right,
+      left: plate.left - Math.max(sheet.left, pane.left),
+      right: Math.min(sheet.right, pane.right) - plate.right,
+      overflow: el.scrollWidth - el.clientWidth,
+    };
+  });
+  expect(geometry.overflow).toBe(0);
+  expect(geometry.start).toBeGreaterThan(0);
+  if (wrapped) {
+    expect(geometry.height).toBeGreaterThan(50);
+    expect(geometry.end).toBeGreaterThan(0);
+  } else {
+    expect(geometry.end).toBeCloseTo(geometry.start, 0);
+  }
+  expect(geometry[side]).toBeCloseTo(12, 0);
+  expect(Math.min(geometry.left, geometry.right)).toBeGreaterThanOrEqual(11);
+}
+
+test("English selection fits the right page edge and wraps inside narrow panes", async ({
+  page,
+  request,
+}) => {
+  await setUiLocale(page, "en-US");
+  const id = await uploadPdf(page, "Edge " + randomUUID(), ["Opening paragraph."], {
+    1: "BT /F1 13 Tf 501 630 Td (Right edge) Tj ET",
+  });
+  try {
+    for (const width of [1180, 390]) {
+      await page.setViewportSize({ width, height: 760 });
+      await page.goto(`/reader/${id}`);
+      const edge = page.locator('[data-pdf-page="1"] [class*="textLayer"] span')
+        .filter({ hasText: "Right edge" }).first();
+      // PDF.js inserts the text layer before the fit-to-width resize finishes.
+      await expect(edge).toBeInViewport({ ratio: 0.99, timeout: 20_000 });
+      await edge.hover();
+      const box = (await edge.boundingBox())!;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(box.x + 1, y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 1, y, { steps: 8 });
+      await page.mouse.up();
+      await waitForSelectionToolbar(page);
+      await expect(page.locator("[data-selection-popover] [data-put-aside]")).toContainText(
+        "Add to desk",
+      );
+      await expectToolbarFits(page, "right", width === 390);
+    }
+  } finally {
+    await request.delete(`/api/papers/${id}`);
+  }
+});
+
 test("PDF selection toolbar uses two-stage choreography and read-only parallel right pane never triggers selection", async ({
   page,
   request,
@@ -158,6 +224,7 @@ test("PDF selection toolbar uses two-stage choreography and read-only parallel r
       .filter({ hasText: "Spectral attention" })
       .first();
     await expect(span).toBeVisible({ timeout: 20_000 });
+    await span.hover();
 
     const box = (await span.boundingBox())!;
     await page.mouse.move(box.x + 2, box.y + box.height / 2);
@@ -171,6 +238,7 @@ test("PDF selection toolbar uses two-stage choreography and read-only parallel r
     await expect(popover).toBeVisible();
     await expect(popover.locator('[data-selection-items="true"]')).toBeVisible();
     await waitForSelectionToolbar(page);
+    await expectToolbarFits(page, "left");
 
     // SegmentedCapsule controls in reader topbar & inspector
     await page.getByRole("tab", { name: "AI 精读助手" }).click();
@@ -275,6 +343,22 @@ test("DeskSheet MagneticSortableList shows ripple avoidance during drag and pers
     await expect(nextLayerAbove).toHaveAttribute("data-magnetic-shift", "-7");
     await expect(nextLayerAbove).toHaveAttribute("data-magnetic-delay", "24");
 
+    const preview = await list.evaluate(async (el) => {
+      const line = el.querySelector("[data-magnetic-insertion-line]")!;
+      const card = el.querySelector("[data-magnetic-dragging]")!;
+      await Promise.all([...line.getAnimations(), ...card.getAnimations()].map((a) => a.finished));
+      const current = el.querySelector('[aria-current="true"]')!;
+      return {
+        gap: card.getBoundingClientRect().top - line.getBoundingClientRect().bottom,
+        marker: getComputedStyle(current, "::before").content,
+        origin: el.querySelectorAll("[data-magnetic-item]")[1]!.getBoundingClientRect().top -
+          el.getBoundingClientRect().top,
+      };
+    });
+    expect(preview.gap).toBeGreaterThan(4);
+    expect(preview.marker).toBe("none");
+    expect(preview.origin).toBeLessThanOrEqual(24);
+
     const moveDone = page.waitForResponse(
       (r) => r.url().endsWith("/api/desk") && r.request().method() === "PATCH",
     );
@@ -285,6 +369,24 @@ test("DeskSheet MagneticSortableList shows ripple avoidance during drag and pers
     await expect
       .poll(() => page.locator("[data-desk-id]").nth(2).getAttribute("data-desk-id"))
       .toBe(firstId);
+
+    // Reversing direction with reduced motion keeps a static cue and no ripple.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const bottom = (await handle.boundingBox())!;
+    const top = (await rows.first().boundingBox())!;
+    await page.mouse.move(bottom.x + bottom.width / 2, bottom.y + bottom.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bottom.x, top.y + 8, { steps: 10 });
+    const firstGap = list.locator('[data-magnetic-insertion-line="0"]');
+    await expect(firstGap).toBeVisible();
+    await expect(firstGap).toHaveCSS("animation-name", "none");
+    await expect(list.locator('[data-magnetic-distance="0"]')).toHaveAttribute(
+      "data-magnetic-shift",
+      "0",
+    );
+    await page.mouse.up();
+    await expect(rows.first()).toHaveAttribute("data-desk-id", firstId!);
+    await expect(list.locator("[data-magnetic-insertion-line]")).toHaveCount(0);
   } finally {
     const snap = await (await request.get("/api/desk", { headers })).json();
     let rev = snap.revision as number;
