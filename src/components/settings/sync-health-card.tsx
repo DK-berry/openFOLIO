@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Activity, RefreshCw } from "lucide-react";
+import { BusyLabel, RefreshIcon } from "../ui/timing";
+import { Activity } from "lucide-react";
 import { SyncHealthSchema, type SyncHealth } from "@/server/sync-health";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
@@ -353,11 +354,8 @@ export function SyncHealthCard() {
             data-sync-health-recheck="true"
             onClick={() => void handleRecheck()}
           >
-            <RefreshCw
-              className={isBusy ? "animate-spin" : undefined}
-              aria-hidden="true"
-            />
-            <span>{isBusy ? t("syncChecking") : t("syncRecheck")}</span>
+            <RefreshIcon pending={isBusy} />
+            <BusyLabel pending={isBusy} idle={t("syncRecheck")} busy={t("syncChecking")} />
           </button>
         </div>
       </div>

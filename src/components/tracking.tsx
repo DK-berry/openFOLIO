@@ -1,4 +1,5 @@
 "use client";
+import { StableLabel } from "@/components/ui/timing";
 import { Recommend } from "./venues/recommend";
 import {
   Archive,
@@ -1358,7 +1359,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                         onClick={() => setVenueTypeFilter(typeKey)}
                       >
                         <TypeIcon size={14} aria-hidden="true" />
-                        <span>{label}</span>
+                        <StableLabel>{label}</StableLabel>
                         <span className="venue-type-count">{count}</span>
                       </button>
                     ))}
@@ -1385,7 +1386,7 @@ export function Tracking({ sources }: { sources: boolean }) {
                           data-venue-domain={domKey}
                           onClick={() => setDomainFilter(domKey)}
                         >
-                          {label}
+                          <StableLabel>{label}</StableLabel>
                         </button>
                       ))}
                     </div>

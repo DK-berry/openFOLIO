@@ -1,10 +1,11 @@
 "use client";
+import { BusyLabel } from "../ui/timing";
+import { InlineError } from "../ui/feedback";
 
 import { useEffect, useRef, useState } from "react";
 import {
   Brain,
   CheckCircle2,
-  LoaderCircle,
   SlidersHorizontal,
   Zap,
 } from "lucide-react";
@@ -321,6 +322,7 @@ export function ModelRoutingCard() {
   const ollamaRes = useResource("/api/models/ollama/tags", ollamaTagsSchema);
 
   const [draft, setDraft] = useState<ModelRoutingConfig | null>(null);
+  const [saveError, setSaveError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [agyModels, setAgyModels] = useState<string[]>([]);
@@ -372,13 +374,14 @@ export function ModelRoutingCard() {
   function scrollToCredentials() {
     const target = document.getElementById("channel-credentials");
     if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
     }
   }
 
   async function saveConfig(nextConfig?: ModelRoutingConfig) {
     const payload = nextConfig ?? activeConfig;
     if (!payload || saving) return;
+    setSaveError(undefined);
     setSaving(true);
     try {
       const normalized = modelRoutingConfig.parse(
@@ -402,10 +405,7 @@ export function ModelRoutingCard() {
       );
       window.setTimeout(() => setSavedNotice(false), 3000);
     } catch (error) {
-      toast(
-        error instanceof Error ? error.message : t("routingSaveFailedToast"),
-        true,
-      );
+      setSaveError(error instanceof Error ? error.message : t("routingSaveFailedToast"));
     } finally {
       setSaving(false);
     }
@@ -429,15 +429,14 @@ export function ModelRoutingCard() {
         <div className="flex flex-wrap items-center gap-2">
           <label className={styles.unifiedToggle}>
             <span>{t("unifiedSwitchLabel")}</span>
-            <button
-              type="button"
-              role="switch"
-              className="switch"
+            <input
+              type="checkbox"
+              className="folio-check"
               aria-label={t("unifiedSwitchAria")}
-              aria-checked={activeConfig.unified}
+              checked={activeConfig.unified}
               disabled={saving}
               data-routing-unified-switch="true"
-              onClick={() => {
+              onChange={() => {
                 const nextUnified = !activeConfig.unified;
                 const next: ModelRoutingConfig = {
                   ...activeConfig,
@@ -503,7 +502,8 @@ export function ModelRoutingCard() {
 
       <div className={styles.footerRow}>
         <div>
-          {savedNotice && (
+          {saveError && <InlineError message={saveError} disabled={saving || !dirty} retry={() => void saveConfig()} />}
+          {!saveError && savedNotice && (
             <span className={styles.savingHint} role="status">
               <CheckCircle2 aria-hidden="true" />
               {t("routingAppliedNotice")}
@@ -516,7 +516,7 @@ export function ModelRoutingCard() {
               type="button"
               className="secondary"
               disabled={saving}
-              onClick={() => setDraft(null)}
+              onClick={() => { setSaveError(undefined); setDraft(null); }}
             >
               {t("revert")}
             </button>
@@ -528,8 +528,7 @@ export function ModelRoutingCard() {
             data-save-routing-btn="true"
             onClick={() => void saveConfig()}
           >
-            {saving && <LoaderCircle size={14} className="animate-spin" />}
-            {saving ? t("saving") : t("saveRoutingBtn")}
+            <BusyLabel pending={saving} idle={t("saveRoutingBtn")} busy={t("saving")} />
           </button>
         </div>
       </div>

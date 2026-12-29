@@ -11,7 +11,7 @@
   padding: 20px 24px 64px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .toolbarActions {
@@ -30,8 +30,7 @@
   padding: 0 11px;
   border-radius: 8px;
   background: var(--surface);
-  border: 1px solid var(--line);
-  box-shadow: var(--card-specular);
+  border: 1px solid transparent;
   color: var(--ink);
   font-size: 12.5px;
   font-weight: 500;
@@ -54,8 +53,7 @@
 .controlCard {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: var(--card-specular), var(--shadow-card);
+  border-radius: var(--folio-radius-card);
   padding: 10px 14px;
   display: flex;
   flex-direction: column;
@@ -174,7 +172,7 @@
 .resetBtn {
   height: 28px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: var(--folio-radius-chip);
   background: var(--tint);
   color: var(--accent);
   font-size: 12px;
@@ -197,12 +195,11 @@
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: var(--card-specular), var(--shadow-card);
+  border-radius: var(--folio-radius-card);
   padding: 15px 18px 13px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 10px;
   transition: border-color 0.16s ease;
 }
 
@@ -437,10 +434,8 @@
 
 /* Horizontal Apple Milestone Timeline Strip */
 .timelineWrap {
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 14px;
+  border-block: 1px solid var(--line);
+  padding-block: 10px;
 }
 
 .timelineTrack {
@@ -496,7 +491,7 @@
 }
 
 .nodeLabel {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 550;
   color: var(--muted);
   white-space: nowrap;
@@ -515,7 +510,6 @@
 .timelineNode[data-state="past"] .nodeLabel,
 .timelineNode[data-state="past"] .nodeDate {
   color: var(--muted);
-  opacity: 0.72;
 }
 
 .timelineNode[data-state="next"] .nodeLabel {
@@ -577,7 +571,7 @@
   gap: 4px;
   height: 27px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: var(--folio-radius-chip);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
@@ -605,7 +599,7 @@
   gap: 3px;
   height: 27px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: var(--folio-radius-chip);
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;

@@ -257,7 +257,7 @@ async function capture(page: Page, name: string) {
 test.describe("openFOLIO 0.7.0 Desktop HIG & P0 UX Verification", () => {
   test.use({ deviceScaleFactor: 2 });
 
-  test("Onboarding Step 1-3: dual-mode AI, live timer, 3-step SSE progress, 25-venue scroll & unlocked switches at 1140x780 and 820x580", async ({
+  test("Onboarding Step 1-3: dual-mode AI, live timer, 3-step SSE progress, 25-venue scroll & enabled checkboxes at 1140x780 and 820x580", async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -340,9 +340,9 @@ test.describe("openFOLIO 0.7.0 Desktop HIG & P0 UX Verification", () => {
       "找到 25 个相关刊会 · 已选中 22 个",
     );
 
-    // Zero disabled switches! Unverified row has soft hint & is clickable
+    // All candidate checkboxes are enabled. Unverified row has soft hint & is clickable
     await expect(
-      modal.locator("[data-venue-candidate-row] [role='switch'][disabled]"),
+      modal.locator("[data-venue-candidate-row] input[type='checkbox'][disabled]"),
     ).toHaveCount(0);
     const unverifiedRow = modal
       .locator("[data-venue-candidate-row][data-verified='false']")
@@ -351,10 +351,10 @@ test.describe("openFOLIO 0.7.0 Desktop HIG & P0 UX Verification", () => {
       "暂未自动查到 ISSN，仍可手动开启追踪",
     );
     await unverifiedRow.scrollIntoViewIfNeeded();
-    const lastSwitch = unverifiedRow.locator("[role='switch']");
-    await expect(lastSwitch).toHaveAttribute("aria-checked", "false");
-    await lastSwitch.click();
-    await expect(lastSwitch).toHaveAttribute("aria-checked", "true");
+    const lastCandidate = unverifiedRow.getByRole("checkbox");
+    await expect(lastCandidate).not.toBeChecked();
+    await lastCandidate.click();
+    await expect(lastCandidate).toBeChecked();
     await expect(modal.locator("[data-venue-summary]")).toContainText(
       "找到 25 个相关刊会 · 已选中 23 个",
     );

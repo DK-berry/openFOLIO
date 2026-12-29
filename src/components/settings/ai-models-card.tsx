@@ -1,4 +1,6 @@
 "use client";
+import { BusyIcon, BusyLabel } from "../ui/timing";
+import { InlineError } from "../ui/feedback";
 
 import { useEffect, useState } from "react";
 import {
@@ -85,6 +87,7 @@ export function AiModelsCard() {
   const [drafts, setDrafts] = useState<
     Partial<Record<AiModelProviderId, ProviderDraft>>
   >({});
+  const [failure, setFailure] = useState<{ id: string; message: string }>();
   const [savingId, setSavingId] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testElapsedMs, setTestElapsedMs] = useState(0);
@@ -133,6 +136,7 @@ export function AiModelsCard() {
       toast(t("plaintextConsentRequiredToast"), true);
       return;
     }
+    setFailure(undefined);
     setSavingId(provider.id);
     try {
       const updated = await request(
@@ -154,12 +158,10 @@ export function AiModelsCard() {
       updateDraft(provider, { apiKey: "", allowPlaintextDev: false });
       toast(t("providerSavedToast", { provider: provider.label }));
     } catch (err) {
-      toast(
-        err instanceof Error
-          ? err.message
-          : t("providerSaveFailedToast", { provider: provider.label }),
-        true,
-      );
+      setFailure({
+        id: provider.id,
+        message: err instanceof Error ? err.message : t("providerSaveFailedToast", { provider: provider.label }),
+      });
     } finally {
       setSavingId(null);
     }
@@ -488,7 +490,10 @@ export function AiModelsCard() {
                         </label>
                       )}
 
-                      {isTesting && (
+                      <div className="folio-feedback-line">
+                      {failure?.id === provider.id ? (
+                        <InlineError message={failure.message} retry={() => void saveProvider(provider)} disabled={isSaving || saveBlockedByConsent} />
+                      ) : isTesting && (
                         <div
                           className={styles.testFeedback}
                           role="status"
@@ -503,7 +508,7 @@ export function AiModelsCard() {
                         </div>
                       )}
 
-                      {!isTesting && testRes && (
+                      {failure?.id !== provider.id && !isTesting && testRes && (
                         <div
                           className={styles.testFeedback}
                           data-ok={testRes.ok ? "true" : "false"}
@@ -515,6 +520,8 @@ export function AiModelsCard() {
                           )}
                         </div>
                       )}
+
+                      </div>
 
                       <div className={styles.cardActions}>
                         <div className={styles.actionGroup}>
@@ -538,9 +545,7 @@ export function AiModelsCard() {
                             disabled={Boolean(discoveringId)}
                             onClick={() => void discoverModels(provider)}
                           >
-                            {discoveringId === provider.id
-                              ? t("fetchingLatestModels")
-                              : t("fetchLatestModelsBtn")}
+                            <BusyLabel pending={discoveringId === provider.id} idle={t("fetchLatestModelsBtn")} busy={t("fetchingLatestModels")} />
                           </button>
                           <button
                             type="button"
@@ -549,11 +554,7 @@ export function AiModelsCard() {
                             data-test-model-btn={provider.id}
                             onClick={() => void testProvider(provider)}
                           >
-                            {isTesting ? (
-                              <LoaderCircle size={14} className="animate-spin" />
-                            ) : (
-                              <PlugZap size={14} />
-                            )}
+                            <BusyIcon pending={isTesting}><PlugZap size={14} /></BusyIcon>
                             {t("testConnectivityBtn")}
                           </button>
                           <button
@@ -563,11 +564,7 @@ export function AiModelsCard() {
                             data-save-model-btn={provider.id}
                             onClick={() => void saveProvider(provider)}
                           >
-                            {isSaving ? (
-                              <LoaderCircle size={14} className="animate-spin" />
-                            ) : (
-                              <Save size={14} />
-                            )}
+                            <BusyIcon pending={isSaving}><Save size={14} /></BusyIcon>
                             {t("saveCredentialsBtn")}
                           </button>
                         </div>
