@@ -394,6 +394,11 @@ test("read a three-zone PDF, navigate bookmarks and search, save crops and notes
     );
     await expect(page.getByText("已自动保存")).toBeVisible();
     await page.reload();
+    // Citation preview leaves the saved panel unchanged. Wait for position
+    // restoration before opening the notes that were saved during preview.
+    await expect(page1).toBeVisible();
+    await page.getByRole("tab", { name: "结构化笔记" }).click();
+    await expect(page.getByLabel("论文笔记")).toBeVisible();
     await expect(page.getByLabel("论文笔记")).toHaveValue(
       /复现测量一致性指标/,
     );
