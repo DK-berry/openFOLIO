@@ -7,11 +7,14 @@ const title = "Coastal sediment transport";
 const related = "Sediment transport in an estuary";
 const doi = "10.5555/estuary";
 const sentence = "Sediment transport varies across coastal sampling sites.";
+const authors = "Coastal Survey Group";
 async function importPdf(page: Page, origin: string, reference = false) {
+  const heading = reference ? related : title;
+  const citation = reference ? "Sediment settles in tidal channels." : doi + " [1]";
   const result = await page.request.post(origin + "/api/papers/import", {
     multipart: {
-      title: reference ? related : title,
-      authors: "Coastal Survey Group",
+      title: heading,
+      authors,
       abstract: sentence,
       ...(reference ? { doi } : {}),
       file: {
@@ -19,11 +22,16 @@ async function importPdf(page: Page, origin: string, reference = false) {
         mimeType: "application/pdf",
         buffer: buildFixturePdf(
           [
-            sentence + " " + (reference ? "Sediment settles in tidal channels." : doi + " [1]"),
+            heading,
             "Measurement at three sites.",
             ...(reference ? [] : ["References", "[1] " + related + ". " + doi]),
           ],
           reference ? doi : undefined,
+          {
+            // The evidence verifier matches the printed heading and byline to
+            // the import record before it will accept a page-two quotation.
+            1: `BT /F1 13 Tf 50 698 Td (${authors}) Tj 0 -22 Td (Abstract) Tj 0 -22 Td (${sentence}) Tj 0 -22 Td (${citation}) Tj ET\n`,
+          },
         ),
       },
     },
@@ -264,6 +272,9 @@ test("real PDF selection, saved note, unsent follow-up, DOI and library echoes l
   await expect(prompt).toHaveValue(/Sediment transport[\s\S]*速解参考/);
   const references = first.getByText(doi + " [1]", { exact: true });
   for (const token of [doi, "[1]"]) {
+    // Focusing the assistant can scroll the citation under the fixed toolbar.
+    // Bring the text back into the PDF viewport before measuring a glyph.
+    await references.evaluate((span) => span.scrollIntoView({ block: "center", behavior: "instant" }));
     const point = await references.evaluate((span, target) => {
       const text = span.firstChild!;
       const start = text.textContent!.indexOf(target);
@@ -271,8 +282,10 @@ test("real PDF selection, saved note, unsent follow-up, DOI and library echoes l
       range.setStart(text, start);
       range.setEnd(text, start + target.length);
       const box = range.getBoundingClientRect();
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      return { x, y, onText: span.contains(document.elementFromPoint(x, y)) };
     }, token);
+    expect(point.onText).toBe(true);
     const lookup = page.waitForResponse(origin + "/api/reader/glance");
     await page.mouse.click(point.x, point.y);
     expect((await lookup).request().postDataJSON().citationText).toBe(token);
