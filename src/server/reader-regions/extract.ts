@@ -9,9 +9,11 @@ import type {
 import { bottom, contains, cx, cy, lines, paragraphs, union, within, type PhysicalLayout } from "./layout";
 import { readTable, tableBounds } from "./table";
 import { formulas, formulaData } from "./formula";
+import { formulaEvidence } from "./formula-evidence";
 import { readGraph } from "./graph";
 
-const prefix = /^(Fig(?:ure)?\.?|Table|Tab\.?|图|表)\s*([A-Z]?\d{1,3}[a-z]?|[IVX]{1,5})(?=\s*[.:：。]|$)/i;
+const prefix =
+  /^(Fig(?:ure)?\.?|Table|Tab\.?|图|表)\s*([A-Z]?\d{1,3}[a-z]?|[IVX]{1,5})(?=\s*[.:：。|｜]|$)/i;
 function anchors(layout: PhysicalLayout) {
   const labels: SourceMark[] = [];
   const rows = lines(layout.runs);
@@ -32,25 +34,36 @@ function anchors(layout: PhysicalLayout) {
       }
       if (!prefix.test(text.join(" "))) continue;
       const rect = union(group);
+      const caption = [text.join(" ")];
+      let length = caption[0].length;
+      if (length > 2400) continue;
       const continuation: SourceMark[] = [];
       const following = rect.x >= 0.5 ? right : rect.x + rect.width <= 0.5 ? left : rows;
       for (const row of following) {
         const previous = continuation.at(-1)?.rect ?? rect;
         if (row.rect.y < bottom(previous) - 0.002) continue;
         if (
-          continuation.length === 6 ||
+          Math.abs(row.rect.height - rect.height) > rect.height * 0.21 ||
           row.rect.y - bottom(previous) > 0.005 ||
           Math.abs(row.rect.x - rect.x) > 0.01 ||
           row.rect.width > rect.width + 0.025 ||
-          row.text.length < 16 ||
+          (row.text.length < 16 && !/[.。!?！？]$/.test(row.text)) ||
           prefix.test(row.text) ||
           previous.width < rect.width * 0.76
         )
           break;
+        // Bound the work without cutting a word or a Unicode character.
+        // The model request retains its separate, smaller evidence limit.
+        length += 1 + row.text.length;
+        if (continuation.length === 20 || length > 2400) {
+          caption.push("…");
+          break;
+        }
         continuation.push(row);
+        caption.push(row.text);
       }
       labels.push({
-        text: [text.join(" "), ...continuation.map((row) => row.text)].join("\n").slice(0, 600),
+        text: caption.join("\n"),
         rect: union([rect, ...continuation.map((row) => row.rect)]),
       });
     }
@@ -73,7 +86,11 @@ function propose(layout: PhysicalLayout) {
       (s) => (s.type === "form" || s.type === "image") && s.rect.width > 0.075 && s.rect.height > 0.035,
     )
     .sort((a, b) => b.rect.width * b.rect.height - a.rect.width * a.rect.height);
-  for (const { rect } of frames.slice(0, 50)) {
+  // A PDF form may wrap the entire text layer (including equations).
+  // Preserve full-sheet scanned images, which have no such text evidence.
+  const textPage = runs.filter((p) => p.text.length > 24 && p.rect.width > 0.2).length >= 4;
+  for (const { rect, type } of frames.slice(0, 50)) {
+    if (type === "form" && textPage && rect.width > 0.85 && rect.height > 0.85) continue;
     if (out.some((o) => within(o.rect, rect))) continue;
     const label = labels
       .filter(
@@ -96,33 +113,46 @@ function propose(layout: PhysicalLayout) {
   }
   for (const l of labels.filter((l) => !/^(?:Tab|表)/i.test(l.text) && !out.some((o) => o.label === l))) {
     const band = shapes.filter(
-      (s) =>
-        s.type !== "form" &&
-        bottom(s.rect) <= l.rect.y + 0.005 &&
-        l.rect.y - bottom(s.rect) < 0.28,
+      (s) => s.type !== "form" && bottom(s.rect) <= l.rect.y + 0.005 && l.rect.y - bottom(s.rect) < 0.28,
     );
-    const above = band.filter(
-      (s) => Math.abs(cx(l.rect) - cx(s.rect)) < Math.max(0.16, l.rect.width / 2),
-    );
+    const above = band.filter((s) => Math.abs(cx(l.rect) - cx(s.rect)) < Math.max(0.16, l.rect.width / 2));
     if (above.length < 4) continue;
     // A short caption can end halfway through the last connector. Include
     // its arrowhead and destination without widening into another column.
-    const bounds = union(above.map((s) => s.rect), 0.016);
+    const bounds = union(
+      above.map((s) => s.rect),
+      0.016,
+    );
     const ends = band
       .filter((s) => s.type === "tip" && within(bounds, s.rect))
       .slice(0, 220)
       .flatMap((s) => s.points?.slice(0, 1) ?? []);
-    const targets = band.filter((s) =>
-      (s.type === "box" || s.type === "round") &&
-      ends.some(([x, y]) => contains(s.rect, x, y, 0.012)),
+    const targets = band.filter(
+      (s) =>
+        (s.type === "box" || s.type === "round") && ends.some(([x, y]) => contains(s.rect, x, y, 0.012)),
+    );
+    const artwork = union([...above, ...targets].map((s) => s.rect));
+    const margin = union([artwork], 0.038);
+    // Free endpoint labels and subscripts may sit outside the vector paths.
+    // Include short runs but stop before the caption, prose and column gutter.
+    const fringe = runs.filter(
+      (m) =>
+        within(margin, m.rect) &&
+        (!/^\d+$/.test(m.text) || m.rect.y >= artwork.y - 0.016) &&
+        bottom(m.rect) < l.rect.y &&
+        m.text.length <= 14 &&
+        !/\p{L}{3,}\s+\p{L}{3,}/u.test(m.text) &&
+        m.rect.width < 0.1 &&
+        !(artwork.x > 0.5 && m.rect.x < 0.5) &&
+        !(artwork.x + artwork.width < 0.5 && cx(m.rect) > 0.5),
     );
     out.push({
       kind: "figure",
-      rect: union([...above, ...targets].map((s) => s.rect), 0.006),
+      rect: union([artwork, ...fringe.map((m) => m.rect)], 0.006),
       label: l,
     });
   }
-  for (const mark of formulas(runs)) {
+  for (const mark of formulas(runs, shapes)) {
     if (!out.some((o) => within(o.rect, mark.rect)))
       out.push({ kind: "formula", rect: mark.rect, caption: mark.text });
   }
@@ -175,7 +205,6 @@ export function extractRegions(
   request: Pick<RegionRequest, "rect" | "kind">,
 ): ReadingRegion[] {
   const { page, runs, shapes } = layout;
-  const context = paragraphs(layout);
   const all = propose(layout);
   let entries = all;
   if (request.rect) {
@@ -196,7 +225,10 @@ export function extractRegions(
       (readTable(sample) ? "table" : sample.some((p) => /[=≈∑∫]/.test(p.text)) ? "formula" : "figure");
     entries = [{ ...(found?.kind === kind ? found : {}), rect, kind }];
   } else if (request.kind) entries = entries.filter((o) => o.kind === request.kind);
+  const formulaSources = entries.some((e) => e.kind === "formula") ? formulaEvidence(layout) : [];
+  const otherSources = entries.some((e) => e.kind !== "formula") ? paragraphs(layout) : [];
   return entries.map(({ rect, kind, label, caption }, i) => {
+    const context = kind === "formula" ? formulaSources : otherSources;
     const sample = runs.filter((r) => within(rect, r.rect));
     const nearby: RegionEvidence[] = context
       .filter((e) => e.page === page && !within(rect, e.rect) && !within(e.rect, rect))
@@ -219,7 +251,7 @@ export function extractRegions(
         .slice(0, 2400),
     };
     if (kind === "table") return { ...base, table: readTable(sample, true) };
-    if (kind === "formula") return { ...base, ...formulaData(sample, rect, context, page) };
+    if (kind === "formula") return { ...base, ...formulaData(sample, rect, context, page, shapes) };
     const local = panelText(layout, all, caption, label, context).filter(
       (e) => e.page !== page || !within(rect, e.rect),
     );

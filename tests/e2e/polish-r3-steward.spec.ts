@@ -119,7 +119,8 @@ test("streams before completion, stops upstream, and keeps the real model after 
     await expect(
       page.getByText("流式首段和最终内容", { exact: true }),
     ).toBeVisible();
-    await expect(footer).toHaveText("gpt-4o-2024-08-06 · 在线");
+    await expect(footer).toHaveText("OpenAI GPT · gpt-4o-2024-08-06 · 在线");
+    await expect(footer).toHaveAttribute("title", "OpenAI GPT · 请求模型 GPT-4o");
     expect(
       await handoff.evaluate(({ peak, observer }) => {
         observer.disconnect();
@@ -145,14 +146,14 @@ test("streams before completion, stops upstream, and keeps the real model after 
     await page.reload();
     await openAssistant(page);
     await expect(footer.filter({ hasText: "在线" })).toHaveText(
-      "gpt-4o-2024-08-06 · 在线",
+      "OpenAI GPT · gpt-4o-2024-08-06 · 在线",
     );
     await expect(footer.filter({ hasText: "失败" })).toHaveText(
-      "gpt-4o-2024-08-06 · 失败 · 已手动停止",
+      "OpenAI GPT · gpt-4o-2024-08-06 · 失败 · 已手动停止",
     );
 
     // A malformed save response exercises the failure path without a browser network error.
-    await page.route("**/api/models", async (route) => {
+    await page.route("**/api/models/routing", async (route) => {
       if (route.request().method() === "PUT")
         await route.fulfill({ json: { saved: false } });
       else await route.continue();

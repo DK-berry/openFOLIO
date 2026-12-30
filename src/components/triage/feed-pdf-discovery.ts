@@ -1022,10 +1022,26 @@ async function renderRegionCropsForPage(params: {
  * formulas from a newly imported (unclipped) or saved local PDF.
  * Never scans the whole library; only runs for the active visible paper.
  */
+export function canContinueDiscovery(result?: DiscoveryResult | null) {
+  return Boolean(result && result.status !== "error" && result.scannedPages > 0 &&
+    result.scannedPages < Math.min(result.totalPages, MAX_DISCOVERY_PAGES));
+}
+
+function combineEvidence(previous: PaperTextEvidence, next: PaperTextEvidence): PaperTextEvidence {
+  return {
+    openingExcerpts: [...previous.openingExcerpts, ...next.openingExcerpts].slice(0, 3),
+    methodExcerpts: [...previous.methodExcerpts, ...next.methodExcerpts].slice(0, 3),
+    experimentExcerpts: [...previous.experimentExcerpts, ...next.experimentExcerpts].slice(0, 3),
+    ablationExcerpts: [...previous.ablationExcerpts, ...next.ablationExcerpts].slice(0, 3),
+    datasets: [...new Set([...previous.datasets, ...next.datasets])].slice(0, 8),
+  };
+}
+
 export async function discoverPaperRegions(params: {
   paper: Pick<Paper, "id" | "pdfPath" | "pdfStatus" | "metadata">;
   session: string;
   signal: AbortSignal;
+  resume?: DiscoveryResult;
 }): Promise<DiscoveryResult | null> {
   const { paper, session, signal } = params;
   const attachment = annotationToken(paper);
@@ -1033,7 +1049,9 @@ export async function discoverPaperRegions(params: {
 
   const cacheKey = `${paper.id}:${attachment}`;
   const cached = getCachedDiscovery(paper.id, attachment);
-  if (cached) return cached;
+  const previous = params.resume?.paperId === paper.id && params.resume.attachment === attachment &&
+    canContinueDiscovery(params.resume) ? params.resume : undefined;
+  if (cached && (!previous || cached.scannedPages > previous.scannedPages)) return cached;
 
   const sha =
     typeof paper.metadata.pdfSha256 === "string"
@@ -1067,14 +1085,16 @@ export async function discoverPaperRegions(params: {
 
     const totalPages = doc.numPages;
     const scanLimit = Math.min(totalPages, MAX_DISCOVERY_PAGES);
-    const allRegions: FeedRegion[] = [];
+    const allRegions: FeedRegion[] = [...(previous?.regions ?? [])];
     const scannedPageLines: Array<{ page: number; lines: PdfVisualLine[] }> = [];
     const bucketCounts = { model: 0, experiment: 0, formula: 0 };
-    let scannedPages = 0;
+    for (const region of allRegions) bucketCounts[region.bucket]++;
+    const startPage = previous?.scannedPages ?? 0;
+    let scannedPages = startPage;
 
-    for (let pageNum = 1; pageNum <= scanLimit; pageNum++) {
+    for (let pageNum = startPage + 1; pageNum <= scanLimit; pageNum++) {
       signal.throwIfAborted();
-      if (performance.now() - startedAt > MAX_DISCOVERY_MS && scannedPages >= 2) {
+      if (performance.now() - startedAt > MAX_DISCOVERY_MS && scannedPages >= Math.max(2, startPage + 1)) {
         break;
       }
 
@@ -1153,9 +1173,9 @@ export async function discoverPaperRegions(params: {
       attachment,
       scannedPages,
       totalPages,
-      elapsedMs: Math.round(performance.now() - startedAt),
+      elapsedMs: (previous?.elapsedMs ?? 0) + Math.round(performance.now() - startedAt),
       regions: allRegions,
-      textEvidence,
+      textEvidence: previous ? combineEvidence(previous.textEvidence, textEvidence) : textEvidence,
     };
     setDiscoveryCache(cacheKey, result);
     return result;

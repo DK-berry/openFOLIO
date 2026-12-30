@@ -402,7 +402,7 @@ it("validates model updates and handles bad provider test configs cleanly", asyn
   );
   expect(offline.status).toBe(200);
   expect(await offline.json()).toMatchObject({
-    ok: true,
+    ok: false,
     model: "deepseek-chat",
     latencyMs: expect.any(Number),
     message: expect.any(String),

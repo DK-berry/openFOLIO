@@ -64,7 +64,6 @@ import {
   ORDERED_CHANNELS,
   defaultModelForChannel,
   effectiveRoleEndpoint,
-  modelsForChannel,
   type ChannelId,
   type EffortLevel,
 } from "../settings/model-routing-utils";
@@ -584,6 +583,7 @@ export function ModelPillSwitcher({
   const modelsRes = useResource("/api/models", stewardModelsResponse);
   const routingRes = useResource("/api/models/routing", modelRoutingStatus);
   const desktop = useDesktop().data;
+  const { mutate: refreshModels } = useSWRConfig();
   const isDesktop = Boolean(desktop?.desktop);
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -646,32 +646,29 @@ export function ModelPillSwitcher({
     }
   }
 
+  async function assignDeep(endpointRef: ModelEndpointRef) {
+    // Do not synthesize a fast route while the saved split is loading.
+    const current = modelRoutingConfig.parse(await routingRes.mutate());
+    if (!routingRes.data || JSON.stringify(current) !== JSON.stringify(modelRoutingConfig.parse(routingRes.data)))
+      throw Error(t("switchFailed"));
+    const next: ModelRoutingConfig = {
+      ...current,
+      deep: endpointRef,
+      ...(current.unified ? { fast: endpointRef } : {}),
+    };
+    const saved = await request("/api/models/routing", modelRoutingStatus, "PUT", next);
+    await routingRes.mutate(saved, false);
+    await Promise.all([modelsRes.mutate(), refreshModels("/api/models/capabilities"), refreshModels("/api/desktop")]);
+    return saved.unified;
+  }
+
   async function saveDeepEndpoint(endpointRef: ModelEndpointRef) {
     if (switching || discovering) return;
     setSwitching(true);
     try {
-      const current: ModelRoutingConfig = routingRes.data
-        ? modelRoutingConfig.parse(routingRes.data)
-        : {
-            version: 2,
-            unified: false,
-            fast: endpointRef,
-            deep: endpointRef,
-          };
-      const next: ModelRoutingConfig = modelRoutingConfig.parse({
-        ...current,
-        deep: endpointRef,
-        ...(current.unified ? { fast: endpointRef } : {}),
-      });
-      const updated = await request(
-        "/api/models/routing",
-        modelRoutingStatus,
-        "PUT",
-        next,
-      );
-      await routingRes.mutate(updated, false);
+      const all = await assignDeep(endpointRef);
       setMenuOpen(false);
-      toast(t("switchedDeep", { value: endpointLabel(endpointRef, t) }));
+      toast(t(all ? "switchedAll" : "switchedDeep", { value: endpointLabel(endpointRef, t) }));
     } catch (error) {
       toast(
         error instanceof Error ? error.message : t("switchFailed"),
@@ -694,43 +691,13 @@ export function ModelPillSwitcher({
     const nextSel = { provider, model, label };
     setSwitching(true);
     try {
-      const payload =
-        role === "reader"
-          ? { activeReaderProvider: provider, activeReaderModel: model }
-          : { activeChatProvider: provider, activeChatModel: model };
-      const updated = await request(
-        "/api/models",
-        stewardModelsResponse,
-        "PUT",
-        payload,
-      );
-      await modelsRes.mutate(updated, false);
-      // Sync v2 routing deep tier to match API selection
-      const channel = `${provider}_api` as ChannelId;
-      if (routingRes.data) {
-        const baseRouting = modelRoutingConfig.parse(routingRes.data);
-        const nextRouting: ModelRoutingConfig = modelRoutingConfig.parse({
-          ...baseRouting,
-          deep: { channel, model },
-          ...(baseRouting.unified ? { fast: { channel, model } } : {}),
-        });
-        const savedRouting = await request(
-          "/api/models/routing",
-          modelRoutingStatus,
-          "PUT",
-          nextRouting,
-        ).catch(() => null);
-        if (savedRouting) await routingRes.mutate(savedRouting, false);
-      }
+      // The routing endpoint also updates legacy selections and remembers custom models.
+      const all = await assignDeep({ channel: `${provider}_api`, model });
       onModelSelected?.(nextSel);
       setCustomModel("");
       setCatalogFeedback("");
       setMenuOpen(false);
-      toast(
-        role === "reader"
-          ? t("switchedReader", { value: label })
-          : t("switchedChat", { value: label }),
-      );
+      toast(t(all ? "switchedAll" : "switchedDeep", { value: label }));
     } catch {
       toast(
         role === "chat" ? t("saveChatFailed") : t("saveReaderFailed"),
@@ -849,6 +816,11 @@ export function ModelPillSwitcher({
             </button>
           </div>
 
+          {routingRes.data && (
+            <p className={styles.modelMenuEmpty}>
+              {t(routingRes.data.unified ? "assignmentAll" : "assignmentDeep")}
+            </p>
+          )}
           <div className={styles.modelMenuGroups}>
             {/* Official CLI Account channels when running in Desktop mode */}
             {isDesktop && desktop?.desktop && (
@@ -863,31 +835,29 @@ export function ModelPillSwitcher({
                       (a) => a.id === meta.accountId,
                     );
                     const isCurrent = activeEndpoint?.channel === ch;
-                    const available = modelsForChannel(ch, desktop, modelsRes.data);
                     return (
                       <div key={ch} className="flex flex-col gap-1">
                         <button
                           type="button"
                           role="menuitemradio"
                           aria-checked={isCurrent}
-                          disabled={switching || !info?.installed}
+                          disabled={switching || !info?.installed || info.authorized === false}
                           className={styles.modelOptionBtn}
                           data-model-option={`${ch}:default`}
                           onClick={() =>
                             void saveDeepEndpoint({
                               channel: ch,
-                              model: isCurrent
-                                ? (activeEndpoint?.model ?? "")
-                                : (available[0] ?? ""),
+                              model: isCurrent ? (activeEndpoint.model ?? "") : "",
                               ...(meta.supportsEffort
-                                ? { effort: activeEndpoint?.effort ?? "high" }
+                                ? { effort: isCurrent ? activeEndpoint.effort ?? "low" : "low" }
                                 : {}),
                             })
                           }
                         >
                           <span className="truncate">
                             {channelLabel(ch, t)}
-                            {!info?.installed ? t("unavailable") : ""}
+                            {!info?.installed ? t("unavailable") : info.authorized === false
+                              ? t("needsLogin") : info.authorized == null ? t("signInUnknown") : ""}
                           </span>
                           {isCurrent && <Check size={13} />}
                         </button>
@@ -899,6 +869,7 @@ export function ModelPillSwitcher({
                                   key={lvl}
                                   type="button"
                                   className="chip-toggle"
+                                  disabled={switching || !info?.installed || info.authorized === false}
                                   aria-pressed={
                                     (activeEndpoint?.effort ?? "low") === lvl
                                   }
@@ -946,7 +917,6 @@ export function ModelPillSwitcher({
                       ? [activeEndpoint.model]
                       : []),
                     ...(ollamaRes.data?.models ?? []),
-                    defaultModelForChannel("ollama"),
                   ]),
                 )
                   .slice(0, 5)
@@ -961,7 +931,7 @@ export function ModelPillSwitcher({
                         type="button"
                         role="menuitemradio"
                         aria-checked={isCurrent}
-                        disabled={switching}
+                        disabled={switching || !ollamaRes.data?.models.some((m) => m === ollamaModel || m === ollamaModel + ":latest")}
                         className={styles.modelOptionBtn}
                         data-model-option={`ollama:${ollamaModel}`}
                         onClick={() =>
@@ -1105,16 +1075,21 @@ type ExecutedUiActionBadge = {
   label: string;
 };
 
+function recipientLabel(info: ModelInfo, t: ReturnType<typeof useStewardT>) {
+  const selected = info.actualModel ?? info.model;
+  const channel = ORDERED_CHANNELS.find((id) =>
+    CHANNEL_META[id].group === "account" && id === info.providerLabel);
+  if (channel) return channelLabel(channel, t) + (selected !== channel ? " · " + selected : "");
+  if (info.provider === "ollama") return t("ollama") + " · " + selected;
+  return formatModelDisplayName(info.provider, selected, info.label === selected ? undefined : info.label);
+}
+
 function TurnBadge({ info }: { info: ModelInfo }) {
   const t = useStewardT();
   const mode = info.executionMode;
-  const model = formatModelDisplayName(
-    info.provider,
-    info.actualModel ?? info.model,
-    info.label,
-  );
+  const model = recipientLabel(info, t);
   const requested = info.requestedModel
-    ? formatModelDisplayName(info.provider, info.requestedModel)
+    ? recipientLabel({ ...info, model: info.requestedModel, actualModel: null, label: info.requestedModel }, t)
     : model;
   const text =
     mode === "local_fallback"
@@ -1214,6 +1189,7 @@ function Conversation({
     messages: z.infer<typeof chatHistoryV7>["messages"];
   }>();
   const [streamText, setStreamText] = useState("");
+  const [liveModel, setLiveModel] = useState<ModelInfo>();
   const [liveSteps, setLiveSteps] = useState<PlanStep[]>([]);
   const [liveActivities, setLiveActivities] = useState<LiveToolActivity[]>([]);
   const [liveArtifacts, setLiveArtifacts] = useState<ResearchArtifact[]>([]);
@@ -1361,10 +1337,6 @@ function Conversation({
 
   const starters = paperForTurn ? readerStarters : getRouteStarters(pathname, t);
 
-  const activeModel = useMemo(
-    () => resolveActiveModel("chat", modelsRes.data),
-    [modelsRes.data],
-  );
   const activeDeepEndpoint = useMemo(
     () => effectiveRoleEndpoint(routingRes.data, "deep"),
     [routingRes.data],
@@ -1372,7 +1344,7 @@ function Conversation({
   const showUnconfiguredBanner = Boolean(
     !setupHintDismissed &&
       (routingRes.data
-        ? !routingRes.data.ready
+        ? routingRes.data.missingKeys.includes("deep")
         : history?.llmConfigured === false),
   );
 
@@ -1571,6 +1543,8 @@ function Conversation({
           );
           void modelsRes.mutate();
           void routingRes.mutate();
+          void revalidate("/api/models/capabilities");
+          void revalidate("/api/desktop");
           badges.push({
             type: "switch_model",
             label: t("switchedModel", { value: displayLabel }),
@@ -1662,6 +1636,7 @@ function Conversation({
     setGuideOpen(undefined);
     setDraft("");
     setPending({ text: rawMessage, messages: history?.messages ?? [] });
+    setLiveModel(undefined);
     setStreamText("");
     setLiveSteps([]);
     setLiveActivities([]);
@@ -1677,6 +1652,9 @@ function Conversation({
     const endpointRoute = activeDeepEndpoint;
     const input: StewardRequest =
       previous?.message === message &&
+      previous.channel === endpointRoute?.channel &&
+      previous.model === (endpointRoute?.model || undefined) &&
+      previous.effort === endpointRoute?.effort &&
       previous.paperContext?.id === paperForTurn?.id &&
       previous.focusedPaperId === (paperForTurn ? undefined : readerPaperId)
         ? previous
@@ -1693,12 +1671,7 @@ function Conversation({
                   ...(endpointRoute.model ? { model: endpointRoute.model } : {}),
                   ...(endpointRoute.effort ? { effort: endpointRoute.effort } : {}),
                 }
-              : modelsRes.data
-                ? {
-                    provider: activeModel.provider,
-                    model: activeModel.model,
-                  }
-                : {}),
+              : {}),
           };
 
     try {
@@ -1709,7 +1682,9 @@ function Conversation({
         },
         onEvent(event) {
           if (client.signal.aborted || controller.signal.aborted) return;
-          if (event.type === "delta") {
+          if (event.type === "meta") {
+            setLiveModel(event.modelInfo);
+          } else if (event.type === "delta") {
             setStreamText((current) =>
               event.reset ? event.text : current + event.text,
             );
@@ -2482,6 +2457,13 @@ function Conversation({
             {pending && (
               <>
                 <p className={styles.user}>{pending.text}</p>
+                {liveModel && (
+                  <span className={styles.modelTurnTag} role="status" data-active-recipient>
+                    {liveModel.executionMode === "online"
+                      ? t("handling", { value: recipientLabel(liveModel, t) })
+                      : t("handlingLocal")}
+                  </span>
+                )}
                 {liveActivities.some((a) => a.state !== "running" && (a.displayItems?.length || a.filterSummaryZh)) && (
                   <ToolActivityGroup
                     activities={liveActivities.filter((a) => a.state !== "running")}

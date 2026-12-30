@@ -583,11 +583,22 @@ test.describe("phone", () => {
       page.screenshot({ path: info.outputPath(name + ".png") });
     const active = page.locator("[data-active-slide=true]");
     await page.goto("/triage");
+    const more = active.locator("[data-compact-more-actions]");
+    await more.tap();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
     await active.getByLabel("放到手边").tap();
+    await expect(more).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByText("已放到手边", { exact: true })).toBeVisible();
     await active.getByLabel("不感兴趣").tap();
     const undo = button(page, "撤销");
     await expect(undo).toBeInViewport();
+    await more.tap();
+    await expect(active.getByLabel("问这篇")).toBeInViewport();
+    await expect(undo).toBeInViewport();
+    expect(await undo.evaluate((el) => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    })).toBe(true);
     const hidden = await active.getByLabel("问这篇").evaluate((el) => {
       const { left, top, width, height } = el.getBoundingClientRect();
       return !el.contains(
@@ -596,6 +607,7 @@ test.describe("phone", () => {
     });
     expect(hidden).toBe(false);
     await snap("undo");
+    await more.tap();
     await undo.tap();
     await button(page, "列表").tap();
     await page.locator(`[data-queue-id="${ids[1]}"]`).tap();
@@ -636,7 +648,9 @@ test.describe("phone", () => {
     await page.reload();
     await expect(pageNumber(page)).toHaveValue("7");
     await page.goBack();
-    await expect(page).toHaveURL("/triage");
+    await expect(page).toHaveURL("/triage?" + new URLSearchParams({
+      source: "radar", item: ids[0], view: "overview", slide: "0",
+    }));
     await expect(button(page, "列表")).toHaveAttribute("aria-pressed", "true");
     await expect(button(page, "已收藏")).toHaveAttribute(
       "aria-pressed",

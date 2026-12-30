@@ -64,6 +64,56 @@ test.describe("triage actions on the curated page", () => {
     expect(feed).toEqual([]);
   });
 
+  test("a curated save and failed undo count the visible selection in both views", async ({ page }) => {
+    // A personalized page may include a paper below the grouped count's score cutoff.
+    await page.route("**/api/radar/counts?*groupStatuses=1", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), curatedNew: 1 } });
+    });
+    const write = "**/api/radar/*/triage";
+    const release = Promise.withResolvers<void>();
+    await page.route(write, async (route) => {
+      await release.promise;
+      await route.continue();
+    }, { times: 1 });
+    await page.goto("/triage");
+    const count = page.getByRole("button", { name: "待看", exact: true });
+    const active = page.locator('[data-active-slide="true"]');
+    await expect(active).toContainText("Coastal water survey 99");
+    await expect(count).toHaveText("待看2");
+    try {
+      await active.getByRole("button", { name: "先收藏" }).click();
+      await page.getByRole("button", { name: "★★ 重点参考", exact: true }).click();
+      await expect(count).toHaveText("待看1");
+      await expect(page.locator("[data-feed-counter]")).toHaveText("1 / 1");
+    } finally {
+      release.resolve();
+    }
+    const undo = page.getByRole("button", { name: "撤销", exact: true });
+    await expect(undo).toBeVisible();
+    await page.getByRole("button", { name: "列表", exact: true }).click();
+    await expect(page.locator("[data-queue-id]")).toHaveCount(1);
+    await expect(count).toHaveText("待看1");
+    const reject = Promise.withResolvers<void>();
+    await page.route(write, async (route) => {
+      await reject.promise;
+      await route.fulfill({ status: 500, json: {} });
+    }, { times: 1 });
+    try {
+      await undo.click();
+      await expect(count).toHaveText("待看2");
+    } finally {
+      reject.resolve();
+    }
+    const retry = page.getByRole("alert").getByRole("button", { name: "重试" });
+    await expect(retry).toBeEnabled();
+    await expect(count).toHaveText("待看1");
+    await retry.click();
+    await expect(page.getByText("已撤销")).toBeVisible();
+    await expect(count).toHaveText("待看2");
+    await expect(page.locator("[data-queue-id]")).toHaveCount(2);
+  });
+
   test("disinterest is explicit in the visible and accessible labels", async ({ page }) => {
     await page.goto("/triage");
     try {

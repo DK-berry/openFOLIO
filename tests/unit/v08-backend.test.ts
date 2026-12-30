@@ -443,7 +443,7 @@ it("synchronizes Deep API selections, signals plaintext saves and reports missin
   });
 });
 it.each(["openai_api", "ollama"])(
-  "repairs an unavailable %s fast route when applying a legacy selection",
+  "keeps an unavailable %s fast route when applying a legacy selection",
   async (channel) => {
     vi.stubGlobal("openfolio", { keys: {} });
     const config = {
@@ -455,7 +455,7 @@ it.each(["openai_api", "ollama"])(
     writeFileSync(join(root, "desktop.json"), JSON.stringify(config));
     await saveLegacySelection({ mode: "claude", model: "foo", effort: "high" });
     expect(routing()).toMatchObject({
-      fast: { channel: "claude" },
+      fast: config.fast,
       deep: { channel: "claude" },
     });
   },

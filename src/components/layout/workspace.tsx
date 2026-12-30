@@ -4,7 +4,7 @@ import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -16,12 +16,12 @@ import {
 import {
   CalendarDays,
   ChevronDown,
-  ChevronRight,
+  NotebookPen,
   PanelLeft,
   Sparkles,
 } from "lucide-react";
 import { z } from "zod";
-import { PAPER_COUNT_URL, paperCount, profile } from "@/shared";
+import { PAPER_COUNT_URL, paperCount } from "@/shared";
 import {
   RADAR_BACKFILL_COUNT,
   RADAR_LATEST_COUNT,
@@ -33,7 +33,7 @@ import { useFeedT } from "../triage/feed-i18n";
 import { useResource } from "../api";
 import { Feedback, Loading } from "../ui/feedback";
 import { PanelErrorBoundary } from "../ui/panel-error-boundary";
-import { pages, primaryPages, settingsPages } from "./navigation";
+import { dailyPages, pages, researchPages, settingsPages, type NavItem } from "./navigation";
 import { DeskButton, ReadingRail } from "../desk/controls";
 import { Resizer } from "./resizer";
 import { ToolbarPortal, ToolbarSlotContext } from "./toolbar-portal";
@@ -85,21 +85,6 @@ function subscribe(callback: () => void) {
 }
 function breakpoint() {
   return window.innerWidth < 760 ? "phone" : "desktop";
-}
-
-function extractResearcherName(fallback: string, markdown?: string): string {
-  if (!markdown) return fallback;
-  const heading = markdown
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find((line) => line.startsWith("# "));
-  if (!heading) return fallback;
-  const cleaned = heading
-    .replace(/^#+\s*/, "")
-    .split(/[·\-—|｜(（]/)[0]
-    ?.trim();
-  if (!cleaned || cleaned.length > 24) return fallback;
-  return cleaned;
 }
 
 const askPaperUrl = z.httpUrl().max(4096);
@@ -213,6 +198,9 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   const t = useT("shell");
   const { t: tFeed } = useFeedT();
   const path = usePathname();
+  const tab = useSearchParams().get("tab");
+  const onProfile = path === "/settings" && (tab === "profile" || tab === "research");
+  const onDeadlines = path === "/venues" && tab === "deadlines";
   const router = useRouter();
   const screen = useSyncExternalStore(subscribe, breakpoint, () => "desktop");
   const {
@@ -242,19 +230,12 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   const desktopRes = useDesktop();
-  const profileRes = useResource("/api/profile", profile);
   const savedRes = useResource(PAPER_COUNT_URL, paperCount);
   const savedCount = savedRes.data?.total ?? 0;
   const latestRadarRes = useResource(RADAR_LATEST_COUNT, radarCounts);
   const backfillRadarRes = useResource(RADAR_BACKFILL_COUNT, radarCounts);
   const workGateRes = useWorkItemsSummary(20_000);
   const openWorkGateCount = workGateRes.data?.openGateCount ?? 0;
-
-  const researcherName = extractResearcherName(
-    t("researcher"),
-    profileRes.data?.markdown,
-  );
-  const avatarInitial = researcherName.slice(0, 1);
 
   const unreadLatestCount = latestRadarRes.data?.total ?? 0;
   const pendingBackfillCount = backfillRadarRes.data?.total ?? 0;
@@ -278,10 +259,24 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
     settingsToggled !== null ? settingsToggled : isOnSettingsRoute;
 
   const sidebar = nav ?? screen !== "phone";
-  const overlay = (sidebar && screen === "phone") || assistantOpen;
+  const phoneNav = sidebar && screen === "phone";
+  const overlay = phoneNav || assistantOpen;
+  const navToggle = useRef<HTMLButtonElement>(null);
+  const restoreToggleFocus = useRef(false);
+
+  function toggleNav(open: boolean) {
+    restoreToggleFocus.current = true;
+    setNav(open);
+  }
+
+  useEffect(() => {
+    if (!restoreToggleFocus.current) return;
+    restoreToggleFocus.current = false;
+    navToggle.current?.focus();
+  }, [sidebar]);
 
   function dismiss() {
-    if (screen === "phone") setNav(false);
+    if (screen === "phone" && sidebar) toggleNav(false);
     setAssistantOpen(false);
     closeScholar();
   }
@@ -296,7 +291,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
       if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
         if (scholarDrawerOpen) closeScholar();
         else if (assistantOpen) setAssistantOpen(false);
-        else if (screen === "phone" && sidebar) setNav(false);
+        else if (screen === "phone" && sidebar) toggleNav(false);
       }
     }
     window.addEventListener("keydown", handleEscape);
@@ -339,14 +334,8 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   }, [closeScholar]);
 
   const currentPage = pages.find((p) => p.path === path);
-  const dailyPages = primaryPages.filter(
-    (p) => p.path === "/triage" || p.path === "/pulse",
-  );
-  const researchPages = primaryPages.filter(
-    (p) => p.path !== "/triage" && p.path !== "/pulse",
-  );
 
-  function renderNavItem({ name, path: url, icon: Icon, subtitle }: (typeof primaryPages)[number]) {
+  function renderNavItem({ name, path: url, icon: Icon, subtitle }: NavItem) {
     return (
       <Link
         key={url}
@@ -428,19 +417,21 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             className="scrim"
+            tabIndex={phoneNav ? -1 : undefined}
             aria-label={t("collapse")}
             onClick={dismiss}
           />
         )}
         {sidebar && (
-          <aside className="sidebar" style={{ width: left }}>
+          <aside className="sidebar" style={{ width: left }} aria-label={t("workspace")}>
             <header>
               <OpenFolioBrand markSize={24} />
               <button
                 type="button"
                 className="icon ml-auto"
+                ref={navToggle}
                 aria-label={t("collapseNav")}
-                onClick={() => setNav(false)}
+                onClick={() => toggleNav(false)}
               >
                 <PanelLeft />
               </button>
@@ -464,6 +455,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                     onClick={() => {
                       if (screen === "phone") setNav(false);
                     }}
+                    aria-current={onDeadlines ? "page" : undefined}
                     href="/venues?tab=deadlines"
                   >
                     <CalendarDays />
@@ -496,7 +488,9 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
                         onClick={() => {
                           if (screen === "phone") setNav(false);
                         }}
-                        aria-current={path === url ? "page" : undefined}
+                        aria-current={
+                          path === url && !onProfile && !onDeadlines ? "page" : undefined
+                        }
                         className="nav-link nav-link-sub"
                       >
                         <Icon />
@@ -510,39 +504,35 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
 
             <UpdateBadge />
             <div className="sidebar-utility-footer">
+              <Link
+                className="nav-link"
+                aria-current={onProfile ? "page" : undefined}
+                prefetch={false}
+                onClick={() => {
+                  if (screen === "phone") setNav(false);
+                }}
+                href="/settings?tab=profile"
+              >
+                <NotebookPen aria-hidden="true" />
+                <SmartTruncate text={t("profile")} />
+              </Link>
               <ThemeSwitcher variant="compact" />
               <LanguageSwitcher />
             </div>
-
-            <Link
-              className="profile"
-              onClick={() => {
-                if (screen === "phone") setNav(false);
-              }}
-              href="/settings?tab=profile"
-            >
-              <span className="avatar" aria-hidden="true">
-                {avatarInitial}
-              </span>
-              <div>
-                <strong><SmartTruncate text={researcherName} /></strong>
-                <small>{t("profile")}</small>
-              </div>
-              <ChevronRight className="ml-auto muted" />
-            </Link>
             <Resizer side="left" width={left} setWidth={setLeft} />
           </aside>
         )}
 
-        <main>
+        <main inert={phoneNav}>
           <header className="toolbar">
             {!sidebar && (
               <>
                 <button
                   type="button"
                   className="icon"
+                  ref={navToggle}
                   aria-label={t("expandNav")}
-                  onClick={() => setNav(true)}
+                  onClick={() => toggleNav(true)}
                 >
                   <PanelLeft />
                 </button>

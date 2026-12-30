@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as database from "@/server/db";
+import { automationClocks } from "@/server/scheduling";
 import { POST as enrichRoute } from "@/app/api/radar/[id]/enrich/route";
 import { coarseFilter, scoreCandidates } from "@/server/ai/scorer";
 import { radarItems, highlights, newsItems, paperMatrixRows, scholarEdges, scholars } from "@/server/db/schema";
@@ -454,6 +455,24 @@ it("enqueues single-venue backfill via POST /api/venues/[id]/backfill and report
   expect(deepRes.status).toBe(202);
   const deepTicket = jobTicket.parse(await deepRes.json());
   await waitJob(deepTicket.jobId);
+});
+
+it("reports the current library clock independently of the stored patrol configuration", async () => {
+  vi.spyOn(database, "existingRepository").mockReturnValue(repo);
+  const read = () => getPatrol();
+  const stopped = await read();
+  expect(stopped.headers.get("X-OpenFOLIO-Scheduling")).toBe("disabled");
+  const saved = await stopped.json();
+  expect(saved.enabled).toBe(true);
+  automationClocks.add(repo);
+  try {
+    const active = await read();
+    expect(active.headers.has("X-OpenFOLIO-Scheduling")).toBe(false);
+    expect(await active.json()).toMatchObject({ enabled: saved.enabled, times: saved.times });
+  } finally {
+    automationClocks.delete(repo);
+  }
+  expect((await read()).headers.get("X-OpenFOLIO-Scheduling")).toBe("disabled");
 });
 
 it("manages automatic patrol schedule via GET/PUT /api/patrol/status, POST /api/patrol/trigger and runPatrolTick", async () => {

@@ -21,7 +21,7 @@ export type RequestOptions = {
 };
 
 const LIBRARY_PROTECTED_PATH_RE =
-  /^\/api\/(papers|radar|collections|steward|work-items|work-artifacts|reader|reading-plans|watches|library-views|directions|tasks|reminders|scholars|news|memory|backfill|profile|jobs|venues|desktop\/(?:diagnostics|storage-ledger)|gallery|desk)(?:[/?#]|$)/;
+  /^\/api\/(models\/capabilities|papers|radar|collections|steward|work-items|work-artifacts|reader|reading-plans|watches|library-views|directions|tasks|reminders|scholars|news|memory|backfill|profile|jobs|venues|desktop\/(?:diagnostics|storage-ledger)|gallery|desk)(?:[/?#]|$)/;
 
 const LONG_RUNNING_PATH_RE =
   /\/(?:pdf|download|import|sync|enrich|enrich-all|start|recommend|chat|events|caption|caption-batch|organize|refresh|test|backup|restore|reading-plans)(?:[/?#]|$)/i;

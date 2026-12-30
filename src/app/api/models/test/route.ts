@@ -1,3 +1,4 @@
+import { requestLocale } from "@/i18n/server/request";
 import { z } from "zod";
 import { modelId } from "@/components/steward/chat-contract";
 import {
@@ -43,7 +44,9 @@ function testErrorResponse(error: unknown) {
 export async function POST(request: Request) {
   try {
     const input = await body(request, testSchema, 16_384);
-    return Response.json(await testProviderConnection(input));
+    return Response.json(await testProviderConnection(input, {
+      signal: request.signal, locale: requestLocale(request),
+    }));
   } catch (error) {
     return testErrorResponse(error);
   }

@@ -21,6 +21,7 @@ import { LibraryClipImage } from "../clip-image";
 import { BusyIcon, BusyLabel } from "../ui/timing";
 import { EditorialAbstract } from "./editorial-abstract";
 import { HorizontalDeck } from "./horizontal-deck";
+import { canContinueDiscovery } from "./feed-pdf-discovery";
 import { useFeedT, type FeedPerspective } from "./feed-i18n";
 import type { PaperPerspectiveBundle } from "./feed-perspective-model";
 import {
@@ -132,6 +133,13 @@ export function PerspectivePanels({
     );
   }
 
+  const resume = pdfState === "checked" && canContinueDiscovery(bundle.discovery) && (
+    <button type="button" className="secondary" onClick={onRetryDiscovery}>
+      <RotateCcw />
+      {tFeed("resumeDiscovery")}
+    </button>
+  );
+
   function renderLocalNotice(bucket: "model" | "experiment" | "formula") {
     if (pdfState === "discovering") {
       return (
@@ -164,6 +172,7 @@ export function PerspectivePanels({
             ? tFeed(bundle.attachment ? "modelErrorBody" : "materialAttachmentUnverified")
             : tFeed(body, { scanned: discovery.scannedPages })}
         </p>
+        {resume}
         {error && bundle.attachment && (
           <div className={styles.honestActions}>
             <button type="button" className="secondary" onClick={onRetryDiscovery}>
@@ -198,203 +207,235 @@ export function PerspectivePanels({
       },
       formula: { label: tFeed("overviewFormulaPreview"), jump: tFeed("overviewJumpFormula") },
     }[primaryVisual.bucket];
+    const abstractSection = item.abstract ? (
+      <EditorialAbstract
+        key={item.id}
+        itemId={item.id}
+        abstract={item.abstract}
+        defaultExpanded={false}
+        collapsedLines={hasAiDigest ? 4 : "none"}
+        prioritizeFindings={!hasAiDigest}
+        layout={!primaryVisual && !hasAiDigest ? "ledger" : "stack"}
+        headerAction={
+          !hasAiDigest && sourceSurface === "feed_card" ? (
+            <button
+              type="button"
+              className={styles.enrichPill}
+              data-ai-enrich-prompt="true"
+              disabled={isEnriching || actionsDisabled}
+              onClick={() => onEnrich(item)}
+            >
+              <BusyIcon pending={isEnriching}>
+                <Sparkles size={12} />
+              </BusyIcon>
+              <BusyLabel
+                pending={isEnriching}
+                idle={t("generateAiDigest")}
+                busy={t("generating")}
+              />
+            </button>
+          ) : undefined
+        }
+        emptyFallback={!hasAiDigest ? t("emptyAbstractCard") : undefined}
+        variant="card"
+      />
+    ) : bundle.discovery &&
+      bundle.discovery.textEvidence.openingExcerpts.length > 0 ? (
+      <div className={styles.clueList} data-pdf-opening-excerpts="true">
+        <span className={styles.clueEyebrow}>
+          {tFeed("overviewPdfOpeningLabel")} ·{" "}
+          {tFeed("provenanceOriginalText")}
+        </span>
+        {bundle.discovery.textEvidence.openingExcerpts.map((ex, i) => (
+          <div key={i} className={styles.clueRow}>
+            <p className={styles.clueText}>{ex.text}</p>
+            <div className={styles.clueRowFooter}>
+              <span className={styles.cluePageRef}>
+                {tFeed("pageTag", { page: ex.page })}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    ) : (
+      <EditorialAbstract
+        key={item.id}
+        itemId={item.id}
+        abstract={item.abstract}
+        defaultExpanded={false}
+        collapsedLines={hasAiDigest ? 4 : "none"}
+        headerAction={
+          !hasAiDigest && sourceSurface === "feed_card" ? (
+            <button
+              type="button"
+              className={styles.enrichPill}
+              data-ai-enrich-prompt="true"
+              disabled={isEnriching || actionsDisabled}
+              onClick={() => onEnrich(item)}
+            >
+              <BusyIcon pending={isEnriching}>
+                <Sparkles size={12} />
+              </BusyIcon>
+              <BusyLabel
+                pending={isEnriching}
+                idle={t("generateAiDigest")}
+                busy={t("generating")}
+              />
+            </button>
+          ) : undefined
+        }
+        emptyFallback={!hasAiDigest ? t("emptyAbstractCard") : undefined}
+        variant="card"
+      />
+    );
+
+    const digestSection = hasAiDigest && (
+      <section
+        className={styles.digestEditorial}
+        aria-label={t("aiDigestAria")}
+        data-ai-digest="true"
+      >
+        {bundle.story.oneLineZh && (
+          <div className={styles.digestItem}>
+            <span className={styles.digestEyebrow}>
+              {t("oneLineLabel")} · {tFeed("overviewContributionLabel")}
+            </span>
+            <p className={styles.digestLead}>{bundle.story.oneLineZh}</p>
+          </div>
+        )}
+        {bundle.story.finding && (
+          <div className={styles.digestItem}>
+            <span className={styles.digestEyebrow}>
+              {tFeed("overviewFindingLabel")}
+            </span>
+            <p className={styles.digestBody}>{bundle.story.finding}</p>
+          </div>
+        )}
+        {bundle.story.method && (
+          <div className={styles.digestItem}>
+            <span className={styles.digestEyebrow}>
+              {tFeed("overviewApproachLabel")}
+            </span>
+            <p className={styles.digestBody}>{bundle.story.method}</p>
+          </div>
+        )}
+        {bundle.story.transfer && (
+          <div className={styles.digestItem}>
+            <span className={styles.digestEyebrow} data-accent="true">
+              <Sparkles />
+              {t("transferLabel")}
+            </span>
+            <p className={styles.digestBody}>{bundle.story.transfer}</p>
+          </div>
+        )}
+      </section>
+    );
+
+    const visualShowcase = primaryVisual && preview && (
+      <aside
+        className={styles.visualShowcase}
+        data-overview-visual-preview="true"
+      >
+        <div className={styles.visualShowcaseHead}>
+          <span className={styles.digestEyebrow}>
+            {preview.label} · {tFeed("pageTag", { page: primaryVisual.page })}
+          </span>
+          {bundle.discovery && (
+            <span className={styles.discoverMetaNote}>
+              {tFeed("discoverElapsedNote", {
+                pages: bundle.discovery.scannedPages,
+                ms: bundle.discovery.elapsedMs,
+              })}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          className={styles.visualShowcaseThumb}
+          onClick={() => onSelectPerspective(primaryVisual.bucket)}
+          aria-label={preview.jump}
+        >
+          {primaryVisual.clipImageUrl ? (
+            <LibraryClipImage
+              src={primaryVisual.clipImageUrl}
+              alt={primaryVisual.caption || preview.label}
+            />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={primaryVisual.cropImageUrl}
+              alt={primaryVisual.caption || preview.label}
+            />
+          )}
+        </button>
+        {primaryVisual.caption && (
+          <p className={styles.visualShowcaseCaption}>{primaryVisual.caption}</p>
+        )}
+        <div className={styles.previewActions}>
+          <button
+            type="button"
+            className={styles.inlineLinkBtn}
+            onClick={() => onSelectPerspective(primaryVisual.bucket)}
+          >
+            {preview.jump}
+            <ArrowRight />
+          </button>
+        </div>
+      </aside>
+    );
+
     return (
       <div
         className={styles.panelRoot}
         data-perspective-panel="overview"
         data-material-kind={bundle.materialKind}
+        data-has-visual-showcase={visualShowcase ? "true" : "false"}
       >
-        {/* Core Contribution & Approach (De-nested Editorial Strip) */}
-        {hasAiDigest && (
-          <section
-            className={styles.digestEditorial}
-            aria-label={t("aiDigestAria")}
-            data-ai-digest="true"
-          >
-            {bundle.story.oneLineZh && (
-              <div className={styles.digestItem}>
-                <span className={styles.digestEyebrow}>
-                  {t("oneLineLabel")} · {tFeed("overviewContributionLabel")}
-                </span>
-                <p className={styles.digestLead}>{bundle.story.oneLineZh}</p>
-              </div>
-            )}
-            {bundle.story.method && (
-              <div className={styles.digestItem}>
-                <span className={styles.digestEyebrow}>
-                  {tFeed("overviewApproachLabel")}
-                </span>
-                <p className={styles.digestBody}>{bundle.story.method}</p>
-              </div>
-            )}
-            {bundle.story.finding && (
-              <div className={styles.digestItem}>
-                <span className={styles.digestEyebrow}>
-                  {tFeed("overviewFindingLabel")}
-                </span>
-                <p className={styles.digestBody}>{bundle.story.finding}</p>
-              </div>
-            )}
-            {bundle.story.transfer && (
-              <div className={styles.digestItem}>
-                <span className={styles.digestEyebrow} data-accent="true">
-                  <Sparkles />
-                  {t("transferLabel")}
-                </span>
-                <p className={styles.digestBody}>{bundle.story.transfer}</p>
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* Inline Discovered Original Figure Preview when local PDF has figures */}
-        {primaryVisual && preview && (
-          <div
-            className={styles.previewBanner}
-            data-overview-visual-preview="true"
-          >
-            <button
-              type="button"
-              className={styles.previewThumbBtn}
-              onClick={() => onSelectPerspective(primaryVisual.bucket)}
-              aria-label={preview.jump}
-            >
-              {primaryVisual.clipImageUrl ? (
-                <LibraryClipImage
-                  src={primaryVisual.clipImageUrl}
-                  alt={primaryVisual.caption || preview.label}
-                />
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={primaryVisual.cropImageUrl}
-                  alt={primaryVisual.caption || preview.label}
-                />
-              )}
-            </button>
-            <div className={styles.previewMeta}>
-              <span className={styles.digestEyebrow}>
-                {preview.label} ·{" "}
-                {tFeed("pageTag", { page: primaryVisual.page })}
-              </span>
-              {primaryVisual.caption && (
-                <p className={styles.previewCaption}>{primaryVisual.caption}</p>
-              )}
-              <div className={styles.previewActions}>
-                <button
-                  type="button"
-                  className={styles.inlineLinkBtn}
-                  onClick={() => onSelectPerspective(primaryVisual.bucket)}
-                >
-                  {preview.jump}
-                  <ArrowRight />
-                </button>
-                {bundle.discovery && (
-                  <span className={styles.discoverMetaNote}>
-                    {tFeed("discoverElapsedNote", {
-                      pages: bundle.discovery.scannedPages,
-                      ms: bundle.discovery.elapsedMs,
-                    })}
-                  </span>
-                )}
-              </div>
+        {visualShowcase ? (
+          <div className={styles.overviewVisualSplit}>
+            <div className={styles.overviewMainCol}>
+              {digestSection}
+              {abstractSection}
             </div>
-          </div>
-        )}
-
-        {/* Editorial Abstract (or on-demand PDF opening excerpts for newly imported PDFs without DB abstract) */}
-        {item.abstract ? (
-          <EditorialAbstract
-            key={item.id}
-            itemId={item.id}
-            abstract={item.abstract}
-            defaultExpanded={false}
-            collapsedLines={hasAiDigest ? 4 : 9}
-            headerAction={
-              !hasAiDigest && sourceSurface === "feed_card" ? (
-                <button
-                  type="button"
-                  className={styles.enrichPill}
-                  data-ai-enrich-prompt="true"
-                  disabled={isEnriching || actionsDisabled}
-                  onClick={() => onEnrich(item)}
-                >
-                  <BusyIcon pending={isEnriching}>
-                    <Sparkles size={12} />
-                  </BusyIcon>
-                  <BusyLabel
-                    pending={isEnriching}
-                    idle={t("generateAiDigest")}
-                    busy={t("generating")}
-                  />
-                </button>
-              ) : undefined
-            }
-            emptyFallback={!hasAiDigest ? t("emptyAbstractCard") : undefined}
-            variant="card"
-          />
-        ) : bundle.discovery &&
-          bundle.discovery.textEvidence.openingExcerpts.length > 0 ? (
-          <div className={styles.clueList} data-pdf-opening-excerpts="true">
-            <span className={styles.clueEyebrow}>
-              {tFeed("overviewPdfOpeningLabel")} ·{" "}
-              {tFeed("provenanceOriginalText")}
-            </span>
-            {bundle.discovery.textEvidence.openingExcerpts.map((ex, i) => (
-              <div key={i} className={styles.clueRow}>
-                <p className={styles.clueText}>{ex.text}</p>
-                <div className={styles.clueRowFooter}>
-                  <span className={styles.cluePageRef}>
-                    {tFeed("pageTag", { page: ex.page })}
-                  </span>
-                </div>
-              </div>
-            ))}
+            {visualShowcase}
           </div>
         ) : (
-          <EditorialAbstract
-            key={item.id}
-            itemId={item.id}
-            abstract={item.abstract}
-            defaultExpanded={false}
-            collapsedLines={hasAiDigest ? 4 : 9}
-            headerAction={
-              !hasAiDigest && sourceSurface === "feed_card" ? (
-                <button
-                  type="button"
-                  className={styles.enrichPill}
-                  data-ai-enrich-prompt="true"
-                  disabled={isEnriching || actionsDisabled}
-                  onClick={() => onEnrich(item)}
-                >
-                  <BusyIcon pending={isEnriching}>
-                    <Sparkles size={12} />
-                  </BusyIcon>
-                  <BusyLabel
-                    pending={isEnriching}
-                    idle={t("generateAiDigest")}
-                    busy={t("generating")}
-                  />
-                </button>
-              ) : undefined
-            }
-            emptyFallback={!hasAiDigest ? t("emptyAbstractCard") : undefined}
-            variant="card"
-          />
+          <>
+            {digestSection}
+            {abstractSection}
+          </>
         )}
-        <div className={styles.honestActions}>
-          <button
-            type="button"
-            className={styles.inlineLinkBtn}
-            data-overview-explore="true"
-            onClick={() => handleExploreClue(item.title, "text")}
-          >
-            <Compass />
-            {tFeed("exploreThisClue")}
-          </button>
-        </div>
       </div>
     );
+  }
+
+  // Never clamp a restored position to a different source image. The
+  // requested item may lie just beyond this pass's time budget.
+  if (perspective !== "inspiration") {
+    const requested = deckIndices[perspective];
+    const count = bundle[`${perspective}Regions`].length;
+    if (requested > 0 && requested >= count && pdfState !== "missing") {
+      return (
+        <div className={styles.panelRoot} data-perspective-panel={perspective} data-material-kind={bundle.materialKind}>
+          {pdfState !== "checked" ? renderLocalNotice(perspective) : (
+            <div className={styles.honestNotice} role="status">
+              <p className={styles.honestBody}>
+                {tFeed("slideNotFound", { index: requested + 1, scanned: bundle.discovery?.scannedPages ?? 0 })}
+              </p>
+              <div className={styles.honestActions}>
+                {resume}
+                {count > 0 && (
+                  <button type="button" className="secondary" onClick={() => onDeckIndexChange(perspective, 0)}>
+                    {tFeed("showFirstSlide")}
+                  </button>
+                )}
+              </div>
+              {renderPdfUnlockActions()}
+            </div>
+          )}
+        </div>
+      );
+    }
   }
 
   // ── 2. MODEL PERSPECTIVE ─────────────────────────────────────────────────
@@ -441,6 +482,7 @@ export function PerspectivePanels({
           )}
         </div>
 
+        {bundle.modelRegions.length > 0 && resume}
         {bundle.modelRegions.length > 0 ? (
           <HorizontalDeck
             items={bundle.modelRegions}
@@ -586,6 +628,7 @@ export function PerspectivePanels({
         )}
 
         {/* Real Tables & Result Charts Horizontal Deck */}
+        {bundle.experimentRegions.length > 0 && resume}
         {bundle.experimentRegions.length > 0 ? (
           <HorizontalDeck
             items={bundle.experimentRegions}
@@ -665,6 +708,7 @@ export function PerspectivePanels({
           <h3 className={styles.panelTitle}>{tFeed("formulaSectionTitle")}</h3>
         </div>
 
+        {bundle.formulaRegions.length > 0 && resume}
         {bundle.formulaRegions.length > 0 ? (
           <HorizontalDeck
             items={bundle.formulaRegions}

@@ -59,8 +59,10 @@ export type Spec = {
   patrolMinTimesToast: Record<never, never>;
   patrolTitle: Record<never, never>;
   patrolStatusOn: Record<never, never>;
+  patrolRuntimePaused: Record<never, never>;
   patrolStatusPaused: Record<never, never>;
   patrolDailyTimes: { times: string };
+  patrolSavedTimes: { times: string };
   patrolTimezoneNote: Record<never, never>;
   patrolLastRun: { time: string };
   patrolNextRun: { time: string };

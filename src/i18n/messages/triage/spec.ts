@@ -29,6 +29,7 @@ export type Spec = {
   scoreAll: Record<never, never>;
   resetFilters: Record<never, never>;
   searchPlaceholder: Record<never, never>;
+  searchCompact: Record<never, never>;
   loadRecommendedSources: Record<never, never>;
   directionBarAria: Record<never, never>;
   clearDirectionAria: { name: string };
@@ -177,6 +178,10 @@ export type Spec = {
   retryTranslate: Record<never, never>;
   translateNotReady: Record<never, never>;
   translateFailed: Record<never, never>;
+  translateOffline: Record<never, never>;
+  translateSettings: Record<never, never>;
+  translateConfirm: Record<never, never>;
+  translateSend: Record<never, never>;
   translateEmpty: Record<never, never>;
   collapseAbstract: Record<never, never>;
   expandAbstract: Record<never, never>;

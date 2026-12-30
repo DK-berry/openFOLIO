@@ -14,6 +14,7 @@ const deskOrigin = z.enum([
   "/triage",
   "/backfill",
   "/pulse",
+  "/pulse/today",
   "/scholars",
 ]);
 const point = z.discriminatedUnion("route", [

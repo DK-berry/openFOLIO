@@ -6,7 +6,7 @@ import {
   maxYear,
   listYears,
 } from "@/shared/backfill-range";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Archive,
   CalendarRange,
@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Scale,
   ScatterChart,
+  SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 import { useSWRConfig } from "swr";
@@ -28,9 +29,10 @@ import { useT } from "@/i18n/client/use-t";
 import { request, useResource } from "../api";
 import dynamic from "next/dynamic";
 import { ToolbarPortal } from "../layout/toolbar-portal";
-import { Loading } from "../ui/feedback";
+import { Dialog, Loading } from "../ui/feedback";
 import { useSyncJobs, type BackfillStartOptions } from "../sync/sync-context";
 import { Inbox } from "../triage/inbox";
+import type { ScoreMode } from "../triage/feed-filter";
 import { useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
 const EvolutionTimeline = dynamic(
@@ -49,6 +51,13 @@ import { YearCoverageStrip } from "./year-coverage-strip";
 import styles from "./backfill.module.css";
 
 type BackfillViewMode = "swipe" | "list" | "timeline";
+
+const compactQuery = "(max-width: 900px)";
+function subscribeToWidth(update: () => void) {
+  const query = window.matchMedia(compactQuery);
+  query.addEventListener("change", update);
+  return () => query.removeEventListener("change", update);
+}
 
 const BACKFILL_STATE_KEY = "openfolio:backfill-state";
 
@@ -84,8 +93,15 @@ const recalibrateResultSchema = z.object({
 export function BackfillView() {
   const { locale } = useLocale();
   const t = useT("backfill");
+  const inboxText = useT("triage");
+  const compact = useSyncExternalStore(
+    subscribeToWidth,
+    () => window.matchMedia(compactQuery).matches,
+    () => false,
+  );
   const toast = useToast();
   const manageRef = useRef<HTMLDetailsElement>(null);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
   const barRef = useRef<HTMLElement>(null);
   const restoredBackfillRef = useRef(false);
   const { mutate } = useSWRConfig();
@@ -100,7 +116,7 @@ export function BackfillView() {
   const [recalibrating, setRecalibrating] = useState(false);
 
   useEffect(() => {
-    if (!coverageExpanded) return;
+    if (!coverageExpanded || compact) return;
     function onPointerDown(event: PointerEvent) {
       if (
         event.target instanceof Node &&
@@ -118,7 +134,7 @@ export function BackfillView() {
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [coverageExpanded]);
+  }, [coverageExpanded, compact]);
 
   const statusUrl = venueId
     ? `/api/backfill/status?venueId=${encodeURIComponent(venueId)}`
@@ -316,7 +332,20 @@ export function BackfillView() {
       ? `${selectedFrom}`
       : `${selectedFrom}–${selectedTo}`;
 
-  const unifiedModeSwitcher = (
+  const unifiedModeSwitcher = compact ? (
+    <Select
+      size="sm"
+      wrapperClassName={styles.modeSelect}
+      aria-label={t("modeGroupAria")}
+      data-backfill-mode-toggle="true"
+      value={viewMode}
+      onChange={(event) => setViewMode(event.target.value as BackfillViewMode)}
+    >
+      <option value="swipe">{t("modeSwipe")}</option>
+      <option value="list">{t("modeList")}</option>
+      <option value="timeline">{t("modeTimeline")}</option>
+    </Select>
+  ) : (
     <div
       className="tabs"
       role="group"
@@ -362,7 +391,7 @@ export function BackfillView() {
           maxYear={lastYear}
           onChange={setYear}
           coverageExpanded={coverageExpanded}
-          onToggleCoverage={() => setCoverageExpanded((prev) => !prev)}
+          onToggleCoverage={compact ? undefined : () => setCoverageExpanded((prev) => !prev)}
           coveredYearsCount={coveredYearsCount}
           totalYearsCount={totalYearsCount}
         />
@@ -414,7 +443,9 @@ export function BackfillView() {
                   onChange={(e) => setVenueId(e.target.value)}
                 >
                   <option value="">
-                    {t("allVenuesOption", { count: venuesRes.data.length })}
+                    {t(compact ? "allVenuesCompact" : "allVenuesOption", {
+                      count: venuesRes.data.length,
+                    })}
                   </option>
                   {confVenues.length > 0 && (
                     <optgroup
@@ -534,7 +565,7 @@ export function BackfillView() {
           onSelectYear={(yr) => {
             const next = yearNumberToFilter(yr);
             setYear((prev) => (prev === next ? "all" : next));
-            setCoverageExpanded(false);
+            if (!compact) setCoverageExpanded(false);
           }}
           onBackfillRange={(fromY, toY) =>
             triggerRangeBackfill(fromY, toY, { includeClassics: true })
@@ -546,6 +577,94 @@ export function BackfillView() {
       )}
     </section>
   );
+
+  function compactFilters(
+    score?: ScoreMode,
+    selectScore?: (next: ScoreMode) => void,
+  ) {
+    const selectedDirection =
+      viewMode !== "timeline" &&
+      directionsRes.data?.find((d) => d.id === directionId);
+    const range = year === "classic" ? t("quickClassic") : selectedRangeText;
+    const filters = [
+      selectedDirection &&
+        localizeStarterDirection(selectedDirection, locale).name,
+      selectedVenueObj?.abbr,
+      score === "top" && inboxText("scoreTop"),
+      score === "all" && inboxText("scoreAll"),
+    ].filter(Boolean);
+    const summary = [range, ...filters].join(" · ");
+    const close = () => {
+      setCoverageExpanded(false);
+      requestAnimationFrame(() => filterButtonRef.current?.focus());
+    };
+    return (
+      <>
+        <button
+          ref={filterButtonRef}
+          type="button"
+          className={`popover-btn ${styles.filterButton}`}
+          data-backfill-filters="true"
+          data-active={year !== "all" || filters.length > 0}
+          aria-haspopup="dialog"
+          aria-expanded={coverageExpanded}
+          aria-label={`${t("filtersAndCoverage")} · ${summary}`}
+          title={`${t("filtersAndCoverage")} · ${summary}`}
+          onClick={() => setCoverageExpanded(true)}
+        >
+          <SlidersHorizontal size={14} aria-hidden="true" />
+          {inboxText("filterButton")}
+          <span>
+            {range}
+            {filters.length > 0 && ` +${filters.length}`}
+          </span>
+        </button>
+        {coverageExpanded && (
+          <Dialog title={t("filtersAndCoverage")} close={close}>
+            <div
+              className={styles.filterPanel}
+              data-backfill-filter-panel="true"
+            >
+              <p aria-live="polite">{summary}</p>
+              {selectScore && (
+                <label className={styles.scoreRow}>
+                  {inboxText("relevanceSectionTitle")}
+                  <Select
+                    value={score}
+                    onChange={(event) =>
+                      selectScore(event.target.value as ScoreMode)
+                    }
+                  >
+                    <option value="curated">{inboxText("scoreCurated")}</option>
+                    <option value="top">{inboxText("scoreTop")}</option>
+                    <option value="all">{inboxText("scoreAll")}</option>
+                  </Select>
+                </label>
+              )}
+              {topSlot}
+              <div className={styles.filterFooter}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setYear("all");
+                    if (viewMode !== "timeline") setDirectionId("");
+                    setVenueId("");
+                    selectScore?.("curated");
+                  }}
+                >
+                  {inboxText("resetFilters")}
+                </button>
+                <button type="button" className="primary" onClick={close}>
+                  {t("done")}
+                </button>
+              </div>
+            </div>
+          </Dialog>
+        )}
+      </>
+    );
+  }
 
   const primaryAction = (
     <details
@@ -569,7 +688,7 @@ export function BackfillView() {
         aria-label={t("manageTitle")}
       >
         <Ellipsis size={15} aria-hidden="true" />
-        <span className={styles.managementLabel}>{t("manageTitle")}</span>
+        <span>{t("manageTitle")}</span>
       </summary>
       <div className={styles.managementMenu} aria-label={t("manageMenuAria")}>
         <button
@@ -649,10 +768,11 @@ export function BackfillView() {
         <ToolbarPortal>
           <div className={styles.timelineToolbar}>
             {unifiedModeSwitcher}
+            {compact && compactFilters()}
             <div className={styles.timelineToolbarRight}>{primaryAction}</div>
           </div>
         </ToolbarPortal>
-        {topSlot}
+        {!compact && topSlot}
         <EvolutionTimeline
           directions={directionsRes.data ?? []}
           venues={venuesRes.data ?? []}
@@ -671,7 +791,7 @@ export function BackfillView() {
     );
   }
 
-  return (
+  const inbox = (
     <Inbox
       streamMode="backfill"
       yearFilter={computeApiYear(year)}
@@ -681,7 +801,7 @@ export function BackfillView() {
       controlledViewMode={viewMode}
       hideViewModeToggle={true}
       toolbarLeftExtra={unifiedModeSwitcher}
-      topSlot={topSlot}
+      renderBackfillFilter={compact ? compactFilters : undefined}
       primaryToolbarAction={primaryAction}
       onSyncOverride={triggerFullBackfill}
       syncBusyOverride={isSyncingBackfill}
@@ -716,5 +836,11 @@ export function BackfillView() {
       completionTitle={t("completionTitle")}
       refreshLabel={t("continueDeepBackfill")}
     />
+  );
+  return (
+    <>
+      {!compact && topSlot}
+      {inbox}
+    </>
   );
 }

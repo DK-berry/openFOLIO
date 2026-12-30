@@ -519,6 +519,7 @@ function SettingsInner() {
   const showLoading = useDelayedLoading(!data);
   const [activeGroup, setActiveGroup] = useState<SettingsGroupId>("appearance");
   const [pendingSubAnchor, setPendingSubAnchor] = useState<string | null>(null);
+  const [alignInterests, setAlignInterests] = useState(false);
   const [profileDraft, setProfileDraft] = useState<ProfileDraftState | null>(
     null,
   );
@@ -557,6 +558,7 @@ function SettingsInner() {
     const nextAnchor = resolved.subAnchor ?? null;
     pendingSubAnchorRef.current = nextAnchor;
     setActiveGroup(resolved.group);
+    setAlignInterests(nextAnchor === "interests");
     setPendingSubAnchor(nextAnchor);
   }, []);
 
@@ -681,6 +683,7 @@ function SettingsInner() {
     pendingSubAnchorRef.current = null;
     prevGroupRef.current = group;
     setActiveGroup(group);
+    setAlignInterests(false);
     setPendingSubAnchor(null);
     detailScrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
     if (typeof window !== "undefined") {
@@ -746,7 +749,7 @@ function SettingsInner() {
         className={styles.sequoiaDetail}
         data-settings-scroll="true"
       >
-        <div className={styles.sequoiaDetailInner}>
+        <div className={styles.sequoiaDetailInner} data-align-interests={alignInterests}>
           {activeGroup === "appearance" && (
             <>
               <ThemeSwitcher variant="card" />

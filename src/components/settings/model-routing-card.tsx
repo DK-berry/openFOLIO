@@ -2,7 +2,8 @@
 import { BusyLabel } from "../ui/timing";
 import { InlineError } from "../ui/feedback";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useSWRConfig } from "swr";
 import {
   Brain,
   CheckCircle2,
@@ -20,13 +21,15 @@ import {
 } from "@/shared/model-routing";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
-import { libraryFetch, request, useResource } from "../api";
+import { request, useResource } from "../api";
 import {
   modelDisplayName,
   stewardModelsResponse,
 } from "../steward/chat-contract";
 import { useToast } from "../ui/feedback";
 import { Select } from "../ui/select";
+import { AssignmentEvidence, useAssignmentCheck } from "./assignment-evidence";
+import { ModelCheck } from "./model-check";
 import { useDesktop } from "./desktop";
 import {
   CHANNEL_META,
@@ -42,6 +45,7 @@ import styles from "./model-routing.module.css";
 
 const ollamaTagsSchema = z.object({
   reachable: z.boolean(),
+  problem: z.enum(["timeout", "invalid", "cancelled"]).optional(),
   models: z.array(z.string()),
 });
 
@@ -90,12 +94,14 @@ function RoleSlotCard({
     ollamaStatus,
     locale,
   );
+  const account = desktop?.desktop && desktop.accounts.find((a) => a.id === value.channel);
+  const unconfirmed = Boolean(account && account.installed && account.authorized == null);
+  const evidence = useAssignmentCheck(tier, value);
+  const verified = (readiness.ready || unconfirmed) && evidence;
   const isOllama = value.channel === "ollama";
   const showCustomModelInput =
     isOllama ||
-    (value.channel !== "agy" &&
-      meta.group === "account" &&
-      availableModels.length === 0);
+    (meta.group === "account" && availableModels.length === 0);
   const ollamaDatalistId = `ollama-models-${tier}`;
 
   const accountChannels = ORDERED_CHANNELS.filter(
@@ -146,15 +152,14 @@ function RoleSlotCard({
           onChange={(event) => {
             const nextChannel = modelChannelId.parse(event.target.value);
             const nextMeta = CHANNEL_META[nextChannel];
-            const nextDefaultModel = defaultModelForChannel(
-              nextChannel,
-              models,
-            );
+            const nextDefaultModel = nextChannel === "ollama" && ollamaStatus?.models[0]
+              ? ollamaStatus.models[0]
+              : defaultModelForChannel(nextChannel, models);
             onChange({
               channel: nextChannel,
               model: nextDefaultModel,
               ...(nextMeta.supportsEffort
-                ? { effort: tier === "fast" ? "low" : "high" }
+                ? { effort: "low" }
                 : {}),
             });
           }}
@@ -294,12 +299,13 @@ function RoleSlotCard({
         <span className={styles.readinessLead}>
           <span
             className={styles.readinessDot}
-            data-ready={readiness.ready ? "true" : "false"}
+            data-ready={readiness.ready || verified ? "true" : "false"}
             aria-hidden="true"
           />
-          <span>{readiness.text}</span>
+          {verified ? <AssignmentEvidence result={verified} />
+            : <span>{unconfirmed ? t("checkInstalled") : readiness.text}</span>}
         </span>
-        {!readiness.ready && !isOllama && onConfigureCredentials && (
+        {!readiness.ready && !unconfirmed && !isOllama && onConfigureCredentials && (
           <button
             type="button"
             className={styles.readinessAction}
@@ -316,46 +322,23 @@ function RoleSlotCard({
 export function ModelRoutingCard() {
   const t = useT("settings");
   const toast = useToast();
+  const { mutate } = useSWRConfig();
   const desktopRes = useDesktop();
   const modelsRes = useResource("/api/models", stewardModelsResponse);
   const routingRes = useResource("/api/models/routing", modelRoutingStatus);
   const ollamaRes = useResource("/api/models/ollama/tags", ollamaTagsSchema);
 
   const [draft, setDraft] = useState<ModelRoutingConfig | null>(null);
-  const [saveError, setSaveError] = useState<string>();
+  const [saveError, setSaveError] = useState<{ message: string; payload: ModelRoutingConfig }>();
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
-  const [agyModels, setAgyModels] = useState<string[]>([]);
-  const loadedAgyRef = useRef(false);
-
   const serverConfig = routingRes.data
     ? modelRoutingConfig.parse(routingRes.data)
     : undefined;
 
-  const agyInstalled = Boolean(
-    desktopRes.data?.desktop &&
-      desktopRes.data.accounts.find((a) => a.id === "agy")?.installed,
-  );
-
-  useEffect(() => {
-    if (!agyInstalled || loadedAgyRef.current) return;
-    loadedAgyRef.current = true;
-    const ctrl = new AbortController();
-    libraryFetch("/api/desktop", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "models" }),
-      signal: ctrl.signal,
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((reply: { ok?: boolean; models?: string[] } | null) => {
-        if (reply?.ok && Array.isArray(reply.models)) {
-          setAgyModels(reply.models);
-        }
-      })
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, [agyInstalled]);
+  const agyModels = desktopRes.data?.desktop
+    ? desktopRes.data.accounts.find((a) => a.id === "agy")?.models ?? []
+    : [];
 
   const activeConfig = draft ?? serverConfig;
   const dirty = Boolean(
@@ -368,12 +351,16 @@ export function ModelRoutingCard() {
     const base = draft ?? serverConfig;
     if (!base) return;
     setSavedNotice(false);
+    setSaveError(undefined);
     setDraft(patch(base));
   }
 
   function scrollToCredentials() {
     const target = document.getElementById("channel-credentials");
     if (target) {
+      const details = target.closest("details");
+      if (details) details.open = true;
+      target.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
       target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
     }
   }
@@ -384,6 +371,13 @@ export function ModelRoutingCard() {
     setSaveError(undefined);
     setSaving(true);
     try {
+      // A saved split may have changed in another window since this card opened.
+      const latest = modelRoutingConfig.parse(await routingRes.mutate());
+      if (JSON.stringify(latest) !== JSON.stringify(serverConfig)) {
+        setDraft(null);
+        toast(t("checkRouteChanged"), true);
+        return;
+      }
       const normalized = modelRoutingConfig.parse(
         payload.unified ? { ...payload, fast: payload.deep } : payload,
       );
@@ -394,144 +388,158 @@ export function ModelRoutingCard() {
         normalized,
       );
       await routingRes.mutate(saved, false);
-      await modelsRes.mutate();
+      await Promise.all([modelsRes.mutate(), desktopRes.mutate(), mutate("/api/models/capabilities")]);
       setDraft(null);
       setSavedNotice(saved.ready);
       toast(
         saved.ready
           ? t("routingSavedToast")
-          : (saved.reason ?? t("routingPartialToast")),
+          : t("routingPartialToast"),
         !saved.ready,
       );
       window.setTimeout(() => setSavedNotice(false), 3000);
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : t("routingSaveFailedToast"));
+      setSaveError({ message: error instanceof Error ? error.message : t("routingSaveFailedToast"), payload });
     } finally {
       setSaving(false);
     }
   }
 
-  if (!activeConfig) {
-    return null;
-  }
+  if (routingRes.error || modelsRes.error || desktopRes.error)
+    return <InlineError message={t("checkLoadError")} retry={() => void Promise.all([routingRes.mutate(), modelsRes.mutate(), desktopRes.mutate()])} />;
+  if (!activeConfig || !serverConfig || !desktopRes.data || !modelsRes.data)
+    return <span role="status">{t("checkLoading")}</span>;
 
   return (
     <div className={styles.routingCard} data-model-routing-card="true">
-      <div className={styles.routingHeader}>
-        <div className={styles.routingTitleGroup}>
-          <strong className={styles.routingTitle}>
-            <SlidersHorizontal aria-hidden="true" />
-            {t("routingTitle")}
-          </strong>
-          <span className={styles.routingSub}>{t("routingSub")}</span>
+      <ModelCheck
+        key={JSON.stringify([serverConfig, modelsRes.data.providers.map((p) => [p.id, p.baseUrl, p.maskedKey])])}
+        saved={serverConfig}
+        draft={dirty ? draft : null}
+        desktop={desktopRes.data}
+        models={modelsRes.data}
+        ollama={ollamaRes.data}
+        disabled={saving}
+        onApply={(config) => void saveConfig(config)}
+        onManage={scrollToCredentials}
+        onRefresh={() => Promise.all([desktopRes.mutate(), modelsRes.mutate(), ollamaRes.mutate(), routingRes.mutate()])}
+      />
+      {saveError && <InlineError message={saveError.message} disabled={saving} retry={() => void saveConfig(saveError.payload)} />}
+      {!saveError && savedNotice && (
+        <span className={styles.savingHint} role="status">
+          <CheckCircle2 aria-hidden="true" />
+          {t("routingAppliedNotice")}
+        </span>
+      )}
+      <details className={styles.advanced} data-routing-advanced>
+        <summary>{t("checkAdvanced")}</summary>
+        <div className={styles.routingHeader}>
+          <div className={styles.routingTitleGroup}>
+            <strong className={styles.routingTitle}>
+              <SlidersHorizontal aria-hidden="true" />
+              {t("routingTitle")}
+            </strong>
+            <span className={styles.routingSub}>{t("routingSub")}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className={styles.unifiedToggle}>
+              <span>{t("unifiedSwitchLabel")}</span>
+              <input
+                type="checkbox"
+                className="folio-check"
+                aria-label={t("unifiedSwitchAria")}
+                checked={activeConfig.unified}
+                disabled={saving}
+                data-routing-unified-switch="true"
+                onChange={() => {
+                  const nextUnified = !activeConfig.unified;
+                  const next: ModelRoutingConfig = {
+                    ...activeConfig,
+                    unified: nextUnified,
+                    fast: nextUnified ? activeConfig.deep : activeConfig.fast,
+                  };
+                  updateDraft(() => next);
+                }}
+              />
+            </label>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className={styles.unifiedToggle}>
-            <span>{t("unifiedSwitchLabel")}</span>
-            <input
-              type="checkbox"
-              className="folio-check"
-              aria-label={t("unifiedSwitchAria")}
-              checked={activeConfig.unified}
+        <div
+          className={
+            activeConfig.unified
+              ? `${styles.roleGrid} ${styles.roleGridSingle}`
+              : styles.roleGrid
+          }
+        >
+          {!activeConfig.unified && (
+            <RoleSlotCard
+              tier="fast"
+              title={t("fastRoleTitle")}
+              tag={t("fastRoleTag")}
+              description={t("fastRoleDesc")}
+              value={activeConfig.fast}
+              desktop={desktopRes.data}
+              models={modelsRes.data}
+              agyModels={agyModels}
+              ollamaStatus={ollamaRes.data}
               disabled={saving}
-              data-routing-unified-switch="true"
-              onChange={() => {
-                const nextUnified = !activeConfig.unified;
-                const next: ModelRoutingConfig = {
-                  ...activeConfig,
-                  unified: nextUnified,
-                  fast: nextUnified ? activeConfig.deep : activeConfig.fast,
-                };
-                setDraft(next);
-              }}
+              onConfigureCredentials={scrollToCredentials}
+              onChange={(fast) => updateDraft((prev) => ({ ...prev, fast }))}
             />
-          </label>
-        </div>
-      </div>
+          )}
 
-      <div
-        className={
-          activeConfig.unified
-            ? `${styles.roleGrid} ${styles.roleGridSingle}`
-            : styles.roleGrid
-        }
-      >
-        {!activeConfig.unified && (
           <RoleSlotCard
-            tier="fast"
-            title={t("fastRoleTitle")}
-            tag={t("fastRoleTag")}
-            description={t("fastRoleDesc")}
-            value={activeConfig.fast}
+            tier="deep"
+            title={
+              activeConfig.unified ? t("unifiedRoleTitle") : t("deepRoleTitle")
+            }
+            tag={t("deepRoleTag")}
+            description={
+              activeConfig.unified ? t("unifiedRoleDesc") : t("deepRoleDesc")
+            }
+            value={activeConfig.deep}
             desktop={desktopRes.data}
             models={modelsRes.data}
             agyModels={agyModels}
             ollamaStatus={ollamaRes.data}
             disabled={saving}
             onConfigureCredentials={scrollToCredentials}
-            onChange={(fast) => updateDraft((prev) => ({ ...prev, fast }))}
+            onChange={(deep) =>
+              updateDraft((prev) => ({
+                ...prev,
+                deep,
+                ...(prev.unified ? { fast: deep } : {}),
+              }))
+            }
           />
-        )}
-
-        <RoleSlotCard
-          tier="deep"
-          title={
-            activeConfig.unified ? t("unifiedRoleTitle") : t("deepRoleTitle")
-          }
-          tag={t("deepRoleTag")}
-          description={
-            activeConfig.unified ? t("unifiedRoleDesc") : t("deepRoleDesc")
-          }
-          value={activeConfig.deep}
-          desktop={desktopRes.data}
-          models={modelsRes.data}
-          agyModels={agyModels}
-          ollamaStatus={ollamaRes.data}
-          disabled={saving}
-          onConfigureCredentials={scrollToCredentials}
-          onChange={(deep) =>
-            updateDraft((prev) => ({
-              ...prev,
-              deep,
-              ...(prev.unified ? { fast: deep } : {}),
-            }))
-          }
-        />
-      </div>
-
-      <div className={styles.footerRow}>
-        <div>
-          {saveError && <InlineError message={saveError} disabled={saving || !dirty} retry={() => void saveConfig()} />}
-          {!saveError && savedNotice && (
-            <span className={styles.savingHint} role="status">
-              <CheckCircle2 aria-hidden="true" />
-              {t("routingAppliedNotice")}
-            </span>
-          )}
         </div>
-        <div className="flex items-center gap-2">
-          {dirty && (
+
+        <div className={styles.footerRow}>
+          <div className="flex items-center gap-2">
+            {dirty && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={saving}
+                onClick={() => { setSaveError(undefined); setDraft(null); }}
+              >
+                {t("revert")}
+              </button>
+            )}
             <button
               type="button"
-              className="secondary"
-              disabled={saving}
-              onClick={() => { setSaveError(undefined); setDraft(null); }}
+              className="primary"
+              disabled={!dirty || saving}
+              data-save-routing-btn="true"
+              onClick={() => void saveConfig()}
             >
-              {t("revert")}
+              <BusyLabel pending={saving} idle={t("saveRoutingBtn")} busy={t("saving")} />
             </button>
-          )}
-          <button
-            type="button"
-            className="primary"
-            disabled={!dirty || saving}
-            data-save-routing-btn="true"
-            onClick={() => void saveConfig()}
-          >
-            <BusyLabel pending={saving} idle={t("saveRoutingBtn")} busy={t("saving")} />
-          </button>
+          </div>
         </div>
-      </div>
+      </details>
     </div>
   );
 }

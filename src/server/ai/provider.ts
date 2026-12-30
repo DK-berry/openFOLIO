@@ -92,7 +92,7 @@ export function getAiConfig() {
 export const aiRequestSignal = new AsyncLocalStorage<AbortSignal>();
 
 export class AiUpstreamError extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly rejectedImage = false) {
     super("AI upstream request failed");
   }
 }
@@ -314,12 +314,14 @@ async function postCompletion<T>(input: {
     const timeout = AbortSignal.timeout(input.timeoutMs ?? 30000);
     const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
     if (config.baseUrl.startsWith("https://cli.invalid/")) {
-      if (input.image) throw new Error("此通道不支持剪藏图片");
+      if (input.image && config.selection?.mode !== "codex" && config.selection?.mode !== "agy")
+        throw new AiUpstreamError(415, true);
       const answer = await complete(
         config.selection ?? selected(),
         messages.map((m) => m.role + "\n" + m.content).join("\n\n"),
         signal,
         input.onDelta,
+        input.image,
       );
       return {
         data: input.parse(answer),
@@ -356,7 +358,16 @@ async function postCompletion<T>(input: {
     }
     if (!response.ok) {
       const status = response.status;
-      lastError = new Error("AI 请求失败 (" + status + ")");
+      // Generic 400s also cover invalid model options. Only a specific
+      // rejection of image input is evidence about this adapter.
+      let rejectedImage = false;
+      if (input.image && [400, 415, 422].includes(status)) {
+        const detail = await readBounded(response.body, 8192, signal).catch(() => null);
+        rejectedImage = /(?:image|vision|multimodal).{0,60}(?:unsupported|not supported|not allowed)|(?:does not support|unsupported|cannot accept).{0,60}(?:image|vision|multimodal)|only supports text/i.test(
+          detail?.toString("utf8") ?? "",
+        );
+      }
+      lastError = new AiUpstreamError(status, rejectedImage);
       if (attempt < retries && (status === 429 || status >= 500)) {
         const delay = retryDelayMs(attempt, response.headers.get("retry-after"), fast);
         try {

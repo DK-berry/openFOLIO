@@ -523,7 +523,14 @@ fn setup(app: &mut tauri::App, started: Instant) -> Result<()> {
     let origin = format!("http://127.0.0.1:{port}");
     let token = random();
     let init = format!(
-        r#"if(location.href==='{origin}/_launch')fetch('/_session',{{method:'POST',headers:{{Authorization:'Bearer {token}'}}}}).then(r=>location.replace(r.ok?'/triage':'{error}')).catch(()=>location.replace('{error}'))"#
+        r#"if(location.href==='{origin}/_launch'){{
+            let start='/triage';
+            try {{
+                if(document.cookie.split(/;\s*/).includes('of_start=today')) start='/pulse/today';
+            }} catch {{}}
+            fetch('/_session',{{method:'POST',headers:{{Authorization:'Bearer {token}'}}}})
+                .then(r=>location.replace(r.ok?start:'{error}')).catch(()=>location.replace('{error}'));
+        }}"#
     );
     let smoke =
         env::var_os("OPENFOLIO_DATA_DIR").is_some() && env::var_os("OPENFOLIO_SMOKE").is_some();

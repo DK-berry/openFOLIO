@@ -9,6 +9,7 @@ import { paper as schema, type Paper } from "@/shared";
 import {
   getReview,
   pendingCount,
+  publicationYearOnly,
   reviewFields,
   type Field,
   type Origin,
@@ -323,6 +324,7 @@ function PaperReviewBody({
           const state = review.fields[field];
           const offer = state?.offer;
           const label = t(FIELD_KEYS[field]);
+          const year = field === "publishedAt" ? publicationYearOnly(paper) : undefined;
           return (
             <section key={field} aria-label={label}>
               <div className={styles.line}>
@@ -379,11 +381,11 @@ function PaperReviewBody({
                       field === "authors"
                         ? t("reviewAuthorsPerLinePlaceholder")
                         : field === "publishedAt"
-                          ? "YYYY-MM-DD"
+                          ? (year ?? "YYYY") + "-MM-DD"
                           : label
                     }
                     defaultValue={
-                      Array.isArray(paper[field])
+                      year ? "" : Array.isArray(paper[field])
                         ? paper[field].join("\n")
                         : (paper[field] ?? "")
                     }
@@ -401,7 +403,7 @@ function PaperReviewBody({
                 </form>
               ) : (
                 <p className={styles.value}>
-                  {show(paper[field], t("reviewNoneValue"))}
+                  {show(year ?? paper[field], t("reviewNoneValue"))}
                 </p>
               )}
               {offer && (

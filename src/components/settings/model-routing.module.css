@@ -304,3 +304,123 @@
   flex-direction: column;
   gap: 10px;
 }
+
+/* Tool discovery and explicit sample checks, scoped to this settings card. */
+.check,
+.checkStatus,
+.assignments {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.checkStatus {
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+  gap: 8px;
+}
+
+.checkFacts,
+.checkMeta,
+.checkActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.checkMeta,
+.checkDetails {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.checkDetails > summary {
+  color: var(--accent);
+  cursor: pointer;
+  width: fit-content;
+}
+
+.checkDetails[open] > * + * {
+  margin-top: 8px;
+}
+
+.checkFacts [data-capability] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 550;
+}
+
+.checkFacts [data-verified="true"] svg {
+  color: var(--status-success);
+}
+
+.assignments {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.assignments > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  justify-content: space-between;
+}
+
+.assignments strong {
+  font-weight: 550;
+}
+
+.assignments span {
+  color: var(--muted);
+}
+
+.advanced {
+  min-width: 0;
+}
+
+.advanced > summary {
+  color: var(--accent);
+  font-weight: 550;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  padding: 7px 0;
+  overflow-wrap: anywhere;
+}
+
+.advanced[open] > summary {
+  margin-bottom: 12px;
+}
+
+.advanced .routingHeader {
+  margin-bottom: 12px;
+}
+
+.advanced .footerRow {
+  justify-content: flex-end;
+}
+
+@container (max-width: 430px) {
+  .checkActions {
+    gap: 8px;
+  }
+
+  .advanced .roleTop,
+  .advanced .readinessRow {
+    flex-wrap: wrap;
+  }
+
+  .advanced .roleTag {
+    display: none;
+  }
+}

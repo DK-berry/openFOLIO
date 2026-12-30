@@ -56,6 +56,20 @@ export function getReview(paper: Pick<Paper, "metadata">): Review {
     reviewSchema.safeParse(paper.metadata.sourceReview).data ?? { fields: {} }
   );
 }
+
+// The storage schema uses a full date even when an importer only knows
+// the year. A later accepted or manually supplied date takes precedence.
+export function publicationYearOnly(paper: Pick<Paper, "metadata" | "publishedAt">) {
+  const { metadata, publishedAt } = paper;
+  if (!publishedAt?.endsWith("-01-01")) return;
+  const year = publishedAt.slice(0, 4);
+  const fromYear =
+    metadata.source === "paper_search" ||
+    metadata.source === "serendipity" ||
+    (metadata.source === "manual_import" && metadata.publicationYear === Number(year));
+  if (fromYear && !getReview(paper).fields.publishedAt?.source) return year;
+}
+
 export const reviewAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("check"), doi: z.string().max(508) }),
   z.strictObject({ action: z.literal("edit"), field: fieldName, value }),

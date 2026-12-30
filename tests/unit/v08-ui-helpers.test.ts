@@ -51,7 +51,7 @@ describe("v0.8.0 frontend helpers & HIG invariants", () => {
       ),
     ).toEqual({
       ready: false,
-      text: "本机 Ollama 未启动（127.0.0.1:11434）",
+      text: "无法连接本机 Ollama（127.0.0.1:11434）。请打开 Ollama 后重试。",
     });
   });
 

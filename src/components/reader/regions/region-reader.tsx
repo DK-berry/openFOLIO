@@ -76,7 +76,7 @@ export function RegionReader({
     "附件已换版或无法核对，请重新打开论文。",
     "The PDF changed or cannot be verified. Reopen the paper.",
   );
-  const current = opened?.query.attachment === attachment ? opened : null;
+  const current = opened?.query.paperId === paperId && opened.query.attachment === attachment ? opened : null;
   const region = current?.result?.regions[current.index];
   const shown = !!current && !!doc && !(preview && readingSource);
   const kindName = (kind: RegionKind) =>
@@ -86,7 +86,7 @@ export function RegionReader({
     setReadingSource(false);
     setOpen(null);
   }
-  useEffect(() => () => controller.current?.abort(), [attachment, doc]);
+  useEffect(() => () => controller.current?.abort(), [paperId, attachment, doc]);
   useEffect(() => {
     const element = dialog.current;
     if (!element || !shown) return;
@@ -168,6 +168,7 @@ export function RegionReader({
     }, 0);
     return () => clearTimeout(task);
   });
+  const unnumbered = current?.result?.regions.filter((r) => r.kind === "formula" && !r.caption) ?? [];
   const pick = (i: number, at: number) => {
     if (!current?.result || i === current.index) return;
     noteVisit(current.result.regions[i], current.query, at);
@@ -259,7 +260,10 @@ export function RegionReader({
                         /^\([a-z\d]+\)|(?:Fig(?:ure)?|Table|Tab|图|表)\.?\s*([A-Z]?\d+)/i,
                       )?.[1] ??
                         r.caption.match(/^\([a-z\d]+\)/i)?.[0] ??
-                        i + 1}
+                        (unnumbered.includes(r)
+                          ? t("· 未编号", "· Unnumbered") +
+                            (unnumbered.length > 1 ? " " + (unnumbered.indexOf(r) + 1) : "")
+                          : i + 1)}
                       {current.result!.regions.filter((other) => r.caption && other.caption === r.caption)
                         .length > 1 &&
                         " · " +
@@ -279,7 +283,7 @@ export function RegionReader({
               {region ? (
                 <RegionWorkspace
                   onSave={onSave}
-                  key={current.sequence + "-" + region.id}
+                  key={JSON.stringify([paperId, attachment, current.sequence, region.id])}
                   region={region}
                   doc={doc}
                   query={current.query}

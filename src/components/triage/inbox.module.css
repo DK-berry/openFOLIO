@@ -484,12 +484,41 @@
 }
 
 .undoRegion:global(.toast-region) {
+  z-index: var(--z-floating);
   bottom: 76px;
   max-width: min(580px, 92vw);
+}
+/* Panels own interaction while open. The swipe card's compact action menu
+   stays inside the deck below the reserved undo row, so both remain usable. */
+:global(body:has(dialog[open], [role="dialog"], [role="menu"]:not([data-compact-overflow-menu="true"]), [data-folio-panel]:not([role="tooltip"]))) .undoRegion {
+  visibility: hidden;
+}
+/* The wide assistant is docked and leaves a hidden scrim in the DOM. */
+@media (width < 1280px) {
+  :global(.workspace > .scrim) ~ :global(main) .undoRegion {
+    visibility: hidden;
+  }
 }
 .undoRegion :global(.toast) {
   padding: 6px 12px;
   box-shadow: none;
+}
+/* Reserve a row between the controls and the swipe deck. A fixed toast
+   covers header actions at the top and the compact dock at the bottom. */
+@media (max-width: 840px), (max-height: 640px) {
+  .undoRegion:global(.toast-region):has(+ :global([data-swipe-feed="true"])) {
+    position: static;
+    transform: none;
+    flex: none;
+    align-self: center;
+    margin: 4px auto 0;
+    width: max-content;
+    max-width: min(460px, calc(100% - 24px));
+    font-size: 12.5px;
+  }
+  .undoRegion :global(.toast) {
+    font-size: inherit;
+  }
 }
 .undo {
   pointer-events: auto;
@@ -503,8 +532,30 @@
   :global(html[data-locale="en-US"]) .toolbarControls:not([data-backfill-toolbar]) .toolbarLeft :global(.tabs) button {
     padding-inline: 6px;
   }
-  :global(html[data-locale="en-US"]) .toolbarControls:not([data-backfill-toolbar]) .toolbarLeft {
-    gap: 5px;
+}
+
+/* The dock and shell actions can leave much less space than the viewport
+   suggests. Wrap whole review groups inside the actual toolbar slot. */
+.toolbarControls:not([data-backfill-toolbar]) .toolbarLeft {
+  display: contents;
+}
+
+@container (width > 760px) {
+  .toolbarControls:not([data-backfill-toolbar]) {
+    flex-wrap: wrap;
+    gap: 4px 5px;
+  }
+  .toolbarControls:not([data-backfill-toolbar]) .toolbarRight {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .toolbarControls:not([data-backfill-toolbar]) .searchWrap {
+    /* Include the icon, padding and the full English prompt. */
+    width: 138px;
+    max-width: 320px;
+    flex: 1 0 auto;
   }
 }
 
@@ -531,14 +582,12 @@
     width: 100%;
     gap: 6px;
   }
-  .toolbarControls:not([data-backfill-toolbar]) .toolbarLeft {
-    display: contents;
-  }
   .toolbarControls:not([data-backfill-toolbar]) .toolbarLeft > :first-child {
     margin-right: auto;
   }
   .toolbarControls:not([data-backfill-toolbar]) .toolbarRight {
     flex: 1 1 244px;
+    min-width: min-content;
   }
   .toolbarRight {
     margin-left: 0;
@@ -723,17 +772,59 @@
   color: var(--muted);
 }
 
+/* Wrap whole control groups inside the slot left by the shell actions. */
+.toolbarControls[data-backfill-toolbar] {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.toolbarControls[data-backfill-toolbar] .toolbarLeft {
+  display: contents;
+}
+
+.toolbarControls[data-backfill-toolbar] :global(.tabs) {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.toolbarControls[data-backfill-toolbar] .toolbarRight {
+  flex: 1 1 388px;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.toolbarControls[data-backfill-toolbar] .searchWrap {
+  flex: 1 1 168px;
+  max-width: 320px;
+}
+
+@container (max-width: 520px) {
+  .toolbarControls[data-backfill-toolbar]:has([data-backfill-filters]) :global(.tabs) button {
+    padding-inline: 3px;
+  }
+
+  .toolbarControls[data-backfill-toolbar]:has([data-backfill-filters]) button[aria-pressed="false"] .statusCount {
+    display: none;
+  }
+}
+
+@container (min-width: 580px) {
+  :global(.toolbar-slot):has(.toolbarControls[data-backfill-toolbar] [data-backfill-filters]),
+  .toolbarControls[data-backfill-toolbar]:has([data-backfill-filters]) {
+    display: contents;
+  }
+
+  .toolbarControls[data-backfill-toolbar]:has([data-backfill-filters]) .toolbarRight {
+    order: 3;
+    flex: 1 1 380px;
+  }
+
+  .toolbarControls[data-backfill-toolbar]:has([data-backfill-filters]) :global(.tabs) button {
+    padding-inline: 5px;
+  }
+}
+
 @container (max-width: 1000px) and (min-width: 761px) {
-  .toolbarControls[data-backfill-toolbar] {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .toolbarControls[data-backfill-toolbar] .toolbarLeft,
-  .toolbarControls[data-backfill-toolbar] .toolbarRight {
-    gap: 6px;
-  }
-
   .toolbarControls[data-backfill-toolbar] :global(.tabs) button {
     padding: 4px 7px;
     font-size: 12px;

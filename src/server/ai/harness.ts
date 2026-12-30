@@ -63,7 +63,9 @@ import {
   publicScholar,
 } from "../social/profiles";
 import { extractMatrix, synthesize } from "../synthesis";
-import { getModelsPayload, updateModelsConfig } from "./models";
+import { getModelsPayload, updateModelsConfig, webRouting } from "./models";
+import { desktopRouting } from "../desktop/runtime";
+import { saveRouting } from "./routing";
 import { chatJson, chatText, resolveAiConfig } from "./provider";
 import { buildBibtex } from "./reader";
 import { getOrGeneratePaperBrief } from "./paper-brief";
@@ -1209,18 +1211,25 @@ const actions = {
       );
       if (!config?.hasKey)
         return toolFailure(stewardText("请先在设置中配置 ", "Set the ") + provider + stewardText(" 的 API 密钥", " API key in Settings first"));
-      const { activeChat } = updateModelsConfig({
-        activeChatProvider: provider,
-        activeChatModel:
-          model ?? resolveAiConfig({ provider, role: "chat" }).model,
-      });
+      const target = model ?? resolveAiConfig({ provider, role: "chat" }).model;
+      const current = globalThis.openfolio ? desktopRouting() : webRouting();
+      if (current) {
+        saveRouting({ ...current, deep: { channel: `${provider}_api`, model: target } });
+      } else {
+        updateModelsConfig({ activeChatProvider: provider, activeChatModel: target });
+      }
+      const { activeChat } = getModelsPayload();
       const payload = {
         provider,
         model: activeChat.model,
         label: activeChat.label,
       };
       return success(
-        stewardText("已切换到 ", "Switched to ") + payload.label,
+        (current?.unified
+          ? stewardText("所有任务已切换到 ", "All tasks now use ")
+          : current
+            ? stewardText("助手与精读已切换到 ", "Assistant and reading now use ")
+            : stewardText("助手已切换到 ", "Assistant now uses ")) + payload.label,
         payload,
         ["models"],
         [{ type: "switch_model", payload }],
@@ -1493,7 +1502,7 @@ function parseAction(text: string): Intent | undefined {
       args: { enabled: /开启|启用/.test(newsEnabled[1]) },
     };
   const provider = text.match(
-    /^(?:切换|换)(?:对话|AI)?(?:模型)?(?:到|为|成)\s*(deepseek|openai|gemini)(?:\s+(\S+))?$/i,
+    /^(?:(?:切换|换)(?:对话|AI)?(?:模型)?(?:到|为|成)|switch (?:the )?(?:chat |assistant )?model to )\s*(deepseek|openai|gemini)(?:\s+(\S+))?$/i,
   );
   if (provider)
     return {

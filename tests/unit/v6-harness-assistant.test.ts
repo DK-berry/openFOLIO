@@ -18,6 +18,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getModelsPayload } from "@/server/ai/models";
+import { routing, saveRouting } from "@/server/ai/routing";
 import { listMatrix } from "@/server/synthesis";
 import { jobs, dailySerendipity, newsItemsV6 } from "@/server/db/schema";
 
@@ -113,6 +114,46 @@ function scripted(...steps: [string, Record<string, unknown>][]) {
   });
   return { request, steward };
 }
+
+it("allows only a user-authorized local choice to change the recipient and keeps a separate fast assignment", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "folio-switch-"));
+  vi.stubEnv("FOLIO_DATA_DIR", dir);
+  vi.stubEnv("OPENAI_API_KEY", "synthetic");
+  try {
+    const initial = saveRouting({
+      version: 2, unified: false,
+      fast: { channel: "ollama", model: "local" },
+      deep: { channel: "openai_api", model: "gpt-4o" },
+    });
+    const { request, steward } = scripted(["switch_ai_model", { provider: "openai", model: "gpt-4.1" }]);
+    const denied = await steward.turn("切换模型到 openai gpt-4.1", { authorize: async () => false });
+    expect(denied.mutated).toBe(false);
+    expect(routing()).toEqual(initial);
+    const allowed = await steward.turn("switch model to openai gpt-4.1", { authorize: async () => true });
+    expect(allowed.modelInfo.executionMode).toBe("local_fallback");
+    expect(routing()).toEqual({ ...initial, deep: { channel: "openai_api", model: "gpt-4.1" } });
+    expect(request).not.toHaveBeenCalled();
+    saveRouting(initial);
+    const unsolicited = await steward.turn("Summarize the source.");
+    expect(request).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(String(request.mock.calls[0][1]?.body));
+    expect(JSON.stringify(payload.tools)).not.toContain("switch_ai_model");
+    expect(unsolicited.toolCalls).toHaveLength(0);
+    expect(routing()).toEqual(initial);
+  } finally {
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+it("reports rate limits without disclosing provider output or silently retrying", async () => {
+  const { request, steward } = scripted();
+  request.mockResolvedValueOnce(new Response("private marker", { status: 429 }));
+  const result = await steward.turn("Compare two methods.");
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(result.modelInfo).toMatchObject({ executionMode: "error", errorReason: expect.stringContaining("429") });
+  expect(result.viewLink?.path).toBe("/settings#models");
+  expect(JSON.stringify(result)).not.toContain("private marker");
+});
 
 it("executes dependent LLM calls sequentially and delivers the literal citation", async () => {
   const item = repo.addRadar(

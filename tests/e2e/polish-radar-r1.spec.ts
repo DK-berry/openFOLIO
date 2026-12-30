@@ -277,6 +277,9 @@ test("a late backfill page replaces the loading slide with paper 41", async ({ p
     const loading = track.locator('[data-swipe-slide="40"]');
     await expect(loading.getByRole("button", { name: "正在加载…" })).toBeInViewport();
     await expect(active).toHaveCount(0);
+    await expect(loading).toHaveAttribute("aria-busy", "true");
+    await loading.focus();
+    await expect(loading).toBeFocused();
   } finally {
     release.resolve();
   }
@@ -289,6 +292,7 @@ test("a late backfill page replaces the loading slide with paper 41", async ({ p
   ));
   await expect(active).toHaveAttribute("data-paper-id", items[0].id);
   await expect(active).toBeInViewport({ ratio: 0.9 });
+  await expect(active).toBeFocused();
   await next.click();
   await expect(active).toHaveAttribute("data-paper-id", items[1].id);
 });

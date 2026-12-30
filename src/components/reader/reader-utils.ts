@@ -74,6 +74,14 @@ function validateInternalReturnPath(
     return null;
   }
   if (parsed.origin !== "http://folio.local") return null;
+  // Today shares the Pulse prefix but has its own reading destination.
+  if (parsed.pathname === "/pulse/today" || parsed.pathname === "/pulse/today/") {
+    return {
+      href: `${parsed.pathname}${parsed.search}`,
+      label: locale === "en-US" ? "Today" : "今日",
+      title: locale === "en-US" ? "Back to Today" : "返回今日",
+    };
+  }
   const route = ALLOWED_RETURN_ROUTES.find(
     (entry) =>
       parsed.pathname === entry.prefix ||

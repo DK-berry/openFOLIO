@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  canContinueDiscovery,
   detectPageRegionsFromLayout,
   extractGraphicBoxesFromOpList,
   extractPaperTextEvidence,
@@ -24,6 +25,7 @@ import {
   buildPaperPerspectiveBundle,
   libraryPaperToFeedItem,
 } from "@/components/triage/feed-perspective-model";
+import { buildOverviewAbstractPlan } from "@/components/triage/abstract-findings";
 import type { Paper, RadarFeedItem, ResearchProfile } from "@/shared";
 import type { FigureClipItemV1 } from "@/shared/figure-gallery-v1";
 
@@ -384,6 +386,15 @@ describe("Five-perspective bundle differentiation (abstract-only vs unclipped PD
     },
   };
 
+  it("only offers to continue a partial, successful inspection below the global page limit", () => {
+    expect(canContinueDiscovery(null)).toBe(false);
+    expect(canContinueDiscovery(checked)).toBe(false);
+    expect(canContinueDiscovery({ ...checked, totalPages: 20 })).toBe(true);
+    expect(canContinueDiscovery({ ...checked, status: "ready", totalPages: 20, scannedPages: 13 })).toBe(true);
+    expect(canContinueDiscovery({ ...checked, status: "error", totalPages: 20 })).toBe(false);
+    expect(canContinueDiscovery({ ...checked, totalPages: 20, scannedPages: 14 })).toBe(false);
+  });
+
   function localBundle(discovery?: DiscoveryResult) {
     const linkedPaper = makePaper({
       title: "A field survey",
@@ -521,5 +532,253 @@ describe("Five-perspective bundle differentiation (abstract-only vs unclipped PD
     expect(pdfBundle.materialKind).toBe("pdf_with_visuals");
     expect(pdfBundle.modelRegions).toHaveLength(1);
     expect(pdfBundle.attachment).toBe(VALID_ATTACHMENT);
+  });
+});
+
+describe("Overview findings-first verbatim abstract planner", () => {
+  it("promotes English and Chinese structured RESULTS/CONCLUSIONS while keeping LIMITATIONS in context and preserving raw JATS markup verbatim", () => {
+    const jatsRaw = [
+      "<jats:title>ABSTRACT</jats:title>",
+      "<jats:sec><jats:title>Background</jats:title><jats:p>Complex instrument arrays require process‐oriented diagnostics across changing field environments.</jats:p></jats:sec>",
+      "<jats:sec><jats:title>Objectives</jats:title><jats:p>Validate an interactive calibration suite for multi‐factor sensor monitoring.</jats:p></jats:sec>",
+      "<jats:sec><jats:title>Methods</jats:title><jats:p>Logs from 940 stations were analysed using RMSEA<jats:sub>2</jats:sub> and item‐level fit indices.</jats:p></jats:sec>",
+      "<jats:sec><jats:title>Results</jats:title><jats:p>Model fit was acceptable (RMSEA<jats:sub>2</jats:sub>\u2009=\u20090.064, 90% CI\u2009=\u20090.058–0.071), with 78.4% passing baseline drift checks and 39.2% passing multi‐factor stress probes.</jats:p></jats:sec>",
+      "<jats:sec><jats:title>Conclusions</jats:title><jats:p>Interactive probes provide granular diagnostic profiles beyond aggregate scores.</jats:p></jats:sec>",
+      "<jats:sec><jats:title>Limitations</jats:title><jats:p>Results remain bounded to temperate lowland stations and require cross‐climate replication.</jats:p></jats:sec>",
+    ].join("\n");
+    const enPlan = buildOverviewAbstractPlan(jatsRaw);
+    expect(enPlan?.kind).toBe("structured");
+    expect(enPlan?.orderedSections.map((s) => s.label)).toEqual([
+      "BACKGROUND", "OBJECTIVES", "METHODS", "RESULTS", "CONCLUSIONS", "LIMITATIONS",
+    ]);
+    expect(enPlan?.findingSections.map((s) => s.label)).toEqual([
+      "RESULTS",
+      "CONCLUSIONS",
+    ]);
+    expect(enPlan?.contextSections.map((s) => s.label)).toEqual([
+      "BACKGROUND",
+      "OBJECTIVES",
+      "METHODS",
+      "LIMITATIONS",
+    ]);
+    const allText = [
+      ...(enPlan?.findingSections ?? []),
+      ...(enPlan?.contextSections ?? []),
+    ]
+      .flatMap((s) => s.paragraphs)
+      .join(" ");
+    for (const token of ["940", "RMSEA₂", "0.064", "0.058–0.071", "78.4%", "39.2%", "temperate lowland"]) {
+      expect(allText).toContain(token);
+    }
+
+    const zhPlan = buildOverviewAbstractPlan(
+      "背景：传统静态诊断难以刻画状态迁移。\n\n方法：提出跨尺度贝叶斯框架。\n\n结果：AUC 达到 0.912，较基线提升 6.8%。\n\n结论：因果先验显著提升可解释性。\n\n局限性：尚需在跨区域样本中进一步检验。",
+    );
+    expect(zhPlan?.kind).toBe("structured");
+    expect(zhPlan?.orderedSections.map((s) => s.label)).toEqual(["背景", "方法", "结果", "结论", "局限性"]);
+    expect(zhPlan?.findingSections.map((s) => s.label)).toEqual(["结果", "结论"]);
+    expect(zhPlan?.contextSections.map((s) => s.label)).toEqual(["背景", "方法", "局限性"]);
+  });
+
+  it("extracts verbatim trailing findings from long unstructured prose with zero duplication and never fabricates on short/no-result abstracts", () => {
+    const longProse = buildOverviewAbstractPlan(
+      "Operational flood forecasting systems frequently treat surface runoff and subsurface routing as loosely coupled modules calibrated on stationary historical records. Under intensifying compound precipitation events, multi-day soil saturation alters lag times across heterogeneous catchments. In this longitudinal study, we assemble twelve years of hourly gauge observations across N = 42 temperate watersheds spanning four elevation zones. Results show that the coupled architecture reduces peak-flow RMSE by 18.4% (p < 0.001) during extreme storm clusters. Ablation analyses further demonstrate that antecedent moisture gating accounts for more than half of the tail-error reduction.",
+    );
+    expect(longProse?.kind).toBe("prose");
+    expect(longProse?.proseFindingSentences).toHaveLength(2);
+    expect(longProse?.proseFindingSentences[0]).toContain("18.4%");
+    const joinedContext = (longProse?.proseContextParagraphs ?? []).join(" ");
+    expect(joinedContext).not.toContain("reduces peak-flow RMSE by 18.4%");
+
+    const shortNoResult = buildOverviewAbstractPlan(
+      "We outline a lightweight open schema for recording station interaction events across tablet and desktop tools. The protocol focuses on transparent consent and minimal metadata fields.",
+    );
+    expect(shortNoResult?.kind).toBe("prose");
+    expect(shortNoResult?.isShort).toBe(true);
+    expect(shortNoResult?.findingSections).toEqual([]);
+    expect(shortNoResult?.proseFindingSentences).toEqual([]);
+
+    const namedModelProse = buildOverviewAbstractPlan(
+      "Sequence encoders are widely used across long-context instrumentation pipelines, yet quadratic scaling limits deployment on continuous multi-year sensor streams. ".repeat(
+        3,
+      ) +
+        "Our Mamba-3B model outperforms baseline architectures of the same size and matches models twice its size on continuous sequence modeling.",
+    );
+    expect(namedModelProse?.proseFindingSentences).toHaveLength(1);
+    expect(namedModelProse?.proseFindingSentences[0]).toContain("outperforms");
+  });
+
+  it("falls back to original reading order on hypotheses, proposals, prior work/citations, negations, limitations, and trailing caveats", () => {
+    const pad =
+      "Continuous sensor networks operate under shifting seasonal conditions across coastal observatories. Calibrating multi-channel records remains challenging when drift interacts with nonlinear thermal noise. We describe the experimental setup and sampling schedule across twelve stations. ";
+
+    const cases = [
+      // Hypothesis / expected outcome
+      pad +
+        "We hypothesize that our proposed model will outperform existing baselines and achieve 20% lower latency in upcoming trials.",
+      // Planned / proposed / future research
+      pad +
+        "This planned study protocol aims to investigate whether our framework improves calibration, and future work should evaluate whether results show cross-basin transfer.",
+      // Prior work & citations
+      pad +
+        "Previous studies have shown that prior results indicate strong seasonal bias, and Smith et al. (2022) found that deep encoders outperform linear baselines [12].",
+      // Negation / non-finding
+      pad +
+        "In our evaluation, we did not find significant evidence that the coupled encoder improves recall, and our model failed to outperform simple heuristics.",
+      // Limitations
+      pad +
+        "A key limitation of our evaluation is that results show high variance in arid basins and cannot be generalized beyond this cohort.",
+      // Contrastive caveat right after a positive sentence (must NOT pluck away from caveat)
+      pad +
+        "Results show that the coupled architecture reduces peak-flow error by 12.1% on dry basins. However, this improvement disappears entirely under heavy storm regimes.",
+      // Chinese proposal / hypothesis / prior work / limitation
+      "多源异构传感轨迹在复杂环境中面临显著漂移问题，传统静态校准策略难以长期保持稳健性，亟需建立系统化的跨站点评测规范与公开数据基准，以支撑后续对比实验与可复现验证。既往研究表明深度模型在理想条件下显著提升精度，本文拟开展大规模实测以验证所提框架是否有效，受限于样本规模相关结果尚待进一步检验。",
+    ];
+
+    for (const sample of cases) {
+      const plan = buildOverviewAbstractPlan(sample);
+      expect(plan?.kind).toBe("prose");
+      expect(
+        plan?.proseFindingSentences,
+        `Should fall back to original order for: ${sample.slice(-110)}`,
+      ).toEqual([]);
+      expect(plan?.proseContextParagraphs).toEqual(plan?.paragraphs);
+    }
+  });
+
+  it("preserves verbatim original order when prose sentences have dangling pronouns/referents, numbered enumerations, or mixed bilingual halves", () => {
+    // 1. Real ResNet (arXiv:1512.03385) abstract + general anaphora/referent-dependent endings
+    const resnetAbstract =
+      "Deeper neural networks are more difficult to train. We present a residual learning framework to ease the training of networks that are substantially deeper than those used previously. We explicitly reformulate the layers as learning residual functions with reference to the layer inputs, instead of learning unreferenced functions. We provide comprehensive empirical evidence showing that these residual networks are easier to optimize, and can gain accuracy from considerably increased depth. On the ImageNet dataset we evaluate residual nets with a depth of up to 152 layers---8x deeper than VGG nets but still having lower complexity. An ensemble of these residual nets achieves 3.57% error on the ImageNet test set. This result won the 1st place on the ILSVRC 2015 classification task. We also present analysis on CIFAR-10 with 100 and 1000 layers.\n" +
+      "The depth of representations is of central importance for many visual recognition tasks. Solely due to our extremely deep representations, we obtain a 28% relative improvement on the COCO object detection dataset. Deep residual nets are foundations of our submissions to ILSVRC &amp; COCO 2015 competitions, where we also won the 1st places on the tasks of ImageNet detection, ImageNet localization, COCO detection, and COCO segmentation.";
+
+    const resnetPlan = buildOverviewAbstractPlan(resnetAbstract);
+    expect(resnetPlan?.kind).toBe("prose");
+    expect(resnetPlan?.proseFindingSentences).toEqual([]);
+    expect(resnetPlan?.proseContextParagraphs).toEqual(resnetPlan?.paragraphs);
+
+    const anaphoraCases = [
+      "Long-horizon ocean buoys produce dense acoustic time series across shifting thermal layers. We train a coupled state-space encoder across 36 coastal stations spanning four decades of hourly observations. We compare our filter against kalman and spectral baselines under strict out-of-basin temporal holdouts. These results demonstrate a 16.4% reduction in tail error across all test stations.",
+      "Long-horizon ocean buoys produce dense acoustic time series across shifting thermal layers. We train a coupled state-space encoder across 36 coastal stations spanning four decades of hourly observations. We compare our filter against kalman and spectral baselines under strict out-of-basin temporal holdouts. Furthermore, our results show that these residual networks reduce drift by 12.2%.",
+      "东海沿岸观测站点长期面临非平稳噪声与季节漂移干扰，静态回归模型难以刻画跨尺度动态响应规律，亟需构建具备区间不确定性输出的多站点状态空间估计模型。我们在 48 组长期观测序列上开展了严格跨流域留出验证。该模型结果表明误差较基线显著降低 14.5%。",
+    ];
+    for (const sample of anaphoraCases) {
+      const plan = buildOverviewAbstractPlan(sample);
+      expect(plan?.proseFindingSentences).toEqual([]);
+      expect(plan?.proseContextParagraphs).toEqual(plan?.paragraphs);
+    }
+
+    // 2. Real Acta Geographica Sinica (DOI 10.11821/dlxb202402011) enumerated ZH, EN, and bilingual
+    const dlxbZh =
+      "东海海岸带作为中国陆海经济发展前沿区域，在高强度开发背景下城市风险显著增加，研究城市韧性可为缓解人类活动和自然灾害冲击提供依据，对海岸带城市社会经济可持续发展具有重要意义。兼顾韧性能力与资源环境代价，构建“本底—运行—效率”评价体系，分析东海海岸带县域尺度城市韧性的时空演化特征，并运用地理探测器和地理时空加权回归模型探讨韧性系统运行能力的影响因素。结果表明：① 东海海岸带县域城市韧性本底水平不断增长，空间格局相对稳定，呈现上海市较高、浙江省北高南低、福建省中部高南北低的分布趋势，一般城市间多同质抱团，主要为低—低集聚。② 东海海岸带县域城市韧性系统运行能力稳步提升，表现为上海市&amp;gt;浙江省&amp;gt;福建省的位序格局，高值区集中于各市区，呈现极化和扩散两阶段空间演化模式，城市间多低—低集聚。③ 东海海岸带县域城市韧性效率先下降后缓慢上升再快速上升，高值区多分布于市区和海岛城市；“低本底—低运行—中等效率”类型城市最多，“低本底—低运行—低效率”和“中等本底—中等运行—较低效率”类型城市较多。④ 经济发展水平是影响东海海岸带县域城市韧性运行的首要因素，但作用趋于减弱；城市开放度和基础设施水平的影响程度趋于增强；城镇化水平和城市集聚水平的影响程度逐渐减弱。";
+    const dlxbEn =
+      "As the frontier of China's land and sea economic development, the coastal zone of the East China Sea (ECS) has witnessed a significant escalation of urban risks against a backdrop of high-intensity utilization. Research on urban resilience provides a basis for mitigating the impact of human activities and natural disasters, holding crucial significance for the sustainable socioeconomic development of coastal cities. Taking into account both resilience capabilities and resource environmental costs, we established a \"background-operation-efficiency\" evaluation system to analyze the spatiotemporal evolution characteristics of urban resilience at the county scale in the ECS coastal zone. Additionally, geographic detectors and GTWR models were employed to investigate the influencing factors of resilience operation capacity. The results show that: (1) The resilience background capacity of county-level cities in the study area continues to increase, and the spatial pattern is relatively stable. (2) The resilience operation capacity of county-level cities has steadily improved, showing a positional pattern of Shanghai > Zhejiang > Fujian. (3) The resilience efficiency of county-level cities initially decreases, then slowly increases before rapidly increasing. (4) The level of economic development is the primary factor influencing the resilience operation capabilities of county-level cities in the ECS coastal zone, but its impact tends to weaken.";
+
+    // Also test a 2-item Chinese enumeration where ① would be immediately adjacent to the end
+    const shortEnumZh =
+      "沿海区域多源遥感监测在复杂水文背景下呈现显著空间异质性，系统评估长期动态变化有助于支撑区域韧性规划与防灾减灾决策，本文构建综合指标体系开展跨年份定量分析。结果表明：① 海岸带核心区运行韧性整体呈稳步上升趋势，区域差异逐步收敛。② 基础设施完善度与开放水平对系统效率提升具有持续正向贡献。";
+
+    for (const sample of [dlxbZh, dlxbEn, `${dlxbZh}\n\n${dlxbEn}`, shortEnumZh]) {
+      const plan = buildOverviewAbstractPlan(sample);
+      expect(plan?.kind).toBe("prose");
+      expect(plan?.proseFindingSentences).toEqual([]);
+      expect(plan?.proseContextParagraphs).toEqual(plan?.paragraphs);
+      expect(plan?.proseContextParagraphs[0]).not.toMatch(/^[②(（2]/);
+    }
+    expect(buildOverviewAbstractPlan(dlxbZh)?.cleaned).toContain("上海市>浙江省>福建省");
+  });
+
+  it("keeps compound structured headings intact and separates administrative sections like Trial Registration and Funding from Conclusions", () => {
+    const jamaInline =
+      "Importance: Data on the efficacy of hydroxychloroquine for the treatment of coronavirus disease 2019 (COVID-19) are needed. Objective: To determine whether hydroxychloroquine is an efficacious treatment for adults hospitalized with COVID-19. Design, Setting, and Participants: This was a multicenter, blinded, placebo-controlled randomized trial conducted at 34 hospitals in the US. Adults hospitalized with respiratory symptoms from severe acute respiratory syndrome coronavirus 2 infection were enrolled between April 2 and June 19, 2020, with the last outcome assessment on July 17, 2020. Interventions: Patients were randomly assigned to hydroxychloroquine (n = 242) or placebo (n = 237). Main Outcomes and Measures: The primary outcome was clinical status 14 days after randomization as assessed with a 7-category ordinal scale. Results: Among 479 patients who were randomized, 433 (90.4%) completed the primary outcome assessment at 14 days. Clinical status on the ordinal outcome scale at 14 days did not significantly differ between the hydroxychloroquine and placebo groups (aOR, 1.02 [95% CI, 0.73 to 1.42]). Conclusions and Relevance: Among adults hospitalized with respiratory illness from COVID-19, treatment with hydroxychloroquine, compared with placebo, did not significantly improve clinical status at day 14. These findings do not support the use of hydroxychloroquine for treatment of COVID-19 among hospitalized adults. Trial Registration: ClinicalTrials.gov: NCT04332991.";
+
+    const jamaLineSeparated = [
+      "Importance",
+      "Data on the efficacy of hydroxychloroquine for the treatment of coronavirus disease 2019 (COVID-19) are needed.",
+      "",
+      "Objective",
+      "To determine whether hydroxychloroquine is an efficacious treatment for adults hospitalized with COVID-19.",
+      "",
+      "Design, Setting, and Participants",
+      "This was a multicenter, blinded, placebo-controlled randomized trial conducted at 34 hospitals in the US.",
+      "",
+      "Interventions",
+      "Patients were randomly assigned to hydroxychloroquine (n = 242) or placebo (n = 237).",
+      "",
+      "Main Outcomes and Measures",
+      "The primary outcome was clinical status 14 days after randomization as assessed with a 7-category ordinal scale.",
+      "",
+      "Results",
+      "Among 479 patients who were randomized, 433 (90.4%) completed the primary outcome assessment at 14 days.",
+      "",
+      "Conclusions and Relevance",
+      "Among adults hospitalized with respiratory illness from COVID-19, treatment with hydroxychloroquine, compared with placebo, did not significantly improve clinical status at day 14.",
+      "",
+      "Trial Registration",
+      "ClinicalTrials.gov: NCT04332991.",
+    ].join("\n");
+
+    for (const sample of [jamaInline, jamaLineSeparated]) {
+      const plan = buildOverviewAbstractPlan(sample);
+      expect(plan?.kind).toBe("structured");
+      expect(plan?.orderedSections.map((s) => s.label)).toEqual([
+        "IMPORTANCE",
+        "OBJECTIVE",
+        "DESIGN, SETTING, AND PARTICIPANTS",
+        "INTERVENTIONS",
+        "MAIN OUTCOMES AND MEASURES",
+        "RESULTS",
+        "CONCLUSIONS AND RELEVANCE",
+        "TRIAL REGISTRATION",
+      ]);
+      expect(plan?.findingSections.map((s) => s.label)).toEqual([
+        "RESULTS",
+        "CONCLUSIONS AND RELEVANCE",
+      ]);
+      expect(plan?.contextSections.map((s) => s.label)).toEqual([
+        "IMPORTANCE",
+        "OBJECTIVE",
+        "DESIGN, SETTING, AND PARTICIPANTS",
+        "INTERVENTIONS",
+        "MAIN OUTCOMES AND MEASURES",
+        "TRIAL REGISTRATION",
+      ]);
+      const spotlightText = (plan?.findingSections ?? [])
+        .flatMap((s) => s.paragraphs)
+        .join(" ");
+      expect(spotlightText).not.toContain("NCT04332991");
+      expect(spotlightText).not.toMatch(/^and Relevance/i);
+      const trialSection = plan?.contextSections.find(
+        (s) => s.label === "TRIAL REGISTRATION",
+      );
+      expect(trialSection?.paragraphs.join(" ")).toContain("NCT04332991");
+    }
+
+    // Lancet-style structured abstract: Interpretation promoted, Funding kept in context
+    const lancetSample =
+      "Background: Seasonal heat waves amplify mortality risk across urban populations.\n" +
+      "Methods: We analysed multi-city daily registry records across 24 metropolitan regions.\n" +
+      "Findings: Cooling-center access was associated with a 14.2% reduction in heat-related emergency admissions.\n" +
+      "Interpretation: Targeted urban cooling interventions substantially mitigate acute heat morbidity.\n" +
+      "Funding: National Climate Health Initiative.";
+    const lancetPlan = buildOverviewAbstractPlan(lancetSample);
+    expect(lancetPlan?.findingSections.map((s) => s.label)).toEqual([
+      "FINDINGS",
+      "INTERPRETATION",
+    ]);
+    expect(lancetPlan?.contextSections.map((s) => s.label)).toEqual([
+      "BACKGROUND",
+      "METHODS",
+      "FUNDING",
+    ]);
+
+    // Real Mamba abstract (arXiv:2312.00752): self-contained trailing finding stays intact with 5× math normalized
+    const mambaAbstract =
+      "Foundation models, now powering most of the exciting applications in deep learning, are almost universally based on the Transformer architecture and its core attention module. Many subquadratic-time architectures such as linear attention, gated convolution and recurrent models, and structured state space models (SSMs) have been developed to address Transformers' computational inefficiency on long sequences, but they have not performed as well as attention on important modalities such as language. We identify that a key weakness of such models is their inability to perform content-based reasoning, and make several improvements. First, simply letting the SSM parameters be functions of the input addresses their weakness with discrete modalities, allowing the model to selectively propagate or forget information along the sequence length dimension depending on the current token. Second, even though this change prevents the use of efficient convolutions, we design a hardware-aware parallel algorithm in recurrent mode. We integrate these selective SSMs into a simplified end-to-end neural network architecture without attention or even MLP blocks (Mamba). Mamba enjoys fast inference (5$\\times$ higher throughput than Transformers) and linear scaling in sequence length, and its performance improves on real data up to million-length sequences. As a general sequence model backbone, Mamba achieves state-of-the-art performance across several modalities such as language, audio, and genomics. On language modeling, our Mamba-3B model outperforms Transformers of the same size and matches Transformers twice its size, both in pretraining and downstream evaluation.";
+    const mambaPlan = buildOverviewAbstractPlan(mambaAbstract);
+    expect(mambaPlan?.cleaned).toContain("5× higher throughput");
+    expect(mambaPlan?.proseFindingSentences).toEqual([
+      "On language modeling, our Mamba-3B model outperforms Transformers of the same size and matches Transformers twice its size, both in pretraining and downstream evaluation.",
+    ]);
   });
 });

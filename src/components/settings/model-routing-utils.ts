@@ -2,7 +2,9 @@ import type {
   ModelEndpointRef,
   ModelRoutingConfig,
 } from "@/shared/model-routing";
+import { ollamaProblem, type OllamaTagsState } from "@/shared/ollama";
 import type { Locale } from "@/i18n/core/locale";
+import type { ModelCapabilities } from "@/shared/model-capabilities";
 import type { DesktopSnapshot } from "./desktop-ai-panel";
 import type { z } from "zod";
 import {
@@ -32,8 +34,8 @@ export const CHANNEL_META: Record<
     accountId: "agy",
   },
   codex: {
-    label: "OpenAI 账号",
-    labelEn: "OpenAI Account",
+    label: "OpenAI Codex",
+    labelEn: "OpenAI Codex",
     group: "account",
     supportsEffort: true,
     accountId: "codex",
@@ -123,10 +125,7 @@ export function formatEndpointLabel(
   return `${label} · ${modelText}`;
 }
 
-export type OllamaTagsState = {
-  reachable: boolean;
-  models: readonly string[];
-};
+export type { OllamaTagsState } from "@/shared/ollama";
 
 export function describeEndpointReadiness(
   ref: ModelEndpointRef,
@@ -155,10 +154,10 @@ export function describeEndpointReadiness(
       };
     }
     return {
-      ready: true,
-      text: en
-        ? "Ready · Keyless official account"
-        : "已就绪 · 官方账号免密钥通道",
+      ready: acc.authorized === true,
+      text: acc.authorized === true
+        ? (en ? "Installed · Signed in" : "已安装 · 已登录")
+        : (en ? "Sign-in unknown. This tool did not provide a separate sign-in status." : "登录状态未知。此工具未提供独立的登录确认。"),
     };
   }
   if (ref.channel === "ollama") {
@@ -168,24 +167,13 @@ export function describeEndpointReadiness(
         text: en ? "Checking local Ollama…" : "正在检测本机 Ollama…",
       };
     }
-    if (!ollamaStatus.reachable) {
-      return {
-        ready: false,
-        text: en
-          ? "Local Ollama not running (127.0.0.1:11434)"
-          : "本机 Ollama 未启动（127.0.0.1:11434）",
-      };
-    }
+    const problem = ollamaProblem(ollamaStatus, ref.model, locale);
+    if (problem) return { ready: false, text: problem };
     return {
       ready: true,
-      text:
-        ollamaStatus.models.length > 0
-          ? en
-            ? `Connected to Ollama (${ollamaStatus.models.length} ${ollamaStatus.models.length === 1 ? "model" : "models"})`
-            : `已连接本机 Ollama（${ollamaStatus.models.length} 个模型）`
-          : en
-            ? "Connected to Ollama (pull a local model first)"
-            : "已连接本机 Ollama（请先拉取本地模型）",
+      text: en
+        ? `Connected to Ollama (${ollamaStatus.models.length} ${ollamaStatus.models.length === 1 ? "model" : "models"})`
+        : `已连接本机 Ollama（${ollamaStatus.models.length} 个模型）`,
     };
   }
   const provider = models?.providers.find((p) => p.id === meta.apiProviderId);
@@ -198,14 +186,7 @@ export function describeEndpointReadiness(
   if (provider.configured) {
     return {
       ready: true,
-      text:
-        desktop && desktop.desktop
-          ? en
-            ? "Ready · Encrypted in system keychain"
-            : "已就绪 · 系统钥匙串加密保存"
-          : en
-            ? "Ready · Local configuration active"
-            : "已就绪 · 本地配置生效",
+      text: en ? "API key configured" : "已配置 API 密钥",
     };
   }
   return {
@@ -236,7 +217,7 @@ export function modelsForChannel(
     return [...new Set([...(agyModels ?? []), ...fromDesktop])];
   }
   if (channel === "ollama") {
-    return [...new Set(["llama3.2", ...(ollamaModels ?? [])])];
+    return [...new Set(ollamaModels ?? [])];
   }
   return [];
 }
@@ -262,4 +243,27 @@ export function effectiveRoleEndpoint(
 ): ModelEndpointRef | null {
   if (!routing) return null;
   return routing.unified ? routing.deep : routing[tier];
+}
+
+export const checkReasons = {
+  offline: "checkOffline", credentials: "checkKey", login: "checkLogin", auth: "checkAuth",
+  missing: "checkMissing", timeout: "checkTimeout", unreachable: "checkUnreachable",
+  rate: "checkRate", request: "checkRequest", cli: "checkCli", changed: "checkChanged",
+  textMismatch: "checkBadText", imageMismatch: "checkBadImage", expired: "checkExpired",
+  imageUnsupported: "checkAdapter", adapter: "checkAdapter",
+} as const;
+
+export function capabilityLabels(
+  last: Pick<ModelCapabilities, "text" | "image" | "checkedAt" | "reason"> | undefined,
+  textOnly: boolean,
+) {
+  const expired = last?.reason === "expired";
+  const textLabel = last?.text === "verified" ? "checkText"
+    : expired ? "checkTextExpired"
+    : last?.checkedAt ? "checkTextUnknown" : "checkTextUntested";
+  const imageLabel = last?.image === "verified" ? "checkImage"
+    : last?.image === "unsupported" || textOnly ? "checkNoImage"
+    : expired ? "checkImageExpired"
+    : last?.text === "verified" ? "checkImageUnknown" : "checkImageUntested";
+  return { textLabel, imageLabel } as const;
 }

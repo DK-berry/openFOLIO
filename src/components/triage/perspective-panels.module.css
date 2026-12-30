@@ -97,6 +97,80 @@
   overflow-wrap: anywhere;
 }
 
+/* Two-Column Visual Spread on Overview when local PDF has figures/tables/formulas */
+.overviewVisualSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(260px, 0.88fr);
+  gap: 18px 24px;
+  align-items: start;
+}
+
+.overviewMainCol {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.visualShowcase {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.visualShowcaseHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.visualShowcaseThumb {
+  width: 100%;
+  min-height: 132px;
+  max-height: 224px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.visualShowcaseThumb img {
+  max-width: 100%;
+  max-height: 206px;
+  object-fit: contain;
+}
+
+.visualShowcaseCaption {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--ink) 88%, var(--muted));
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+}
+
+@container (max-width: 780px) {
+  .overviewVisualSplit {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .visualShowcaseThumb {
+    max-height: 180px;
+  }
+}
+
 /* Inline Discovered Visual Preview on Overview */
 .previewBanner {
   display: flex;

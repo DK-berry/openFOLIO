@@ -1,3 +1,21 @@
+import type { Paper } from "./domain";
+
+export function storedVenueLabel(metadata: Paper["metadata"]): string | null {
+  for (const key of [
+    "venueAbbr",
+    "venueName",
+    "venueFullName",
+    "rawVenue",
+    "venue",
+    "journal",
+    "publicationVenue",
+  ] as const) {
+    const val = metadata[key];
+    if (typeof val === "string" && val.trim()) return val.trim();
+  }
+  return null;
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

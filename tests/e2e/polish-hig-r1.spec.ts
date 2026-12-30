@@ -1,4 +1,3 @@
-import { mockDeepSeekRouting } from "../fixtures/steward-history";
 import { expect, test, type Page } from "@playwright/test";
 
 function attachErrorGuards(page: Page) {
@@ -24,12 +23,22 @@ async function setTheme(page: Page, theme: "light" | "dark") {
 test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
   test("Reader page: explicit AI model switcher, single empty CTA, no-PDF UX, and 1024px single-line topbar", async ({
     page,
+    request,
   }) => {
     const { consoleErrors, pageErrors } = attachErrorGuards(page);
 
-    let activeReaderModel = "deepseek-chat";
-    let activeReaderProvider = "deepseek";
-    const routing = await mockDeepSeekRouting(page);
+    // The routing endpoint synchronizes legacy preferences in the same write.
+    // Use the isolated server for both and mock only provider availability.
+    const seeded = await request.put("/api/models/routing", { data: {
+      version: 2, unified: false,
+      fast: { channel: "deepseek_api", model: "deepseek-chat" },
+      deep: { channel: "deepseek_api", model: "deepseek-chat" },
+    } });
+    expect(seeded.ok()).toBe(true);
+    await page.route("**/api/models/routing", async (route) => {
+      const config = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...config, ready: true, missingKeys: [], reason: undefined } });
+    });
 
     const paperId = "hig-reader-no-pdf-1";
     const mockPaper = {
@@ -95,15 +104,7 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
       }),
     );
     await page.route("**/api/models", async (route) => {
-      if (route.request().method() === "PUT") {
-        const body = route.request().postDataJSON() as {
-          activeReaderProvider?: string;
-          activeReaderModel?: string;
-        };
-        if (body.activeReaderProvider)
-          activeReaderProvider = body.activeReaderProvider;
-        if (body.activeReaderModel) activeReaderModel = body.activeReaderModel;
-      }
+      const { activeChat, activeReader } = await (await route.fetch()).json();
       await route.fulfill({
         json: {
           providers: [
@@ -141,21 +142,8 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
               maskedKey: "key***",
             },
           ],
-          activeChat: {
-            provider: "deepseek",
-            model: "deepseek-chat",
-            label: "DeepSeek Chat",
-          },
-          activeReader: {
-            provider: activeReaderProvider,
-            model: activeReaderModel,
-            label:
-              activeReaderModel === "deepseek-reasoner"
-                ? "DeepSeek R1"
-                : activeReaderModel === "gemini-2.5-pro"
-                  ? "Gemini 2.5 Pro"
-                  : "DeepSeek Chat",
-          },
+          activeChat,
+          activeReader,
         },
       });
     });
@@ -201,6 +189,9 @@ test.describe("Folio Round 1 Apple HIG Polish (PR-B)", () => {
       .locator('[data-model-option="deepseek:deepseek-reasoner"]')
       .click();
     await expect(modelBtn).toContainText("DeepSeek Reasoner");
+    const routing = await (await request.get("/api/models/routing")).json();
+    const { activeReader } = await (await request.get("/api/models")).json();
+    const { provider: activeReaderProvider, model: activeReaderModel } = activeReader;
     expect(activeReaderProvider).toBe("deepseek");
     expect(activeReaderModel).toBe("deepseek-reasoner");
     expect(routing.deep).toEqual({ channel: "deepseek_api", model: "deepseek-reasoner" });

@@ -1,3 +1,4 @@
+import { sourceSpelling } from "@/shared/reader-regions";
 import type { FlowEdge, FlowGraph } from "@/shared/reader-regions";
 
 // A skip connection must not hide intermediate operations. Walk only known
@@ -27,7 +28,21 @@ export function tracePath(count: number, edges: FlowEdge[], start?: number, end?
 // prediction sink before offering a combined walkthrough.
 export function walk(graph: FlowGraph, start?: number) {
   const { nodes, edges, transition } = graph;
-  const primary = tracePath(nodes.length, edges, start);
+  let primary = tracePath(nodes.length, edges, start);
+  if (start === undefined && /^[○◇]/.test(nodes[primary[0]]?.text)) {
+    // Prefer a labelled input when a figure has several independent panels.
+    const incoming = new Set(edges.map((e) => e.to));
+    const named = nodes
+      .map((n, i) => ({ i, text: n.text }))
+      .filter((n) => !incoming.has(n.i) && !/^[○◇]/.test(n.text));
+    for (const { i } of named.slice(0, 8)) {
+      const candidate = tracePath(nodes.length, edges, i);
+      if (candidate.length >= primary.length) {
+        primary = candidate;
+        break;
+      }
+    }
+  }
   if (start !== undefined || !transition) return { path: primary };
   const compound = nodes.findIndex((n) => /^\(.+[,，].+\)$/.test(n.text));
   if (compound === -1) return { path: primary };
@@ -37,7 +52,7 @@ export function walk(graph: FlowGraph, start?: number) {
     (n, i) =>
       !edges.some((e) => e.from === i) && /probability|predict|预测|概率/i.test(n.evidence?.text ?? ""),
   );
-  if (input < 0 || sink < 0 || !transition.text.includes(lead)) return { path: primary };
+  if (input < 0 || sink < 0 || !transition.text.includes(sourceSpelling(lead))) return { path: primary };
   const read = tracePath(nodes.length, edges, input, sink);
   const write = tracePath(nodes.length, edges, compound);
   if (read.length < 2 || write.length < 2 || read.some((i) => write.includes(i))) return { path: primary };

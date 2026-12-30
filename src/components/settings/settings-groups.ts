@@ -23,9 +23,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupMeta[] = [
   },
   {
     id: "models",
-    label: "AI 模型与路由",
-    shortLabel: "AI 模型",
-    subtitle: "快速/深度双角色分工与通道凭据",
+    label: "AI 工具",
+    shortLabel: "AI 工具",
+    subtitle: "检测文字与图片能力，管理连接与任务分工",
     tone: "indigo",
   },
   {

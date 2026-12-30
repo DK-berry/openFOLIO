@@ -143,6 +143,7 @@ for (const { width, height, theme } of [
     const activeRow = queue.locator('[aria-current="true"]');
     const pagination = page.getByRole("navigation", { name: "论文列表分页" });
     await expect(activeRow).toContainText("#1");
+    await expect(detail.getByRole("heading", { name: "Archive high 1", exact: true })).toBeVisible();
     await expect(
       pagination.getByRole("button", { name: "上一页" }),
     ).toBeDisabled();
@@ -340,9 +341,25 @@ for (const { width, height, theme } of [
       page.getByRole("button", { name: "★★ 重点参考", exact: true }),
     ).toBeVisible();
     await page.reload();
-    await expect(
-      page.getByRole("button", { name: "★★ 重点参考", exact: true }),
-    ).toBeVisible();
+    const updated = page.getByRole("button", { name: "★★ 重点参考", exact: true });
+    await expect(updated).toBeVisible();
+    // Restoring or fitting the PDF scrolls a sibling of the fixed toolbar.
+    // It must not close a menu that the reader has just opened.
+    await updated.click();
+    const rating = page.getByRole("group", { name: "论文重要度" });
+    await expect(rating).toBeVisible();
+    await page.locator("[data-pdf-pane]").dispatchEvent("scroll");
+    await expect(rating.getByRole("button", { name: /^★★ 重点参考$/ })).toHaveCSS("pointer-events", "auto");
+    await rating.getByRole("button", { name: /^★★ 重点参考$/ }).click();
+    await expect(rating).toBeHidden();
+    await updated.click();
+    await expect(rating).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(rating).toBeHidden();
+    await updated.click();
+    await expect(rating).toBeVisible();
+    await page.locator("[data-pdf-pane]").click({ position: { x: 4, y: 4 } });
+    await expect(rating).toBeHidden();
     const path = new URL(page.url()).pathname.replace(
       "/reader/",
       "/api/papers/",

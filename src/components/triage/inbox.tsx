@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  useTransition,
   type ReactNode,
 } from "react";
 import Link from "next/link";
@@ -26,7 +27,6 @@ import {
   Download,
   Images,
   LibraryBig,
-  Plus,
   Search,
   X,
   SlidersHorizontal,
@@ -54,8 +54,9 @@ import {
   RADAR_PAGE_SIZE,
   radarCounts,
 } from "@/shared/radar-feed-contract";
-import { useRadarPages, type TaggedRadarFeedItem } from "./use-radar-pages";
+import { commitRadarTriage, useRadarPages, type TaggedRadarFeedItem } from "./use-radar-pages";
 import { scopedRequest } from "../library/library-session";
+import { ImportPdfLink } from "../library/import-pdf-link";
 import { fetchPaperPdf, pdfUploadError } from "../library/pdf-transfer";
 import { ApiFault, LibraryChanged, request, useResource } from "../api";
 import { notifyArtifactSourceChanged } from "../steward/artifact-copy";
@@ -64,14 +65,14 @@ import { notifySuggestionChange } from "../memory/suggestion-updates";
 import { readReturnPoint, saveReturnPoint, forgetReturnPoint } from "../reader/return-point";
 import { ToolbarPortal } from "../layout/toolbar-portal";
 import { useSyncJobs } from "../sync/sync-context";
-import { Empty, InlineError, ListSkeleton, LoadError, useToast } from "../ui/feedback";
+import { Empty, InlineError, ListSkeleton, LoadError, showErrorOnArrival, useToast } from "../ui/feedback";
 import { RadarArt } from "../ui/radar-art";
 import { Inspector, QueueEntry, type Action } from "./publication";
 import { partitionRows, type ScoreMode } from "./feed-filter";
 import { parsePaperStory } from "./story-parser";
 import { LowRelevance } from "./low-relevance";
 import { LibraryFeedList } from "./library-feed-list";
-import { readFeedContext, rememberFeed, type FeedPosition } from "./feed-position";
+import { readFeedContext, readFeedEntry, rememberFeed, type FeedPosition } from "./feed-position";
 import { SwipeFeed } from "./swipe-feed";
 import { useDesktop } from "../settings/desktop";
 import { useFeedT } from "./feed-i18n";
@@ -186,6 +187,8 @@ function getCachedPaperStory(item: TaggedRadarFeedItem, locale: Locale) {
 
 export type InboxProps = {
   streamMode?: "latest" | "backfill";
+  fromToday?: boolean;
+  entryKey?: string;
   yearFilter?: string;
   yearRange?: [number, number];
   externalDirection?: string;
@@ -193,6 +196,7 @@ export type InboxProps = {
   controlledViewMode?: "swipe" | "list";
   hideViewModeToggle?: boolean;
   toolbarLeftExtra?: ReactNode;
+  renderBackfillFilter?: (score: ScoreMode, select: (mode: ScoreMode) => void) => ReactNode;
   topSlot?: ReactNode;
   primaryToolbarAction?: ReactNode;
   onSyncOverride?: () => void;
@@ -206,6 +210,8 @@ export type InboxProps = {
 
 export function Inbox({
   streamMode = "latest",
+  fromToday: todayEntry = false,
+  entryKey,
   yearFilter,
   yearRange,
   externalDirection,
@@ -213,6 +219,7 @@ export function Inbox({
   controlledViewMode,
   hideViewModeToggle = false,
   toolbarLeftExtra,
+  renderBackfillFilter,
   topSlot,
   primaryToolbarAction,
   onSyncOverride,
@@ -232,17 +239,31 @@ export function Inbox({
     tCore((["reference", "important", "mustRead"] as const)[value - 1]);
   const router = useRouter();
   const { session } = useDesk();
-  const [origin] = useState(() => {
-    const saved=readReturnPoint(session);
-    if (saved && saved.route === (streamMode === "backfill" ? "backfill" : "triage")) return saved;
+  const [trip] = useState(() => {
+    const saved = readReturnPoint(session);
+    if (!saved || saved.route !== (streamMode === "backfill" ? "backfill" : "triage")) {
+      if (streamMode === "latest") return readFeedEntry(session, entryKey);
+      return;
+    }
+    if (streamMode === "backfill") return { origin: saved };
+    const context = readFeedContext(session, saved.item);
+    const params = new URLSearchParams(window.location.search);
+    // A fresh Today entry or a different deep link wins over an old reader trip.
+    if ((todayEntry || params.has("source") || params.has("item") || params.has("from")) &&
+        context.position?.item !== saved.item) return { origin: undefined };
+    return { origin: saved, context };
   });
+  const origin = trip?.origin;
+  const todayState = trip?.context?.todayState;
+  const entryState = todayState ?? trip?.context?.libraryState ?? trip?.context?.radarState;
+  const fromToday = todayEntry || Boolean(todayState);
   // Consume this one-trip record on arrival. Leaving before the queue
   // finishes loading must not replay it on a later fresh navigation.
   useEffect(() => {
-    if (origin) forgetReturnPoint();
-  }, [origin]);
+    if (trip && (!trip.origin || "route" in trip.origin)) forgetReturnPoint();
+  }, [trip]);
   const restored = useRef(false);
-  const { mutate } = useSWRConfig();
+  const { cache, mutate } = useSWRConfig();
   const toast = useToast();
   const { startLatestSync, isSyncingLatest } = useSyncJobs();
 
@@ -260,7 +281,8 @@ export function Inbox({
   const desktopRes = useDesktop();
   const isDesktop = Boolean(desktopRes.data?.desktop);
   const autoOnboardingRef = useRef(false);
-  const routeStorageKey = `openfolio:inbox-state:${streamMode}`;
+  // Today's temporary filters belong to its own history entry.
+  const routeStorageKey = fromToday ? null : `openfolio:inbox-state:${streamMode}`;
   const stateHydratedRef = useRef(false);
 
   const onboardingCompleted =
@@ -312,6 +334,11 @@ export function Inbox({
     Map<string, Partial<TaggedRadarFeedItem>>
   >(() => new Map());
   const [feedReady, setFeedReady] = useState(streamMode !== "latest");
+  const [linkTarget, setLinkTarget] = useState<{
+    id: string; detail?: RadarFeedItem; missing?: boolean;
+  }>();
+  const [detachedFilters, setDetachedFilters] = useState(false);
+  const [linkedDetail, setLinkedDetail] = useState<{ url: string; item: RadarFeedItem }>();
   const [position, setPosition] = useState<FeedPosition | undefined>(
     origin && { item: origin.item, view: "overview", slide: 0 },
   );
@@ -319,6 +346,8 @@ export function Inbox({
   const [mobileDetailOpen, setMobileDetailOpen] = useState(origin?.detail ?? false);
   const [pending, setPending] = useState(false);
   const [busyPdf, setBusyPdf] = useState(false);
+  const [openingReader, startOpeningReader] = useTransition();
+  const readIntent = useRef<{ interacted: boolean } | null>(null);
   const [enrichingId, setEnrichingId] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [undo, setUndo] = useState<Undo>();
@@ -381,7 +410,17 @@ export function Inbox({
   if (curated) params.set("curated", "1");
   params.set("arrivalTag", "1");
   const radarUrl = `/api/radar?${params}`;
-  const radar = useRadarPages(radarUrl, status !== "new");
+  const queue = useRadarPages(radarUrl, status !== "new");
+  const linkedPages = useMemo(() => {
+    if (linkedDetail?.url !== radarUrl || !queue.data ||
+        queue.data.some((page) => page.items.some((item) => item.id === linkedDetail.item.id))) return queue.data;
+    const item = linkedDetail.item;
+    const paper = libraryPapersRes.data?.find((p) => p.radarItemId === item.id || p.uniqueKey === item.uniqueKey);
+    const row = paper ? { ...item, savedPaper: { id: paper.id, importance: paper.importance } } : item;
+    return [{ items: [row as TaggedRadarFeedItem],
+      meta: { total: 1, lowCount: 0, pageSize: 1, hasMore: false, nextCursor: null } }];
+  }, [linkedDetail, radarUrl, queue.data, libraryPapersRes.data]);
+  const radar = { ...queue, data: linkedPages };
   params.delete("curated");
   params.set("relevance", "low");
   const lowUrl = `/api/radar?${params}`;
@@ -399,27 +438,36 @@ export function Inbox({
   // Seed the deck before mounting it, even on an immediate SWR cache hit.
   useEffect(() => {
     if (streamMode !== "latest") return;
-    const context = readFeedContext(session, origin?.item);
+    const context = trip?.context ?? readFeedContext(session);
     const frame = requestAnimationFrame(() => {
       setFeedSource(context.source);
       setLibraryFilter(context.filter);
-      if (context.position) setPosition(context.position);
+      if (context.position) {
+        const id = context.position.item;
+        setPosition(context.position);
+        setSelectedId(id);
+        // The reader's Back link returns to the bare route. Its one-trip
+        // position needs the same verification as browser Back.
+        setLinkTarget({ id });
+      }
       setFeedReady(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [streamMode, session, origin]);
+  }, [streamMode, session, trip]);
 
   useEffect(() => {
     const timeout = setTimeout(() => setDebouncedQuery(query), 200);
     return () => clearTimeout(timeout);
   }, [query]);
 
-  // Restore & persist route-level filter/search state across tab switches
+  // A backfill direction change edits the current filters. Restoring the
+  // previous snapshot here would undo a simultaneous relevance reset.
+  const restoreLocalDirection = externalDirection === undefined;
   useEffect(() => {
     if (typeof window === "undefined") return;
     let frame = 0;
     try {
-      const raw = window.sessionStorage.getItem(routeStorageKey);
+      const raw = entryState ?? (routeStorageKey && window.sessionStorage.getItem(routeStorageKey));
       if (raw) {
         const saved = JSON.parse(raw) as {
           session?: string;
@@ -428,17 +476,21 @@ export function Inbox({
           scoreMode?: ScoreMode;
           latestScope?: LatestScope;
           query?: string;
+          mode?: ViewMode;
+          detached?: boolean;
         };
         if (session !== saved.session) {
           stateHydratedRef.current = true;
           return;
         }
         frame = requestAnimationFrame(() => {
-          if (origin && !controlledViewMode) setStoredViewMode(origin.mode);
+          const mode = origin?.mode ?? saved.mode;
+          if (!controlledViewMode && (mode === "list" || mode === "swipe")) setStoredViewMode(mode);
+          if (entryState && saved.detached === true) setDetachedFilters(true);
           if (saved.status && TAB_KEYS.some(([key]) => key === saved.status)) {
             setStatus(saved.status);
           }
-          if (typeof saved.direction === "string" && externalDirection === undefined) {
+          if (typeof saved.direction === "string" && restoreLocalDirection) {
             setDirection(saved.direction);
           }
           if (saved.scoreMode && ["curated", "top", "all"].includes(saved.scoreMode)) {
@@ -460,10 +512,10 @@ export function Inbox({
       stateHydratedRef.current = true;
     }
     return () => cancelAnimationFrame(frame);
-  }, [routeStorageKey, externalDirection, session, origin, controlledViewMode]);
+  }, [routeStorageKey, entryState, restoreLocalDirection, session, origin, controlledViewMode]);
 
   useEffect(() => {
-    if (!stateHydratedRef.current || typeof window === "undefined") return;
+    if (detachedFilters || !routeStorageKey || !stateHydratedRef.current || typeof window === "undefined") return;
     try {
       window.sessionStorage.setItem(
         routeStorageKey,
@@ -472,7 +524,7 @@ export function Inbox({
     } catch {
       // Ignore sessionStorage errors
     }
-  }, [routeStorageKey, session, status, direction, scoreMode, latestScope, query]);
+  }, [detachedFilters, routeStorageKey, session, status, direction, scoreMode, latestScope, query]);
 
   function patchRadar(id: string, patch: Partial<TaggedRadarFeedItem>) {
     setPatches((previous) => {
@@ -528,7 +580,7 @@ export function Inbox({
 
   useEffect(() => {
     const pages = radar.data;
-    if (!origin || restored.current || !pages?.length || !stateHydratedRef.current || isValidating) return;
+    if (linkTarget || !origin || restored.current || !pages?.length || !stateHydratedRef.current || isValidating) return;
     if (origin.item.startsWith("lib:")) return;
     const found = pages.findIndex(p => p.items.some(i => i.id===origin.item));
     if (found<0 && hasMore && pages.length<=origin.page+1) {
@@ -553,7 +605,7 @@ export function Inbox({
       if (body) body.scrollTop=origin.body;
     });
     return ()=>cancelAnimationFrame(frame);
-  }, [origin, radar.data, hasMore, loadMore, isValidating, viewMode, pageIndex,radarUrl]);
+  }, [linkTarget, origin, radar.data, hasMore, loadMore, isValidating, viewMode, pageIndex,radarUrl]);
 
   const resetSwipeSession = useCallback(() => {
     setSessionStats({ saved: 0, dismissed: 0, snoozed: 0 });
@@ -598,17 +650,21 @@ export function Inbox({
   const baseRows = (pages[pageIndex]?.items ?? [])
     .map(patch)
     .filter((item) => item.triageStatus === status);
-  const loadedRows =
-    viewMode === "swipe"
-      ? Array.from(
-          new Map(
-            pages.flatMap((page) => page.items).map((item) => [item.id, item]),
-          ).values(),
-        )
-      : [];
-  const swipeBaseRows = loadedRows
-    .map(patch)
-    .filter((item) => item.triageStatus === status);
+  // The page includes interest-based selection that grouped counts don't.
+  // Apply each local removal once, even across pages or in list mode.
+  const { remainingTotal, swipeBaseRows } = useMemo(() => {
+    const rows: TaggedRadarFeedItem[] = [];
+    const data = radar.data;
+    if (!data?.length) return { remainingTotal: undefined, swipeBaseRows: rows };
+    let total = data[0].meta.total;
+    const loaded = new Map(data.flatMap((page) => page.items).map((item) => [item.id, item]));
+    for (const item of loaded.values()) {
+      const change = patches.get(item.id);
+      if ((change?.triageStatus ?? item.triageStatus) !== status) total--;
+      else if (viewMode === "swipe") rows.push(change ? { ...item, ...change } : item);
+    }
+    return { remainingTotal: Math.max(0, total), swipeBaseRows: rows };
+  }, [radar.data, patches, status, viewMode]);
   const lowCount = pages[0]?.meta.lowCount ?? 0;
 
   // Lightweight index of library papers (zero PDF scanning on startup!)
@@ -672,16 +728,17 @@ export function Inbox({
   const isLibrarySource = streamMode === "latest" && feedSource === "library";
 
   const activePosition = position?.item.startsWith("lib:") === isLibrarySource ? position : undefined;
+  // The list has no swipe callback. Reconcile the position with the same
+  // rows we are about to render, before history publishes this filter.
+  // Never choose a replacement while an incoming link is being resolved.
+  if (isLibrarySource && feedReady && !linkTarget && libraryPapersRes.data &&
+      (activePosition ? !libraryFeedItems.some((row) => row.id === activePosition.item)
+        : viewMode === "list" && libraryFeedItems.length > 0)) {
+    const first = libraryFeedItems[0];
+    setPosition(first ? { item: first.id, view: "overview", slide: 0 } : undefined);
+  }
   const radarIndex = !isLibrarySource && activePosition
     ? swipeBaseRows.findIndex((item) => item.id === activePosition.item) : -1;
-  useLayoutEffect(() => {
-    // A download first saves the paper, which can advance the radar queue.
-    // Do not let that internal change cancel the pending reader navigation.
-    if (!feedReady || busyPdf || streamMode !== "latest") return;
-    const untouched = !isLibrarySource && (radarIndex < 0 ||
-      (activePosition?.view === "overview" && (radarIndex === 0 || activePosition.item === origin?.item)));
-    rememberFeed(session, { source: feedSource, filter: libraryFilter, position: activePosition }, untouched);
-  }, [feedReady, busyPdf, session, streamMode, feedSource, isLibrarySource, libraryFilter, activePosition, radarIndex, origin]);
 
   const switchToLibraryVisuals = useCallback(() => {
     setFeedSource("library");
@@ -691,7 +748,12 @@ export function Inbox({
     resetSwipeSession();
   }, [libraryVisualCount, resetSwipeSession]);
 
-  const listPartition = partitionRows(baseRows, status, scoreMode);
+  const listPartition = partitionRows(
+    baseRows,
+    status,
+    scoreMode,
+    fromToday ? "feed" : "relevance",
+  );
   const {
     useCuratedGrouping,
     mustReadRows,
@@ -700,13 +762,145 @@ export function Inbox({
     visibleRows,
   } = listPartition;
 
+  // A link identifies a paper, never a rank. Keep both the deck and the
+  // history writer paused until hydration and the matching page have settled.
+  const linkedItem = linkTarget?.id;
+  const targetPage = linkedItem && !isLibrarySource
+    ? pages.findIndex((page) => page.items.some((item) => item.id === linkedItem)) : -1;
+  const targetVisible = isLibrarySource
+    ? libraryFeedItems.some((item) => item.id === linkedItem)
+    : viewMode === "list"
+      ? visibleRows.some((item) => item.id === linkedItem)
+      : radarIndex >= 0;
+  useEffect(() => {
+    if (!linkTarget || linkTarget.missing || !feedReady || !stateHydratedRef.current) return;
+    if (isLibrarySource ? !libraryPapersRes.data || libraryPapersRes.isValidating
+      : !radar.data || isValidating) return;
+    const { id, detail } = linkTarget;
+    let cancelled = false;
+    const frame = requestAnimationFrame(async () => {
+      if (targetVisible) {
+        setLinkTarget(undefined);
+        return;
+      }
+      if (!isLibrarySource && targetPage >= 0 && viewMode === "list" && targetPage !== pageIndex) {
+        setListPage({ url: radarUrl, index: targetPage });
+        return;
+      }
+      if (!isLibrarySource && origin && targetPage < 0 && hasMore && !radarError && pages.length <= origin.page + 1) {
+        loadMore();
+        return;
+      }
+      const missing = () => {
+        // A saved or dismissed paper can leave a queue while its reader is
+        // open. Keep the existing return behavior, but explain the change.
+        if (origin && (!isLibrarySource || !libraryFeedItems.length)) {
+          if (!isLibrarySource && status === "saved") {
+            // The other tab invalidated both counts and the library list.
+            // Refresh these only on a move, not on every reader return.
+            void refreshStatusCounts();
+            void mutate("/api/papers");
+            void mutate(PAPER_COUNT_URL);
+            void mutate(RADAR_LATEST_COUNT);
+          }
+          toast(tFeed("targetMoved"), true);
+          setLinkTarget(undefined);
+        } else {
+          setLinkTarget({ id, missing: true });
+        }
+      };
+      if (isLibrarySource) {
+        const paper = libraryPaperList.find((p) => "lib:" + p.id === id);
+        if (!paper) return missing();
+        // A matching private entry can contain a newer search than the
+        // row in the URL (for example, a reload during the debounce).
+        if (entryState) {
+          setLinkTarget(undefined);
+          return;
+        }
+        setDetachedFilters(true);
+        setQuery("");
+        setDebouncedQuery("");
+        setDirection("");
+        if (paper.pdfStatus !== "ready") setLibraryFilter("all");
+        return;
+      }
+      if (detail) {
+        // Beyond the loaded pages, display the verified detail without walking
+        // the entire library or changing the cursor of the ordinary queue.
+        setLinkedDetail({ url: radarUrl, item: detail });
+        setLinkTarget(undefined);
+        return;
+      }
+      try {
+        const item = await scopedRequest(session, "/api/radar/" + encodeURIComponent(id), radarItem);
+        if (cancelled) return;
+        if (item.id !== id || (origin && item.triageStatus !== status)) return missing();
+        setDetachedFilters(true);
+        setQuery("");
+        setDebouncedQuery("");
+        setDirection("");
+        setStatus(item.triageStatus);
+        setLatestScope("all");
+        setScoreMode("all");
+        setLinkTarget({ id, detail: item });
+      } catch {
+        if (!cancelled) missing();
+      }
+    });
+    return () => { cancelled = true; cancelAnimationFrame(frame); };
+  }, [linkTarget, feedReady, isLibrarySource, libraryPapersRes.data, libraryPapersRes.isValidating,
+    libraryPaperList, libraryFeedItems.length, radar.data, isValidating, targetVisible, targetPage, viewMode, pageIndex,
+    radarUrl, origin, entryState, hasMore, radarError, pages.length, loadMore, session, status, toast, tFeed,
+    refreshStatusCounts, mutate]);
+
   const activeLow =
     viewMode === "list" && lowSelection?.url === radarUrl
       ? patch(lowSelection.item)
       : undefined;
   const activeMain =
-    visibleRows.find((item) => item.id === selectedId) ?? visibleRows[0];
+    visibleRows.find((item) => item.id === selectedId) ??
+    // Only the review queue shares a history position across modes.
+    // Backfill owns its list page and selection independently of the deck.
+    (streamMode === "latest" ? visibleRows.find((item) => item.id === activePosition?.item) : undefined) ??
+    visibleRows[0];
   const active = activeLow?.triageStatus === status ? activeLow : activeMain;
+  // The deck reports a position only for a real card. Completion, an
+  // empty group and a filtered-out selection have no callback to retire
+  // the old item. Reconcile before publishing this entry, but never
+  // turn a loading page or unresolved reader link into an empty queue.
+  if (streamMode === "latest" && !isLibrarySource && feedReady && !linkTarget &&
+      radar.data && !radarError && !pageLoading) {
+    if (viewMode === "list" && active?.id !== activePosition?.item) {
+      setPosition(active ? { item: active.id, view: "overview", slide: 0 } : undefined);
+    } else if (viewMode === "swipe" && activePosition && radarIndex < 0) {
+      setPosition(undefined);
+    }
+  }
+  const snapshot = fromToday || isLibrarySource || detachedFilters
+    ? JSON.stringify({ session, status, direction, scoreMode, latestScope, query,
+        mode: viewMode, detail: mobileDetailOpen, page: pageIndex, detached: detachedFilters })
+    : undefined;
+  const todaySnapshot = fromToday ? snapshot : undefined;
+  const librarySnapshot = !fromToday && isLibrarySource ? snapshot : undefined;
+  const radarSnapshot = !fromToday && !isLibrarySource ? snapshot : undefined;
+  const editingRadar = !isLibrarySource && (query !== debouncedQuery || !radar.data);
+  useLayoutEffect(() => {
+    // Saving advances the queue before the reader opens. Publishing that
+    // automatic move with replaceState would supersede the pending push.
+    if (linkTarget || !feedReady || readIntent.current || openingReader || streamMode !== "latest") return;
+    // A plain list does not create a deep link on selection. Once an
+    // address exists, keep it synchronized in either mode. A reader's
+    // Back link explicitly restores the paper even on the bare route.
+    const readerReturn = origin && "route" in origin && origin.item === activePosition?.item;
+    const untouched = !isLibrarySource && !readerReturn && (editingRadar || radarIndex < 0 ||
+      (activePosition?.view === "overview" && (radarIndex === 0 || activePosition.item === origin?.item)));
+    rememberFeed(session, { source: feedSource, filter: libraryFilter, position: editingRadar ? undefined : activePosition },
+      { keepBareUrl: untouched && !todayState && !(fromToday && (query || status !== "new")),
+        fromToday, todayState: todaySnapshot, libraryState: librarySnapshot, radarState: radarSnapshot });
+  }, [linkTarget, feedReady, openingReader, session, streamMode, feedSource, isLibrarySource, libraryFilter,
+    activePosition, radarIndex, origin, fromToday, todayState, todaySnapshot, editingRadar,
+    query, status, librarySnapshot, radarSnapshot]);
   const emptyVenues = venues.data?.length === 0;
   const hasActiveFilter =
     Boolean(direction) ||
@@ -817,6 +1011,19 @@ export function Inbox({
     await startLatestSync();
   }
 
+  function commitTriage(
+    id: string,
+    previous: RadarFeedItem["triageStatus"],
+    result: z.infer<typeof triageResultSchema>,
+  ) {
+    const change = {
+      triageStatus: result.item.triageStatus,
+      savedPaper: result.paper && { id: result.paper.id, importance: result.paper.importance },
+    };
+    patchRadar(id, change);
+    commitRadarTriage(cache, mutate, id, previous, change);
+  }
+
   async function act(
     action: Action,
     revert?: Undo,
@@ -906,10 +1113,7 @@ export function Inbox({
       if (action === "restore" || previous === "dismissed") {
         notifySuggestionChange();
       }
-      patchRadar(item.id, {
-        triageStatus: updated.item.triageStatus,
-        savedPaper: updated.paper,
-      });
+      commitTriage(item.id, previous, updated);
       void revalidateRadarBadge();
       void refreshCountsAfterWrite();
       if (action.startsWith("save") || revert?.undoPaperId) {
@@ -980,7 +1184,7 @@ export function Inbox({
       if (sameScope() && source !== "low") {
         if (
           viewMode === "swipe" &&
-          loadedRows.some((row) => row.id === item.id)
+          pages.some((page) => page.items.some((row) => row.id === item.id))
         )
           setFocusItemId(item.id);
         if (viewMode === "list" && !revert) setSelectedId(item.id);
@@ -1036,15 +1240,23 @@ export function Inbox({
 
   // Saving a new item removes its own card. Only explicit navigation (not
   // that automatic advance) supersedes the request to open its attachment.
-  const readIntent = useRef<symbol | null>(null);
   const endReadIntent = useCallback(() => {
     if (readIntent.current === null) return;
     readIntent.current = null;
     setBusyPdf(false);
   }, [setBusyPdf]);
+  const onFeedNavigate = useCallback(() => {
+    // A previous smooth scroll may settle after the user clicks Read on
+    // the new card. Only a subsequent gesture can cancel this request.
+    if (readIntent.current?.interacted) endReadIntent();
+  }, [endReadIntent]);
 
   useLayoutEffect(() => {
+    function markInteraction() {
+      if (readIntent.current) readIntent.current.interacted = true;
+    }
     function onNavigate(event: MouseEvent) {
+      markInteraction();
       if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
       if (link instanceof HTMLAnchorElement && (!link.target || link.target === "_self") &&
@@ -1052,18 +1264,22 @@ export function Inbox({
           link.href !== location.href) endReadIntent();
     }
     document.addEventListener("click", onNavigate, true);
+    const inputs = ["pointerdown", "keydown", "wheel"] as const;
+    for (const input of inputs)
+      document.addEventListener(input, markInteraction, { capture: true, passive: true });
     window.addEventListener("popstate", endReadIntent);
     window.addEventListener("pagehide", endReadIntent);
     return () => {
       document.removeEventListener("click", onNavigate, true);
+      for (const input of inputs) document.removeEventListener(input, markInteraction, true);
       window.removeEventListener("popstate", endReadIntent);
       window.removeEventListener("pagehide", endReadIntent);
       endReadIntent();
     };
-  }, [endReadIntent, session, viewMode, radarUrl, query, listPage, selectedId, lowSelection, mobileDetailOpen]);
+  }, [endReadIntent, session, viewMode, feedSource, libraryFilter, radarUrl, query, listPage, selectedId, lowSelection, mobileDetailOpen]);
 
   function beginReadIntent() {
-    const intent = Symbol();
+    const intent = { interacted: false };
     readIntent.current = intent;
     const href = location.href;
     setBusyPdf(true);
@@ -1079,6 +1295,11 @@ export function Inbox({
         source: feedSource, filter: libraryFilter,
         position: current ?? (activePosition?.item === item.id ? activePosition :
           { item: item.id, view: "overview", slide: 0 }),
+      }, {
+        fromToday,
+        todayState: todaySnapshot,
+        libraryState: librarySnapshot,
+        radarState: radarSnapshot,
       });
     }
     const host=queueRef.current;
@@ -1096,7 +1317,7 @@ export function Inbox({
 
   function readItem(item: RadarFeedItem, paperId: string) {
     saveReaderOrigin(item, paperId);
-    router.push("/reader/"+encodeURIComponent(paperId));
+    startOpeningReader(() => router.push("/reader/" + encodeURIComponent(paperId)));
   }
 
   async function handleReadWithPdf(item: RadarFeedItem, file?: File) {
@@ -1110,10 +1331,7 @@ export function Inbox({
         "POST",
         { action: "save" },
       );
-      patchRadar(item.id, {
-        triageStatus: saved.item.triageStatus,
-        savedPaper: saved.paper,
-      });
+      commitTriage(item.id, item.triageStatus, saved);
       if (saved.addedScholars?.length) {
         window.dispatchEvent(new Event("folio:scholars-updated"));
       }
@@ -1143,7 +1361,9 @@ export function Inbox({
           toast(error.message, true);
           return;
         }
-        toast(file ? pdfUploadError(error) : t("toastPdfAutoFailed"), true);
+        const message = file ? pdfUploadError(error) : t("toastPdfAutoFailed");
+        toast(message, true);
+        showErrorOnArrival("/reader/" + encodeURIComponent(paperId), message);
       } finally {
         void revalidatePapers();
       }
@@ -1216,7 +1436,7 @@ export function Inbox({
     !isLibrarySource &&
     (Boolean(direction) || (directionCounts.data?.directions.length ?? 0) > 0);
 
-  const waiting = !feedReady || (isLibrarySource
+  const waiting = !feedReady || Boolean(linkTarget && !linkTarget.missing) || (isLibrarySource
     ? !libraryPapersRes.data || !venues.data || !directions.data
     : !radar.data || !venues.data || !directions.data);
   const showSkeleton = useDelayedLoading(waiting);
@@ -1290,7 +1510,7 @@ export function Inbox({
                   key === "new" &&
                   status === "new" &&
                   scoreMode === "curated"
-                    ? pages[0]?.meta.total ?? statusCounts.data?.curatedNew ?? rawCount
+                    ? remainingTotal ?? statusCounts.data?.curatedNew ?? rawCount
                     : rawCount;
                 return (
                   <button
@@ -1367,6 +1587,14 @@ export function Inbox({
                   type="button"
                   aria-pressed={viewMode === "list"}
                   onClick={() => {
+                    if (viewMode === "swipe" && !isLibrarySource && activePosition) {
+                      const index = pages.findIndex((page) => page.items.some((row) => row.id === activePosition.item));
+                      if (index >= 0) {
+                        setListPage({ url: radarUrl, index });
+                        setLowSelection(undefined);
+                        setSelectedId(activePosition.item);
+                      }
+                    }
                     resetSwipeSession();
                     setMobileDetailOpen(false);
                     setStoredViewMode("list");
@@ -1382,6 +1610,11 @@ export function Inbox({
 
           <div className={styles.toolbarRight}>
             {topSlot}
+            {renderBackfillFilter ? renderBackfillFilter(scoreMode, (mode) => {
+              setScoreMode(mode);
+              setSelectedId(null);
+              setLowSelection(undefined);
+            }) : (
             <div ref={filterRef} className="popover-wrap">
               <button
                 type="button"
@@ -1521,12 +1754,12 @@ export function Inbox({
                 </FloatingPanel>
               )}
             </div>
-
+            )}
             <label className={"search " + styles.searchWrap}>
               <Search />
               <input
                 type="search"
-                placeholder={t("searchPlaceholder")}
+                placeholder={renderBackfillFilter ? t("searchCompact") : t("searchPlaceholder")}
                 aria-label={t("searchPlaceholder")}
                 value={query}
                 onChange={(e) => {
@@ -1609,6 +1842,33 @@ export function Inbox({
         </FilterStrip>
       )}
 
+      {undo && (
+        <div role="status" className={"toast-region " + styles.undoRegion}>
+          <div className="toast">
+            {undo.done ? <CheckCircle2 /> : (
+              <svg
+                key={undo.item.id}
+                className="folio-countdown"
+                viewBox="0 0 20 20"
+                aria-hidden="true"
+                style={{ animationDuration: UNDO_WINDOW + "ms" }}
+              >
+                <circle cx="10" cy="10" r="8" pathLength="1" fill="none" stroke="currentColor" />
+              </svg>
+            )}
+            <span>{undo.message}</span>
+            {!undo.done && <button
+              type="button"
+              className={styles.undo}
+              disabled={pending || busyPdf}
+              onClick={() => void act(reverse[undo.item.triageStatus], undo)}
+            >
+              {t("undo")}
+            </button>}
+          </div>
+        </div>
+      )}
+
       {(isLibrarySource
         ? libraryPapersRes.error && !libraryPapersRes.data
         : (radar.error && !radar.data)) ||
@@ -1624,8 +1884,29 @@ export function Inbox({
         />
       ) : waiting || showSkeleton ? (
         showSkeleton ? <ListSkeleton /> : null
+      ) : linkTarget?.missing ? (
+        <div role="status" className="center">
+          <Empty icon={<Search size={32} />} title={tFeed("targetMissing")} description={tFeed("targetMissingHint")}>
+            <button type="button" className="secondary" onClick={() => {
+              setPosition(undefined);
+              setSelectedId(null);
+              setLinkTarget(undefined);
+            }}>{tFeed("showQueue")}</button>
+          </Empty>
+        </div>
       ) : isLibrarySource ? (
-        libraryFeedItems.length === 0 ? (
+        libraryFeedItems.length === 0 && libraryPaperList.length > 0 ? (
+          <Empty icon={<Search size={32} />} title={t("noMatchingTitle")} description={t("noMatchingDescription")}>
+            <button type="button" className="secondary" onClick={() => {
+              setQuery("");
+              setDebouncedQuery("");
+              setDirection("");
+              setLibraryFilter("all");
+              setPosition(undefined);
+              setSelectedId(null);
+            }}>{t("clearFilters")}</button>
+          </Empty>
+        ) : libraryFeedItems.length === 0 ? (
           <Empty
             icon={<Images size={30} />}
             title={tFeed("libraryEmptyTitle")}
@@ -1673,7 +1954,7 @@ export function Inbox({
             scope={`library:${libraryFilter}:${search}`}
             onPositionChange={setPosition}
             onReaderJump={saveReaderOrigin}
-            onNavigate={endReadIntent}
+            onNavigate={onFeedNavigate}
             lowRelevance={null}
             emptyVenues={emptyVenues}
             syncing={syncing}
@@ -1712,9 +1993,12 @@ export function Inbox({
                   description={emptyDescription ?? t("personalHint")}
                 >
                   {emptyAction ?? (
-                    <Link href="/directions" className="primary">
-                      <Compass /> {t("enableInterest")}
-                    </Link>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <Link href="/directions" className="primary">
+                        <Compass /> {t("enableInterest")}
+                      </Link>
+                      {totalPapersCount === 0 && <ImportPdfLink className="secondary" />}
+                    </div>
                   )}
                 </Empty>
               );
@@ -1776,8 +2060,8 @@ export function Inbox({
                         <RefreshIcon pending={syncing} />
                         <BusyLabel pending={syncing} idle={t("syncLatestNow")} busy={t("syncingLatest")} />
                       </button>
-                      <Link className="secondary" href="/venues">
-                        <Plus />
+                      {totalPapersCount === 0 && <ImportPdfLink className="secondary" />}
+                      <Link className="inline-flex items-center gap-1 underline" href="/venues">
                         {t("manageVenues")}
                       </Link>
                     </div>
@@ -1850,10 +2134,7 @@ export function Inbox({
           }
           sessionStats={sessionStats}
           lowRelevanceCount={lowCount}
-          totalCount={
-            (pages[0]?.meta.total ?? 0) -
-            (loadedRows.length - swipeBaseRows.length)
-          }
+          totalCount={remainingTotal ?? 0}
           hasMore={hasMore}
           loadingMore={loadingMore}
           loadMoreError={Boolean(radar.error)}
@@ -1863,7 +2144,7 @@ export function Inbox({
           scope={radarUrl}
           onPositionChange={setPosition}
           onReaderJump={saveReaderOrigin}
-          onNavigate={endReadIntent}
+          onNavigate={onFeedNavigate}
           lowRelevance={lowRelevance}
           emptyVenues={emptyVenues}
           syncing={syncing}
@@ -2054,32 +2335,6 @@ export function Inbox({
         </div>
       )}
 
-      {undo && (
-        <div role="status" className={"toast-region " + styles.undoRegion}>
-          <div className="toast">
-            {undo.done ? <CheckCircle2 /> : (
-              <svg
-                key={undo.item.id}
-                className="folio-countdown"
-                viewBox="0 0 20 20"
-                aria-hidden="true"
-                style={{ animationDuration: UNDO_WINDOW + "ms" }}
-              >
-                <circle cx="10" cy="10" r="8" pathLength="1" fill="none" stroke="currentColor" />
-              </svg>
-            )}
-            <span>{undo.message}</span>
-            {!undo.done && <button
-              type="button"
-              className={styles.undo}
-              disabled={pending || busyPdf}
-              onClick={() => void act(reverse[undo.item.triageStatus], undo)}
-            >
-              {t("undo")}
-            </button>}
-          </div>
-        </div>
-      )}
       <FeedExploreHostSlot />
     </>
   );

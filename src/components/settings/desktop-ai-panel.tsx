@@ -31,6 +31,8 @@ import {
   modelDisplayName,
   stewardModelsResponse,
 } from "../steward/chat-contract";
+import { apiKeyIssue, isCapabilityRequest } from "./api-key";
+import { selectedOllamaModel } from "@/shared/ollama";
 import { Select } from "../ui/select";
 import styles from "./desktop-ai.module.css";
 
@@ -150,7 +152,6 @@ export function describeProxyBanner(
 
 function accountStatusDisplay(
   account: DesktopAccount,
-  agyModelsCount: number,
   t: Translator<SettingsSpec>,
 ): {
   text: string;
@@ -158,11 +159,8 @@ function accountStatusDisplay(
 } {
   if (!account.installed) return { text: t("statusNotInstalled"), tone: "idle" };
   if (account.authorized === true) return { text: t("statusAuthorized"), tone: "ready" };
-  if (account.id === "agy" && agyModelsCount > 0) {
-    return { text: t("statusAuthorized"), tone: "ready" };
-  }
   if (account.authorized === false) return { text: t("statusNeedsLogin"), tone: "warn" };
-  return { text: t("statusDetected"), tone: "ready" };
+  return { text: t("statusDetected"), tone: "idle" };
 }
 
 function liveTestStageText(
@@ -207,6 +205,7 @@ export type DesktopAiPanelProps = {
   desktop: DesktopSnapshot;
   mutateDesktop: () => Promise<unknown>;
   variant?: "settings" | "onboarding";
+  initialApiProvider?: AiModelProviderId;
   onDraftChange?: (draft: DesktopAiSelectionDraft) => void;
   onApplied?: (selection: Selection) => void;
 };
@@ -223,6 +222,7 @@ function DesktopAiPanelBody({
   desktop,
   mutateDesktop,
   variant = "settings",
+  initialApiProvider,
   onDraftChange,
   onApplied,
 }: DesktopAiPanelProps) {
@@ -300,7 +300,7 @@ function DesktopAiPanelBody({
   const [apiPreset, setApiPreset] = useState<ApiPresetId>(
     desktop.selection.mode === "ollama"
       ? "ollama"
-      : (modelsRes.data?.activeChat.provider ?? "deepseek"),
+      : (initialApiProvider ?? modelsRes.data?.activeChat.provider ?? "deepseek"),
   );
   const [ollamaModel, setOllamaModel] = useState(
     desktop.selection.mode === "ollama" && desktop.selection.model
@@ -313,7 +313,6 @@ function DesktopAiPanelBody({
     desktop.accounts.find((a) => a.id === "agy")?.models ?? [];
   const [agyModels, setAgyModels] = useState<string[]>(initialAgyModels);
   const [loadingAgyModels, setLoadingAgyModels] = useState(false);
-  const autoLoadedAgyRef = useRef(false);
 
   const [apiDrafts, setApiDrafts] = useState<
     Partial<
@@ -386,33 +385,6 @@ function DesktopAiPanelBody({
     return () => window.clearInterval(id);
   }, [testingTarget]);
 
-  const agyAccount = desktop.accounts.find((a) => a.id === "agy");
-  useEffect(() => {
-    if (
-      autoLoadedAgyRef.current ||
-      !agyAccount?.installed ||
-      agyModels.length > 0
-    ) {
-      return;
-    }
-    autoLoadedAgyRef.current = true;
-    const ctrl = new AbortController();
-    libraryFetch("/api/desktop", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "models" }),
-      signal: ctrl.signal,
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((reply: { ok?: boolean; models?: string[] } | null) => {
-        if (reply?.ok && Array.isArray(reply.models)) {
-          setAgyModels(reply.models);
-        }
-      })
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, [agyAccount?.installed, agyModels.length]);
-
   const proxyInfo = describeProxyBanner(desktop.proxy, locale);
   const accountMap = new Map(desktop.accounts.map((a) => [a.id, a]));
   const selectedAccount = accountMap.get(accountMode) ?? {
@@ -446,6 +418,7 @@ function DesktopAiPanelBody({
     }>,
   ) {
     const base = getApiDraft(id);
+    if (patch.showKey === undefined) setFeedback(null);
     setApiDrafts((prev) => ({ ...prev, [id]: { ...base, ...patch } }));
   }
 
@@ -507,7 +480,7 @@ function DesktopAiPanelBody({
           ? t("loginTerminalOpened")
           : reply.message || t("loginTerminalFailed"),
       });
-      await mutateDesktop();
+      await Promise.all([mutateDesktop(), mutateGlobal(isCapabilityRequest)]);
     } catch {
       setFeedback({ tone: "error", text: t("loginTerminalError") });
     } finally {
@@ -544,9 +517,18 @@ function DesktopAiPanelBody({
         ok: boolean;
         elapsedMs: number;
         authMs?: number;
+        reachable?: boolean;
+        problem?: string;
         models?: string[];
         message?: string;
       };
+      controller.signal.throwIfAborted();
+      if (target === "ollama") {
+        setOllamaModels(reply.models ?? []);
+        await mutateGlobal("/api/models/ollama/tags", {
+          reachable: reply.reachable ?? reply.ok, models: reply.models ?? [], problem: reply.problem,
+        }, false);
+      }
       if (!reply.ok) {
         setFeedback({
           tone: "error",
@@ -558,13 +540,8 @@ function DesktopAiPanelBody({
         });
         return;
       }
-      if (target === "ollama" && Array.isArray(reply.models)) {
-        setOllamaModels(reply.models);
-        if (reply.models.length > 0 && !ollamaModel.trim()) {
-          setOllamaModel(reply.models[0]!);
-        }
-      }
-      await mutateDesktop();
+      if (target === "account") await mutateDesktop();
+      controller.signal.throwIfAborted();
       const totalSec = (reply.elapsedMs / 1000).toFixed(1);
       const detail =
         target === "ollama"
@@ -609,6 +586,7 @@ function DesktopAiPanelBody({
         signal: controller.signal,
       });
       const json = modelTestResultSchema.parse(await res.json());
+      controller.signal.throwIfAborted();
       setFeedback({
         tone: json.ok ? "ok" : "error",
         text: json.ok
@@ -660,6 +638,7 @@ function DesktopAiPanelBody({
       await Promise.all([
         mutateDesktop(),
         mutateGlobal("/api/models/routing"),
+        mutateGlobal(isCapabilityRequest),
         modelsRes.mutate(),
       ]);
       setFeedback({
@@ -700,6 +679,7 @@ function DesktopAiPanelBody({
         await Promise.all([
           mutateDesktop(),
           mutateGlobal("/api/models/routing"),
+          mutateGlobal(isCapabilityRequest),
         ]);
         setFeedback({
           tone: "ok",
@@ -717,6 +697,7 @@ function DesktopAiPanelBody({
         {
           providerUpdate: {
             id: apiPreset,
+            requireKey: true,
             ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
             baseUrl: draft.baseUrl.trim(),
             model: draft.model.trim(),
@@ -731,14 +712,16 @@ function DesktopAiPanelBody({
       patchApiDraft(apiPreset, { apiKey: "" });
 
       const nextSelection: Selection = { mode: "api", model: "", effort: "low" };
-      await libraryFetch("/api/desktop", {
+      const applied = await libraryFetch("/api/desktop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "save", selection: nextSelection }),
       });
+      if (!applied.ok || !(await applied.json()).ok) throw new Error(t("saveModeFailed"));
       await Promise.all([
         mutateDesktop(),
         mutateGlobal("/api/models/routing"),
+        mutateGlobal(isCapabilityRequest),
       ]);
       setFeedback({
         tone: "ok",
@@ -762,6 +745,8 @@ function DesktopAiPanelBody({
   const activeApiDraft =
     apiPreset !== "ollama" ? getApiDraft(apiPreset) : undefined;
 
+  const keyIssue = activeApiProvider && activeApiDraft && apiKeyIssue(activeApiProvider, activeApiDraft);
+  const installedModel = selectedOllamaModel(ollamaModels, ollamaModel);
   const statusBlock = testingTarget ? (
     <div
       role="status"
@@ -879,7 +864,7 @@ function DesktopAiPanelBody({
                 meta.id === "agy"
                   ? agyModels.length || info.modelCount || 0
                   : (info.modelCount ?? 0);
-              const badge = accountStatusDisplay(info, agyModels.length, t);
+              const badge = accountStatusDisplay(info, t);
               const isSelected = accountMode === meta.id;
 
               return (
@@ -1167,9 +1152,11 @@ function DesktopAiPanelBody({
                         size="lg"
                         fullWidth
                         aria-label={t("modelIdAria")}
-                        value={ollamaModel}
-                        onChange={(e) => setOllamaModel(e.target.value)}
+                        disabled={Boolean(testingTarget) || saving}
+                        value={installedModel ?? ollamaModel}
+                        onChange={(e) => { setFeedback(null); setOllamaModel(e.target.value); }}
                       >
+                        {!installedModel && <option disabled value={ollamaModel}>{ollamaModel || "llama3.2"}</option>}
                         {ollamaModels.map((m) => (
                           <option key={m} value={m}>
                             {m}
@@ -1182,7 +1169,8 @@ function DesktopAiPanelBody({
                         className={styles.input}
                         placeholder="llama3.2"
                         value={ollamaModel}
-                        onChange={(e) => setOllamaModel(e.target.value.trim())}
+                        disabled={Boolean(testingTarget) || saving}
+                        onChange={(e) => { setFeedback(null); setOllamaModel(e.target.value.trim()); }}
                       />
                     )}
                   </label>
@@ -1243,6 +1231,7 @@ function DesktopAiPanelBody({
                     </span>
                     <div className={styles.inputRow}>
                       <input
+                        aria-describedby="desktop-api-key-help"
                         type={activeApiDraft.showKey ? "text" : "password"}
                         aria-label={t("providerKeyAria", {
                           provider: activeApiProvider.label,
@@ -1351,12 +1340,16 @@ function DesktopAiPanelBody({
                   )}
                 </div>
 
+                <p className="muted" id="desktop-api-key-help">
+                  {keyIssue && <strong>{t(keyIssue)} </strong>}
+                  {t("apiTestHint")} {variant === "settings" && t("apiEnableHint")}
+                </p>
                 <div className={styles.actionsRow}>
                   <div className={styles.actionGroup}>
                     <button
                       type="button"
                       className="secondary"
-                      disabled={saving || Boolean(testingTarget)}
+                      disabled={saving || Boolean(testingTarget) || Boolean(keyIssue)}
                       data-desktop-test-btn="api"
                       onClick={() => void testApiPreset(apiPreset)}
                     >
@@ -1386,7 +1379,7 @@ function DesktopAiPanelBody({
                     <button
                       type="button"
                       className="primary"
-                      disabled={saving || Boolean(testingTarget)}
+                      disabled={saving || Boolean(testingTarget) || Boolean(keyIssue)}
                       data-desktop-apply-btn="api"
                       onClick={() => void applyApiOrOllama()}
                     >

@@ -17,6 +17,13 @@ const ToastContext = createContext<(text: string, error?: boolean) => void>(
   () => {},
 );
 export const useToast = () => useContext(ToastContext);
+// Workspace and reader have separate toast regions. Carry a failure across
+// that boundary once, without adding it to the URL or persisted history.
+let nextError: { path: string; text: string; expires: number } | undefined;
+export function showErrorOnArrival(path: string, text: string) {
+  nextError = { path, text, expires: Date.now() + 15_000 };
+}
+
 export function Feedback({ children }: { children: ReactNode }) {
   const t = useT("core");
   const [toast, setToast] = useState<{ text: string; error?: boolean }>();
@@ -24,6 +31,16 @@ export function Feedback({ children }: { children: ReactNode }) {
   const showToast = useCallback((text: string, error?: boolean) => {
     setToast(text ? { text, error } : undefined);
   }, []);
+  useEffect(() => {
+    if (!nextError) return;
+    const frame = requestAnimationFrame(() => {
+      const error = nextError;
+      nextError = undefined;
+      if (error && error.path === window.location.pathname && Date.now() < error.expires)
+        showToast(error.text, true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showToast]);
   useEffect(() => {
     const region = toastRegionRef.current;
     if (region && typeof region.showPopover === "function") {

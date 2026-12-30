@@ -1,15 +1,97 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useId, useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import { Compass, Scan, ZoomIn, Sparkles, Undo2, AlertCircle } from "lucide-react";
-import type { RegionInsight, RegionKind, RegionRect, RegionRequest } from "@/shared/reader-regions";
-import { libraryFetch } from "../../api";
+import { Compass, Scan, ZoomIn, Undo2, AlertCircle } from "lucide-react";
+import type { RegionKind, RegionRect, RegionRequest } from "@/shared/reader-regions";
 import { rectStyle, type ClipDraft, type AnnotationResult } from "../types";
 import { relative, signalRegion, exploreRegion, checkRegion } from "./actions";
 import { useCopy, Evidence, type WorkspaceProps } from "./shared";
+import { useAnalysis } from "./analysis";
+import { groupedPaths } from "./overlays";
+import { MathText } from "./math-text";
 import { Formula } from "./formula";
 import { Diagram } from "./diagram";
 import { DataTable } from "./table";
 import styles from "./regions.module.css";
+
+function Caption({ text }: { text: string }) {
+  const id = useId();
+  const t = useCopy();
+  const [expanded, setExpanded] = useState(false);
+  const line = text.replace(/\s+/gu, " ").trim();
+  const preview =
+    line.length > 220 ? line.match(/^.{0,180}(?:\s|[。！？；，])/u)?.[0].trimEnd() : undefined;
+  return (
+    <div className={styles.caption} data-region-caption="">
+      <p id={id}>{preview && !expanded ? preview + "…" : line}</p>
+      {preview && (
+        <button
+          type="button"
+          aria-controls={id}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? t("收起图注", "Collapse caption") : t("展开图注", "Show full caption")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Direction({
+  surface,
+  rect,
+  points,
+  dashed,
+}: {
+  surface: Element;
+  rect: RegionRect;
+  points: [number, number][];
+  dashed?: boolean;
+}) {
+  const uid = useId();
+  const [size, resize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) =>
+      resize({ width: entry.contentRect.width, height: entry.contentRect.height }),
+    );
+    observer.observe(surface);
+    return () => observer.disconnect();
+  }, [surface]);
+  if (!size.width || !size.height || points.length < 2) return null;
+  const xy = points.map(([x, y]) => [
+    ((x - rect.x) / rect.width) * size.width,
+    ((y - rect.y) / rect.height) * size.height,
+  ]);
+  const line = xy.map((p) => p.join(",")).join(" ");
+  return (
+    <svg aria-hidden="true" className={styles.line} viewBox={"0 0 " + size.width + " " + size.height}>
+      <defs>
+        <marker
+          id={uid}
+          markerWidth="14"
+          markerHeight="14"
+          refX="12"
+          refY="7"
+          markerUnits="userSpaceOnUse"
+          orient="auto"
+        >
+          <path d="M 1 1 L 13 7 L 1 13 L 4 7 Z" fill="#0058c7" stroke="white" strokeWidth="1" />
+        </marker>
+      </defs>
+      <polyline points={line} fill="none" stroke="white" strokeWidth="5" strokeLinejoin="round" />
+      <polyline
+        points={line}
+        fill="none"
+        stroke="#0058c7"
+        strokeWidth="3"
+        strokeLinejoin="round"
+        strokeDasharray={dashed ? "6 4" : undefined}
+        markerEnd={"url(#" + uid + ")"}
+      />
+      <circle cx={xy[0][0]} cy={xy[0][1]} r="3.5" fill="#0058c7" stroke="white" />
+    </svg>
+  );
+}
 
 type Props = Pick<WorkspaceProps, "region" | "advanced" | "onSource"> & {
   onSave: (draft: ClipDraft, label: string) => Promise<AnnotationResult>;
@@ -32,21 +114,34 @@ export function RegionWorkspace({
 }: Props) {
   const t = useCopy(),
     canvas = useRef<HTMLCanvasElement>(null);
+  const sourcePane = useRef<HTMLElement>(null);
+  function showCrop() {
+    // Keep scrolling local to the crop pane. In the single column layout
+    // the original is already sticky and the pane has no scroll box.
+    if (sourcePane.current) sourcePane.current.scrollTop = 0;
+  }
   const [supplement, setSupplement] = useState<HTMLDivElement | null>(null);
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   const [ready, setReady] = useState<"loading" | "failed" | "ready">("loading");
-  const [focus, setFocus] = useState<{ rect?: RegionRect; points?: [number, number][] }>({});
+  const [focus, setFocus] = useState<{ rect?: RegionRect; points?: [number, number][]; dashed?: boolean }>(
+    {},
+  );
   const [zoom, setZoom] = useState(false),
     [original, setOriginal] = useState(false);
-  const [recipient, setRecipient] = useState<{ label: string; id: string } | null>();
-  const [modelState, setModelState] = useState<"idle" | "confirm" | "sending" | "failed">("idle");
-  const [insight, setInsight] = useState<RegionInsight>();
-  const [reviewed, setReviewed] = useState(false);
-  const request = useRef<AbortController | null>(null);
+  const { buttons, status, insight, setInsight, reviewed, setReviewed, tool, dimensions } = useAnalysis(
+    region,
+    query,
+    advanced,
+    () => canvas.current,
+    ready === "ready",
+  );
   const rect = region.rect,
     kind = region.kind;
   const source = { ...query, kind, rect, temporarySessionId };
-  const onFocus = useCallback<WorkspaceProps["onFocus"]>((rect, points) => setFocus({ rect, points }), []);
+  const onFocus = useCallback<WorkspaceProps["onFocus"]>(
+    (rect, points, dashed) => setFocus({ rect, points, dashed }),
+    [],
+  );
   useEffect(() => {
     const target = canvas.current;
     if (!target) return;
@@ -78,53 +173,8 @@ export function RegionWorkspace({
       task?.cancel();
       target.width = 0;
       target.height = 0;
-      request.current?.abort();
     };
   }, [doc, query.page, rect]);
-  async function explain() {
-    const abort = new AbortController();
-    request.current?.abort();
-    request.current = abort;
-    const signal = abort.signal;
-    try {
-      if (modelState !== "confirm" || !recipient) {
-        const response = await libraryFetch("/api/reader/regions/interpret", { signal, cache: "no-store" });
-        const who = (await response.json()).recipient;
-        if (!who) throw Error();
-        setRecipient(who);
-        setModelState("confirm");
-        return;
-      }
-      setModelState("sending");
-      if (!canvas.current || ready !== "ready") throw Error();
-      const image = canvas.current.toDataURL("image/png").split(",")[1];
-      if (!image || image.length > 2800000) throw Error();
-      const response = await libraryFetch("/api/reader/regions/interpret", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...query,
-          kind,
-          rect,
-          image,
-          consent: true,
-          recipient: recipient.id,
-          depth: advanced ? "advanced" : "intro",
-        }),
-        signal,
-        timeoutMs: 42000,
-      });
-      const result = await response.json();
-      if (!response.ok || !result.insight) throw Error();
-      if (!signal.aborted) {
-        setInsight(result.insight);
-        setReviewed(false);
-        setModelState("idle");
-      }
-    } catch {
-      if (!signal.aborted) setModelState("failed");
-    }
-  }
   const [changed, setChanged] = useState(false);
   const [saved, save] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const verify = useRef<AbortController | null>(null);
@@ -174,7 +224,7 @@ export function RegionWorkspace({
   };
   return (
     <div className={styles.workspace} data-region-kind={kind}>
-      <section className={styles.original}>
+      <section ref={sourcePane} className={styles.original}>
         <div className={styles.bar}>
           <strong>{t("PDF 原图", "PDF original")}</strong>
           <div className={styles.tools}>
@@ -201,20 +251,8 @@ export function RegionWorkspace({
             {ready === "ready" && !original && focus.rect && (
               <div className={styles.focus} style={rectStyle(relative(focus.rect, rect))} />
             )}
-            {!original && focus.points && (
-              <svg viewBox="0 0 100 100" preserveAspectRatio="none" className={styles.line}>
-                <polyline
-                  points={focus.points
-                    .map(([x, y]) =>
-                      [((x - rect.x) / rect.width) * 100, ((y - rect.y) / rect.height) * 100].join(","),
-                    )
-                    .join(" ")}
-                  fill="none"
-                  stroke="#0070e0"
-                  strokeWidth="3"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </svg>
+            {!original && surface && focus.points && (
+              <Direction rect={rect} surface={surface} points={focus.points} dashed={focus.dashed} />
             )}
           </div>
           {ready !== "ready" && (
@@ -225,12 +263,20 @@ export function RegionWorkspace({
             </p>
           )}
         </div>
-        {region.caption && <p className={styles.caption}>{region.caption}</p>}
+        {region.caption && <Caption key={region.id} text={region.caption} />}
         <div className={styles.tools}>
           <button type="button" onClick={() => onSource({ page: query.page, rect, text: region.caption })}>
             {t("定位原页", "Show on page")} · {query.page}
           </button>
-          <button type="button" onClick={() => void explore(kind === "formula" ? region.text || region.caption : region.caption || region.text, rect)}>
+          <button
+            type="button"
+            onClick={() =>
+              void explore(
+                kind === "formula" ? region.text || region.caption : region.caption || region.text,
+                rect,
+              )
+            }
+          >
             <Compass size={15} />
             {t("继续探索", "Explore")}
           </button>
@@ -247,18 +293,7 @@ export function RegionWorkspace({
                 ? t("保存中…", "Saving…")
                 : t("存入图鉴", "Save to gallery")}
           </button>
-          <button
-            type="button"
-            disabled={ready !== "ready" || modelState === "sending"}
-            onClick={() => void explain()}
-          >
-            <Sparkles size={14} />
-            {modelState === "sending"
-              ? t("识别中…", "Reading…")
-              : modelState === "confirm"
-                ? t("确认发送", "Send crop")
-                : t("视觉解读", "Vision analysis")}
-          </button>
+          {buttons}
         </div>
         {saved === "failed" && (
           <p role="alert">
@@ -268,37 +303,7 @@ export function RegionWorkspace({
             )}
           </p>
         )}
-        {modelState === "confirm" && (
-          <div className={styles.notice}>
-            {t(
-              "仅将上方原图、图注和少量相邻原文发送给 ",
-              "Send only this crop, caption and short nearby excerpts to ",
-            )}
-            {recipient?.label}
-            <button type="button" onClick={() => setModelState("idle")}>
-              {t("取消", "Cancel")}
-            </button>
-          </div>
-        )}
-        {modelState === "sending" && (
-          <button
-            type="button"
-            onClick={() => {
-              request.current?.abort();
-              setModelState("idle");
-            }}
-          >
-            {t("停止", "Stop")}
-          </button>
-        )}
-        {modelState === "failed" && (
-          <p className={styles.notice} role="status">
-            {t(
-              "视觉模型不可用或结果无法核对。可重试、缩小框选范围或继续本机精读。",
-              "Vision is unavailable or returned an unusable result. Retry, crop a smaller area, or continue locally.",
-            )}
-          </p>
-        )}
+        {status}
         <div className={styles.supplement} ref={setSupplement} />
         {changed && (
           <p role="alert">
@@ -307,23 +312,79 @@ export function RegionWorkspace({
         )}
         {insight && (
           <div className={styles.ai}>
-            <strong>{t("AI 推演 · 请对照原图", "AI interpretation · check the crop")}</strong>
-            <p>{insight.intuition}</p>
+            <strong>
+              {tool} ·{" "}
+              {insight.mode === "text"
+                ? t("AI 仅据文字解读，未读图", "AI interpretation from text only")
+                : t("AI 据原图与文字推演，请核对", "AI interpretation of the crop and text · verify")}
+            </strong>
+            {dimensions && <small>{dimensions} · PNG</small>}
+            {insight.reading && (
+              <>
+                <div data-reading>
+                  <small>{t("原式转写候选", "Candidate transcription")}</small>
+                  <MathText text={insight.reading} formula />
+                  {insight.reading.includes("\\begin{") && (
+                    <small className={styles.panHint}>
+                      {t(
+                        "矩阵较宽时，可在式内左右滑动查看各列。",
+                        "Scroll within a wide matrix to see the remaining columns.",
+                      )}
+                    </small>
+                  )}
+                </div>
+                <details className={styles.details}>
+                  <summary>{t("查看或复制原始 TeX", "View or copy original TeX")}</summary>
+                  <pre className={styles.raw}>{insight.reading}</pre>
+                </details>
+              </>
+            )}
+            <small>
+              {t(
+                "下方为模型解释。示例参数与函数选择请对照原文核实。",
+                "Model explanation. Check example parameters and function choices against the source.",
+              )}
+            </small>
+            <p>
+              <MathText text={insight.intuition} />
+            </p>
             {insight.steps.map((step, i) => (
-              <p key={i}>
-                {i + 1}. {step.expression} {step.reason}
+              <p key={i} className={styles.mathStep} data-analysis-step={i + 1}>
+                <span>{i + 1}.</span>
+                <span>
+                  <MathText text={step.expression} symbol /> <MathText text={step.reason} />
+                </span>
               </p>
             ))}
+            {insight.steps.some((s) => s.expression.includes("\\") || s.reason.includes("\\")) && (
+              <details className={styles.details}>
+                <summary>{t("查看或复制推演原文", "View or copy original steps")}</summary>
+                {insight.steps.map((step, i) => (
+                  <pre key={i} className={styles.raw}>
+                    {[step.expression, step.reason].filter(Boolean).join("\n")}
+                  </pre>
+                ))}
+              </details>
+            )}
             {insight.symbols.map((s, i) => (
               <p key={i}>
-                {s.label} · {[s.meaning, s.dimension, s.purpose].filter(Boolean).join(" · ")}
+                <MathText text={s.label} symbol /> ·{" "}
+                <MathText text={[s.meaning, s.dimension, s.purpose].filter(Boolean).join(" · ")} />
               </p>
             ))}
             {insight.graph && (
               <p>
-                {insight.graph.edges
-                  .map((e) => insight.graph!.nodes[e.from].text + " → " + insight.graph!.nodes[e.to].text)
-                  .join(" / ")}
+                <MathText
+                  text={groupedPaths(insight.graph)
+                    .map(
+                      (e) =>
+                        insight.graph!.nodes[e.from].text +
+                        " → " +
+                        insight.graph!.nodes[e.to].text +
+                        (e.parallel?.length ? " ×" + (e.parallel.length + 1) : ""),
+                    )
+                    .join(" / ")}
+                />
               </p>
             )}
             {insight.transcription && (
@@ -333,17 +394,22 @@ export function RegionWorkspace({
                 ))}
               </div>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setReviewed(!reviewed);
-                onFocus();
-              }}
-            >
-              {reviewed
-                ? t("恢复本机识别", "Undo AI overlay")
-                : t("已对照原图，采用本次推演", "I checked the crop · use this interpretation")}
-            </button>
+            {!reviewed &&
+              (insight.graph ||
+                insight.transcription ||
+                (kind === "formula" && (insight.symbols.length > 0 || insight.steps.length > 0))) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    showCrop();
+                    setOriginal(false);
+                    setReviewed(true);
+                    onFocus();
+                  }}
+                >
+                  {t("已对照原图，采用本次推演", "I checked the crop · use this interpretation")}
+                </button>
+              )}
             <button
               type="button"
               onClick={() => {
@@ -358,7 +424,18 @@ export function RegionWorkspace({
           </div>
         )}
       </section>
-      <section className={styles.study}>
+      <section
+        className={styles.study}
+        onClickCapture={(e) => {
+          if (
+            e.target instanceof Element &&
+            e.target.closest(
+              "button[data-symbol],button[data-flow-edge],button[data-parallel],button[data-node]",
+            )
+          )
+            showCrop();
+        }}
+      >
         <div className={styles.tools}>
           {(["figure", "table", "formula"] as const).map((k) => (
             <button
@@ -377,13 +454,36 @@ export function RegionWorkspace({
             </button>
           ))}
         </div>
+        {reviewed && (
+          <div className={styles.tools}>
+            <button
+              type="button"
+              onClick={() => {
+                setReviewed(false);
+                onFocus();
+                showCrop();
+              }}
+            >
+              <Undo2 size={14} />
+              {t("恢复本机识别", "Undo AI overlay")}
+            </button>
+          </div>
+        )}
         <small className={styles.reliability}>
           <AlertCircle size={13} />
           {reviewed
             ? t("采用已确认的 AI 推演，可随时撤销。", "Confirmed AI overlay. You can undo this.")
             : t(
-                "本机按版面识别，标记可能有偏差。可切换类型或重框。",
-                "Local layout estimate. Check the marks, change type or recrop.",
+                kind === "figure"
+                  ? "本机解析 PDF 矢量与文字，可能漏掉连线。可重框单个子图。"
+                  : kind === "formula"
+                    ? "本机解析 PDF 文字层与位置，未使用 OCR。可重框单行。"
+                    : "本机按版面识别，标记可能有偏差。可切换类型或重框。",
+                kind === "figure"
+                  ? "Local PDF paths and labels. Connections can be missed. Recrop a single panel."
+                  : kind === "formula"
+                    ? "Local PDF text and positions, no OCR. Recrop a single row."
+                    : "Local layout estimate. Check the marks, change type or recrop.",
               )}
         </small>
         {kind === "table" ? (

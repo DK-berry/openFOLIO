@@ -101,8 +101,8 @@
   gap: 24px;
 }
 
-/* Keep the last section alignable even with an empty interest history. */
-.sequoiaDetailInner > [data-settings-interests] {
+/* Reserve the final viewport only for a direct link to interests. */
+.sequoiaDetailInner[data-align-interests="true"] > [data-settings-interests] {
   min-height: calc(100dvh - 110px);
   scroll-margin-top: 18px;
 }
@@ -285,6 +285,20 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.hubSection:global(#profile) :global(.settings-card-body) {
+  padding: 14px 16px;
+}
+
+.hubSection:global(#profile) :global(.settings-card-body):has(:global(.tag-field)) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+}
+
+.hubSection :global(.tag-field) {
+  min-width: 0;
 }
 
 .sectionLead {

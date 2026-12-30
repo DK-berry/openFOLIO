@@ -1,4 +1,5 @@
 import { syncText } from "@/i18n/server/sync";
+import { automationClocks } from "../scheduling";
 import { requestLocale, outputContext } from "@/i18n/server/request";
 import { formatFor } from "@/i18n/core/format";
 import { onResume, onStop, stopping, track } from "../lifecycle";
@@ -448,12 +449,8 @@ export async function automationTick(repo: Repository, now = Date.now()) {
   if (settled.some((t) => t.status === "rejected"))
     console.warn("部分观察规则未完成");
 }
-const runtime = globalThis as typeof globalThis & {
-  folioAutomationClocks?: WeakSet<Repository>;
-};
-
 export function startAutomations(repo: Repository) {
-  const clocks = (runtime.folioAutomationClocks ??= new WeakSet());
+  const clocks = automationClocks;
   if (stopping() || clocks.has(repo)) return;
   clocks.add(repo);
   let busy = false;

@@ -25,7 +25,7 @@ describe("v0.9.0 macOS Sequoia /settings group routing", () => {
     ]);
     expect(SETTINGS_GROUPS.map((g) => g.label)).toEqual([
       "外观与语言",
-      "AI 模型与路由",
+      "AI 工具",
       "科研画像与记忆",
       "PDF 与插件",
       "备份、迁移与更新",

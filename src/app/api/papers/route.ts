@@ -5,6 +5,7 @@ import { id, paper, paperImportance, paperInput, searchQuery } from "@/shared";
 import { checkBrowserLibrary, checkLibraryRequest, lookupQuery } from "@/server/library-session";
 import { viewId, viewResult } from "@/shared/library-views";
 import { queryView } from "../library-views/store";
+import { withLibraryVenues } from "@/server/papers/library-venues";
 import { storedPaperList } from "@/server/db/publication-links";
 
 export async function GET(request: Request) {
@@ -19,7 +20,8 @@ export async function GET(request: Request) {
     }
     const response = await respond(viewResult.extend({ papers: storedPaperList }), (repo) => {
       const { view } = parse(z.strictObject({ view: viewId }), Object.fromEntries(params));
-      return queryView(repo, view);
+      const result = queryView(repo, view);
+      return result && { ...result, papers: withLibraryVenues(repo, result.papers) };
     });
     response.headers.set("Cache-Control", "no-store");
     return response;
@@ -38,7 +40,7 @@ export async function GET(request: Request) {
       }),
       { ...Object.fromEntries(params), ...lookupQuery(request) },
     );
-    return repo.listPapers(q, directionId, importance, sort);
+    return withLibraryVenues(repo, repo.listPapers(q, directionId, importance, sort));
   });
 }
 export function POST(request: Request) {

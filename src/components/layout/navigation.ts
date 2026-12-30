@@ -1,3 +1,4 @@
+import { TODAY_PATH } from "@/shared/today";
 import { minYear, maxYear } from "@/shared/backfill-range";
 import {
   Archive,
@@ -9,12 +10,14 @@ import {
   ListChecks,
   Network,
   Settings2,
+  Sunrise,
   type LucideIcon,
 } from "lucide-react";
 
 export type NavItem = {
   path: string;
   name:
+    | "today"
     | "triage"
     | "pulse"
     | "scholars"
@@ -28,9 +31,13 @@ export type NavItem = {
   subtitle?: string;
 };
 
-export const primaryPages: NavItem[] = [
+export const dailyPages: NavItem[] = [
   { path: "/triage", name: "triage", icon: Inbox },
+  { path: TODAY_PATH, name: "today", icon: Sunrise },
   { path: "/pulse", name: "pulse", icon: Flame },
+];
+
+export const researchPages: NavItem[] = [
   { path: "/scholars", name: "scholars", icon: Network },
   { path: "/library", name: "library", icon: BookOpen },
   { path: "/reading-plans", name: "readingPlans", icon: ListChecks },
@@ -41,6 +48,8 @@ export const primaryPages: NavItem[] = [
     subtitle: minYear + "–" + maxYear(),
   },
 ];
+
+export const primaryPages = [...dailyPages, ...researchPages];
 
 export const settingsPages: NavItem[] = [
   { path: "/venues", name: "venues", icon: LibraryBig },

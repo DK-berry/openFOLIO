@@ -8,6 +8,8 @@ const messages = {
   modeSwipe: "Stream",
   modeList: "List",
   modeTimeline: "Timeline",
+  filtersAndCoverage: "Filters & coverage",
+  done: "Done",
   filterBarAria: "{range} backfill filters",
   filterDirectionAria: "Filter backfill by research interest",
   allDirectionsOption: {
@@ -15,6 +17,10 @@ const messages = {
     other: "All interests ({count})",
   },
   filterVenueAria: "Filter backfill by venue",
+  allVenuesCompact: {
+    one: "All venues ({count})",
+    other: "All venues ({count})",
+  },
   allVenuesOption: {
     one: "All tracked venues ({count})",
     other: "All tracked venues ({count})",

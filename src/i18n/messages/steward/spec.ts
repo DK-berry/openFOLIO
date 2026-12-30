@@ -142,6 +142,9 @@ export type Spec = {
   coverage: Record<never, never>;
   ollama: Record<never, never>;
   switchedDeep: {value: string | number};
+  switchedAll: {value: string | number};
+  assignmentAll: Record<never, never>;
+  assignmentDeep: Record<never, never>;
   switchFailed: Record<never, never>;
   invalidId: Record<never, never>;
   switchedReader: {value: string | number};
@@ -158,6 +161,10 @@ export type Spec = {
   switchAssistant: Record<never, never>;
   routing: Record<never, never>;
   accounts: Record<never, never>;
+  needsLogin: Record<never, never>;
+  signInUnknown: Record<never, never>;
+  handling: { value: string };
+  handlingLocal: Record<never, never>;
   unavailable: Record<never, never>;
   localModel: Record<never, never>;
   connected: Record<never, never>;

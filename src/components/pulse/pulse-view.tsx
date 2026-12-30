@@ -335,30 +335,76 @@ const newsKey = (day: string) => `/api/news?day=${encodeURIComponent(day)}`;
 const serendipityKey = (day: string) =>
   `/api/news/serendipity?day=${encodeURIComponent(day)}`;
 
+// A source check may include queued feeds and a 45s distillation step.
+// Neither a caller-owned signal nor /refresh gets the normal request timeout.
+const NEWS_UPDATE_TIMEOUT_MS = 90_000;
+
+function allSourcesFailed(payload: V6NewsResponse) {
+  return payload.sourcesChecked.length > 0 &&
+    payload.failedSources.length === payload.sourcesChecked.length;
+}
+
+function sourcesUnavailable(payload: V6NewsResponse) {
+  return (
+    payload.staleReason === "来源暂不可用" ||
+    allSourcesFailed(payload) ||
+    (payload.failedSources.length > 0 && payload.items.length === 0)
+  );
+}
+
+type NewsRead = { payload: V6NewsResponse | null; unavailable: boolean };
+
+// A failed refresh can update the source diagnostics, but cannot replace a
+// saved briefing with an empty list. The SWR key already scopes this by day.
+function keepBriefing(next: NewsRead, previous?: NewsRead): NewsRead {
+  const old = previous?.payload;
+  const checked = next.payload;
+  if (
+    !old?.items.length ||
+    !checked ||
+    old.day !== checked.day ||
+    checked.items.length ||
+    !sourcesUnavailable(checked)
+  )
+    return next;
+  return {
+    ...next,
+    payload: {
+      ...old,
+      lastCheckedAt: checked.lastCheckedAt ?? old.lastCheckedAt,
+      sourcesChecked: checked.sourcesChecked,
+      failedSources: checked.failedSources,
+      staleReason: checked.staleReason,
+    },
+  };
+}
+
 async function fetchNewsSafe(
   url: string,
   signal?: AbortSignal,
-): Promise<{
-  payload: V6NewsResponse | null;
-  unavailable: boolean;
-}> {
-  const res = await libraryFetch(url, signal ? { signal } : undefined);
-  if (res.status === 404) {
+): Promise<NewsRead> {
+  const res = await libraryFetch(
+    url,
+    signal ? { signal, timeoutMs: NEWS_UPDATE_TIMEOUT_MS } : undefined,
+  );
+  if (res.status === 404 && !signal) {
     return { payload: null, unavailable: true };
   }
   if (!res.ok) {
     throw new Error("NEWS_LOAD_FAILED");
   }
   const parsed = v6NewsResponseSchema.parse(await res.json());
+  if (
+    parsed.day !== new URL(url, window.location.origin).searchParams.get("day")
+  ) {
+    throw new Error("NEWS_LOAD_FAILED");
+  }
   return { payload: parsed, unavailable: false };
 }
 
-async function fetchSerendipitySafe(
-  url: string,
-  signal?: AbortSignal,
-): Promise<SerendipityPaper | null> {
+async function fetchSerendipitySafe(url: string): Promise<SerendipityPaper | null> {
   try {
-    const res = await libraryFetch(url, signal ? { signal } : undefined);
+    const res = await libraryFetch(url);
     if (!res.ok) return null;
     const raw: unknown = await res.json();
     const parsed = serendipityEnvelopeSchema.safeParse(raw);
@@ -382,13 +428,14 @@ async function fetchArchiveDatesSafe(): Promise<NewsArchiveDate[]> {
 async function fetchScheduleSafe(): Promise<{
   config: NewsScheduleConfig;
   supported: boolean;
+  runtimeDisabled?: boolean;
 }> {
   try {
     const res = await libraryFetch("/api/news/schedule");
     if (!res.ok) return { config: DEFAULT_SCHEDULE, supported: false };
     const parsed = newsScheduleConfig.safeParse(await res.json());
     return parsed.success
-      ? { config: parsed.data, supported: true }
+      ? { config: parsed.data, supported: true, runtimeDisabled: res.headers.get("X-OpenFOLIO-Scheduling") === "disabled" }
       : { config: DEFAULT_SCHEDULE, supported: false };
   } catch {
     return { config: DEFAULT_SCHEDULE, supported: false };
@@ -518,23 +565,11 @@ export function PulseView() {
   const newsUrl = activeDay ? newsKey(activeDay) : null;
   const serendipityUrl = activeDay ? serendipityKey(activeDay) : null;
 
-  const newsAbortRef = useRef<AbortController | null>(null);
-  const serendipityAbortRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    return () => {
-      newsAbortRef.current?.abort();
-      serendipityAbortRef.current?.abort();
-    };
-  }, []);
-
+  // SWR shares these day-keyed reads across mounts. Cancelling on unmount
+  // would make a quick return reuse a rejected briefing or an empty pick.
   const { data, error, isLoading, mutate } = useSWR(
     newsUrl,
-    (url: string) => {
-      newsAbortRef.current?.abort();
-      const controller = new AbortController();
-      newsAbortRef.current = controller;
-      return fetchNewsSafe(url + "&cachedOnly=1", controller.signal);
-    },
+    (url: string) => fetchNewsSafe(url + "&cachedOnly=1"),
     {
       shouldRetryOnError: false,
       onSuccess: () => {
@@ -545,60 +580,47 @@ export function PulseView() {
     },
   );
   const [bgRefreshing, setBgRefreshing] = useState(false);
-  const showSkeleton = useDelayedLoading(isLoading || bgRefreshing);
+  const [failedCheckDay, setFailedCheckDay] = useState<string>();
+  const payload = data?.payload?.day === activeDay ? data.payload : null;
+  const offline = Boolean(payload && sourcesUnavailable(payload));
+  const checking = (isLoading || bgRefreshing) && !payload?.items.length && !offline;
+  const showSkeleton = useDelayedLoading(checking);
+  const ready = Boolean(data && !data.unavailable);
+  const needsFresh = !payload?.items.length;
   const refreshedDay = useRef("");
   useEffect(() => {
     if (
       !newsUrl ||
       !isViewingToday ||
-      !data ||
-      data.unavailable ||
+      !ready ||
       refreshedDay.current === activeDay
     )
       return;
-    const needsFresh =
-      !data.payload ||
-      data.payload.day !== activeDay ||
-      data.payload.items.length === 0;
     refreshedDay.current = activeDay;
     const controller = new AbortController();
-    if (needsFresh) {
-      let active = true;
-      const startFrame = requestAnimationFrame(() => {
-        if (active) setBgRefreshing(true);
-      });
-      void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl, controller.signal), {
-        revalidate: false,
-      })
-        .catch(() => {})
-        .finally(() => {
-          cancelAnimationFrame(startFrame);
-          if (active) setBgRefreshing(false);
-        });
-      return () => {
-        active = false;
-        controller.abort();
-        cancelAnimationFrame(startFrame);
-        setBgRefreshing(false);
-      };
-    }
+    const startFrame = requestAnimationFrame(() => {
+      if (needsFresh) setBgRefreshing(true);
+    });
     void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl, controller.signal), {
       revalidate: false,
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [newsUrl, isViewingToday, data, activeDay, revalidateGlobal]);
-  const serendipityRes = useSWR(
-    serendipityUrl,
-    (url: string) => {
-      serendipityAbortRef.current?.abort();
-      const controller = new AbortController();
-      serendipityAbortRef.current = controller;
-      return fetchSerendipitySafe(url, controller.signal);
-    },
-    {
-      shouldRetryOnError: false,
-    },
-  );
+      populateCache: keepBriefing,
+    })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailedCheckDay(activeDay);
+      })
+      .finally(() => {
+        cancelAnimationFrame(startFrame);
+        if (!controller.signal.aborted) setBgRefreshing(false);
+      });
+    return () => {
+      controller.abort();
+      cancelAnimationFrame(startFrame);
+      setBgRefreshing(false);
+    };
+  }, [newsUrl, isViewingToday, ready, needsFresh, activeDay, revalidateGlobal]);
+  const serendipityRes = useSWR(serendipityUrl, fetchSerendipitySafe, {
+    shouldRetryOnError: false,
+  });
   const datesRes = useSWR("/api/news/dates", fetchArchiveDatesSafe, {
     shouldRetryOnError: false,
   });
@@ -634,7 +656,6 @@ export function PulseView() {
       window.removeEventListener("folio:state-mutated", handleStateMutated);
   }, [datesRes, mutate, serendipityRes]);
 
-  const payload = data?.payload?.day === activeDay ? data.payload : null;
   const serendipity =
     serendipityRes.data?.day === activeDay ? serendipityRes.data : null;
   const archiveDates = useMemo(() => datesRes.data ?? [], [datesRes.data]);
@@ -643,6 +664,9 @@ export function PulseView() {
     [archiveDates],
   );
   const scheduleConfig = scheduleRes.data?.config ?? DEFAULT_SCHEDULE;
+  const scheduleActive = Boolean(
+    scheduleRes.data?.supported && !scheduleRes.data.runtimeDisabled && scheduleConfig.enabled,
+  );
   const prefsProfile = prefsRes.data?.profile ?? EMPTY_PREFS;
   const scheduleSlotsKey = scheduleConfig.slots.join(",");
 
@@ -667,6 +691,7 @@ export function PulseView() {
         if (result.payload && result.payload.day === activeDay) {
           await revalidateGlobal(newsKey(activeDay), result, {
             revalidate: false,
+            populateCache: keepBriefing,
           });
         }
       } catch {
@@ -681,7 +706,7 @@ export function PulseView() {
         clearTimeout(timer);
         timer = null;
       }
-      if (!scheduleConfig.enabled) return;
+      if (!scheduleActive) return;
       const slots = scheduleSlotsKey ? scheduleSlotsKey.split(",") : [];
       const delay = computeNextSlotRefreshDelayMs(slots, Date.now());
       if (delay === null) return;
@@ -722,7 +747,7 @@ export function PulseView() {
     activeDay,
     isViewingToday,
     revalidateGlobal,
-    scheduleConfig.enabled,
+    scheduleActive,
     scheduleSlotsKey,
   ]);
 
@@ -787,13 +812,17 @@ export function PulseView() {
     return distinctSlots.size <= 1;
   }, [items]);
 
+  const checkingToday = refreshing || bgRefreshing;
+  const checkFailed = Boolean(error) || failedCheckDay === activeDay;
+
   async function handleRefresh() {
-    if (refreshing) return;
+    if (checkingToday) return;
     setRefreshError(undefined);
     setRefreshing(true);
     try {
       const res = await libraryFetch("/api/news/refresh", {
         method: "POST",
+        timeoutMs: NEWS_UPDATE_TIMEOUT_MS,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
@@ -802,22 +831,33 @@ export function PulseView() {
         return;
       }
       const parsed = v6NewsResponseSchema.safeParse(await res.json());
-      if (parsed.success) {
-        const fresh = parsed.data;
-        const now = Date.now();
-        lastFetchedAtRef.current = now;
-        setFreshnessClock(now);
-        await revalidateGlobal(
-          newsKey(fresh.day),
-          { payload: fresh, unavailable: false },
-          { revalidate: false },
-        );
-      }
-      if (!res.ok || !parsed.success) {
+      if (
+        !parsed.success ||
+        parsed.data.day !== todayStr ||
+        (!res.ok && !(res.status === 503 && sourcesUnavailable(parsed.data)))
+      ) {
         setRefreshError(t("refreshFailedToast"));
         return;
       }
+      const fresh = parsed.data;
+      const now = Date.now();
+      lastFetchedAtRef.current = now;
+      setFreshnessClock(now);
+      await revalidateGlobal(
+        newsKey(fresh.day),
+        { payload: fresh, unavailable: false },
+        { revalidate: false, populateCache: keepBriefing },
+      );
+      if (sourcesUnavailable(fresh)) {
+        setRefreshError(t("refreshFailedToast"));
+        return;
+      }
+      setFailedCheckDay(undefined);
       void datesRes.mutate();
+      if (!fresh.items.length || fresh.staleReason === "暂无新入选文章") {
+        toast(t("noNewStories"));
+        return;
+      }
       toast(
         t("refreshedToast", {
           day: parsed.data.day,
@@ -1031,27 +1071,17 @@ export function PulseView() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(nextPayload),
       });
-      if (res.status === 404) {
-        await scheduleRes.mutate(
-          {
-            config: { ...scheduleConfig, ...nextPayload },
-            supported: false,
-          },
-          { revalidate: false },
-        );
-        toast(t("scheduleStagedToast"));
-        return;
-      }
       if (!res.ok) throw new Error(t("scheduleSaveFailedToast"));
       const config = newsScheduleConfig.parse(await res.json());
+      const runtimeDisabled = res.headers.get("X-OpenFOLIO-Scheduling") === "disabled";
       await scheduleRes.mutate(
-        { config, supported: true },
+        { config, supported: true, runtimeDisabled },
         { revalidate: false },
       );
       toast(
         patch.enabled !== undefined
           ? nextPayload.enabled
-            ? t("scheduleEnabledToast")
+            ? t(runtimeDisabled ? "scheduleRuntimePaused" : "scheduleEnabledToast")
             : t("schedulePausedToast")
           : t("scheduleSavedToast"),
       );
@@ -1361,19 +1391,19 @@ export function PulseView() {
           <button
             type="button"
             className="secondary"
-            disabled={refreshing || data?.unavailable}
+            disabled={checkingToday || data?.unavailable}
             onClick={() => void handleRefresh()}
           >
-            <RefreshIcon pending={refreshing} />
+            <RefreshIcon pending={checkingToday} />
             {t("refreshBtn")}
           </button>
         </div>
       </ToolbarPortal>
 
-      {refreshError && <InlineError message={refreshError} retry={handleRefresh} disabled={refreshing} />}
+      {refreshError && <InlineError message={refreshError} retry={handleRefresh} disabled={checkingToday} />}
       {!todayStr ? (
         <Loading />
-      ) : error && !serendipity ? (
+      ) : error && !serendipity && !payload ? (
         <Empty
           icon={<Flame size={36} className="accent" />}
           title={t("errorEmptyTitle")}
@@ -1614,12 +1644,16 @@ export function PulseView() {
                           >
                             {freshness.summaryText}
                           </span>
-                          {freshness.staleReason && (
+                          {(offline || freshness.staleReason || checkFailed) && (
                             <span
                               className={styles.staleHint}
                               data-news-stale-reason="true"
                             >
-                              {freshness.staleReason}
+                              {offline || checkFailed
+                                ? t("showingCached")
+                                : freshness.staleReason === "暂无新入选文章"
+                                  ? t("noNewStories")
+                                  : freshness.staleReason}
                             </span>
                           )}
                         </>
@@ -1633,20 +1667,28 @@ export function PulseView() {
                         className={styles.schedulePill}
                         aria-expanded={scheduleOpen}
                         data-news-schedule-pill="true"
-                        data-enabled={scheduleConfig.enabled ? "true" : "false"}
-                        onClick={() => setScheduleOpen((v) => !v)}
+                        data-enabled={scheduleActive ? "true" : "false"}
+                        disabled={!scheduleRes.data}
+                        onClick={() => {
+                          if (!scheduleRes.data?.supported) void scheduleRes.mutate();
+                          else setScheduleOpen((v) => !v);
+                        }}
                       >
                         <Clock size={12} aria-hidden="true" />
                         <span>
-                          {scheduleConfig.enabled
-                            ? t("scheduleActiveLabel", {
-                                slots: scheduleConfig.slots.join(" · "),
-                              })
-                            : t("schedulePausedLabel")}
+                          {!scheduleRes.data
+                            ? t("scheduleLoading")
+                            : !scheduleRes.data.supported
+                              ? t("scheduleRetry")
+                              : scheduleActive
+                                ? t("scheduleActiveLabel", {
+                                    slots: scheduleConfig.slots.join(" · "),
+                                  })
+                                : t(scheduleConfig.enabled ? "scheduleRuntimePaused" : "schedulePausedLabel")}
                         </span>
                       </button>
 
-                      {scheduleOpen && (
+                      {scheduleOpen && scheduleRes.data?.supported && (
                         <FloatingPanel
                           anchor={scheduleRef}
                           align="end"
@@ -1659,7 +1701,7 @@ export function PulseView() {
                           <div className={styles.schedulePopoverHead}>
                             <div>
                               <strong>{t("schedulePopoverTitle")}</strong>
-                              <small>{t("schedulePopoverSub")}</small>
+                              <small>{t(scheduleRes.data.runtimeDisabled ? "scheduleRuntimePaused" : "schedulePopoverSub")}</small>
                             </div>
                             <button
                               type="button"
@@ -1732,9 +1774,12 @@ export function PulseView() {
                 <details className={styles.partialNote}>
                   <summary>
                     <Info size={14} aria-hidden="true" />
-                    {t("partialSourcesSummary", {
-                      count: payload.failedSources.length,
-                    })}
+                    {t(
+                      allSourcesFailed(payload)
+                        ? "allSourcesSummary"
+                        : "partialSourcesSummary",
+                      { count: payload.failedSources.length },
+                    )}
                   </summary>
                   <ul>
                     {payload.failedSources.map((source) => (
@@ -1744,7 +1789,7 @@ export function PulseView() {
                 </details>
               )}
 
-              {isLoading || bgRefreshing || showSkeleton ? (
+              {checking || (showSkeleton && !offline && !checkFailed && items.length === 0) ? (
                 <div className={styles.emptyArchiveCard}>
                   {showSkeleton && <ListSkeleton />}
                 </div>
@@ -1755,12 +1800,16 @@ export function PulseView() {
                     icon={<Newspaper size={36} className="accent" />}
                     title={
                       isViewingToday
-                        ? t("emptyTodayTitle")
+                        ? offline
+                          ? t("sourcesUnavailable")
+                          : checkFailed ? t("errorEmptyTitle") : t("emptyTodayTitle")
                         : t("emptyArchiveTitle", { day: activeDay })
                     }
                     description={
                       isViewingToday
-                        ? t("emptyTodayDesc")
+                        ? offline
+                          ? t("noSavedBriefing")
+                          : checkFailed ? t("errorEmptyDesc") : t("emptyTodayDesc")
                         : t("emptyArchiveDesc")
                     }
                   >
@@ -1768,10 +1817,10 @@ export function PulseView() {
                       <button
                         type="button"
                         className="primary"
-                        disabled={refreshing}
+                        disabled={checkingToday}
                         onClick={() => void handleRefresh()}
                       >
-                        <RefreshIcon pending={refreshing} />
+                        <RefreshIcon pending={checkingToday} />
                         {t("refreshBtn")}
                       </button>
                     ) : (

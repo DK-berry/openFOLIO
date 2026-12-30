@@ -2,9 +2,11 @@
 import { useT } from "@/i18n/client/use-t";
 
 import Link from "next/link";
-import { leaveWorkspace } from "../reader/return-point";
+import { usePathname } from "next/navigation";
+import { TODAY_PATH } from "@/shared/today";
+import { forgetReturnPoint, leaveWorkspace } from "../reader/return-point";
 import { ChevronRight, LoaderCircle } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import type { DeskReference } from "@/shared/desk";
 import { useToast } from "../ui/feedback";
 import { useDesk, type ReaderHere } from "./provider";
@@ -95,20 +97,50 @@ export function PutAside({
   );
 }
 
-export function ContinueReading() {
-  const t = useT("core");
-  const { data, close, session } = useDesk();
-  const recent = data?.recent;
-  if (!recent) return null;
+export function DeskReaderLink({
+  paperId,
+  reopen = false,
+  onOpen,
+  children,
+  ...props
+}: {
+  paperId: string;
+  reopen?: boolean;
+  onOpen?: () => void;
+  className: string;
+  title?: string;
+  children: ReactNode;
+}) {
+  const today = usePathname() === TODAY_PATH;
+  const { session, close } = useDesk();
+  const pathname = "/reader/" + encodeURIComponent(paperId);
+  // The desk saves top-level origins. Pass the Pulse subpage explicitly.
+  const from = reopen ? TODAY_PATH + "?desk=1" : TODAY_PATH;
   return (
     <Link
+      {...props}
       prefetch={false}
-      className={styles.resume}
-      href={"/reader/" + encodeURIComponent(recent.paperId)}
+      href={today ? { pathname, query: { from } } : pathname}
       onNavigate={() => {
-        leaveWorkspace(session, recent.paperId, false);
+        if (today) forgetReturnPoint();
+        else leaveWorkspace(session, paperId, reopen);
+        onOpen?.();
         close();
       }}
+    >
+      {children}
+    </Link>
+  );
+}
+
+export function ContinueReading({ className }: { className?: string }) {
+  const t = useT("core");
+  const recent = useDesk().data?.recent;
+  if (!recent) return null;
+  return (
+    <DeskReaderLink
+      paperId={recent.paperId}
+      className={className ?? styles.resume}
       title={recent.title}
     >
       <span className={styles.line}>
@@ -125,7 +157,7 @@ export function ContinueReading() {
           value={recent.page}
         />
       )}
-    </Link>
+    </DeskReaderLink>
   );
 }
 
@@ -164,10 +196,11 @@ export function DeskButton({
 }
 
 export function ReadingRail() {
+  const showResume = usePathname() !== TODAY_PATH;
   const t = useT("core");
   return (
     <section className={styles.dock} aria-label={t("read")}>
-      <ContinueReading />
+      {showResume && <ContinueReading />}
       <DeskButton rail />
     </section>
   );

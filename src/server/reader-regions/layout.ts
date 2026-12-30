@@ -5,6 +5,7 @@ export type Shape = {
   type: "form" | "image" | "box" | "line" | "tip" | "round";
   rect: Rect;
   points?: Point[];
+  dashed?: boolean;
 };
 export type PhysicalLayout = {
   page: number;

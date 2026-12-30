@@ -5,8 +5,6 @@ import { useT } from "@/i18n/client/use-t";
 import { LibraryClipImage } from "../clip-image";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
-import { leaveWorkspace } from "../reader/return-point";
 import {
   useCallback,
   useEffect,
@@ -30,7 +28,7 @@ import { excerptContext, type DeskChange, type DeskEntry } from "@/shared/desk";
 import type { DeskViewModeV1 } from "@/shared/desk-board-v1";
 import { libraryFetch } from "../api";
 import { useDesk, type ReaderHere } from "./provider";
-import { ContinueReading, Leaves } from "./controls";
+import { ContinueReading, DeskReaderLink, Leaves } from "./controls";
 import { beginPresentation } from "./audience-session";
 import { useLocale } from "@/i18n/client/provider";
 import { deskCaption, resolveDeskClipAttachment } from "./desk-clip-meta";
@@ -666,24 +664,21 @@ function DeskSheetBody({
                           </button>
                         ) : (
                           item.paperId && (
-                            <Link
+                            <DeskReaderLink
                               className={styles.jump}
-                              prefetch={false}
-                              href={"/reader/" + encodeURIComponent(item.paperId)}
-                              onNavigate={() => {
-                                if (item.paperId)
-                                  leaveWorkspace(session, item.paperId, true);
+                              paperId={item.paperId}
+                              reopen
+                              onOpen={() => {
                                 if (item.id !== focus)
                                   void edit({
                                     action: "focus",
                                     id: item.id,
                                   }).catch(() => {});
-                                close();
                               }}
                             >
                               {t("read")}
                               <ArrowUpRight />
-                            </Link>
+                            </DeskReaderLink>
                           )
                         )}
                       </article>

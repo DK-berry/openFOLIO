@@ -445,6 +445,10 @@ test.describe("openFOLIO v0.9.0 Apple Design Award Craft 2x Retina Regression", 
         "data-settings-active-group",
         groupId,
       );
+      if (groupId === "research") {
+        await expect(page.locator("[data-settings-memory] [data-memory-item]")).toHaveCount(6);
+        await expect(page.locator("[data-interest-pause-switch]")).toBeVisible();
+      }
       const scrollHeight = await page
         .locator('[data-settings-scroll="true"]')
         .evaluate((el) => el.scrollHeight);

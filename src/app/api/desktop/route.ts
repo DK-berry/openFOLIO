@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { resetCliChecks } from "@/server/ai/capabilities";
+import { requestLocale } from "@/i18n/server/request";
+import { ollamaProblem } from "@/shared/ollama";
 import { desktopMessages } from "@/server/desktop/messages";
 import { reasonHeaders, type FailureReason } from "@/server/http";
 import { desktopInput } from "@/server/desktop/input";
@@ -15,7 +18,7 @@ import {
   recordAccountAuth,
   checkAuth,
   listModels,
-  listOllamaModels,
+  ollamaInventory,
   login,
   complete,
 } from "@/server/desktop/accounts";
@@ -38,6 +41,7 @@ const action = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("save"), selection }),
   z.strictObject({ action: z.literal("login"), account: z.enum(accounts) }),
   z.strictObject({ action: z.literal("models") }),
+  z.strictObject({ action: z.literal("refresh") }),
   z.strictObject({ action: z.literal("test"), selection }),
   z.strictObject({ action: z.literal("proxy"), url: z.string().max(512) }),
   z.strictObject({ action: z.literal("pair") }),
@@ -105,9 +109,16 @@ export async function POST(request: Request) {
         } else save("proxy.txt", v.url);
         return reply(true);
       }
-      case "login":
+      case "login": {
         clearAccountCache(v.account);
-        return reply(login(v.account));
+        const opened = login(v.account);
+        if (opened) resetCliChecks(v.account);
+        return reply(opened);
+      }
+      case "refresh":
+        // Only Codex has an independent sign-in status probe. Preserve model lists.
+        clearAccountCache("codex");
+        return reply(true);
       case "models":
         return reply(true, { models: await listModels(signal) });
       case "check_update": {
@@ -169,11 +180,17 @@ export async function POST(request: Request) {
       }
       case "test": {
         if (v.selection.mode === "api") return reply(false, {}, "INVALID_INPUT");
+        if (process.env.FOLIO_DISABLE_LLM === "1")
+          return reply(false, { message: t("checkDisabled") }, "INVALID_INPUT");
         if (v.selection.mode === "ollama") {
-          const models = await listOllamaModels(signal);
-          return reply(true, { models });
+          const state = await ollamaInventory(signal);
+          const message = ollamaProblem(state, v.selection.model, requestLocale(request));
+          return reply(!message, { ...state, message });
         }
-        if (v.selection.mode === "codex") await checkAuth(signal);
+        if (v.selection.mode === "codex") {
+          await checkAuth(signal);
+          recordAccountAuth("codex", true);
+        }
         const authMs =
           v.selection.mode === "codex" ? Date.now() - started : undefined;
         const result = await complete(
@@ -182,13 +199,15 @@ export async function POST(request: Request) {
           signal,
         );
         const passed = /^OK[.!]?$/i.test(result);
-        recordAccountAuth(v.selection.mode, passed);
-        return reply(passed, { authMs });
+        return reply(passed, { authMs, message: passed ? undefined : t("unexpectedReply") });
       }
     }
   } catch {
-    return reply(false, {
-      message: t("settings"),
-    });
+    if (body.data.action === "test") {
+      const message = request.signal.aborted ? t("cancelled")
+        : signal.aborted ? t("cliTimeout") : t("cliFailed");
+      return reply(false, { message });
+    }
+    return reply(false, { message: t("settings") });
   }
 }

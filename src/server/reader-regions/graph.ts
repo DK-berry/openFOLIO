@@ -1,3 +1,4 @@
+import { sourceSpelling } from "@/shared/reader-regions";
 import type {
   FlowGraph,
   RegionRect as Rect,
@@ -5,7 +6,8 @@ import type {
   RegionEvidence,
   FlowNode,
 } from "@/shared/reader-regions";
-import { bottom, cx, cy, lines, words, right, within, type Point, type Shape } from "./layout";
+import { bottom, cx, cy, lines, words, right, within, union, type Point, type Shape } from "./layout";
+import { directedShaft } from "./arrow";
 import { symbolMatches } from "./formula";
 
 function gap([x, y]: Point, r: Rect) {
@@ -28,7 +30,7 @@ function blocks(shapes: Shape[]) {
   const unique = new Map<string, Rect>();
   for (const { rect, type } of shapes) {
     if (type !== "box" && type !== "round") continue;
-    if (type === "round" && (rect.width < 0.01 || rect.width > 0.042 || rect.height > 0.042)) continue;
+    if (type === "round" && (rect.width > 0.048 || rect.height > 0.042)) continue;
     const key = Object.values(rect)
       .map((v) => v.toFixed(3))
       .join("-");
@@ -56,21 +58,55 @@ export function readGraph(
   evidence: RegionEvidence[],
 ): FlowGraph | undefined {
   if (!shapes.some((s) => s.type === "tip") || shapes.length > 1600 || runs.length > 700) return;
-  const labels = lines(runs)
+  const attached = new Set<SourceMark>();
+  const names = runs.map((label) => {
+    if (!/^\p{L}+$/u.test(label.text)) return label;
+    const r = label.rect;
+    const scripts = runs.filter(
+      (a) =>
+        a.rect.height < r.height * 0.84 &&
+        Math.abs(a.rect.x - right(r)) < r.height * 0.2 &&
+        Math.abs(cy(a.rect) - cy(r)) < r.height * 0.63 &&
+        /^[\p{L}\d′]+$/u.test(a.text),
+    );
+    const accent = runs.find(
+      (a) =>
+        a.text === "~" &&
+        cy(a.rect) < cy(r) - r.height * 0.4 &&
+        cy(r) - cy(a.rect) < r.height &&
+        Math.abs(cx(a.rect) - cx(r)) < r.height * 0.3,
+    );
+    const index = scripts.find((s) => cy(s.rect) > cy(r));
+    const tail =
+      index &&
+      runs.find(
+        (a) =>
+          /^[+−-]\d+$/u.test(a.text) &&
+          Math.abs(a.rect.x - right(index.rect)) < 0.001 &&
+          Math.abs(cy(a.rect) - cy(index.rect)) < 0.001,
+      );
+    const group = [...scripts, ...(accent ? [accent] : []), ...(tail ? [tail] : [])];
+    if (!group.length) return label;
+    for (const a of group) attached.add(a);
+    const lower = index && index.text + (tail?.text ?? "");
+    const upper = scripts.find((s) => cy(s.rect) < cy(r))?.text;
+    const text =
+      label.text +
+      (accent ? "\u0303" : "") +
+      (lower ? "_" + lower : "") +
+      (upper === "′" ? upper : upper ? "^" + upper : "");
+    return { rect: union([r, ...group.map((a) => a.rect)]), text };
+  });
+  const labels = lines(names.filter((m, i) => !attached.has(runs[i]) && !/^(?:~|\d+|′)$/.test(m.text)))
     .flatMap((row) => words(row.parts, 0.004))
     .filter((m) => m.text.length <= 54);
-  for (const label of labels) {
-    if (!/^\p{L}$/u.test(label.text)) continue;
-    const sub = runs.find(
-      (r) =>
-        r.rect.height < label.rect.height * 0.82 &&
-        Math.abs(r.rect.x - right(label.rect)) < 0.001 &&
-        Math.abs(cy(r.rect) - cy(label.rect)) < label.rect.height * 0.55 &&
-        /^\p{L}$/u.test(r.text),
-    );
-    if (sub) label.text += sub.text;
-  }
-  const grouped = blocks(shapes);
+  const grouped = blocks(shapes).filter(
+    (rect, _, boxes) =>
+      boxes.filter(
+        (g) =>
+          g !== rect && within(rect, g) && g.width < rect.width * 0.75 && g.height < rect.height * 0.75,
+      ).length < 2,
+  );
   const strokes = shapes.filter((s) => s.type === "line" && s.points?.length);
   const shafts = strokes.filter(
     (s) =>
@@ -80,7 +116,8 @@ export function readGraph(
   );
   const nodes: FlowNode[] = [],
     edges: FlowGraph["edges"] = [];
-  const node = (rect: Rect, text: string) => {
+  const node = (rect: Rect, name: string) => {
+    const text = sourceSpelling(name);
     const mentions = symbolMatches(text, evidence).filter((e) => e.text.length >= 25);
     const rank = (e: RegionEvidence) => {
       const s = e.text.replace(/\s+/g, " ");
@@ -99,12 +136,13 @@ export function readGraph(
       );
     };
     const explicit = mentions.sort((a, b) => rank(b) - rank(a))[0];
-    nodes.push({ text, rect, evidence: explicit ?? mentions[0] });
+    nodes.push({ text: name, rect, evidence: explicit ?? mentions[0] });
     return nodes.length - 1;
   };
   for (const rect of grouped) {
     if (nodes.length >= 72) break;
     const hits = labels.filter((l) => within(rect, l.rect)).map((l) => l.text);
+    const round = shapes.some((s) => s.type === "round" && s.rect.x === rect.x && s.rect.y === rect.y);
     const cross = strokes.filter(
       (s) => within(rect, s.rect) && s.rect.width < rect.width * 1.05 && s.rect.height < rect.height * 1.05,
     );
@@ -126,30 +164,47 @@ export function readGraph(
       },
       0.033,
     );
-    const text = hits.join(" ") || (plus ? "+" : times ? "×" : nearest?.text);
+    // Unlabelled circles are still real, selectable endpoints. Preserve
+    // their physical identity instead of borrowing an adjacent edge label.
+    const fallback = round && rect.width >= 0.01 ? "○" + (nodes.length + 1) : nearest?.text;
+    const text = hits.join(" ") || (plus ? "+" : times ? "×" : fallback);
     if (text) node(rect, text);
   }
   function lookup(p: Point) {
-    const found = closest(nodes, (n) => gap(p, n.rect), 0.012);
+    const found = closest(
+      nodes,
+      (n) => (n.text.startsWith("◇") ? distance(p, centre(n.rect)) * 8 : gap(p, n.rect)),
+      0.012,
+    );
     if (found) return nodes.indexOf(found);
     // A free label at the end of an arrow (e.g. x) is an endpoint.
     const label = closest(labels, (l) => gap(p, l.rect), 0.017);
     return label && nodes.length < 80 ? node(label.rect, label.text) : -1;
   }
+  const arrows: NonNullable<FlowGraph["arrows"]> = [];
+  let openPoints = 0;
+  const endpoint = ([x, y]: Point) => {
+    if (openPoints >= 12 || nodes.length >= 80 || x < 0.005 || y < 0.004 || x > 0.995 || y > 0.996)
+      return -1;
+    return node({ x: x - 0.005, y: y - 0.004, width: 0.01, height: 0.008 }, "◇" + ++openPoints);
+  };
   for (const tip of shapes.filter((s) => s.type === "tip").slice(0, 220)) {
-    const end = tip.points![0];
-    const shaft = closest(
-      shafts,
-      (s) => {
-        const p = s.points!;
-        return Math.min(distance(p[0], end), distance(p.at(-1)!, end));
-      },
-      Math.max(tip.rect.width, tip.rect.height) * 1.6,
-    );
+    const complex = (tip.points?.length ?? 0) > 7;
+    const shaft = directedShaft(tip, complex ? strokes : shafts);
     if (!shaft) continue;
-    const p = shaft.points!;
-    const ordered = distance(p[0], end) < distance(p.at(-1)!, end) ? [...p].reverse() : p;
-    const target = lookup(end);
+    const ordered = shaft.points;
+    const end = ordered.at(-1)!;
+    if (
+      arrows.length < 96 &&
+      !arrows.some(
+        (a) => distance(a.points[0], ordered[0]) < 0.001 && distance(a.points.at(-1)!, end) < 0.001,
+      )
+    )
+      arrows.push(shaft);
+    // Flattened vector art frequently labels dimensions on the shafts.
+    // Keep directions visible even when the modules cannot be identified.
+    if (complex) continue;
+    let target = lookup(end);
     let source = lookup(ordered[0]);
     // The second branch of a dashed fork can start at a junction along
     // the first shaft. Only join when it has the same x or y alignment.
@@ -163,17 +218,37 @@ export function readGraph(
       );
       if (trunk) source = trunk.from;
     }
+    // A switch or open port may have no label and no enclosure. Track
+    // the exact endpoint, without jumping the gap to a nearby module.
+    if (source >= 0 && target < 0) target = endpoint(end);
+    else if (target >= 0 && source < 0) source = endpoint(ordered[0]);
     if (
       source < 0 ||
       target < 0 ||
-      source === target ||
-      edges.some((e) => e.from === source && e.to === target)
+      (source === target &&
+        (ordered.length < 4 || !ordered.some((p) => gap(p, nodes[source].rect) > 0.009)))
     )
       continue;
-    const points = [...ordered, end];
-    edges.push({ from: source, to: target, points });
+    const previous = edges.find((e) => e.from === source && e.to === target);
+    if (previous) {
+      const alternatives = previous.parallel ?? [];
+      const distinct = [previous, ...alternatives].every(
+        (e) => e.points && distance(e.points.at(-1)!, end) > 0.001,
+      );
+      if (distinct && alternatives.length < 7)
+        previous.parallel = [...alternatives, { points: ordered, dashed: shaft.dashed }];
+    } else edges.push({ from: source, to: target, points: ordered, dashed: shaft.dashed });
   }
-  if (!edges.length) return;
+  if (!edges.some((e) => ![nodes[e.from], nodes[e.to]].some((n) => n.text.startsWith("◇"))))
+    return arrows.length
+      ? {
+          nodes: [],
+          edges: [],
+          arrows: arrows.sort(
+            (l, r) => distance(r.points[0], r.points.at(-1)!) - distance(l.points[0], l.points.at(-1)!),
+          ),
+        }
+      : undefined;
   // Equations can establish a dependency not shown as a separate arrow.
   // Retain the exact equation and never draw that as a physical connector.
   for (const e of evidence) {
@@ -181,16 +256,16 @@ export function readGraph(
     for (const line of e.text.split("\n")) {
       const match = /^([\p{L}]{1,6})\s*=\s*(.{2,96})$/u.exec(line.trim());
       if (!match) continue;
-      const targets = nodes.flatMap((n, i) => (n.text === match[1] ? [i] : []));
+      const targets = nodes.flatMap((n, i) => (sourceSpelling(n.text) === match[1] ? [i] : []));
       if (targets.length !== 1) continue;
       const to = targets[0];
       for (const [from, n] of nodes.entries()) {
         if (
-          n.text.length < 2 ||
+          sourceSpelling(n.text).length < 2 ||
           !edges.some((edge) => edge.from === from || edge.to === from) ||
           from === to ||
-          !/^\p{L}+$/u.test(n.text) ||
-          !symbolMatches(n.text, [{ ...e, text: match[2] }]).length ||
+          !/^\p{L}+$/u.test(sourceSpelling(n.text)) ||
+          !symbolMatches(sourceSpelling(n.text), [{ ...e, text: match[2] }]).length ||
           nodes.some((v, i) => i !== from && v.text === n.text) ||
           edges.some((edge) => edge.from === from && edge.to === to)
         )

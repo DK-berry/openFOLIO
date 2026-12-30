@@ -1,0 +1,202 @@
+.scroll {
+  min-height: 0;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(24px, 6vh, 68px) 28px 48px;
+  overflow-wrap: anywhere;
+}
+
+.top,
+.start div,
+.start a,
+.resume > span,
+.action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.top {
+  justify-content: space-between;
+  margin-bottom: 22px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.top label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 32px;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.top input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.top [role="alert"] {
+  flex-basis: 100%;
+  color: var(--danger);
+}
+
+.top time {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.resume,
+.start {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 12px;
+  padding: 24px;
+  border-radius: var(--folio-radius-card);
+  border: 1px solid var(--line);
+  background: linear-gradient(115deg, var(--tint), var(--surface-subtle));
+}
+
+.resume > span {
+  justify-content: space-between;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.resume strong,
+.start h2 {
+  font-size: clamp(20px, 3.25cqw, 26px);
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.resume progress {
+  border: 0;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--line);
+  accent-color: var(--accent);
+}
+
+.resume progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+.resume progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.start p,
+.page p[role="status"] {
+  color: var(--muted);
+}
+
+.start a {
+  min-height: 36px;
+  border-radius: var(--folio-radius-control);
+  padding: 4px 12px;
+  background: var(--raised);
+  font-size: 13px;
+  box-shadow: var(--shadow);
+}
+
+.start a:first-child {
+  color: white;
+  background: var(--button);
+}
+
+.page p[role="status"] {
+  padding-block: 14px;
+}
+
+.page p button,
+.action {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--accent);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 22px 16px;
+  align-items: center;
+  border-radius: var(--folio-radius-control);
+}
+
+.item + .item {
+  border-top: 1px solid var(--line);
+}
+
+.item > svg {
+  color: var(--muted);
+}
+
+.item > svg:first-child {
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+}
+
+.item b {
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.item strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.item small {
+  margin-top: 5px;
+  font-size: 13px;
+}
+
+.item:hover,
+.start a:not(:first-child):hover {
+  background: var(--fill);
+}
+
+.resume:hover {
+  border-color: var(--accent);
+}
+
+.start a:first-child:hover {
+  background: var(--button-hover);
+}
+
+@container (max-width: 560px) {
+  .page {
+    padding: 20px 16px 36px;
+  }
+  .top {
+    margin-bottom: 14px;
+  }
+  .start,
+  .resume {
+    gap: 12px;
+    padding: 18px;
+  }
+  .item {
+    padding: 18px 6px;
+    gap: 12px;
+  }
+  .action span {
+    display: none;
+  }
+}

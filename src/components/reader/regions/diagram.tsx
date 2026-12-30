@@ -1,36 +1,47 @@
+import { sourceSpelling } from "@/shared/reader-regions";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FlowGraph, FlowNode, RegionRect } from "@/shared/reader-regions";
 import { rectStyle } from "../types";
 import { relative } from "./actions";
+import { MathText, plainLabel } from "./math-text";
+import { alignedDirections } from "./overlays";
 import { inputBranches, walk } from "./trace";
 import { Evidence, Stepper, useCopy, type WorkspaceProps } from "./shared";
 import styles from "./regions.module.css";
 
+function bearing(points: [number, number][]) {
+  const [x, y] = points.at(-1)!;
+  const [a, b] = points.at(-2)!;
+  const direction = Math.round((Math.atan2((y - b) * 1.3, x - a) * 4) / Math.PI);
+  return ["→", "↘", "↓", "↙", "←", "↖", "↑", "↗"][(direction + 8) % 8];
+}
+
 function describe(node: FlowNode, advanced: boolean, t: ReturnType<typeof useCopy>) {
   if (node.meaning) return node.meaning;
   const s = node.evidence?.text ?? "";
-  if (s.includes("exercise " + node.text + " comes"))
+  const text = sourceSpelling(node.text);
+  if (s.includes("exercise " + text + " comes"))
     return t(
       "把这一题作为本次输入。下一步会把它编码为向量。",
       "Start with one exercise. The next step encodes it as a vector.",
     );
-  if (s.includes("key matrix") && s.includes(node.text))
+  if (s.includes("key matrix") && s.includes(text))
     return t(
       "查找与输入相关的键，得到各位置的匹配权重。",
       "Look up the keys related to the input to obtain matching weights.",
     );
-  if (s.includes("correlation weight " + node.text) || s.includes("weight vector " + node.text))
+  if (s.includes("correlation weight " + text) || s.includes("weight vector " + text))
     return t(
       "这里的权重表示各位置与输入的相关程度。读取与更新时都要对照这些权重。",
       "These weights measure how each position relates to the input. Compare their role in reading and updating.",
     );
-  if (s.includes("value matrix " + node.text))
+  if (s.includes("value matrix " + text))
     return t(
       "值矩阵保存当前状态。读取时按相关程度汇总，更新时会修改其中的值。",
       "The value matrix holds current states. Reading combines them by relevance. Updates change the stored values.",
     );
-  if (s.includes("summary vector " + node.text))
+  if (s.includes("summary vector " + text))
     return t(
       "把前面各分支的信息合并为一个摘要向量。",
       "Combine information from earlier branches in one summary vector.",
@@ -42,12 +53,12 @@ function describe(node: FlowNode, advanced: boolean, t: ReturnType<typeof useCop
           "This prediction precedes an observed outcome. Check whether the output is a probability, score or class.",
         )
       : t("先给出预测，此时还没有看到实际结果。", "A prediction is available before the actual result.");
-  if (s.includes("erase vector " + node.text))
+  if (s.includes("erase vector " + text))
     return t(
       "擦除向量指定旧状态中需要减弱的部分。",
       "The erase vector attenuates parts of the previous state.",
     );
-  if (s.includes("add vector " + node.text))
+  if (s.includes("add vector " + text))
     return t("向已擦除的状态加入新的信息。", "Add new information to the partly erased state.");
   if (/weighted sum/i.test(s))
     return t(
@@ -59,12 +70,12 @@ function describe(node: FlowNode, advanced: boolean, t: ReturnType<typeof useCop
       "嵌入把输入编码成后续模块可以处理的向量。",
       "An embedding represents the input as a vector for later operations.",
     );
-  if (s.includes("read content " + node.text))
+  if (s.includes("read content " + text))
     return t(
       "读取当前状态。沿原图继续看它怎样影响输出。",
       "Read the current state and follow how it contributes to the output.",
     );
-  if (node.text === "∑")
+  if (text === "∑")
     return t(
       "汇总沿各条输入箭头到达的量，具体组合方式请核对原式。",
       "Combine the incoming branches. Check the equation for the exact operation.",
@@ -96,29 +107,49 @@ export function Diagram({
   const [label, setLabel] = useState("");
   const [sample, setSample] = useState("");
   const [start, setStart] = useState<number>();
+  const [variant, setVariant] = useState<{ edge: number; index: number }>();
+  const [arrowIndex, pickArrow] = useState(0);
+  const [edgeId, selectEdge] = useState<number>();
   const [index, change] = useState(0);
   const graph = useMemo<FlowGraph>(
     () =>
       custom
         ? { nodes: custom, edges: custom.slice(1).map((_, i) => ({ from: i, to: i + 1 })) }
-        : (insight?.graph ?? region.graph ?? { nodes: [], edges: [] }),
+        : insight?.graph
+          ? alignedDirections(insight.graph, region.graph, region.rect)
+          : (region.graph ?? { nodes: [], edges: [] }),
     [custom, insight, region],
   );
-  const { path, switchAt } = useMemo(() => walk(graph, start), [graph, start]);
+  const edge = edgeId === undefined ? undefined : graph.edges[edgeId];
+  const { path, switchAt } = useMemo(
+    () => (edge ? { path: [edge.from, edge.to], switchAt: undefined } : walk(graph, start)),
+    [graph, start, edge],
+  );
   const id = path[index],
     node = graph.nodes[id];
   const connection = graph.edges.find((e) => e.from === path[index - 1] && e.to === id);
+  const active =
+    connection ?? (index === 0 ? graph.edges.find((e) => e.from === id && e.to === path[1]) : undefined);
+  const parallelIndex = variant && graph.edges[variant.edge] === active ? variant.index : 0;
+  const highlight =
+    graph.arrows?.[arrowIndex] ??
+    (parallelIndex ? (active?.parallel?.[parallelIndex - 1] ?? active) : active);
   useEffect(() => {
-    onFocus(node?.rect, connection?.points);
-  }, [node, connection, onFocus]);
+    onFocus(node?.rect, highlight?.points, highlight?.dashed);
+  }, [node, highlight, onFocus]);
   function choose(i: number) {
-    if (path.includes(i)) change(path.indexOf(i));
+    if (edge) {
+      selectEdge(undefined);
+      setStart(i);
+      change(0);
+    } else if (path.includes(i)) change(path.indexOf(i));
     else {
       setStart(i);
       change(0);
     }
   }
   function reset(nodes: FlowNode[] | null) {
+    selectEdge(undefined);
     edit(nodes);
     change(Math.max(0, (nodes?.length ?? 1) - 1));
     setStart(undefined);
@@ -170,8 +201,8 @@ export function Diagram({
                 type="button"
                 key={i}
                 className={styles.hotspot}
-                aria-label={n.text}
-                title={n.text}
+                aria-label={plainLabel(n.text)}
+                title={plainLabel(n.text)}
                 aria-pressed={id === i}
                 style={rectStyle(relative(n.rect, region.rect))}
                 onClick={() => choose(i)}
@@ -192,13 +223,93 @@ export function Diagram({
                   : t("按原图与原式推演", "From arrows & equations")}
             </small>
           </div>
+          {!custom && (
+            <div className={styles.direction}>
+              <strong>
+                {insight?.graph
+                  ? t("AI 判断的方向", "AI directions")
+                  : t("点选连线查看方向", "Choose a direction")}{" "}
+                · {graph.edges.length}
+              </strong>
+              <div className={styles.steps}>
+                {graph.edges.map((e, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    data-flow-edge={i}
+                    aria-pressed={e === active}
+                    onClick={() => {
+                      setVariant(undefined);
+                      selectEdge(i);
+                      change(1);
+                    }}
+                  >
+                    {insight?.graph ? (e.pdfPath ? "PDF · " : "AI · ") : ""}
+                    {e.evidence ? t("原式 · ", "Equation · ") : e.dashed ? t("虚线 · ", "Dashed · ") : ""}
+                    <MathText text={graph.nodes[e.from].text} /> {e.from === e.to ? "↻" : "→"}{" "}
+                    <MathText text={graph.nodes[e.to].text} />
+                    {e.parallel?.length ? " ×" + (1 + e.parallel.length) : ""}
+                  </button>
+                ))}
+              </div>
+              {insight?.graph && (
+                <small>
+                  {t(
+                    "PDF 路径与分支数取自同位置、同方向的原图连线。AI 路径是估计值，可能合并分支或跨过断点，请核对箭头。",
+                    "PDF paths and counts use matching printed arrows here. AI paths are estimates and may merge branches or cross gaps. Check the arrowheads.",
+                  )}
+                </small>
+              )}
+              {active?.parallel && (
+                <div className={styles.tools}>
+                  {t("同向连线", "Parallel paths")}
+                  {[active, ...active.parallel].map((_, index) => (
+                    <button
+                      type="button"
+                      key={index}
+                      data-parallel={index}
+                      aria-pressed={parallelIndex === index}
+                      onClick={() => setVariant({ edge: graph.edges.indexOf(active), index })}
+                    >
+                      {index + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {graph.nodes.some((n) => /^[○◇]/.test(n.text)) && (
+                <small>
+                  {t(
+                    "○ 是无标签的圆，◇ 是未连到已知模块的端点。编号仅供定位，不跨空隙推测连接。",
+                    "○ marks an unlabeled circle and ◇ an open endpoint. Numbers locate them. Gaps are left open.",
+                  )}
+                </small>
+              )}
+              {edge && (
+                <div className={styles.tools}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      selectEdge(undefined);
+                      setStart(undefined);
+                      change(0);
+                    }}
+                  >
+                    {t("返回样本路径", "Back to sample")}
+                  </button>
+                  <button type="button" onClick={() => choose(edge.to)}>
+                    {t("从终点继续", "Continue from target")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <label className={styles.field}>
             {t("输入样本", "Input")}
             <input
               value={sample}
               maxLength={80}
               onChange={(e) => setSample(e.target.value)}
-              placeholder={sampleText}
+              placeholder={/[\\_^]/.test(sampleText) ? t("给这个输入起名", "Name this input") : sampleText}
             />
           </label>
           {switchAt !== undefined && (
@@ -220,7 +331,7 @@ export function Diagram({
               "Traces the route of this sample without running model weights.",
             )}
           </small>
-          <Stepper length={path.length} index={index} change={change} />
+          <Stepper key={edgeId ?? "walk"} length={path.length} index={index} change={change} />
           <div className={styles.steps}>
             {path.map((p, i) => (
               <button
@@ -231,23 +342,27 @@ export function Diagram({
                 onClick={() => change(i)}
               >
                 {switchAt === i ? t("反馈后 · ", "After feedback · ") : ""}
-                {i + 1} {graph.nodes[p].text}
+                {i + 1} <MathText text={graph.nodes[p].text} />
               </button>
             ))}
           </div>
           <section className={styles.stage} aria-live="polite">
             <strong>
-              {sampleText}
+              <MathText text={sampleText} />
               {update
                 ? " · " + (feedback || (question ? t("答对", "Correct") : t("反馈", "Feedback")))
                 : ""}{" "}
-              · {node.text}
+              · <MathText text={node.text} />
             </strong>
             <div>
               {t("输入", "In")}　
-              {index === switchAt
-                ? node.text
-                : node.input || incoming.join(" , ") || before?.text || sampleText}
+              <MathText
+                text={
+                  index === switchAt
+                    ? node.text
+                    : node.input || incoming.join(" , ") || before?.text || sampleText
+                }
+              />
             </div>
             {branches.length > 0 && (
               <div>
@@ -255,21 +370,27 @@ export function Diagram({
                 {branches.map((labels) => "[" + labels + "]").join(" / ")}
               </div>
             )}
-            {advanced && before && connection && (
+            {before && connection && (
               <div>
-                {connection.points
-                  ? t("原图箭头", "Printed arrow")
-                  : connection.evidence
-                    ? t("原式依赖", "Equation dependency")
-                    : t("路径", "Path")}
-                　{before.text} → {node.text}
+                {insight?.graph && !connection.pdfPath
+                  ? t("AI 推测方向", "AI direction estimate")
+                  : connection.points
+                    ? highlight?.dashed
+                      ? t("原图虚线箭头", "Dashed arrow")
+                      : t("原图箭头", "Printed arrow")
+                    : connection.evidence
+                      ? t("原式依赖", "Equation dependency")
+                      : t("路径", "Path")}
+                　<MathText text={before.text} /> → <MathText text={node.text} />
               </div>
             )}
             <div>
-              {t("输出", "Out")}　{node.output || node.text}
-              {outgoing.length ? " → " + outgoing.join(" / ") : ""}
+              {t("输出", "Out")}　<MathText text={node.output || node.text} />
+              {outgoing.length ? <MathText text={" → " + outgoing.join(" / ")} /> : ""}
             </div>
-            <p>{describe(node, advanced, t)}</p>
+            <p>
+              <MathText text={describe(node, advanced, t)} />
+            </p>
             {switchAt !== undefined && (
               <p>
                 {index < switchAt
@@ -298,7 +419,7 @@ export function Diagram({
                 {t("其他分支", "Other branches")}
                 {alternate.map((edge) => (
                   <button key={edge.to} type="button" onClick={() => choose(edge.to)}>
-                    → {graph.nodes[edge.to].text}
+                    → <MathText text={graph.nodes[edge.to].text} />
                   </button>
                 ))}
               </div>
@@ -348,6 +469,7 @@ export function Diagram({
               <select
                 value={start ?? ""}
                 onChange={(e) => {
+                  selectEdge(undefined);
                   setStart(e.target.value === "" ? undefined : Number(e.target.value));
                   change(0);
                 }}
@@ -355,7 +477,7 @@ export function Diagram({
                 <option value="">{t("自动路径", "Automatic path")}</option>
                 {graph.nodes.map((n, i) => (
                   <option key={i} value={i}>
-                    {i + 1} · {n.text}
+                    {i + 1} · {plainLabel(n.text)}
                   </option>
                 ))}
               </select>
@@ -363,7 +485,33 @@ export function Diagram({
           )}
         </>
       )}
-      {!node && !custom && (
+      {graph.arrows && (
+        <div className={styles.direction}>
+          <strong>
+            {t("原图箭头", "Printed arrows")} · {graph.arrows.length}
+          </strong>
+          <small>
+            {t(
+              "按线段长度排列，可能包括图例。点选查看起点和箭头。无法核对模块名称，暂不串联成路径。",
+              "Sorted by length and may include legend arrows. Select a line to see its start and tip. Labels are uncertain, so no path is inferred.",
+            )}
+          </small>
+          <div className={styles.steps}>
+            {graph.arrows.map((arrow, i) => (
+              <button
+                key={i}
+                type="button"
+                data-flow-arrow={i}
+                aria-pressed={arrowIndex === i}
+                onClick={() => pickArrow(i)}
+              >
+                {i + 1} {bearing(arrow.points)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!node && !custom && !graph.arrows && (
         <p className={styles.notice}>
           {t(
             "无法核对模块与箭头方向。可直接对照原图，手动标出路径，或授权视觉模型分析。",

@@ -151,10 +151,6 @@ export function RelatedDrawer({
           ? work.url.trim()
           : undefined
         : undefined;
-      const publishedAt =
-        work.year && work.year >= 1000 && work.year <= 9999
-          ? `${work.year}-01-01`
-          : undefined;
       const cleanAuthors = work.authors
         .map((a) => a.trim())
         .filter((a) => a.length > 0)
@@ -165,7 +161,8 @@ export function RelatedDrawer({
         ...(cleanAuthors.length > 0 ? { authors: cleanAuthors } : {}),
         ...(work.doi?.trim() ? { doi: work.doi.trim() } : {}),
         ...(validUrl ? { externalUrl: validUrl } : {}),
-        ...(publishedAt ? { publishedAt } : {}),
+        ...(work.year && work.year >= 1000 && work.year <= 9999 ? { year: work.year } : {}),
+        ...(work.venue?.trim() ? { venueName: work.venue.trim() } : {}),
         lookupRemote: cleanAuthors.length === 0 && Boolean(work.doi),
       };
 

@@ -63,10 +63,12 @@ async function readResponse<T>(
 }
 
 export function ImportModal({
+  initialMode,
   close,
   onImported,
   collections,
 }: {
+  initialMode: "pdf" | "search";
   close: () => void;
   onImported: (imported: Paper, openReader?: boolean) => Promise<void>;
   collections: PaperCollection[];
@@ -77,7 +79,7 @@ export function ImportModal({
   const importanceLabel = (value: PaperImportance) =>
     tCore((["reference", "important", "mustRead"] as const)[value - 1]);
   const toast = useToast();
-  const [mode, setMode] = useState<(typeof IMPORT_TABS)[number][0]>("search");
+  const [mode, setMode] = useState<(typeof IMPORT_TABS)[number][0]>(initialMode);
   const [importance, setImportance] = useState<PaperImportance>(2);
   const [collectionId, setCollectionId] = useState("");
   const [searchResult, setSearchResult] =

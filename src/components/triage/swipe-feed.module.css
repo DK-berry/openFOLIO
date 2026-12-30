@@ -148,6 +148,10 @@
   overflow: hidden;
 }
 
+.slide:focus {
+  outline: none;
+}
+
 .spacer {
   height: calc((100% - var(--slide-peek)) * var(--skip));
   pointer-events: none;
@@ -159,30 +163,32 @@
 
 .stage {
   display: flex;
-  align-items: stretch;
+  align-items: center;
   justify-content: center;
   width: 100%;
-  max-width: 1140px;
+  max-width: 1080px;
   height: 100%;
   max-height: 100%;
   min-width: 0;
 }
 
 /* ==========================================================================
-   WINNING COMPOSITION: Refined Studio Spread (2-Column Editorial Spread on
-   Wide Desktop, collapsing cleanly to Single-Column Sheet on Narrow/Mobile)
+   FULL-WIDTH EDITORIAL PAPER CARD
+   Content-fitted height (zero dead whitespace void on short/abstract papers),
+   full-width breathable headline, calm horizontal perspectives, and on-demand
+   recommendation explanation disclosure.
    ========================================================================== */
 .storyCard {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   width: 100%;
-  max-width: 1140px;
-  height: 100%;
+  max-width: 1080px;
+  height: auto;
   min-height: 0;
   max-height: 100%;
   background: var(--feed-card);
   border: 1px solid var(--feed-card-border);
-  border-radius: 22px;
+  border-radius: 20px;
   box-shadow: var(--feed-card-shadow);
   display: flex;
   flex-direction: column;
@@ -192,27 +198,35 @@
     transform 0.24s var(--folio-ease-strong-out);
 }
 
+.storyCard[data-card-density="compact"] {
+  max-width: 860px;
+}
+
 .slide[data-active-slide="false"] .storyCard {
   opacity: 0.62;
   transform: scale(0.985);
   transform-origin: center top;
 }
 
-.sheetHeader {
+.cardMasthead {
   flex-shrink: 0;
-  padding: 18px 28px 12px;
+  padding: 16px 26px 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: stretch;
+  text-align: left;
+  gap: 9px;
   border-bottom: 1px solid var(--feed-divider);
-  background: var(--feed-card);
+  background: var(--surface-subtle);
 }
 
-/* Stacked Editorial Identity Meta (Zero Venue Clipping Inside Left Column!) */
-.identityMeta {
+/* Compact Single-Row Masthead Meta Strip */
+.identityBar {
   display: flex;
-  flex-direction: column;
-  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
   min-width: 0;
 }
 
@@ -220,15 +234,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px 7px;
   min-width: 0;
 }
 
-.identitySecondaryLine {
-  display: flex;
+.inlineMetaFacts {
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -325,10 +339,10 @@
 }
 
 .headline {
-  font-size: clamp(20px, 2.05vw, 25px);
+  font-size: clamp(19px, 1.85vw, 23px);
   font-weight: 670;
-  line-height: 1.3;
-  letter-spacing: -0.028em;
+  line-height: 1.32;
+  letter-spacing: -0.024em;
   color: var(--ink);
   overflow-wrap: anywhere;
   margin: 0;
@@ -382,7 +396,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 220px;
+  max-width: 332px;
 }
 
 .authorPill {
@@ -447,14 +461,51 @@
   font-weight: 620;
 }
 
-/* 3. Five-Perspective Lens Bar */
-.perspectiveRow {
+/* 3. Horizontal Five-Perspective Tab Bar (Two Candidate Styles) */
+.perspectiveBar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-top: 2px;
+  gap: 4px;
+  margin-top: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.perspectiveBar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Candidate A (folio-sheet): flush hairline editorial underline tabs */
+.perspectiveTabBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 530;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  border-radius: 8px 8px 0 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.perspectiveTabBtn:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+}
+
+.perspectiveTabBtn[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 630;
+  border-bottom-color: var(--accent);
+}
+
+.perspectiveTabBtn[aria-selected="true"] svg {
+  color: var(--accent);
 }
 
 .lensBadge {
@@ -478,16 +529,14 @@
   flex-shrink: 0;
 }
 
-/* 4. Scrollable Perspective Body */
+/* 4. Scrollable Perspective Body (Content-fitted, generous bottom breathing room) */
 .cardBody {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: auto;
-  padding: 18px 28px;
+  overscroll-behavior-y: contain;
+  padding: 18px 26px 20px;
   scroll-padding-block: 24px;
-  /* Leave space after the last line, beyond the scroll affordance at the dock. */
-  mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -499,28 +548,169 @@
 }
 
 .cardBody > :last-child {
-  margin-bottom: 12px;
+  margin-bottom: 4px;
+}
+
+/* Unified Subordinate Utility Strip (Explore + On-Demand Interest Controls) */
+.cardUtilityBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--feed-divider);
+}
+
+.cardUtilityBar:has([data-interest-explain-panel]),
+.cardUtilityBar:has([data-interest-reason-picker]) {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.utilityExploreBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  margin-left: -8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.utilityExploreBtn:hover {
+  background: var(--tint);
+}
+
+.utilityExploreBtn svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.interestFooter {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.interestFooter:empty {
+  display: none;
+}
+
+/* Quiet disclosure styling scoped ONLY to feed cards: suppress loud cold-start
+   jargon while keeping boost/mute deltas subtle and full panel on-demand! */
+.interestFooter :global([data-interest-explain-toggle="true"]) {
+  border-color: transparent;
+  background: transparent;
+  padding: 2px 8px;
+  min-height: 26px;
+  color: var(--muted);
+}
+
+.interestFooter :global([data-interest-explain-toggle="true"]:hover),
+.interestFooter :global([data-interest-explain-toggle="true"][aria-expanded="true"]) {
+  background: var(--fill);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.interestFooter :global([data-interest-explain-toggle="true"][data-tone="neutral"] > span:nth-of-type(1)) {
+  display: none;
+}
+
+.interestFooter :global([data-interest-explain-toggle="true"][data-tone="neutral"] > span:nth-of-type(2)) {
+  display: inline;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.interestFooter :global([data-interest-explain-toggle="true"][data-tone="boost"]),
+.interestFooter :global([data-interest-explain-toggle="true"][data-tone="mute"]) {
+  border-color: var(--line);
+  background: var(--surface-subtle);
+}
+
+.interestFooter :global([data-triage-reason-toggle="true"]) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  height: 26px;
+  padding: 0 8px;
+}
+
+.interestFooter :global([data-triage-reason-toggle="true"]:hover),
+.interestFooter :global([data-triage-reason-toggle="true"][aria-expanded="true"]),
+.interestFooter :global([data-triage-reason-toggle="true"][data-active="true"]) {
+  background: var(--tint);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 /* 5. Quiet Unified Bottom Action Dock (Replaces 10 floating circles!) */
 .actionDock {
+  position: relative;
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
+  gap: 6px;
   flex-wrap: wrap;
   padding: 10px 22px;
   border-top: 1px solid var(--feed-divider);
   background: var(--surface-subtle);
 }
 
-.dockPrimaryGroup,
-.dockSecondaryGroup {
-  display: inline-flex;
+.dockCoreRow,
+.dockSecondaryMenu {
+  display: contents;
+}
+
+/* Keep start-aligned focus scrolling on the current snap point. Without
+   space above the bottom row, the nearest snap can be the next paper. */
+.dockCoreRow button,
+.dockSecondaryMenu[data-open="false"] button,
+.dockMoreBtn {
+  scroll-margin-block-start: 50svh;
+}
+
+@container (min-width: 841px) {
+  .dockBtn[data-dock-order="1"] { order: 1; }
+  .dockOrder2 { order: 2; }
+  .dockOrder3 { order: 3; }
+  .dockBtn[data-dock-order="4"] { order: 4; }
+  .dockBtn[data-dock-order="5"] { order: 5; }
+  .dockBtn[data-dock-order="6"] { order: 6; }
+  .dockBtn[data-dock-order="7"] { order: 7; }
+  .dockBtn[data-dock-order="8"] { order: 8; }
+  .dockBtn[data-dock-push-right="true"] { margin-left: auto; }
+}
+
+.dockMoreBtn {
+  display: none;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--folio-radius-control);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.dockMoreBtn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.dockMoreBtn:hover,
+.dockMoreBtn[aria-expanded="true"] {
+  color: var(--ink);
+  background: var(--fill);
+  border-color: var(--line-strong);
 }
 
 .dockBtn {
@@ -580,85 +770,6 @@
 .dockBtn[data-variant="subtle"]:hover:not(:disabled) {
   color: var(--ink);
   background: var(--fill);
-}
-
-/* Spread Grid */
-.spreadGrid {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 336px minmax(0, 1fr);
-}
-
-.spreadAside {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 20px 18px 16px 22px;
-  gap: 14px;
-  border-right: 1px solid var(--feed-divider);
-  background: var(--surface-subtle);
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-
-.spreadAside .headline {
-  font-size: clamp(19px, 1.7vw, 22.5px);
-}
-
-.spreadLensNav {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-top: 10px;
-  border-top: 1px solid var(--feed-divider);
-}
-
-.spreadLensBtn {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 36px;
-  padding: 0 11px;
-  border-radius: var(--folio-radius-control);
-  font-size: 13px;
-  font-weight: 530;
-  color: var(--muted);
-  text-align: left;
-}
-
-.spreadLensBtn:hover {
-  background: var(--fill);
-  color: var(--ink);
-}
-
-.spreadLensBtn[aria-selected="true"] {
-  background: var(--raised);
-  color: var(--ink);
-  font-weight: 620;
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    0 0 0 1px var(--line);
-}
-
-.spreadLensBtn[aria-selected="true"] svg {
-  color: var(--accent);
-}
-
-.spreadLensBtn .lensBadge {
-  margin-left: auto;
-}
-
-.spreadMain {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  background: var(--feed-card);
-}
-
-.spreadMain .cardBody {
-  padding: 20px 26px 20px;
 }
 
 /* Completion Slide */
@@ -733,83 +844,175 @@
 
 /* Responsive Breakpoints */
 @container (max-width: 1080px) {
-  .spreadGrid {
-    grid-template-columns: 296px minmax(0, 1fr);
+  .cardMasthead {
+    padding: 15px 22px 0;
   }
-  .spreadAside {
-    padding: 16px 15px 14px 18px;
-    gap: 11px;
-  }
-  .spreadMain .cardBody {
-    padding: 16px 20px 16px;
+  .cardBody {
+    padding: 16px 22px 18px;
   }
 }
 
 @container (max-width: 900px) {
   .slide {
-    padding: 34px 14px 8px;
+    padding: 30px 12px 8px;
   }
-  .spreadGrid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+  .cardMasthead {
+    padding: 12px 16px 0;
+    gap: 6px;
   }
-  .spreadAside {
-    border-right: 0;
-    border-bottom: 1px solid var(--feed-divider);
-    padding: 14px 16px 10px;
-    gap: 8px;
-    overflow: visible;
-  }
-  .spreadLensNav {
-    flex-direction: row;
-    align-items: center;
-    gap: 3px;
-    padding: 3px;
-    border-top: 0;
-    border-radius: var(--folio-radius-control);
-    background: var(--fill);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .spreadLensNav::-webkit-scrollbar {
-    display: none;
-  }
-  .spreadLensBtn {
-    height: 30px;
-    padding: 0 10px;
-    gap: 5px;
-    font-size: 12.5px;
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-  .spreadLensBtn .lensBadge {
-    margin-left: 2px;
-  }
-  .spreadMain .cardBody {
-    padding: 14px 16px 16px;
+  .cardBody {
+    padding: 12px 16px 14px;
+    gap: 10px;
   }
   .actionDock {
-    padding: 9px 14px;
+    padding: 8px 14px;
+  }
+}
+
+/* Compact 1-row action dock + upward More overflow menu (covers 820x580 and 375x750 cleanly) */
+@container (max-width: 840px) {
+  .slide {
+    padding: 26px 10px 6px;
+  }
+  .cardMasthead {
+    padding: 10px 14px 0;
+    gap: 5px;
+  }
+  .identityBar {
+    gap: 4px 8px;
+  }
+  .directionPill {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .headline {
+    font-size: 17px;
+    line-height: 1.26;
+  }
+  .authorPillsRow {
+    flex-wrap: wrap;
+    max-height: 58px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    gap: 4px 5px;
+    padding-bottom: 1px;
+  }
+  .authorPillsRow::-webkit-scrollbar {
+    display: none;
+  }
+  .authorChip,
+  .authorPill,
+  .authorMorePill {
+    min-height: 22px;
+    height: auto;
+    padding: 2px 7px;
+    font-size: 11.5px;
+    max-width: 100%;
+    flex-shrink: 0;
+  }
+  .authorAffiliation {
+    max-width: 140px;
+  }
+  /* Let affiliations yield space to the names and the co-author control
+     before the row needs to scroll. Keep the expanded list scrollable. */
+  .authorPillsRow:has(.authorMorePill[aria-expanded="false"]) .authorChip:has(.authorAffiliation) {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .perspectiveTabBtn {
+    height: 31px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .cardBody {
+    padding: 10px 14px 12px;
+    gap: 8px;
+  }
+  .actionDock {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    padding: 7px 10px;
+    gap: 6px;
+  }
+  .dockCoreRow {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+  .dockBtn {
+    height: 30px;
+    padding: 0 8px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .dockMoreBtn {
+    display: inline-flex;
+  }
+  .dockSecondaryMenu {
+    display: none;
+  }
+  .dockSecondaryMenu[data-open="true"] {
+    position: absolute;
+    right: 10px;
+    bottom: calc(100% + 6px);
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    touch-action: none;
+    overscroll-behavior: contain;
+    min-width: 192px;
+    max-width: min(260px, calc(100% - 20px));
+    padding: 6px;
+    gap: 2px;
+    border-radius: 14px;
+    background: var(--raised);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
+  }
+  .dockSecondaryMenu[data-open="true"] .dockBtn {
+    width: 100%;
+    height: 34px;
+    justify-content: flex-start;
+    padding: 0 10px;
+    font-size: 12.5px;
+    color: var(--ink);
   }
 }
 
 @container (max-width: 720px) {
   .progressTrack {
-    top: 10px;
-    left: 16px;
+    top: 13px;
+    left: 12px;
     transform: none;
-    width: min(140px, calc(100% - 140px));
+    width: min(116px, calc(100% - 165px));
   }
   .topRightChrome {
-    top: 4px;
+    top: 3px;
     right: 10px;
+    gap: 4px;
   }
   .counterPill {
-    padding: 2px 8px;
+    padding: 2px 7px;
     font-size: 11px;
   }
   .topStepGroup {
-    display: none;
+    display: inline-flex;
+    padding: 1px;
+    gap: 1px;
+  }
+  .stepBtn {
+    width: 24px;
+    height: 22px;
+  }
+  .stepBtn svg {
+    width: 13px;
+    height: 13px;
   }
   .feedTrack {
     --slide-peek: 0px;
@@ -817,7 +1020,7 @@
   .slide {
     height: 100%;
     min-height: 100%;
-    padding: 28px 10px 10px;
+    padding: 28px 8px 8px;
   }
   .slide[data-active-slide="false"] .storyCard {
     opacity: 1;
@@ -826,38 +1029,144 @@
   .storyCard {
     border-radius: 18px;
   }
-  .spreadAside {
-    padding: 12px 14px 10px;
-    gap: 7px;
+}
+
+@container (max-width: 520px) {
+  .cardMasthead {
+    padding: 9px 12px 0;
+    gap: 4px;
   }
-  .spreadLensBtn {
-    height: 28px;
-    padding: 0 7px;
+  .identityPrimaryLine {
+    gap: 4px 6px;
+  }
+  .identityTagsLine {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    max-width: 100%;
+  }
+  .identityTagsLine::-webkit-scrollbar {
+    display: none;
+  }
+  .directionPill {
+    max-width: 158px;
+  }
+  .headline {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+  .authorAffiliation {
+    display: none;
+  }
+  .authorPillsRow:has(.authorMorePill[aria-expanded="false"]) {
+    gap: 3px;
+  }
+  .authorPillsRow:has(.authorMorePill[aria-expanded="false"]) .authorChip:has(.authorAffiliation) {
+    flex-shrink: 0;
+  }
+  .authorChip,
+  .authorMorePill {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  .authorPillsRow:has(.authorMorePill[aria-expanded="false"]) .authorAffiliation {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .perspectiveBar {
+    gap: 0;
+    justify-content: space-between;
+  }
+  .perspectiveTabBtn {
+    height: 30px;
+    padding: 0 5px;
     gap: 3px;
     font-size: 11.5px;
   }
-  .spreadLensBtn .lensIcon {
-    width: 12px;
-    height: 12px;
+  .perspectiveTabBtn .lensIcon {
+    display: none;
   }
-  .spreadMain .cardBody {
-    padding: 12px 14px 14px;
-    gap: 9px;
+  .cardBody {
+    padding: 9px 12px 12px;
+    gap: 8px;
+  }
+}
+
+/* Leave space for all five English labels after PDF discovery adds counts.
+   Keep the counts in the tab names and the total in the material badge. */
+@container (max-width: 440px) {
+  .perspectiveTabBtn:lang(en) {
+    padding-inline: 3px;
+  }
+  .perspectiveTabBtn:lang(en) .lensBadge {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    min-width: 0;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+  }
+}
+
+@media (max-height: 640px) {
+  .slide {
+    padding-top: 22px;
+    padding-bottom: 6px;
+  }
+  .cardMasthead {
+    padding-top: 8px;
+    gap: 4px;
+  }
+  .heroBlock {
+    gap: 5px;
+  }
+  .headline {
+    font-size: 16px;
+    line-height: 1.24;
+  }
+  .authorAffiliation {
+    display: none;
+  }
+  .perspectiveTabBtn {
+    height: 29px;
+  }
+  .cardBody {
+    padding-top: 8px;
+    padding-bottom: 10px;
+    gap: 7px;
   }
   .actionDock {
-    padding: 8px 10px;
-    gap: 6px;
-  }
-  .dockBtn {
-    height: 30px;
-    padding: 0 8px;
-    font-size: 12px;
+    padding-top: 6px;
+    padding-bottom: 6px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .feedTrack {
+    scroll-behavior: auto;
+  }
   .progressFill,
   .storyCard {
     transition: none !important;
+  }
+}
+
+/* Keep transient global notices clear of the compact bottom action dock.
+   The interactive undo control has its own row in Inbox. */
+@media (max-width: 840px), (max-height: 640px) {
+  :global(html body:has([data-swipe-feed="true"]) .toast-region[data-toast-top-layer]) {
+    top: 8px;
+    bottom: auto;
+    width: max-content;
+    max-width: min(460px, calc(100vw - 24px));
+  }
+  :global(html body:has([data-swipe-feed="true"]) .toast-region[data-toast-top-layer] .toast) {
+    padding: 6px 12px;
+    font-size: 12.5px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.24);
   }
 }

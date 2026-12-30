@@ -95,6 +95,7 @@ export function EchoPopover({
         type="button"
         className={styles.echoBadgeBtn}
         data-reader-echo-btn="true"
+        title={t("echoBtnLabel")}
         data-page-match-available={!!pageMatch.current}
         data-has-items={count > 0 || pageMatch.current ? "true" : "false"}
         aria-expanded={open}

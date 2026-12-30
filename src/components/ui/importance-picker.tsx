@@ -10,11 +10,13 @@ import styles from "./importance-picker.module.css";
 export function ImportancePicker({
   value,
   onChoose,
+  scrollDismissal,
   children,
   ...buttonProps
 }: Omit<ComponentProps<"button">, "onClick" | "value"> & {
   value?: PaperImportance;
   onChoose: (value: PaperImportance) => void;
+  scrollDismissal?: ComponentProps<typeof FloatingPanel>["scrollDismissal"];
   children: ReactNode;
 }) {
   const t = useT("core");
@@ -36,6 +38,7 @@ export function ImportancePicker({
       {open && <FloatingPanel
         anchor={anchor}
         align="end"
+        scrollDismissal={scrollDismissal}
         onDismiss={() => setOpen(false)}
         id={id}
         className={styles.panel}

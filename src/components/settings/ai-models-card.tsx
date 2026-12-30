@@ -1,4 +1,5 @@
 "use client";
+import { apiKeyIssue, isCapabilityRequest } from "./api-key";
 import { BusyIcon, BusyLabel } from "../ui/timing";
 import { InlineError } from "../ui/feedback";
 
@@ -31,6 +32,7 @@ import {
 } from "../steward/chat-contract";
 import { DesktopSettings, useDesktop } from "./desktop";
 import { ModelRoutingCard } from "./model-routing-card";
+import { CHANNEL_META, type ChannelId } from "./model-routing-utils";
 import styles from "./settings-cards.module.css";
 import routingStyles from "./model-routing.module.css";
 
@@ -72,7 +74,7 @@ function statusLabel(
   return { text: t("statusNotConfigured"), state: "none" };
 }
 
-export function AiModelsCard() {
+export function AiModelsCard({ inReader = false, connection }: { inReader?: boolean; connection?: ChannelId }) {
   const t = useT("settings");
   const toast = useToast();
   const { mutate: mutateGlobal } = useSWRConfig();
@@ -83,7 +85,8 @@ export function AiModelsCard() {
     stewardModelsResponse,
   );
 
-  const [expandedId, setExpandedId] = useState<AiModelProviderId | null>(null);
+  const providerId = connection && CHANNEL_META[connection].apiProviderId;
+  const [expandedId, setExpandedId] = useState<AiModelProviderId | null>(providerId ?? null);
   const [drafts, setDrafts] = useState<
     Partial<Record<AiModelProviderId, ProviderDraft>>
   >({});
@@ -122,6 +125,10 @@ export function AiModelsCard() {
     patch: Partial<ProviderDraft>,
   ) {
     const current = getDraft(provider);
+    if (patch.apiKey !== undefined || patch.baseUrl !== undefined || patch.model !== undefined) {
+      setFailure(undefined);
+      setTestResults((prev) => ({ ...prev, [provider.id]: undefined }));
+    }
     setDrafts((prev) => ({
       ...prev,
       [provider.id]: { ...current, ...patch },
@@ -131,6 +138,7 @@ export function AiModelsCard() {
   async function saveProvider(provider: AiModelConfigItem) {
     if (savingId) return;
     const draft = getDraft(provider);
+    if (apiKeyIssue(provider, draft)) return;
     const hasNewKey = Boolean(draft.apiKey.trim());
     if (!isDesktop && hasNewKey && !draft.allowPlaintextDev) {
       toast(t("plaintextConsentRequiredToast"), true);
@@ -147,6 +155,7 @@ export function AiModelsCard() {
           ...(!isDesktop && hasNewKey ? { allowPlaintextDev: true } : {}),
           providerUpdate: {
             id: provider.id,
+            requireKey: true,
             ...(hasNewKey ? { apiKey: draft.apiKey.trim() } : {}),
             baseUrl: draft.baseUrl.trim(),
             model: draft.model,
@@ -155,6 +164,7 @@ export function AiModelsCard() {
       );
       await mutate(updated, false);
       void mutateGlobal("/api/models/routing");
+      void mutateGlobal(isCapabilityRequest);
       updateDraft(provider, { apiKey: "", allowPlaintextDev: false });
       toast(t("providerSavedToast", { provider: provider.label }));
     } catch (err) {
@@ -179,6 +189,7 @@ export function AiModelsCard() {
       );
       await mutate(updated, false);
       void mutateGlobal("/api/models/routing");
+      void mutateGlobal(isCapabilityRequest);
       updateDraft(provider, { apiKey: "" });
       toast(t("providerKeyClearedToast", { provider: provider.label }));
     } catch {
@@ -218,6 +229,11 @@ export function AiModelsCard() {
   async function testProvider(provider: AiModelConfigItem) {
     if (testingId) return;
     const draft = getDraft(provider);
+    const issue = apiKeyIssue(provider, draft);
+    if (issue) {
+      document.getElementById(`api-key-${provider.id}`)?.focus();
+      return;
+    }
     setTestElapsedMs(0);
     setTestingId(provider.id);
     try {
@@ -280,7 +296,7 @@ export function AiModelsCard() {
             <Cpu aria-hidden="true" />
             {t("modelsSectionTitle")}
           </h2>
-          {isDesktop && (
+          {isDesktop && !inReader && (
             <button
               type="button"
               className="secondary"
@@ -295,10 +311,17 @@ export function AiModelsCard() {
         <p className="muted">{t("modelsSectionDesc")}</p>
       </div>
 
-      <ModelRoutingCard />
+      {!connection && <ModelRoutingCard />}
 
       {isDesktop ? (
-        <DesktopSettings />
+        <details className={routingStyles.advanced} data-connection-details open={connection ? true : undefined}
+          ref={(el) => {
+            if (el && (location.hash === "#channel-credentials" ||
+              new URLSearchParams(location.search).get("tab") === "channel-credentials")) el.open = true;
+          }}>
+          <summary>{t("checkHelp")}</summary>
+          <DesktopSettings initialApiProvider={providerId} />
+        </details>
       ) : error ? (
         <LoadError retry={() => void mutate()} />
       ) : !data ? (
@@ -318,6 +341,7 @@ export function AiModelsCard() {
             {data.providers.map((provider) => {
               const draft = getDraft(provider);
               const badge = statusLabel(provider, t);
+              const issue = apiKeyIssue(provider, draft);
               const isOpen = expandedId === provider.id;
               const isSaving = savingId === provider.id;
               const isTesting = testingId === provider.id;
@@ -374,6 +398,8 @@ export function AiModelsCard() {
                           <span>API Key</span>
                           <div className={styles.inputRow}>
                             <input
+                              id={`api-key-${provider.id}`}
+                              aria-describedby={`key-help-${provider.id}`}
                               type={draft.showKey ? "text" : "password"}
                               className={styles.input}
                               aria-label={`${provider.label} API Key`}
@@ -472,6 +498,10 @@ export function AiModelsCard() {
                         </label>
                       </div>
 
+                      <p className={routingStyles.routingSub} id={`key-help-${provider.id}`} role={issue ? "status" : undefined}>
+                        {issue && <strong>{t(issue)} </strong>}
+                        {t("apiTestHint")} {t("apiSaveHint")}
+                      </p>
                       {needsPlaintextConsent && (
                         <label
                           className={styles.plaintextConsentBox}
@@ -492,7 +522,7 @@ export function AiModelsCard() {
 
                       <div className="folio-feedback-line">
                       {failure?.id === provider.id ? (
-                        <InlineError message={failure.message} retry={() => void saveProvider(provider)} disabled={isSaving || saveBlockedByConsent} />
+                        <InlineError message={failure.message} retry={() => void saveProvider(provider)} disabled={isSaving || saveBlockedByConsent || Boolean(issue)} />
                       ) : isTesting && (
                         <div
                           className={styles.testFeedback}
@@ -542,7 +572,7 @@ export function AiModelsCard() {
                           <button
                             type="button"
                             className="secondary"
-                            disabled={Boolean(discoveringId)}
+                            disabled={Boolean(discoveringId) || Boolean(issue)}
                             onClick={() => void discoverModels(provider)}
                           >
                             <BusyLabel pending={discoveringId === provider.id} idle={t("fetchLatestModelsBtn")} busy={t("fetchingLatestModels")} />
@@ -560,7 +590,7 @@ export function AiModelsCard() {
                           <button
                             type="button"
                             className="primary"
-                            disabled={isSaving || saveBlockedByConsent}
+                            disabled={isSaving || saveBlockedByConsent || Boolean(issue)}
                             data-save-model-btn={provider.id}
                             onClick={() => void saveProvider(provider)}
                           >
@@ -577,6 +607,7 @@ export function AiModelsCard() {
           </div>
         </div>
       )}
+      {connection && <ModelRoutingCard />}
     </section>
   );
 }

@@ -31,6 +31,10 @@ export type FeedSpec = {
   sourceLibraryFilterClips: Plain;
   switchToLibraryVisuals: { count: number };
   librarySourceBadge: Plain;
+  targetMissing: Plain;
+  targetMissingHint: Plain;
+  targetMoved: Plain;
+  showQueue: Plain;
   libraryEmptyTitle: Plain;
   libraryEmptyDesc: Plain;
   libraryEmptyGoImport: Plain;
@@ -78,6 +82,8 @@ export type FeedSpec = {
   overviewContributionLabel: Plain;
   overviewApproachLabel: Plain;
   overviewFindingLabel: Plain;
+  overviewFindingsSpotlightLabel: Plain;
+  overviewContextSectionLabel: Plain;
   overviewModelPreview: Plain;
   overviewTablePreview: Plain;
   overviewChartPreview: Plain;
@@ -104,6 +110,9 @@ export type FeedSpec = {
   modelErrorTitle: Plain;
   modelErrorBody: Plain;
   modelRetryDiscovery: Plain;
+  resumeDiscovery: Plain;
+  slideNotFound: { index: number; scanned: number };
+  showFirstSlide: Plain;
 
   // Experiment perspective
   expSectionTitle: Plain;
@@ -176,6 +185,10 @@ const zh = {
     other: "回刷文库有图论文（{count}）",
   },
   librarySourceBadge: "文库回刷",
+  targetMissing: "无法定位指定论文",
+  targetMissingHint: "论文可能已被移出当前文库。请核对链接，或返回队列选择其他论文。",
+  targetMoved: "指定论文已不在当前队列，已返回剩余列表。",
+  showQueue: "查看当前队列",
   libraryEmptyTitle: "文库暂无可回刷论文",
   libraryEmptyDesc: "导入本地 PDF 或在待看流中收藏论文后，即可在此按五视角回刷原图、实验表与公式。",
   libraryEmptyGoImport: "前往我的文献导入 PDF",
@@ -224,6 +237,8 @@ const zh = {
   overviewContributionLabel: "核心贡献",
   overviewApproachLabel: "研究思路",
   overviewFindingLabel: "关键结果",
+  overviewFindingsSpotlightLabel: "核心结果与结论",
+  overviewContextSectionLabel: "背景与方法",
   overviewModelPreview: "模型图预览",
   overviewTablePreview: "实验表预览",
   overviewChartPreview: "实验图预览",
@@ -249,6 +264,9 @@ const zh = {
   modelErrorTitle: "原图定位暂时受阻",
   modelErrorBody: "未能读取该 PDF 的页面结构，不影响继续浏览下一篇或直接打开阅读器。",
   modelRetryDiscovery: "重试定位",
+  resumeDiscovery: "继续定位",
+  slideNotFound: "已检查前 {scanned} 页，尚未定位到本视角的第 {index} 项。",
+  showFirstSlide: "查看第一项",
 
   expSectionTitle: "实验设计、数据集与消融结果",
   expDatasetsLabel: "涉及数据集与基准",
@@ -317,6 +335,10 @@ const en = {
     other: "Browse library PDFs & figures ({count})",
   },
   librarySourceBadge: "Library feed",
+  targetMissing: "Could not find the linked paper",
+  targetMissingHint: "The paper may have been removed from this library. Check the link or choose a paper from the queue.",
+  targetMoved: "The linked paper left this queue. Showing the remaining papers.",
+  showQueue: "View current queue",
   libraryEmptyTitle: "No library papers to browse yet",
   libraryEmptyDesc: "Import a local PDF or save papers from your inbox to browse original figures, tables, and equations across all five perspectives.",
   libraryEmptyGoImport: "Import PDF in My Library",
@@ -365,6 +387,8 @@ const en = {
   overviewContributionLabel: "Core contribution",
   overviewApproachLabel: "Approach",
   overviewFindingLabel: "Key finding",
+  overviewFindingsSpotlightLabel: "Results & conclusions",
+  overviewContextSectionLabel: "Context & methods",
   overviewModelPreview: "Model figure preview",
   overviewTablePreview: "Experimental table preview",
   overviewChartPreview: "Experimental chart preview",
@@ -390,6 +414,9 @@ const en = {
   modelErrorTitle: "Figure detection paused",
   modelErrorBody: "Could not inspect this PDF layout right now. You can continue swiping or open the reader directly.",
   modelRetryDiscovery: "Retry detection",
+  resumeDiscovery: "Continue scanning",
+  slideNotFound: "Checked the first {scanned} pages. Item {index} in this view has not been located.",
+  showFirstSlide: "Show the first item",
 
   expSectionTitle: "Experimental design, datasets & ablations",
   expDatasetsLabel: "Datasets & benchmarks",

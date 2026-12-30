@@ -1,5 +1,7 @@
 import type { Locale } from "@/i18n/core/locale";
 import type { Direction, Paper, RadarFeedItem, ResearchProfile } from "@/shared";
+import { publicationYearOnly } from "@/shared/paper-review";
+import { storedVenueLabel } from "@/shared/venue-badge";
 import type { FigureClipItemV1 } from "@/shared/figure-gallery-v1";
 import { cleanAcademicAbstract } from "./editorial-abstract";
 import { parsePaperStory, type PaperStory } from "./story-parser";
@@ -202,12 +204,7 @@ export function libraryPaperToFeedItem(
   paper: Paper,
 ): RadarFeedItem & { arrivalTag?: string; _libraryOnly?: true } {
   const meta = paper.metadata ?? {};
-  const venueAbbr =
-    typeof meta.venueAbbr === "string"
-      ? meta.venueAbbr
-      : typeof meta.venue === "string"
-        ? meta.venue
-        : null;
+  const venueAbbr = storedVenueLabel(meta);
   const venueFullName =
     typeof meta.venueFullName === "string" ? meta.venueFullName : null;
   const venueTier =
@@ -230,6 +227,7 @@ export function libraryPaperToFeedItem(
     authors: paper.authors,
     abstract: paper.abstract,
     publishedAt: paper.publishedAt,
+    publicationDate: publicationYearOnly(paper),
     doi: paper.doi,
     arxivId: paper.arxivId,
     externalUrl: paper.externalUrl,

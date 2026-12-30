@@ -19,6 +19,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Compass,
   ExternalLink,
   FileUp,
   Heart,
@@ -26,6 +27,7 @@ import {
   Lightbulb,
   LoaderCircle,
   MessageCircle,
+  MoreHorizontal,
   RotateCcw,
   Sigma,
   Sparkles,
@@ -91,6 +93,7 @@ import {
   type DiscoveryResult,
 } from "./feed-pdf-discovery";
 import { buildPaperPerspectiveBundle } from "./feed-perspective-model";
+import { dispatchFeedExplore } from "./adapters/explore-adapter";
 import type { FeedPosition } from "./feed-position";
 import { PerspectivePanels } from "./perspective-panels";
 import {
@@ -294,6 +297,15 @@ export function SwipeFeed({
   const resolvedRefreshLabel = refreshLabel ?? t("refreshLabelDefault");
 
   const trackRef = useRef<HTMLDivElement>(null);
+  const lastTrackHeightRef = useRef(0);
+  const lastFocusMetaRef = useRef<{
+    inFeed: boolean;
+    slideToken: string | null;
+  }>({
+    inFeed: false,
+    slideToken: null,
+  });
+  const prevSlideKeyRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadTargetRef = useRef<RadarFeedItem | null>(null);
 
@@ -303,6 +315,9 @@ export function SwipeFeed({
     () => new Set(),
   );
   const [addingTaskId, setAddingTaskId] = useState<string | null>(null);
+  const [moreMenuOpenForId, setMoreMenuOpenForId] = useState<string | null>(
+    null,
+  );
 
   // Per-paper remembered perspective & horizontal deck index (preserves position, zero cross-bleed)
   const [perspectivesByItem, setPerspectivesByItem] = useState<
@@ -329,7 +344,7 @@ export function SwipeFeed({
     Map<string, DiscoveryResult>
   >(() => new Map());
   const [discoveringKey, setDiscoveringKey] = useState<string | null>(null);
-  const [discoveryRetryNonce, setDiscoveryRetryNonce] = useState(0);
+  const [retryKey, setRetryKey] = useState<string | null>(null);
 
   const [anchor, setAnchor] = useState<SwipeAnchor & { scope: string }>(() => ({
     id: initialPosition?.item ?? null,
@@ -402,7 +417,8 @@ export function SwipeFeed({
     const existing =
       discoveryByKey.get(activeDiscoveryKey) ??
       getCachedDiscovery(activeLinkedPaper.id, activeAttachment);
-    if (existing && discoveryRetryNonce === 0) {
+    const retry = retryKey === activeDiscoveryKey;
+    if (existing && !retry) {
       hadDiscoveryMountRef.current = true;
       return;
     }
@@ -416,6 +432,7 @@ export function SwipeFeed({
       setDiscoveringKey(activeDiscoveryKey);
       void discoverPaperRegions({
         paper: activeLinkedPaper,
+        resume: retry ? existing : undefined,
         session,
         signal: controller.signal,
       })
@@ -423,7 +440,6 @@ export function SwipeFeed({
           if (controller.signal.aborted || !result) return;
           const resultKey = `${result.paperId}:${result.attachment}`;
           if (resultKey !== activeDiscoveryKey) return;
-          setDiscoveryRetryNonce(0);
           setDiscoveryByKey((prev) => {
             const next = new Map(prev);
             next.set(resultKey, result);
@@ -431,6 +447,8 @@ export function SwipeFeed({
           });
         })
         .finally(() => {
+          if (controller.signal.aborted) return;
+          if (retry) setRetryKey(null);
           setDiscoveringKey((curr) =>
             curr === activeDiscoveryKey ? null : curr,
           );
@@ -440,13 +458,14 @@ export function SwipeFeed({
     return () => {
       clearTimeout(timer);
       controller.abort();
+      if (retry) setRetryKey((key) => key === activeDiscoveryKey ? null : key);
     };
   }, [
     activeLinkedPaper,
     activeAttachment,
     activeDiscoveryKey,
     discoveryByKey,
-    discoveryRetryNonce,
+    retryKey,
     session,
   ]);
 
@@ -582,6 +601,18 @@ export function SwipeFeed({
     if (!track) return;
     const step = slideHeight(track);
     if (!step) return;
+    if (
+      lastTrackHeightRef.current > 0 &&
+      Math.abs(step - lastTrackHeightRef.current) > 1
+    ) {
+      lastTrackHeightRef.current = step;
+      track.scrollTo({
+        top: Math.max(0, clampedActiveIndex) * step,
+        behavior: "instant",
+      });
+      return;
+    }
+    lastTrackHeightRef.current = step;
     const index = Math.max(
       0,
       Math.min(totalSlides - 1, Math.round(track.scrollTop / step)),
@@ -604,63 +635,141 @@ export function SwipeFeed({
         .matches
         ? "instant"
         : behavior;
+      const step = slideHeight(track);
+      if (step > 0) lastTrackHeightRef.current = step;
       track.scrollTo({
-        top: Math.max(0, index) * slideHeight(track),
+        top: Math.max(0, index) * step,
         behavior: motion,
       });
     },
     [onNavigate],
   );
 
+  const activeId = activeItem?.id;
+  const anchoredItemReplaced =
+    anchor.scope === scope &&
+    anchor.id !== null &&
+    anchor.id !== (activeId ?? null) &&
+    clampedActiveIndex === anchor.index;
+
   useLayoutEffect(() => {
-    if (clampedActiveIndex !== anchor.index || anchor.scope !== scope)
+    if (
+      clampedActiveIndex !== anchor.index ||
+      anchor.scope !== scope ||
+      anchoredItemReplaced
+    ) {
       scrollToSlide(clampedActiveIndex, "instant");
-  }, [anchor.index, anchor.scope, clampedActiveIndex, scope, scrollToSlide]);
+    }
+  }, [
+    anchor.index,
+    anchor.scope,
+    anchoredItemReplaced,
+    clampedActiveIndex,
+    scope,
+    scrollToSlide,
+  ]);
 
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
-    let height = track.clientHeight;
+    const initial = slideHeight(track);
+    if (initial > 0) lastTrackHeightRef.current = initial;
     const observer = new ResizeObserver(() => {
-      if (track.clientHeight === height) return;
-      height = track.clientHeight;
+      const next = slideHeight(track);
+      if (!next || Math.abs(next - lastTrackHeightRef.current) <= 1) return;
+      lastTrackHeightRef.current = next;
       scrollToSlide(clampedActiveIndex, "instant");
     });
     observer.observe(track);
     return () => observer.disconnect();
   }, [clampedActiveIndex, scrollToSlide]);
 
-  // Vertical wheel handler: strictly vertical-dominant, ignores horizontal/diagonal swipes & inner scroll room
+  // Vertical wheel & touch boundary handoff:
+  // - Keeps inner long-text scrolling completely safe (never jumps mid-scroll or on momentum).
+  // - Once already settled at the bottom/top edge of a scrollable card body, a fresh
+  //   explicit upward/downward gesture advances to the next/previous paper.
+  // - Preserves horizontal deck swipes, zoomed figures, text selection, and popovers.
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
     let lastAdvanceAt = -1000;
+    let lastInnerScrollAt = -1000;
+    let pendingSwipe: { from: number; to: number; startAt: number } | null = null;
 
-    function onWheel(event: WheelEvent) {
-      if (!track || totalSlides <= 1) return;
-      const absY = Math.abs(event.deltaY);
-      const absX = Math.abs(event.deltaX);
-      if (absY < 20 || absY <= absX * 1.25) {
-        return;
-      }
-      let node = event.target instanceof HTMLElement ? event.target : null;
+    function toElement(target: EventTarget | null): Element | null {
+      if (target instanceof Element) return target;
+      if (target instanceof Node) return target.parentElement;
+      return null;
+    }
+
+    function findInnerVertScroller(
+      target: EventTarget | null,
+    ): HTMLElement | null {
+      let node = toElement(target);
       while (node && node !== track) {
-        if (node.scrollHeight > node.clientHeight + 2) {
+        if (
+          node instanceof HTMLElement &&
+          node.scrollHeight > node.clientHeight + 2
+        ) {
           const style = window.getComputedStyle(node);
           if (style.overflowY === "auto" || style.overflowY === "scroll") {
-            const canScrollDown =
-              event.deltaY > 0 &&
-              node.scrollTop + node.clientHeight < node.scrollHeight - 2;
-            const canScrollUp = event.deltaY < 0 && node.scrollTop > 2;
-            if (canScrollDown || canScrollUp) return;
-            break;
+            return node;
           }
         }
         node = node.parentElement;
       }
+      return null;
+    }
 
-      event.preventDefault();
+    function hasActiveSelection() {
+      return Boolean(window.getSelection()?.toString().trim());
+    }
+
+    function isTouchBlockedTarget(target: EventTarget | null) {
+      const el = toElement(target);
+      if (!el) return false;
+      return Boolean(
+        el.closest(
+          '[role="menu"], [role="dialog"], [data-compact-overflow-menu="true"], [data-interest-explain-panel="true"], [data-deck-zoomed="true"], input, textarea, select, [contenteditable="true"]',
+        ),
+      );
+    }
+
+    function onAnyScroll(event: Event) {
+      if (event.target && event.target !== track) {
+        lastInnerScrollAt = performance.now();
+      }
+    }
+
+    function onWheel(event: WheelEvent) {
+      if (!track || totalSlides <= 1) return;
+      pendingSwipe = null;
+      const absY = Math.abs(event.deltaY);
+      const absX = Math.abs(event.deltaX);
+      if (absY === 0 || absY <= absX * 1.25) {
+        return;
+      }
       const now = performance.now();
+      const scroller = findInnerVertScroller(event.target);
+      if (scroller) {
+        const canScrollDown =
+          event.deltaY > 0 &&
+          scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 2;
+        const canScrollUp = event.deltaY < 0 && scroller.scrollTop > 2;
+        if (canScrollDown || canScrollUp) {
+          lastInnerScrollAt = now;
+          return;
+        }
+        // Momentum guard: avoid accidentally switching papers right after
+        // reaching the top/bottom edge of a long scrollable abstract.
+        if (now - lastInnerScrollAt < 450) {
+          event.preventDefault();
+          return;
+        }
+      }
+
+      if (absY < 20) return;
+      event.preventDefault();
       if (now - lastAdvanceAt < 380) return;
       const step = slideHeight(track);
       if (!step) return;
@@ -674,9 +783,248 @@ export function SwipeFeed({
       scrollToSlide(next, "smooth");
     }
 
+    let snapAlignTimer: ReturnType<typeof setTimeout> | null = null;
+    let touchActive = false;
+
+    function alignToNearestSnap() {
+      if (!track || touchActive) return;
+      const swipe = pendingSwipe;
+      pendingSwipe = null;
+      const step = slideHeight(track);
+      if (!step) return;
+      const settled = Math.max(
+        0,
+        Math.min(totalSlides - 1, Math.round(track.scrollTop / step)),
+      );
+      if (
+        swipe &&
+        settled === swipe.from &&
+        lastInnerScrollAt < swipe.startAt &&
+        !hasActiveSelection()
+      ) {
+        // Native snap returned to the starting card after a slow release.
+        lastAdvanceAt = performance.now();
+        scrollToSlide(swipe.to, "smooth");
+        return;
+      }
+      if (Math.abs(track.scrollTop - settled * step) > 2) {
+        const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
+          .matches
+          ? "instant"
+          : "smooth";
+        track.scrollTo({
+          top: Math.max(0, settled) * step,
+          behavior: motion,
+        });
+      }
+    }
+
+    function onTrackScroll() {
+      if (snapAlignTimer) clearTimeout(snapAlignTimer);
+      if (touchActive) return;
+      snapAlignTimer = setTimeout(() => {
+        snapAlignTimer = null;
+        alignToNearestSnap();
+      }, 180);
+    }
+
+    function onTrackScrollEnd() {
+      if (snapAlignTimer) {
+        clearTimeout(snapAlignTimer);
+        snapAlignTimer = null;
+      }
+      alignToNearestSnap();
+    }
+
+    type TouchBoundaryGesture = {
+      scroller: HTMLElement | null;
+      startAt: number;
+      startSlideIndex: number;
+      startX: number;
+      startY: number;
+      lastX: number;
+      lastY: number;
+      startScrollTop: number;
+      startedAtTop: boolean;
+      startedAtBottom: boolean;
+      wasInMomentum: boolean;
+      scrolledInner: boolean;
+      horizontalLock: boolean;
+    };
+    let touchGesture: TouchBoundaryGesture | null = null;
+
+    function onTouchStart(event: TouchEvent) {
+      touchActive = true;
+      pendingSwipe = null;
+      if (snapAlignTimer) {
+        clearTimeout(snapAlignTimer);
+        snapAlignTimer = null;
+      }
+      touchGesture = null;
+      if (!track || totalSlides <= 1 || event.touches.length !== 1) return;
+      if (hasActiveSelection() || isTouchBlockedTarget(event.target)) return;
+      const step = slideHeight(track);
+      if (!step) return;
+      const scroller = findInnerVertScroller(event.target);
+      const touch = event.touches[0]!;
+      const now = performance.now();
+      touchGesture = {
+        scroller,
+        startAt: now,
+        startSlideIndex: Math.round(track.scrollTop / step),
+        startX: touch.clientX,
+        startY: touch.clientY,
+        lastX: touch.clientX,
+        lastY: touch.clientY,
+        startScrollTop: scroller ? scroller.scrollTop : 0,
+        startedAtTop: scroller ? scroller.scrollTop <= 2 : true,
+        startedAtBottom: scroller
+          ? scroller.scrollTop + scroller.clientHeight >=
+            scroller.scrollHeight - 2
+          : true,
+        wasInMomentum: scroller ? now - lastInnerScrollAt < 260 : false,
+        scrolledInner: false,
+        horizontalLock: false,
+      };
+    }
+
+    function onTouchMove(event: TouchEvent) {
+      if (!touchGesture) return;
+      if (event.touches.length !== 1 || hasActiveSelection()) {
+        touchGesture = null;
+        return;
+      }
+      const touch = event.touches[0]!;
+      touchGesture.lastX = touch.clientX;
+      touchGesture.lastY = touch.clientY;
+      const dx = touch.clientX - touchGesture.startX;
+      const dy = touch.clientY - touchGesture.startY;
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 0.9) {
+        touchGesture.horizontalLock = true;
+      }
+      if (
+        touchGesture.scroller &&
+        Math.abs(touchGesture.scroller.scrollTop - touchGesture.startScrollTop) >
+          2
+      ) {
+        touchGesture.scrolledInner = true;
+        lastInnerScrollAt = performance.now();
+      }
+      // When already settled at the bottom/top edge of an inner scroller and the
+      // user drags vertically past the edge, claim the boundary gesture so the
+      // browser compositor does not fire touchcancel before touchend.
+      if (
+        touchGesture.scroller &&
+        !touchGesture.scrolledInner &&
+        !touchGesture.horizontalLock &&
+        Math.abs(dy) > 4 &&
+        Math.abs(dy) > Math.abs(dx) * 1.2 &&
+        ((dy < 0 && touchGesture.startedAtBottom) ||
+          (dy > 0 && touchGesture.startedAtTop))
+      ) {
+        event.preventDefault();
+      }
+    }
+
+    function onTouchEnd() {
+      touchActive = false;
+      const g = touchGesture;
+      touchGesture = null;
+      if (!g || !track || totalSlides <= 1) return;
+      if (
+        g.horizontalLock ||
+        g.scrolledInner ||
+        g.wasInMomentum ||
+        lastInnerScrollAt >= g.startAt
+      ) {
+        return;
+      }
+      if (hasActiveSelection()) return;
+
+      const dx = g.lastX - g.startX;
+      const dy = g.lastY - g.startY;
+      const minDelta = g.scroller ? 48 : 80;
+      if (Math.abs(dy) < minDelta || Math.abs(dy) <= Math.abs(dx) * 1.4) return;
+
+      const now = performance.now();
+      if (now - lastAdvanceAt < 320) return;
+
+      const wantsNext =
+        dy <= -minDelta &&
+        g.startedAtBottom &&
+        (!g.scroller ||
+          g.scroller.scrollTop + g.scroller.clientHeight >=
+            g.scroller.scrollHeight - 3);
+      const wantsPrev =
+        dy >= minDelta &&
+        g.startedAtTop &&
+        (!g.scroller || g.scroller.scrollTop <= 3);
+      if (!wantsNext && !wantsPrev) return;
+
+      const targetSlide = Math.max(
+        0,
+        Math.min(
+          totalSlides - 1,
+          g.startSlideIndex + (wantsNext ? 1 : -1),
+        ),
+      );
+      if (targetSlide === g.startSlideIndex) return;
+
+      if (g.scroller) {
+        // Inner scroller uses overscroll-behavior-y: contain, so .feedTrack has
+        // zero competing native fling — safe to advance immediately by 1 slide.
+        lastAdvanceAt = now;
+        scrollToSlide(targetSlide, "smooth");
+        return;
+      }
+
+      // A second smooth scroll during native snap can move the action bar
+      // under the next finger. Reconcile once at scrollend, with the same
+      // idle fallback as normal alignment for engines without scrollend.
+      pendingSwipe = {
+        from: g.startSlideIndex,
+        to: targetSlide,
+        startAt: g.startAt,
+      };
+      onTrackScroll();
+    }
+
+    function onTouchCancel() {
+      touchActive = false;
+      pendingSwipe = null;
+      touchGesture = null;
+      onTrackScroll();
+    }
+
+    track.addEventListener("scroll", onAnyScroll, true);
+    track.addEventListener("scroll", onTrackScroll, { passive: true });
+    track.addEventListener("scrollend", onTrackScrollEnd, { passive: true });
     track.addEventListener("wheel", onWheel, { passive: false });
-    return () => track.removeEventListener("wheel", onWheel);
+    track.addEventListener("touchstart", onTouchStart, { passive: true });
+    track.addEventListener("touchmove", onTouchMove, { passive: false });
+    track.addEventListener("touchend", onTouchEnd, { passive: true });
+    track.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    return () => {
+      if (snapAlignTimer) clearTimeout(snapAlignTimer);
+      track.removeEventListener("scroll", onAnyScroll, true);
+      track.removeEventListener("scroll", onTrackScroll);
+      track.removeEventListener("scrollend", onTrackScrollEnd);
+      track.removeEventListener("wheel", onWheel);
+      track.removeEventListener("touchstart", onTouchStart);
+      track.removeEventListener("touchmove", onTouchMove);
+      track.removeEventListener("touchend", onTouchEnd);
+      track.removeEventListener("touchcancel", onTouchCancel);
+    };
   }, [scrollToSlide, totalSlides]);
+
+  // Synchronously pin scroll position before browser CSS scroll-snap can
+  // re-snap to a shifted completion/neighbor slide when an item is restored.
+  useLayoutEffect(() => {
+    if (!focusItemId) return;
+    const index = items.findIndex((item) => item.id === focusItemId);
+    if (index < 0) return;
+    scrollToSlide(index, "instant");
+  }, [focusItemId, items, scrollToSlide]);
 
   useEffect(() => {
     if (!focusItemId) return;
@@ -690,9 +1038,90 @@ export function SwipeFeed({
     return () => cancelAnimationFrame(frame);
   }, [focusItemId, items, onFocusHandled, scope, scrollToSlide]);
 
-  const activeId = activeItem?.id;
   const activeSlide = activeId && activePerspective !== "overview" && activePerspective !== "inspiration"
     ? deckIndicesByItem.get(activeId)?.[activePerspective] ?? 0 : 0;
+
+  // Track whether keyboard/pointer focus lives inside the feed track so slide
+  // transitions hand focus to the newly active slide without stealing focus from
+  // external controls (such as the toolbar search box or sidebar).
+  useEffect(() => {
+    function onFocusIn(event: FocusEvent) {
+      const track = trackRef.current;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (!track || !target) return;
+      const inFeed = track.contains(target);
+      const slideEl = inFeed
+        ? target.closest<HTMLElement>("[data-swipe-slide]")
+        : null;
+      const rawIdx = slideEl?.getAttribute("data-swipe-slide");
+      const rawPaper = slideEl?.getAttribute("data-paper-id") ?? "";
+      lastFocusMetaRef.current = {
+        inFeed,
+        slideToken:
+          rawIdx !== null && rawIdx !== undefined ? `${rawIdx}:${rawPaper}` : null,
+      };
+    }
+    document.addEventListener("focusin", onFocusIn, true);
+    return () => document.removeEventListener("focusin", onFocusIn, true);
+  }, []);
+
+  const activeSlideToken = `${clampedActiveIndex}:${activeId ?? ""}`;
+  const activeSlideKey = `${scope}:${clampedActiveIndex}:${activeId ?? (isCompletionActive ? "done" : "more")}`;
+  useLayoutEffect(() => {
+    const prevKey = prevSlideKeyRef.current;
+    prevSlideKeyRef.current = activeSlideKey;
+    if (prevKey === null || prevKey === activeSlideKey) return;
+
+    const track = trackRef.current;
+    if (!track) return;
+    const ae = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+
+    // Never steal focus from controls outside the feed track (e.g. search box,
+    // toolbar filters, sidebar, stepper buttons, or an open drawer/modal).
+    if (ae && ae !== document.body && !track.contains(ae)) {
+      return;
+    }
+
+    // A loading placeholder can own focus, but it is not an active paper.
+    // Match the slot so focus follows it when the delayed page replaces it.
+    const activeSlideEl = track.querySelector<HTMLElement>(
+      `[data-swipe-slide="${clampedActiveIndex}"]`,
+    );
+    const focusedSlide = ae?.closest("[data-swipe-slide]");
+    const stuckInInactiveSlide = focusedSlide && focusedSlide !== activeSlideEl;
+    const droppedFromOldSlide =
+      (!ae || ae === document.body) &&
+      lastFocusMetaRef.current.inFeed &&
+      lastFocusMetaRef.current.slideToken !== activeSlideToken;
+
+    if (activeSlideEl && (stuckInInactiveSlide || droppedFromOldSlide)) {
+      activeSlideEl.focus({ preventScroll: true });
+      lastFocusMetaRef.current = {
+        inFeed: true,
+        slideToken: activeSlideToken,
+      };
+    }
+  }, [activeSlideKey, activeSlideToken, clampedActiveIndex]);
+  useEffect(() => {
+    if (!moreMenuOpenForId) return;
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-compact-overflow-host="true"]')) return;
+      setMoreMenuOpenForId(null);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setMoreMenuOpenForId(null);
+    }
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreMenuOpenForId]);
+
   useEffect(() => {
     if (activeId) onPositionChange({ item: activeId, view: activePerspective, slide: activeSlide });
   }, [activeId, activePerspective, activeSlide, onPositionChange]);
@@ -795,7 +1224,7 @@ export function SwipeFeed({
     <div
       className={styles.feedShell}
       data-swipe-feed="true"
-      data-feed-composition="studio-spread"
+      data-feed-composition="editorial-folio"
     >
       {/* Delicate 2px progress track */}
       <div className={styles.progressTrack} aria-hidden="true">
@@ -929,7 +1358,7 @@ export function SwipeFeed({
               getCachedDiscovery(paperId!, attachment))
             : null;
           const isDiscovering = Boolean(
-            discoveryKey && discoveringKey === discoveryKey,
+            discoveryKey && (discoveringKey === discoveryKey || retryKey === discoveryKey),
           );
           const clips = paperId ? (clipsByPaperId.get(discoveryKey ?? paperId) ?? []) : [];
 
@@ -1070,7 +1499,7 @@ export function SwipeFeed({
           ];
 
           const identityMeta = (
-            <div className={styles.identityMeta} data-venue-bar="true">
+            <div className={styles.identityBar} data-venue-bar="true">
               <div className={styles.identityPrimaryLine}>
                 <span
                   className={styles.venueBadge}
@@ -1103,56 +1532,63 @@ export function SwipeFeed({
                   <span className={styles.highMatch}>{t("highMatch")}</span>
                 )}
                 {showRank && <RadarRank item={item} ordinal={idx + 1} />}
-              </div>
 
-              {(showDisplayDate || ingestedLabel || (item.citationCount ?? 0) > 0 || (access && !linkedPaper)) && (
-                <div className={styles.identitySecondaryLine}>
-                  {showDisplayDate && (
-                    <span className={styles.metaText}>{displayDate}</span>
-                  )}
-                  {ingestedLabel && (
-                    <>
-                      {showDisplayDate && (
-                        <span className={styles.metaSep} aria-hidden="true">
-                          ·
+                {(showDisplayDate ||
+                  ingestedLabel ||
+                  (item.citationCount ?? 0) > 0 ||
+                  (access && !linkedPaper)) && (
+                  <span className={styles.inlineMetaFacts}>
+                    {showDisplayDate && (
+                      <span className={styles.metaText}>{displayDate}</span>
+                    )}
+                    {ingestedLabel && (
+                      <>
+                        {showDisplayDate && (
+                          <span className={styles.metaSep} aria-hidden="true">
+                            ·
+                          </span>
+                        )}
+                        <span
+                          className={styles.metaText}
+                          data-ingested-freshness="true"
+                        >
+                          {ingestedLabel}
                         </span>
-                      )}
-                      <span
-                        className={styles.metaText}
-                        data-ingested-freshness="true"
-                      >
-                        {ingestedLabel}
-                      </span>
-                    </>
-                  )}
-                  {(item.citationCount ?? 0) > 0 && (
-                    <>
-                      {(showDisplayDate || ingestedLabel) && (
-                        <span className={styles.metaSep} aria-hidden="true">
-                          ·
+                      </>
+                    )}
+                    {(item.citationCount ?? 0) > 0 && (
+                      <>
+                        {(showDisplayDate || ingestedLabel) && (
+                          <span className={styles.metaSep} aria-hidden="true">
+                            ·
+                          </span>
+                        )}
+                        <span className={styles.metaText}>
+                          {t("citationsCount", {
+                            count: item.citationCount ?? 0,
+                          })}
                         </span>
-                      )}
-                      <span className={styles.metaText}>
-                        {t("citationsCount", {
-                          count: item.citationCount ?? 0,
-                        })}
-                      </span>
-                    </>
-                  )}
-                  {access && !linkedPaper && (
-                    <>
-                      {(showDisplayDate || ingestedLabel || (item.citationCount ?? 0) > 0) && (
-                        <span className={styles.metaSep} aria-hidden="true">
-                          ·
+                      </>
+                    )}
+                    {access && !linkedPaper && (
+                      <>
+                        {(showDisplayDate ||
+                          ingestedLabel ||
+                          (item.citationCount ?? 0) > 0) && (
+                          <span className={styles.metaSep} aria-hidden="true">
+                            ·
+                          </span>
+                        )}
+                        <span className={styles.metaText}>
+                          {access === "open"
+                            ? t("freeFullText")
+                            : t("tryFetchPdf")}
                         </span>
-                      )}
-                      <span className={styles.metaText}>
-                        {access === "open" ? t("freeFullText") : t("tryFetchPdf")}
-                      </span>
-                    </>
-                  )}
-                </div>
-              )}
+                      </>
+                    )}
+                  </span>
+                )}
+              </div>
 
               <div className={styles.identityTagsLine}>
                 {matchedDirections.map((dirName) => (
@@ -1300,19 +1736,22 @@ export function SwipeFeed({
             </div>
           );
 
+          const moreMenuOpen = isActive && moreMenuOpenForId === item.id;
           const actionDock = (
             <div
               className={styles.actionDock}
               role="group"
               aria-label={t("quickActionsAria")}
               data-feed-action-dock="true"
+              data-compact-overflow-host="true"
             >
-              <div className={styles.dockPrimaryGroup}>
-                {saved || linkedPaper ? (
+              <div className={styles.dockCoreRow}>
+                {saved || linkedPaper?.pdfStatus === "ready" || linkedPaper?.pdfStatus === "downloading" ? (
                   <button
                     type="button"
                     className={styles.dockBtn}
                     data-variant="primary"
+                    data-dock-order="1"
                     aria-label={t("openReader")}
                     disabled={actionsDisabled}
                     onClick={() => onOpenReader(item)}
@@ -1327,6 +1766,7 @@ export function SwipeFeed({
                     type="button"
                     className={styles.dockBtn}
                     data-variant="primary"
+                    data-dock-order="1"
                     aria-label={t("downloadAndRead")}
                     disabled={actionsDisabled}
                     onClick={() => onDownloadAndRead(item)}
@@ -1341,6 +1781,7 @@ export function SwipeFeed({
                     type="button"
                     className={styles.dockBtn}
                     data-variant="primary"
+                    data-dock-order="1"
                     aria-label={t("uploadAndRead")}
                     disabled={actionsDisabled}
                     onClick={() => triggerUploadFor(item)}
@@ -1353,7 +1794,7 @@ export function SwipeFeed({
                 )}
 
                 <ImportancePicker
-                  className={styles.dockBtn}
+                  className={`${styles.dockBtn} ${styles.dockOrder2}`}
                   data-variant={saved ? "saved" : undefined}
                   aria-label={
                     saved ? t("savedWithStarsAria", { stars }) : t("saveFirst")
@@ -1372,9 +1813,51 @@ export function SwipeFeed({
                   </span>
                 </ImportancePicker>
 
+                {restorable ? (
+                  <button
+                    type="button"
+                    className={styles.dockBtn}
+                    data-variant="subtle"
+                    data-dock-order="7"
+                    aria-label={t("restoreInbox")}
+                    disabled={actionsDisabled}
+                    onClick={() => onRestore(item)}
+                  >
+                    <RotateCcw />
+                    <span>{t("restoreShort")}</span>
+                  </button>
+                ) : (
+                  sourceSurface === "feed_card" &&
+                  status === "new" &&
+                  !saved && (
+                    <button
+                      type="button"
+                      className={styles.dockBtn}
+                      data-variant="subtle"
+                      data-dock-order="7"
+                      aria-label={t("notInterested")}
+                      disabled={actionsDisabled}
+                      onClick={() => onDismiss(item)}
+                    >
+                      <ThumbsDown />
+                      <span>{t("notInterested")}</span>
+                    </button>
+                  )
+                )}
+              </div>
+
+              <div
+                className={styles.dockSecondaryMenu}
+                data-open={moreMenuOpen ? "true" : "false"}
+                data-compact-overflow-menu="true"
+                role={moreMenuOpen ? "menu" : undefined}
+                onClick={() => {
+                  if (moreMenuOpen) setMoreMenuOpenForId(null);
+                }}
+              >
                 <PutAside
                   variant="inline"
-                  className={styles.dockBtn}
+                  className={`${styles.dockBtn} ${styles.dockOrder3}`}
                   label={tFeed("putPaperOnDesk")}
                   source={
                     paperId
@@ -1388,21 +1871,22 @@ export function SwipeFeed({
                   type="button"
                   className={styles.dockBtn}
                   data-variant={askedId === item.id ? "pulsed" : undefined}
+                  data-dock-order="4"
                   aria-label={t("askPaper")}
                   onClick={() => handleAskPaper(item, venue)}
                 >
                   <MessageCircle />
                   <span>{t("askPaperShort")}</span>
                 </button>
-              </div>
 
-              <div className={styles.dockSecondaryGroup}>
                 <button
                   type="button"
                   className={styles.dockBtn}
                   data-variant={
                     readingTaskIds.has(item.id) ? "saved" : "subtle"
                   }
+                  data-dock-order="5"
+                  data-dock-push-right="true"
                   aria-label={
                     readingTaskIds.has(item.id)
                       ? t("inReadingList")
@@ -1425,6 +1909,7 @@ export function SwipeFeed({
                     type="button"
                     className={styles.dockBtn}
                     data-variant="subtle"
+                    data-dock-order="6"
                     aria-label={t("readLater")}
                     title={t("laterHint")}
                     disabled={actionsDisabled}
@@ -1435,36 +1920,6 @@ export function SwipeFeed({
                   </button>
                 )}
 
-                {restorable ? (
-                  <button
-                    type="button"
-                    className={styles.dockBtn}
-                    data-variant="subtle"
-                    aria-label={t("restoreInbox")}
-                    disabled={actionsDisabled}
-                    onClick={() => onRestore(item)}
-                  >
-                    <RotateCcw />
-                    <span>{t("restoreShort")}</span>
-                  </button>
-                ) : (
-                  sourceSurface === "feed_card" &&
-                  status === "new" &&
-                  !saved && (
-                    <button
-                      type="button"
-                      className={styles.dockBtn}
-                      data-variant="subtle"
-                      aria-label={t("notInterested")}
-                      disabled={actionsDisabled}
-                      onClick={() => onDismiss(item)}
-                    >
-                      <ThumbsDown />
-                      <span>{t("notInterested")}</span>
-                    </button>
-                  )
-                )}
-
                 {item.externalUrl && (
                   <a
                     href={item.externalUrl}
@@ -1472,6 +1927,7 @@ export function SwipeFeed({
                     rel="noreferrer"
                     className={styles.dockBtn}
                     data-variant="subtle"
+                    data-dock-order="8"
                     aria-label={t("viewSource")}
                   >
                     <ExternalLink />
@@ -1479,6 +1935,22 @@ export function SwipeFeed({
                   </a>
                 )}
               </div>
+
+              <button
+                type="button"
+                className={styles.dockMoreBtn}
+                data-compact-more-actions="true"
+                aria-label={tFeed("moreActionsAria")}
+                aria-expanded={moreMenuOpen}
+                aria-haspopup="menu"
+                onClick={() =>
+                  setMoreMenuOpenForId((cur) =>
+                    cur === item.id ? null : item.id,
+                  )
+                }
+              >
+                <MoreHorizontal />
+              </button>
             </div>
           );
 
@@ -1500,7 +1972,7 @@ export function SwipeFeed({
               onTriggerUpload={triggerUploadFor}
               onOpenReader={onOpenReader}
               onAskPaper={(paperItem) => handleAskPaper(paperItem, venue)}
-              onRetryDiscovery={() => setDiscoveryRetryNonce((n) => n + 1)}
+              onRetryDiscovery={() => setRetryKey(discoveryKey)}
               onBeforeReaderJump={() => {
                 onNavigate();
                 if (paperId) onReaderJump(item, paperId, {
@@ -1512,66 +1984,107 @@ export function SwipeFeed({
             />
           );
 
+          const hasVisualMaterial =
+            bundle.materialKind === "pdf_with_visuals" ||
+            bundle.materialKind === "gallery_clips";
+          const hasDigestCopy = Boolean(
+            bundle.story.oneLineZh || bundle.story.transfer,
+          );
+          const isCompactCard =
+            perspective === "overview" &&
+            !hasVisualMaterial &&
+            !hasDigestCopy &&
+            (item.abstract?.trim().length ?? 0) < 380;
+
           return (
             <section
               key={item.id}
               className={styles.slide}
+              tabIndex={-1}
               data-swipe-slide={idx}
               data-active-slide={isActive ? "true" : "false"}
               data-paper-id={item.id}
               data-active-perspective={perspective}
               aria-label={t("slideAria", { index: idx + 1, title: item.title })}
             >
-              <div className={styles.stage}>
+              <div className={styles.stage} inert={!isActive}>
                 <article
                   className={styles.storyCard}
                   data-story-card="true"
-                  data-composition="studio-spread"
+                  data-composition="editorial-folio"
+                  data-card-material={hasVisualMaterial ? "visual" : "text"}
+                  data-card-density={isCompactCard ? "compact" : "standard"}
                 >
-                  <div className={styles.spreadGrid}>
-                    <div className={styles.spreadAside}>
-                      {identityMeta}
-                      {heroBlock}
-                      <div
-                        className={styles.spreadLensNav}
-                        role="tablist"
-                        aria-label={tFeed("perspectiveGroupAria")}
-                        data-perspective-bar="true"
-                      >
-                        {FEED_PERSPECTIVES.map((pid) => {
-                          const entry = perspectiveItems.find(
-                            (p) => p.id === pid,
-                          )!;
-                          const activeTab = perspective === pid;
-                          return (
-                            <button
-                              key={pid}
-                              type="button"
-                              role="tab"
-                              aria-selected={activeTab}
-                              data-perspective-tab={pid}
-                              className={styles.spreadLensBtn}
-                              onClick={() => setPerspective(pid)}
-                            >
-                              {entry.label}
-                              {entry.badge}
-                            </button>
-                          );
-                        })}
-                      </div>
+                  <div className={styles.cardMasthead}>
+                    {identityMeta}
+                    {heroBlock}
+                    <div
+                      className={styles.perspectiveBar}
+                      role="tablist"
+                      aria-label={tFeed("perspectiveGroupAria")}
+                      data-perspective-bar="true"
+                    >
+                      {FEED_PERSPECTIVES.map((pid) => {
+                        const entry = perspectiveItems.find(
+                          (p) => p.id === pid,
+                        )!;
+                        const activeTab = perspective === pid;
+                        return (
+                          <button
+                            key={pid}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab}
+                            data-perspective-tab={pid}
+                            className={styles.perspectiveTabBtn}
+                            onClick={() => setPerspective(pid)}
+                          >
+                            {entry.label}
+                            {entry.badge}
+                          </button>
+                        );
+                      })}
                     </div>
+                  </div>
 
-                    <div className={styles.spreadMain}>
-                      <div className={styles.cardBody} data-card-body="true">
-                        {isActive && (
-                          <FeedInterestActions
-                            paperId={bundle.paperId ?? undefined}
-                            radarItemId={sourceSurface === "feed_card" ? item.id : undefined}
-                          />
+                  <div className={styles.cardBody} data-card-body="true">
+                    {panelsNode}
+                    {(perspective === "overview" || isActive) && (
+                      <div
+                        className={styles.cardUtilityBar}
+                        data-interest-footer="true"
+                      >
+                        {perspective === "overview" && (
+                          <button
+                            type="button"
+                            className={styles.utilityExploreBtn}
+                            data-overview-explore="true"
+                            onClick={() =>
+                              dispatchFeedExplore({
+                                paperId: bundle.paperId ?? item.id,
+                                kind: "text",
+                                text: item.title,
+                              })
+                            }
+                          >
+                            <Compass aria-hidden="true" />
+                            <span>{tFeed("exploreThisClue")}</span>
+                          </button>
                         )}
-                        {panelsNode}
+                        {isActive && (
+                          <div className={styles.interestFooter}>
+                            <FeedInterestActions
+                              paperId={bundle.paperId ?? undefined}
+                              radarItemId={
+                                sourceSurface === "feed_card"
+                                  ? item.id
+                                  : undefined
+                              }
+                            />
+                          </div>
+                        )}
                       </div>
-                    </div>
+                    )}
                   </div>
                   {actionDock}
                 </article>
@@ -1582,8 +2095,17 @@ export function SwipeFeed({
 
         {/* Load more slide */}
         {hasMore && end > items.length && (
-          <section className={styles.slide} data-swipe-slide={items.length}>
-            <div className={styles.stage} style={{ alignItems: "center" }}>
+          <section
+            className={styles.slide}
+            tabIndex={-1}
+            data-swipe-slide={items.length}
+            aria-busy={loadingMore}
+          >
+            <div
+              className={styles.stage}
+              style={{ alignItems: "center" }}
+              inert={clampedActiveIndex !== items.length}
+            >
               <button
                 type="button"
                 className="secondary"
@@ -1608,12 +2130,16 @@ export function SwipeFeed({
         {showCompletion && end > items.length && (
           <section
             className={styles.slide}
+            tabIndex={-1}
             data-swipe-slide={items.length}
             data-active-slide={isCompletionActive ? "true" : "false"}
             data-completion-slide="true"
             aria-label={resolvedCompletionTitle}
           >
-            <div className={styles.completionCard}>
+            <div
+              className={styles.completionCard}
+              inert={!isCompletionActive}
+            >
               <div className={styles.completionIcon} aria-hidden="true">
                 <CheckCircle2 />
               </div>

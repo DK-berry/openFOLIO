@@ -22,7 +22,7 @@ import {
   PdfTooLarge,
   PdfConflict,
 } from "@/server/pipeline/pdf";
-import { httpUrl, id as idSchema, paperImportInput } from "@/shared";
+import { httpUrl, id as idSchema, paperImportInput, year } from "@/shared";
 import { storedPaper } from "@/server/db/publication-links";
 
 const jsonImportSchema = z
@@ -38,6 +38,8 @@ const jsonImportSchema = z
     publishedAt: z
       .union([z.iso.date(), z.iso.datetime({ offset: true })])
       .optional(),
+    year: year.optional(),
+    venueName: z.string().trim().min(1).max(4096).optional(),
     lookupRemote: z.boolean().optional(),
   })
   .refine(
@@ -350,7 +352,7 @@ export async function POST(request: Request) {
       title: cleanAcademicTitle(finalTitle) || finalTitle,
       authors: finalAuthors,
       abstract: finalAbstract ? cleanAcademicAbstract(finalAbstract) || null : null,
-      publishedAt: finalPublishedAt,
+      publishedAt: finalPublishedAt ?? (input.year ? `${input.year}-01-01` : null),
       doi: finalDoi,
       arxivId: finalArxivId,
       externalUrl: finalExternalUrl,
@@ -358,6 +360,8 @@ export async function POST(request: Request) {
       citationCount: remote?.citationCount ?? null,
       metadata: {
         source: "manual_import",
+        ...(!finalPublishedAt && input.year && { publicationYear: input.year }),
+        ...(input.venueName && { venueName: input.venueName }),
         ...(remote?.evidence?.length && { publicationEvidence: remote.evidence }),
         importedVia: finalArxivId ? "arxiv" : finalDoi ? "doi" : "url",
       },

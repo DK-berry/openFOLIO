@@ -17,6 +17,7 @@ import {
   modelId,
   providerDisplayNames,
 } from "@/components/steward/chat-contract";
+import type { Locale } from "@/i18n/core/locale";
 import { abortable } from "../connectors/types";
 
 export { modelDisplayName };
@@ -139,6 +140,8 @@ export interface ProviderUpdateInput {
   baseUrl?: string;
   model?: string;
   clearKey?: boolean;
+  // Credential forms require a usable key. Metadata-only edits and removal do not.
+  requireKey?: boolean;
 }
 
 export interface ModelsUpdateInput {
@@ -528,7 +531,7 @@ export function getModelsPayload(): PublicModelsPayload {
   };
 }
 
-function prepareModelsConfig(input: ModelsUpdateInput) {
+function prepareModelsConfig(input: ModelsUpdateInput, locale?: Locale) {
   const config = readRawConfig();
   if (input.providerUpdate) {
     const update = input.providerUpdate;
@@ -569,6 +572,10 @@ function prepareModelsConfig(input: ModelsUpdateInput) {
       config.providers[update.id] = current;
     } else {
       delete config.providers[update.id];
+    }
+    if (update.requireKey && !effectiveKey(config, update.id).apiKey) {
+      throw new ModelConfigError(locale === "en-US"
+        ? "Enter a key for this address before saving." : "请先填写该地址的 API 密钥再保存。");
     }
     if (current.model) rememberModel(config, update.id, current.model);
     // Propagate an updated provider model to roles already pinned to it.
@@ -631,26 +638,26 @@ function prepareModelsConfig(input: ModelsUpdateInput) {
   return config;
 }
 
-export function updateModelsConfig(input: ModelsUpdateInput) {
+export function updateModelsConfig(input: ModelsUpdateInput, locale?: Locale) {
   if (globalThis.openfolio && input.providerUpdate) throw new ModelConfigError("请通过系统凭据库更新");
   if (!globalThis.openfolio && input.providerUpdate?.apiKey?.trim() && input.allowPlaintextDev !== true) {
     throw new ModelConfigError(
       "自托管 Web 模式默认禁止静默明文落盘 API 密钥，请使用环境变量、桌面端系统钥匙串，或在界面勾选确认后重试",
     );
   }
-  writeSecuredConfig(prepareModelsConfig(input));
+  writeSecuredConfig(prepareModelsConfig(input, locale));
   return getModelsPayload();
 }
 
-export async function saveModels(input: ModelsUpdateInput) {
+export async function saveModels(input: ModelsUpdateInput, locale?: Locale) {
   const native = globalThis.openfolio;
   if (!native || !input.providerUpdate) {
-    const saved = updateModelsConfig(input);
+    const saved = updateModelsConfig(input, locale);
     if (!native && input.providerUpdate?.apiKey?.trim() && !input.providerUpdate.clearKey)
       return { ...saved, plaintextDevWarning: true };
     return saved;
   }
-  const config = prepareModelsConfig(input);
+  const config = prepareModelsConfig(input, locale);
   const id = input.providerUpdate.id;
   const item = config.providers[id];
   const key = item?.apiKey && item.keyBaseUrl ? {apiKey:item.apiKey,keyBaseUrl:item.keyBaseUrl} : null;
@@ -811,8 +818,9 @@ export async function discoverProviderModels(
 
 export async function testProviderConnection(
   input: ModelTestInput,
-  options?: { fetchImpl?: typeof fetch },
+  options?: { fetchImpl?: typeof fetch; signal?: AbortSignal; locale?: Locale },
 ): Promise<ModelTestResult> {
+  const en = options?.locale === "en-US";
   const definition = getProviderDefinition(input.provider);
   if (!definition) {
     throw new ModelConfigError(`未知的 AI 提供商：${String(input.provider)}`);
@@ -824,7 +832,7 @@ export async function testProviderConnection(
   const overrideKey = input.apiKey?.trim();
   const apiKey = overrideKey || runtime.apiKey;
   const requestedModel = input.model?.trim() || runtime.model;
-  const model = apiKey && requestedModel.includes(apiKey) ? "[已隐藏]" : requestedModel;
+  const model = apiKey && requestedModel.includes(apiKey) ? (en ? "[hidden]" : "[已隐藏]") : requestedModel;
   const startedAt = Date.now();
   const result = (ok: boolean, message: string) => ({
     ok,
@@ -837,20 +845,23 @@ export async function testProviderConnection(
     baseUrl = normalizedBaseUrl(input.baseUrl?.trim() || runtime.baseUrl);
     if (overrideKey) assertKeyDestination(readRawConfig(), overrideKey, baseUrl);
     if (!overrideKey && baseUrl !== normalizedBaseUrl(runtime.baseUrl))
-      return result(false, "使用临时 Base URL 时，请同时填写该地址的 API Key");
+      return result(false, en ? "Enter an API key for the new Base URL." : "使用临时 Base URL 时，请同时填写该地址的 API Key");
   } catch {
-    return result(false, "Base URL 格式无效");
+    return result(false, en ? "Check the Base URL and the key for this address." : "请检查 Base URL 和该地址对应的密钥。");
   }
 
   if (process.env.FOLIO_DISABLE_LLM === "1") {
-    return result(true, "离线测试模式（FOLIO_DISABLE_LLM=1）：已模拟连接成功");
+    return result(false, en ? "Offline mode is on. No test was sent." : "离线模式下不会发送请求，连接状态未知");
   }
 
   if (!apiKey) {
-    return result(false, `未配置 ${definition.label} API Key`);
+    return result(false, en ? "Enter an API key to test this connection." : `未配置 ${definition.label} API Key`);
   }
 
+  const timeout = AbortSignal.timeout(10_000);
+  const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
+    signal.throwIfAborted();
     const response = await outboundFetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       redirect: "error",
@@ -864,21 +875,21 @@ export async function testProviderConnection(
         max_tokens: 1,
         messages: [{ role: "user", content: "Reply OK" }],
       }),
-      signal: AbortSignal.timeout(10_000),
+      signal,
     }, { localModel: true }, options?.fetchImpl);
     void response.body?.cancel().catch(() => {});
-    return response.ok
-      ? result(true, "连接成功")
-      : result(false, `连接失败（HTTP ${response.status}）`);
+    signal.throwIfAborted();
+    if (response.ok) return result(true, en ? "API responded" : "API 已响应");
+    const status = response.status;
+    if (status === 401 || status === 403) return result(false, en
+      ? `Access denied (HTTP ${status}). Check the API key and model access.`
+      : `访问被拒绝（HTTP ${status}）。请检查 API 密钥和模型权限。`);
+    return result(false, en ? `API request failed (HTTP ${status}).` : `API 请求失败（HTTP ${status}）。`);
   } catch (error) {
-    const isTimeout =
-      error instanceof Error &&
-      (error.name === "TimeoutError" ||
-        error.name === "AbortError" ||
-        /timeout|timed out|abort/i.test(error.message));
-    return result(false, isTimeout
-        ? "请求超时（10 秒）"
-        : "连接失败，请检查 Base URL 或网络连接");
+    if (options?.signal?.aborted) return result(false, en ? "Test cancelled." : "已取消连通测试。");
+    if (timeout.aborted || (error instanceof Error && error.name === "TimeoutError"))
+      return result(false, en ? "API request timed out. Retry later." : "API 请求超时，请稍后重试。");
+    return result(false, en ? "Check the Base URL and network connection." : "连接失败，请检查 Base URL 或网络连接");
   }
 }
 

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
+import type { AiModelProviderId } from "@/shared";
 import {
   DesktopAiPanel,
   describeProxyBanner,
@@ -47,7 +48,7 @@ export function useDesktop() {
 /**
  * Group 2 (AI Models & Routing): Official CLI accounts & Keychain API credentials.
  */
-export function DesktopAiCredentialsCard() {
+export function DesktopAiCredentialsCard({ initialApiProvider }: { initialApiProvider?: AiModelProviderId }) {
   const t = useT("settings");
   const { data, mutate } = useDesktop();
   if (!data?.desktop) return null;
@@ -70,6 +71,7 @@ export function DesktopAiCredentialsCard() {
         desktop={data}
         mutateDesktop={() => mutate()}
         variant="settings"
+        initialApiProvider={initialApiProvider}
       />
     </div>
   );
@@ -279,6 +281,4 @@ export function DesktopAboutUpdateCard() {
 }
 
 /** Backwards-compatible alias rendering AI credentials card inside AiModelsCard. */
-export function DesktopSettings() {
-  return <DesktopAiCredentialsCard />;
-}
+export const DesktopSettings = DesktopAiCredentialsCard;

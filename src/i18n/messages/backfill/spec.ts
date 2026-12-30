@@ -5,10 +5,13 @@ export type Spec = {
   modeSwipe: Record<never, never>;
   modeList: Record<never, never>;
   modeTimeline: Record<never, never>;
+  filtersAndCoverage: Record<never, never>;
+  done: Record<never, never>;
   filterBarAria: { range: string };
   filterDirectionAria: Record<never, never>;
   allDirectionsOption: { count: number };
   filterVenueAria: Record<never, never>;
+  allVenuesCompact: { count: number };
   allVenuesOption: { count: number };
   groupConferences: { count: number };
   groupJournals: { count: number };

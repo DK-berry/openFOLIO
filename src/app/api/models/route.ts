@@ -1,3 +1,4 @@
+import { requestLocale } from "@/i18n/server/request";
 import { z } from "zod";
 import { modelId } from "@/components/steward/chat-contract";
 import {
@@ -23,6 +24,7 @@ const modelsUpdateSchema = z.strictObject({
       baseUrl: z.string().max(2048).optional(),
       model: z.union([modelId, z.string().trim().length(0)]).optional(),
       clearKey: z.boolean().optional(),
+      requireKey: z.boolean().optional(),
     })
     .optional(),
 });
@@ -60,7 +62,7 @@ export function GET() {
 export async function PUT(request: Request) {
   try {
     const input = await body(request, modelsUpdateSchema, 16_384);
-    return Response.json(await saveModels(input));
+    return Response.json(await saveModels(input, requestLocale(request)));
   } catch (error) {
     return modelErrorResponse(error);
   }

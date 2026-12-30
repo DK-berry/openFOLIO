@@ -32,6 +32,7 @@ const messages = {
   scoreAll: "All papers (incl. low)",
   resetFilters: "Reset filters",
   searchPlaceholder: "Search papers",
+  searchCompact: "Search",
   loadRecommendedSources: "Load starter venues",
   directionBarAria: "Quick filter by direction",
   clearDirectionAria: "Clear direction filter {name}",
@@ -39,15 +40,13 @@ const messages = {
   coldStartDescription:
     "Set your research directions and tracked venues, or fetch your first batch of papers. openFOLIO only tracks public titles and abstracts and never auto-downloads paywalled PDFs.",
   emptyQueueTitle: "Review queue is all caught up",
-  emptyQueueDescription:
-    "New papers from your tracked venues will appear here automatically after the next scheduled patrol.",
+  emptyQueueDescription: "New papers from your tracked venues appear here after a fetch.",
   startOnboarding: "Start 3-step setup",
   syncingLatest: "Fetching latest papers…",
   syncLatestNow: "Fetch latest papers",
   manageVenues: "Manage venues",
-  patrolBadge: "Scheduled patrol · Daily 08:00 / 20:00 (Beijing time, UTC+8)",
-  patrolCaption:
-    "Scheduled patrol · Updates tracked venues daily at 08:00 / 20:00 (Beijing time, UTC+8)",
+  patrolBadge: "Fetch manually or set a schedule",
+  patrolCaption: "Fetch papers or set a schedule in tracked venues.",
   manageVenuesAndPatrol: "Manage venues & patrol",
   noMatchingTitle: "No matching papers",
   noMatchingDescription:
@@ -89,16 +88,14 @@ const messages = {
   toastEnrichDone: "AI digest generated",
   toastEnrichEmpty: "No usable AI digest was returned",
   toastEnrichFailed: "Couldn’t generate AI digest. Try again later.",
-  toastSeedDone:
-    "Starter conferences and journals loaded. Scheduled patrol will run automatically.",
+  toastSeedDone: "Starter conferences and journals loaded.",
   toastSeedFailed: "Couldn’t load starter venues. Add them manually instead.",
   toastSavedOpenInLibrary: "Paper saved. Open it in My Library to read.",
   toastPdfReady: {
     one: "PDF ready ({count} page). Opening reader…",
     other: "PDF ready ({count} pages). Opening reader…",
   },
-  toastPdfAutoFailed:
-    "Paper saved, but automatic PDF download failed. Upload a local PDF in the reader.",
+  toastPdfAutoFailed: "Paper saved. PDF download failed. Retry or upload a local PDF.",
   toastSaveOrPdfFailed: "Couldn’t save or fetch the PDF. Try again.",
   toastSavedMissingRecord:
     "Paper saved, but the library record couldn’t be located. Upload the PDF in My Library.",
@@ -201,8 +198,12 @@ const messages = {
   zhTranslationLabel: "Chinese translation",
   translatingAbstract: "Generating Chinese translation…",
   retryTranslate: "Retry",
-  translateNotReady: "Bilingual translation endpoint isn’t ready yet. Try again later.",
-  translateFailed: "Couldn’t generate translation. Try again later.",
+  translateNotReady: "This paper has changed or is unavailable. Refresh and check the original.",
+  translateFailed: "Translation failed. Check the network and reading model, or continue with the original.",
+  translateOffline: "The reading model is unavailable. Read the original or check your model settings.",
+  translateSettings: "Model settings",
+  translateConfirm: "Translation sends this abstract to your configured reading model.",
+  translateSend: "Send abstract and translate",
   translateEmpty: "No translation was returned. Try again.",
   collapseAbstract: "Collapse abstract",
   expandAbstract: "Read full abstract",

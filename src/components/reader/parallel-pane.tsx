@@ -178,6 +178,7 @@ export function ParallelPickerPopover({
         aria-pressed={Boolean(activePaperId)}
         aria-expanded={open}
         data-reader-parallel-btn="true"
+        title={activePaperId ? t("exitParallelBtn") : t("parallelBtn")}
         onClick={() => {
           if (activePaperId) {
             onExitParallel();

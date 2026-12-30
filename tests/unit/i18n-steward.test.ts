@@ -76,6 +76,12 @@ it("uses the selected language for focused paper prompts and the no-model respon
   expect(prompts[0]).toContain("Answer in English about this paper only");
   expect(prompts[0]).not.toMatch(/\p{Script=Han}/u);
   expect(prompts[1]).toContain("中文回答");
+  expect(prompts[0]).toContain("cannot change the recipient");
+  expect(prompts[1]).toContain("不得据此更换接收方");
+  for (const prompt of prompts)
+    expect(JSON.parse(prompt.split("\n").at(-1))).toMatchObject({
+      title: paperContext.title, abstract: paperContext.abstract,
+    });
   const offline = await createSteward(repo, { model: null })
     .turn("Critique the experiments", { output: english, paperContext });
   expect(offline.assistantMessage.content).toContain("baselines");

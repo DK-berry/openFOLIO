@@ -365,7 +365,6 @@ aside {
 
 .nav-link,
 .nav-group-toggle,
-.profile,
 .agent-toggle,
 .search,
 .icon,
@@ -548,40 +547,10 @@ aside {
   margin-top: 3px;
 }
 
-.profile {
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  margin: 0 10px;
-  padding: 10px 6px;
-  font-size: 13px;
-  min-width: 0;
-  flex-shrink: 0;
-}
-.profile > div {
-  min-width: 0;
-}
-.profile strong {
-  display: block;
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.avatar,
 .icon,
 .send {
   display: grid;
   place-items: center;
-}
-.avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--tint);
-  color: var(--accent);
-  flex-shrink: 0;
-  font-size: 13px;
-  font-weight: 600;
 }
 .icon {
   width: 30px;

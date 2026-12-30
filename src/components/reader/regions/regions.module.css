@@ -243,9 +243,20 @@
   pointer-events: none;
 }
 .caption {
-  max-height: 115px;
-  overflow: auto;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  justify-items: start;
+}
+.panel .caption p {
+  font-size: inherit;
   line-height: 1.65;
+  white-space: normal;
+}
+.panel .caption button {
+  color: var(--accent);
+  font-size: 12px;
+  padding: 4px 8px;
 }
 .study h3 {
   margin: 0;
@@ -284,6 +295,48 @@
 }
 .notice {
   background: var(--amber-tint);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.panel .probe {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--surface);
+}
+.panel .probe:hover {
+  background: var(--ink);
+}
+.notice [data-reader-capabilities] span {
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 12px;
+}
+.notice [data-verified="true"] {
+  color: var(--accent);
+}
+.toolSettings {
+  width: min(780px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0 clamp(12px, 3vw, 24px) 20px;
+  scroll-padding-top: 72px;
+}
+.toolSettings > .head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  padding-inline: 0;
+  margin-bottom: 16px;
+}
+.toolSettings::backdrop {
+  background: rgb(0 0 0 / 28%);
 }
 .stage h3 {
   color: var(--accent);
@@ -570,4 +623,140 @@
 }
 .grid[data-categorical="true"] td {
   vertical-align: top;
+}
+
+.steps .mathRow {
+  flex-basis: 100%;
+  margin-block-start: 0.25rem;
+}
+
+.direction {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.direction .steps {
+  overflow: auto;
+  max-height: 156px;
+  padding: 2px;
+}
+.direction button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+@media (max-width: 850px) and (min-height: 540px) {
+  .workspace:is([data-region-kind="figure"], [data-region-kind="formula"]) {
+    scroll-padding-top: 32dvh;
+  }
+  .workspace:not([data-region-kind="table"]) .original {
+    display: contents;
+  }
+  .workspace:not([data-region-kind="table"]) .original > * {
+    margin: 10px 14px;
+  }
+  .workspace:not([data-region-kind="table"]) .original > .paper {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    max-height: 30dvh;
+    box-shadow: 0 0 0 5px var(--surface);
+  }
+  .workspace:not([data-region-kind="table"]) .paper:not([data-zoom="true"]) canvas {
+    max-height: 26dvh;
+  }
+  .workspace:not([data-region-kind="table"]) .study {
+    padding-bottom: 16dvh;
+  }
+}
+
+.panel :is(.ai, .stage) {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.mathBlock,
+.inlineMath {
+  max-width: 100%;
+  vertical-align: middle;
+  color: inherit;
+}
+.mathBlock {
+  display: block;
+  padding-block: 6px;
+  overflow-x: auto;
+  font-size: 1.13em;
+}
+.mathBlock math {
+  width: max-content;
+  margin-inline: auto;
+}
+.inlineMath {
+  display: inline-block;
+  overflow-x: auto;
+  padding-block: 1px;
+}
+.bold {
+  font-weight: 700;
+}
+.italic {
+  font-style: italic;
+}
+.panel .details .raw {
+  white-space: pre-wrap;
+  user-select: all;
+}
+.panel .occurrence {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-start: 0.35em;
+  padding: 1px 5px;
+  background: var(--tint);
+  color: var(--muted);
+  border-radius: 5px;
+  border-inline-start: 1px solid var(--line-strong);
+  white-space: nowrap;
+  font:
+    11px/1.35 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.mathBlock math,
+.inlineMath math {
+  font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math, "Times New Roman", serif;
+}
+.annotatedArrow > mrow {
+  font-size: max(0.86em, 12px);
+}
+.mathBlock math mtd {
+  padding: 0.19em 0.3em;
+}
+.panel .mathStep {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.4em;
+}
+.mathStep > span:last-child {
+  min-width: 0;
+}
+.mathStep .inlineMath {
+  vertical-align: middle;
+}
+.panel .ai {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ai [data-reading] .mathBlock {
+  font-size: 17px;
+}
+
+.panHint {
+  display: none;
+}
+@media (max-width: 850px) {
+  .ai .panHint {
+    display: block;
+    color: var(--muted);
+  }
 }

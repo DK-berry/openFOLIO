@@ -61,7 +61,7 @@ import {
 import { SavedViews, ImportanceFilterSelect } from "./saved-views";
 import { fetchPaperPdf, pdfDownloadError, pdfUploadError } from "./pdf-transfer";
 import { usePdfProgress } from "./use-pdf-progress";
-import { formatVenueTierLabel } from "@/shared/venue-badge";
+import { formatVenueTierLabel, storedVenueLabel } from "@/shared/venue-badge";
 import { pdfAccess } from "@/shared/pdf-access";
 import { libraryFetch, request, useResource } from "../api";
 import { saveReturnPoint, readReturnPoint, forgetReturnPoint } from "../reader/return-point";
@@ -174,17 +174,8 @@ function venueIdOf(item: Paper): string | null {
 }
 
 export function venueLabelFallbackOf(item: Paper): string | null {
-  for (const key of [
-    "venueAbbr",
-    "venueName",
-    "rawVenue",
-    "venue",
-    "journal",
-    "publicationVenue",
-  ] as const) {
-    const val = item.metadata[key];
-    if (typeof val === "string" && val.trim()) return val.trim();
-  }
+  const label = storedVenueLabel(item.metadata);
+  if (label) return label;
   if (item.arxivId) return "arXiv";
   const url = (item.externalUrl ?? item.oaPdfUrl ?? "").toLowerCase();
   if (/arxiv\.org/.test(url)) return "arXiv";
@@ -625,7 +616,16 @@ function LibraryContents({
   useEffect(() => {
     if (!composing && !activeView) saveLibraryState(scope, current);
   }, [composing, activeView, scope, current]);
-  const [showImport, setShowImport] = useState(false);
+  const [importMode, setImportMode] = useState<"pdf" | "search" | null>(() =>
+    new URLSearchParams(window.location.search).get("import") === "pdf" ? "pdf" : null,
+  );
+  useEffect(() => {
+    if (importMode !== "pdf") return;
+    // Consume this one-shot request without changing a saved view or the back stack.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("import");
+    window.history.replaceState(null, "", url);
+  }, [importMode]);
   const [relatedPaper, setRelatedPaper] = useState<Paper | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failedTag, setFailedTag] = useState<{ paper: string; direction: string }>();
@@ -1144,7 +1144,7 @@ function LibraryContents({
             <button
               type="button"
               className="primary"
-              onClick={() => setShowImport(true)}
+              onClick={() => setImportMode("search")}
             >
               <Plus />
               {t("addPaper")}
@@ -1546,7 +1546,7 @@ function LibraryContents({
                 <button
                   type="button"
                   className="primary"
-                  onClick={() => setShowImport(true)}
+                  onClick={() => setImportMode("search")}
                 >
                   <Plus />
                   {t("addPaper")}
@@ -2466,9 +2466,10 @@ function LibraryContents({
         </Dialog>
       )}
 
-      {showImport && (
+      {importMode && (
         <ImportModal
-          close={() => setShowImport(false)}
+          initialMode={importMode}
+          close={() => setImportMode(null)}
           collections={collections}
           onImported={async (imported, openReader) => {
             await Promise.all([

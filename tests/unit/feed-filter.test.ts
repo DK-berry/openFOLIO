@@ -28,6 +28,22 @@ it("shows only scored gems in the curated list when gems exist", () => {
   expect(effectiveScore(rows[7]!)).toBeNull();
 });
 
+it("keeps the Today preview first without changing regular inbox grouping", () => {
+  const recent = row("today", 72);
+  const older = row("previous", 97);
+  const rows = [recent, older];
+  const today = partitionRows(rows, "new", "curated", "feed");
+  expect(today.useCuratedGrouping).toBe(false);
+  expect(today.visibleRows).toEqual([recent, older]);
+  expect(partitionRows(rows, "new", "curated").visibleRows).toEqual([
+    older,
+    recent,
+  ]);
+  expect(partitionRows(rows, "new", "top", "feed").visibleRows).toEqual([
+    older,
+  ]);
+});
+
 it("only exposes weak rows when all relevance is selected", () => {
   const weak = [row("aeon", 45), row("incoder", 45)];
   const hidden = partitionRows(weak, "new", "curated");

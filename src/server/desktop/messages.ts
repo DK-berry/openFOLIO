@@ -12,6 +12,11 @@ type Spec = {
   current: { current: string };
   offline: Empty;
   settings: Empty;
+  checkDisabled: Empty;
+  cancelled: Empty;
+  cliTimeout: Empty;
+  cliFailed: Empty;
+  unexpectedReply: Empty;
   localModel: Empty;
 };
 
@@ -22,7 +27,12 @@ const zh = {
   available: "发现新正式版 v{latest}（当前 v{current}），请前往官方发布渠道核对签名后手动更新。",
   current: "当前已是最新正式版（v{current}）。",
   offline: "暂时无法连接更新服务，请检查网络或代理设置后重试。",
-  settings: "请检查官方 CLI、登录状态、模型和代理设置",
+  settings: "设置未完成，请检查输入后重试。",
+  checkDisabled: "已启用离线模式，未发起测试。",
+  cancelled: "已取消测试。",
+  cliTimeout: "命令行工具响应超时。请检查网络和工具状态后重试。",
+  cliFailed: "命令行工具未完成测试。请检查工具能否使用所选模型。",
+  unexpectedReply: "工具已响应，但未返回预期内容。请检查所选模型。",
   localModel: "本地 Ollama",
 } as const satisfies Catalog<Spec>;
 
@@ -33,7 +43,12 @@ const en = {
   available: "Version {latest} is available. You have v{current}. Verify the signature on the official release page before updating manually.",
   current: "You have the latest release (v{current}).",
   offline: "Could not reach the update service. Check your network or proxy settings and try again.",
-  settings: "Check the official CLI, your sign-in status, model and proxy settings.",
+  settings: "Could not complete the change. Check the settings and retry.",
+  checkDisabled: "Offline mode is on. No test was sent.",
+  cancelled: "Check cancelled.",
+  cliTimeout: "The CLI timed out. Check the network and the tool, then retry.",
+  cliFailed: "The CLI could not finish the test. Check that it can use the selected model.",
+  unexpectedReply: "The tool responded with unexpected content. Check the selected model.",
   localModel: "Local Ollama",
 } as const satisfies Catalog<Spec>;
 

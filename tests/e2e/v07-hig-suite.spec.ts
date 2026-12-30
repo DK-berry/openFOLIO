@@ -152,6 +152,7 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
 
       const routingCard = page.locator('[data-model-routing-card="true"]');
       await expect(routingCard).toBeVisible();
+      await routingCard.locator("[data-routing-advanced] > summary").click();
       await expect(
         page.locator('[data-model-role-card="fast"]'),
       ).toBeVisible();
@@ -764,9 +765,16 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
       await page.keyboard.press("Escape");
       await expect(sheet).toHaveCount(0);
 
-      // --- D: Research Tasks & Watch Rules Popover (no 6th left-nav item!) ---
-      const primaryNavLinks = page.locator("aside.sidebar .nav-primary a");
+      // Tasks & Watch remain a popover, outside both navigation groups.
+      const sidebar = page.locator("aside.sidebar");
+      const primaryNavLinks = sidebar.locator('[data-nav-group="research"] .nav-primary a');
       await expect(primaryNavLinks).toHaveCount(5);
+      await expect(sidebar.locator('[data-nav-group="daily"] .nav-primary a')).toHaveCount(3);
+      expect(await sidebar.locator(".nav-primary a").evaluateAll((links) =>
+        links.map((link) => link.getAttribute("href")))).toEqual([
+        "/triage", "/pulse/today", "/pulse", "/scholars", "/library",
+        "/reading-plans", "/backfill", "/venues?tab=deadlines",
+      ]);
 
       const tasksBtn = page.locator('[data-tasks-watch-btn="true"]');
       await expect(tasksBtn).toBeVisible();
@@ -804,7 +812,13 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
 
       // Click "让助手处理" on custom task -> opens Steward & prefills composer
       await popover.locator('[data-tasks-tab="tasks"]').click();
-      await popover.locator("[data-task-ask-steward]").first().click();
+      const ask = popover.locator("[data-task-ask-steward]").first();
+      await expect(ask).toHaveAccessibleName("让助手处理：" + taskTitle);
+      await expect.poll(() => ask.evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })).toBe(true);
+      await ask.click();
       await expect(page.getByLabel("发消息给助手")).toHaveValue(
         new RegExp(taskTitle),
       );
@@ -1048,7 +1062,11 @@ test.describe("openFOLIO v0.7.0 Apple HIG 2x Retina E2E Suite (A–G)", () => {
       await page.setViewportSize({ width: 820, height: 580 });
       await page.goto("/backfill");
       await setTheme(page, "dark");
-      await page.locator('[data-coverage-toggle="true"]').click();
+      await page.locator('[data-backfill-filters="true"]').click();
+      await expect(page.locator('[data-backfill-filter-panel="true"]')).toBeVisible();
+      await expect(strip).toBeVisible();
+      await expect(strip.locator('[data-coverage-year="2000"]')).toBeVisible();
+      await expect(strip.locator(`[data-coverage-year="${currentYear}"]`)).toBeVisible();
       await page.screenshot({
         path: testInfo.outputPath("v07-backfill-820-dark.png"),
         animations: "disabled",

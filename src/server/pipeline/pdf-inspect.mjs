@@ -15,6 +15,7 @@ async function inspect() {
   parentPort.postMessage("ready");
   const task = getDocument({
     data: workerData.bytes,
+    fontExtraProperties: workerData.mode === "regions",
     stopAtErrors: true,
     verbosity: VerbosityLevel.ERRORS,
     maxImageSize: 16_000_000,

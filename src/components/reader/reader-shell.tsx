@@ -1026,6 +1026,7 @@ function ReaderInner({ paperId, libraryScope }: ReaderProps) {
           )}
         <ImportancePicker
           className={styles.importance}
+          scrollDismissal="ancestors"
           aria-label={`${PAPER_IMPORTANCE[currentPaper.importance].stars} ${importanceLabel(currentPaper.importance)}`}
           value={currentPaper.importance}
           disabled={savingImportance}

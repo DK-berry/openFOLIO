@@ -31,7 +31,7 @@ import {
   venueCoverageResponse,
   venueList,
   type Direction,
-  type PatrolStatus,
+  type PatrolUpdateInput,
   type Venue,
   type VenueCoverageItem,
 } from "@/shared";
@@ -42,7 +42,7 @@ import { formatFor } from "@/i18n/core/format";
 import type { Locale } from "@/i18n/core/locale";
 import type { Translator } from "@/i18n/core/types";
 import type { Spec as TrackingSpec } from "@/i18n/messages/tracking/spec";
-import { request, useResource } from "./api";
+import { libraryFetch, request, useResource } from "./api";
 import { ToolbarPortal } from "./layout/toolbar-portal";
 import { useSyncJobs } from "./sync/sync-context";
 import {
@@ -583,17 +583,32 @@ function formatPatrolTime(
   });
 }
 
+async function readPatrol(path: string, patch?: PatrolUpdateInput) {
+  let runtimeDisabled = false;
+  const data = await request(path, patrolStatus, patch ? "PUT" : "GET", patch, {
+    fetcher: async (url, init) => {
+      const response = await libraryFetch(url, init);
+      runtimeDisabled = response.headers.get("X-OpenFOLIO-Scheduling") === "disabled";
+      return response;
+    },
+  });
+  return { ...data, runtimeDisabled };
+}
+
 function PatrolStrip() {
   const t = useT("tracking");
   const { locale } = useLocale();
   const toast = useToast();
   const { triggerPatrol, isSyncingLatest } = useSyncJobs();
-  const patrolRes = useResource("/api/patrol/status", patrolStatus);
+  const patrolRes = useSWR("/api/patrol/status", (path) => readPatrol(path), {
+    keepPreviousData: false,
+    shouldRetryOnError: false,
+  });
   const [saving, setSaving] = useState(false);
   const [newTime, setNewTime] = useState("");
   const [editingTimes, setEditingTimes] = useState(false);
 
-  const data: PatrolStatus | undefined = patrolRes.data;
+  const data = patrolRes.data;
   if (patrolRes.error) {
     return (
       <section
@@ -623,17 +638,12 @@ function PatrolStrip() {
     if (saving) return;
     setSaving(true);
     try {
-      const updated = await request(
-        "/api/patrol/status",
-        patrolStatus,
-        "PUT",
-        patch,
-      );
+      const updated = await readPatrol("/api/patrol/status", patch);
       await patrolRes.mutate(updated, false);
       toast(
         patch.enabled !== undefined
           ? updated.enabled
-            ? t("patrolEnabledToast")
+            ? t(updated.runtimeDisabled ? "patrolRuntimePaused" : "patrolEnabledToast")
             : t("patrolPausedToast")
           : t("patrolTimesSavedToast"),
       );
@@ -686,15 +696,17 @@ function PatrolStrip() {
             <strong>{t("patrolTitle")}</strong>
             <span
               className={
-                data.enabled
+                data.enabled && !data.runtimeDisabled
                   ? "patrol-status-pill patrol-status-on"
                   : "patrol-status-pill"
               }
             >
-              {data.enabled ? t("patrolStatusOn") : t("patrolStatusPaused")}
+              {!data.enabled ? t("patrolStatusPaused")
+                : t(data.runtimeDisabled ? "patrolRuntimePaused" : "patrolStatusOn")}
             </span>
             <span className="patrol-meta">
-              <span>{t("patrolDailyTimes", { times: data.times.join(" · ") })}</span>
+              <span>{t(data.runtimeDisabled || !data.enabled ? "patrolSavedTimes" : "patrolDailyTimes",
+                { times: data.times.join(" · ") })}</span>
               {locale === "en-US" && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -707,12 +719,16 @@ function PatrolStrip() {
                   time: formatPatrolTime(data.lastPatrolAt, locale, t),
                 })}
               </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {t("patrolNextRun", {
-                  time: formatPatrolTime(data.nextPatrolAt, locale, t),
-                })}
-              </span>
+              {data.enabled && !data.runtimeDisabled && data.nextPatrolAt && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {t("patrolNextRun", {
+                      time: formatPatrolTime(data.nextPatrolAt, locale, t),
+                    })}
+                  </span>
+                </>
+              )}
             </span>
           </div>
           {data.lastSummary && (

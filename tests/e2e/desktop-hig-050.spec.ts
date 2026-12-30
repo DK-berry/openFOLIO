@@ -574,6 +574,7 @@ test.describe("openFOLIO 0.7.0 Desktop HIG & P0 UX Verification", () => {
 
         if (route.name === "settings") {
           await page.locator('[data-settings-tab="models"]').click();
+          await page.locator("[data-connection-details] > summary").click();
           await expect(
             page.locator('[aria-label="模型接入方式"]'),
           ).toBeVisible();

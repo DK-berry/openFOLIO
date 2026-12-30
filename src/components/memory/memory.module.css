@@ -332,6 +332,16 @@
   gap: 8px;
 }
 
+.section .memoryList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+}
+
+.section .memoryCard {
+  min-width: 0;
+  padding: 9px 11px;
+}
+
 .memoryCard {
   padding: 11px 13px;
   border-radius: 11px;

@@ -25,12 +25,25 @@ test("an inbox upload cannot silently replace an existing DOI attachment", async
     data: { title, doi, uniqueKey: "doi:" + doi, authors: [], externalUrl: "https://doi.org/" + doi, aiScore: 100 },
   });
   const { id } = await response.json();
+  const releaseLibrary = Promise.withResolvers<void>();
   try {
     await page.goto("/triage");
     const slide = page.locator('[data-active-slide="true"]');
     await expect(slide).toContainText(title);
+    // A known attachment opens directly. The upload race only exists
+    // while the radar card is visible ahead of the library lookup.
+    await expect(slide.getByRole("button", { name: "打开阅读器", exact: true })).toBeVisible();
+    await expect(slide.getByRole("button", { name: "上传 PDF 并阅读" })).toHaveCount(0);
+    await page.route("**/api/papers", async (route) => {
+      await releaseLibrary.promise;
+      await route.continue();
+    });
+    await page.reload();
+    await expect(slide).toContainText(title);
     const chooser = page.waitForEvent("filechooser");
     await slide.getByRole("button", { name: "上传 PDF 并阅读" }).click();
+    releaseLibrary.resolve();
+    await expect(slide.getByRole("button", { name: "打开阅读器", exact: true })).toBeVisible();
     await (await chooser).setFiles({
       name: "different.pdf",
       mimeType: "application/pdf",
@@ -41,6 +54,7 @@ test("an inbox upload cannot silently replace an existing DOI attachment", async
     expect(current.metadata.pdfSha256).toBe(paper.metadata.pdfSha256);
     await expect(page.locator('[data-pdf-page="1"]')).toContainText("Original source");
   } finally {
+    releaseLibrary.resolve();
     await request.delete("/api/papers/" + paper.id);
     await request.post("/api/radar/" + id + "/triage", { data: { action: "dismiss" } });
   }

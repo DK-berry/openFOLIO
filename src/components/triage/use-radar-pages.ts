@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
-import useSWRInfinite from "swr/infinite";
+import { useSWRConfig, type Cache, type ScopedMutator } from "swr";
+import useSWRInfinite, { unstable_serialize } from "swr/infinite";
 import { useT } from "@/i18n/client/use-t";
 import { TaggedRadarListSchema } from "@/server/deadlines/schemas";
 import { RADAR_PAGE_SIZE, radarPageMeta } from "@/shared/radar-feed-contract";
@@ -14,6 +15,48 @@ type Page = {
   items: TaggedRadarFeedItem[];
   meta: z.infer<typeof radarPageMeta>;
 };
+
+const writeRevision = new WeakMap<Cache, number>();
+
+// SWR Infinite keeps both the individual cursor pages and a separate array
+// for each filter. Its key-filter mutator skips the arrays. Update matching
+// rows in both copies without rebuilding ranks, totals or cursor boundaries.
+export function commitRadarTriage(
+  cache: Cache,
+  mutate: ScopedMutator,
+  id: string,
+  previous: TaggedRadarFeedItem["triageStatus"],
+  change: Pick<TaggedRadarFeedItem, "triageStatus" | "savedPaper">,
+) {
+  writeRevision.set(cache, (writeRevision.get(cache) ?? 0) + 1);
+  function patch(page: Page) {
+    if (!page.items.some((row) => row.id === id)) return page;
+    return { ...page, items: page.items.map((row) => row.id === id ? { ...row, ...change } : row) };
+  }
+  for (const key of cache.keys()) {
+    if (!key.startsWith("/api/radar?") || !key.includes("&arrivalTag=1")) continue;
+    const page: Page | undefined = cache.get(key)?.data;
+    if (page) {
+      const next = patch(page);
+      if (next !== page) void mutate(key, next, false);
+    }
+    if (key.includes("&cursor=")) continue;
+    const pagesKey = unstable_serialize(() => key);
+    const pages: Page[] | undefined = cache.get(pagesKey)?.data;
+    if (!pages) continue;
+    const updated = pages.map(patch);
+    if (updated.some((next, i) => next !== pages[i])) {
+      void mutate(pagesKey, updated, false);
+    } else if (key.includes("&status=new&") &&
+      (change.triageStatus === "new" || (previous === "new" && pages.at(-1)?.meta.hasMore))) {
+      // A restored row may be absent from a newer snapshot, or a removal
+      // beyond its last loaded cursor. Only the server knows whether this
+      // filter includes it. Refresh that snapshot when next used.
+      void mutate(key, undefined, false);
+      void mutate(pagesKey, undefined, true);
+    }
+  }
+}
 
 export function parseRadarFeedMetaHeader(
   rawHeader: string | null,
@@ -78,6 +121,7 @@ async function fetchPage(
 
 export function useRadarPages(url: string | null, refreshFirstPage = false) {
   const t = useT("triage");
+  const { cache } = useSWRConfig();
   const { session } = useDesk();
   const inflightRef = useRef<Map<string, AbortController>>(new Map());
   const scopeRef = useRef<{ url: string | null; session: string }>({
@@ -110,12 +154,19 @@ export function useRadarPages(url: string | null, refreshFirstPage = false) {
       const controller = new AbortController();
       inflightRef.current.set(path, controller);
       try {
-        return await fetchPage(
-          path,
-          session,
-          (status) => t("invalidServerResponse", { status }),
-          controller.signal,
-        );
+        // A response started before a write can repopulate the page cache
+        // even when SWR discards the aggregate. Retry only overlapping reads.
+        for (;;) {
+          const revision = writeRevision.get(cache);
+          const page = await fetchPage(
+            path,
+            session,
+            (status) => t("invalidServerResponse", { status }),
+            controller.signal,
+          );
+          controller.signal.throwIfAborted();
+          if (revision === writeRevision.get(cache)) return page;
+        }
       } finally {
         if (inflightRef.current.get(path) === controller) {
           inflightRef.current.delete(path);
@@ -124,6 +175,9 @@ export function useRadarPages(url: string | null, refreshFirstPage = false) {
     },
     {
       revalidateFirstPage: refreshFirstPage,
+      // A saved paper can leave this queue in another tab while its reader
+      // is open, even inside SWR's default two-second deduplication window.
+      ...(refreshFirstPage ? { dedupingInterval: 0 } : {}),
       revalidateOnFocus: false,
       shouldRetryOnError: false,
     },

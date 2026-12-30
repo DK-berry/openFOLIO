@@ -17,7 +17,7 @@ export type WorkspaceProps = {
   insight?: RegionInsight;
   onSource: (mark: RegionEvidence) => void;
   onExplore: (text: string, rect: RegionRect) => void;
-  onFocus: (rect?: RegionRect, points?: [number, number][]) => void;
+  onFocus: (rect?: RegionRect, points?: [number, number][], dashed?: boolean) => void;
 };
 export function Evidence({
   mark,

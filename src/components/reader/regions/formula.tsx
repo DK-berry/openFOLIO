@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { Fragment, useRef, useEffect, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import type { FormulaSymbol, ReadingRegion } from "@/shared/reader-regions";
 import { rectStyle } from "../types";
+import { MathText, plainLabel } from "./math-text";
 import { relative } from "./actions";
 import { Evidence, Stepper, useCopy, type WorkspaceProps } from "./shared";
 import styles from "./regions.module.css";
 
 type Copy = ReturnType<typeof useCopy>;
-type Step = { expression: string; reason: string; symbol?: string };
+type Step = { expression: string; reason: string; symbol?: string; symbolIndex?: number };
 function operator(s: string, t: Copy) {
   const defs: Record<string, string> = {
     "∑": t("在指定的索引范围内，把各项相加。", "Sum the terms across the indicated indices."),
@@ -41,6 +42,7 @@ export function derive(region: ReadingRegion, t: Copy): Step[] {
   const steps: Step[] = [];
   if (!main) return steps;
   const symbols = region.symbols ?? [];
+  if (region.matrix) return [];
   const equation = main.split(/\s*=\s*/);
   const rhs = equation.slice(1).join(" = ");
   const i = rows.indexOf(main);
@@ -100,6 +102,15 @@ export function derive(region: ReadingRegion, t: Copy): Step[] {
       },
     );
     return steps;
+  }
+  // The PDF text layer is not a linear transcription of a stacked formula.
+  if (region.uncertainGlyphs || symbols.some((s) => s.part || /[_^]/.test(s.text))) {
+    return symbols.flatMap((s, symbolIndex) => {
+      const meaning = operator(s.text.split(/[_^]/)[0], t);
+      return meaning && /^[∑∫∏√]/.test(s.text)
+        ? [{ expression: s.text, symbol: s.text, symbolIndex, reason: meaning }]
+        : [];
+    });
   }
   if (rows.length === 1) {
     // Parse balanced nested calls from inside out, preserving the original
@@ -223,6 +234,38 @@ function ScaleExample({ symbol, advanced }: { symbol: FormulaSymbol; advanced: b
   );
 }
 
+function Indexed({ text }: { text: string }) {
+  const bars = text.length > 2 && text.startsWith("|") && text.endsWith("|");
+  const [name, ...sub] = (bars ? text.slice(1, -1) : text).split("_");
+  return (
+    <>
+      {bars && "|"}
+      {name}
+      {sub.length > 0 && (
+        <sub>
+          {sub[0]}
+          {sub.length > 1 && <sub>{sub.slice(1).join("_")}</sub>}
+        </sub>
+      )}
+      {bars && "|"}
+    </>
+  );
+}
+
+function PrintedSymbol({ text }: { text: string }) {
+  const [lower, ...upper] = text.split("^");
+  return (
+    <span aria-label={text}>
+      <Indexed text={lower} />
+      {upper.length > 0 && (
+        <sup>
+          <Indexed text={upper.join("^")} />
+        </sup>
+      )}
+    </span>
+  );
+}
+
 export function Formula({
   region,
   advanced,
@@ -235,16 +278,56 @@ export function Formula({
   onSymbolVisit,
 }: WorkspaceProps & { onSymbolVisit: (index: number) => void }) {
   const t = useCopy();
+  const symbolList = useRef<HTMLDivElement>(null);
   const [selected, select] = useState(0),
     [index, setIndex] = useState(0);
   const [corrections, correct] = useState<Record<number, string>>({});
-  const symbols = region.symbols ?? [];
-  const steps = insight?.steps.length ? insight.steps : derive(region, t);
+  const overlay = useMemo(
+    () =>
+      insight?.mode === "image"
+        ? insight.symbols.flatMap(({ label, rect }) => (rect ? [{ text: label, rect, mentions: [] }] : []))
+        : [],
+    [insight],
+  );
+  const symbols: FormulaSymbol[] = overlay.length ? overlay : (region.symbols ?? []);
+  const steps = insight?.steps.length ? insight.steps : overlay.length ? [] : derive(region, t);
   const current = symbols[selected];
+  const print = (text: string) =>
+    overlay.length ? (
+      <MathText text={text} symbol />
+    ) : text.includes("□") ? (
+      text + t(" 需核对", " Check original")
+    ) : (
+      <PrintedSymbol text={text} />
+    );
+  // Keep position metadata out of the printed math. Repeated numbers and
+  // operators get the same accessible ordinal without a badge on every chip.
+  const positions = new Map<string, number[]>();
+  symbols.forEach((s, i) => {
+    const group = positions.get(s.text) ?? [];
+    group.push(i);
+    positions.set(s.text, group);
+  });
+  function occurrence(i: number, short = false) {
+    const group = positions.get(symbols[i].text)!;
+    if (group.length < 2) return "";
+    const n = group.indexOf(i) + 1;
+    return short
+      ? t(`第 ${n} 处`, `No. ${n}`)
+      : t(`第 ${n} 处，共 ${group.length} 处`, `Occurrence ${n} of ${group.length}`);
+  }
+  function accessibleName(i: number) {
+    return [corrections[i] || plainLabel(symbols[i].text), occurrence(i)].filter(Boolean).join(" · ");
+  }
   const edited = corrections[selected];
-  const ai = insight?.symbols.find((s) => s.label === (edited || current?.text));
+  const ai =
+    edited || current?.text.includes("□")
+      ? undefined
+      : insight?.symbols.find(
+          (s) => s.label === current?.text && (!overlay.length || s.rect === current.rect),
+        );
   const mentions = current && !edited ? mentionList(current) : [];
-  const meaning = current ? operator(edited || current.text, t) : "";
+  const meaning = current ? operator(edited || current.text.split(/[_^]/)[0], t) : "";
   const source = mentions
     .map((m) => m.text)
     .join(" ")
@@ -267,7 +350,7 @@ export function Formula({
   const change = (next: number) => {
     setIndex(next);
     const step: Step = steps[next];
-    const match = symbols.findIndex((s) => s.text === step?.symbol);
+    const match = step?.symbolIndex ?? symbols.findIndex((s) => s.text === step?.symbol);
     if (match >= 0) select(match);
   };
   const selectSymbol = (i: number) => {
@@ -277,7 +360,9 @@ export function Formula({
       setIndex(1);
       return;
     }
-    const step = steps.findIndex((v: Step) => v.symbol === symbols[i].text);
+    const step = steps.findIndex((v: Step) =>
+      v.symbolIndex !== undefined ? v.symbolIndex === i : v.symbol === symbols[i].text,
+    );
     if (step >= 0) setIndex(step);
   };
   if (!current)
@@ -300,9 +385,22 @@ export function Formula({
               className={styles.hotspot}
               aria-pressed={i === selected}
               style={rectStyle(relative(s.rect, region.rect))}
-              title={corrections[i] || s.text}
-              aria-label={corrections[i] || s.text}
-              onClick={() => selectSymbol(i)}
+              title={accessibleName(i)}
+              aria-label={accessibleName(i)}
+              onClick={() => {
+                selectSymbol(i);
+                // A long list may put the selected chip several rows below
+                // the viewport. Keep the crop in view on short screens.
+                const list = symbolList.current;
+                const pane = list?.closest("section");
+                if (
+                  (pane && pane.scrollHeight > pane.clientHeight) ||
+                  (surface.parentElement && getComputedStyle(surface.parentElement).position === "sticky")
+                )
+                  list
+                    ?.querySelectorAll("[data-symbol]")
+                    [i]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+              }}
             />
           )),
           surface,
@@ -312,19 +410,63 @@ export function Formula({
         createPortal(<ScaleExample symbol={scaling} advanced={advanced} />, supplement)}
       <div className={styles.bar}>
         <h3>{t("点选符号", "Inspect a symbol")}</h3>
-        <small>{t("以上方原式为准", "Check against the original")}</small>
+        <small role="status">
+          {occurrence(selected) || t("以上方原式为准", "Check against the original")}
+        </small>
       </div>
-      <div className={styles.steps}>
+      {!!overlay.length && (
+        <small>
+          {t(
+            "AI 标记可能遗漏符号或位置有偏差。点按重复符号可查看出现次序，请对照上方各自高亮。",
+            "AI labels may be missing or misplaced. Select a repeated symbol to see its position. Compare each highlight with the original.",
+          )}
+        </small>
+      )}
+      {!overlay.length && region.uncertainGlyphs && (
+        <p className={styles.notice}>
+          {t(
+            "部分字形、重音或括号的编码不明确。只列可定位的符号，请放大原式核对或重框一行。",
+            "Some glyphs, accents or delimiters are ambiguous. Zoom in or recrop one row to check these partial labels.",
+          )}
+        </p>
+      )}
+      {!overlay.length && region.matrix && (
+        <small>
+          {t(
+            "按矩阵行查看可定位项，省略号请对照原式。",
+            "Inspect entries by row. Check ellipses in the original.",
+          )}
+        </small>
+      )}
+      <div ref={symbolList} className={styles.steps}>
         {symbols.map((s, i) => (
-          <button
-            type="button"
-            key={i}
-            data-symbol={s.text}
-            aria-pressed={selected === i}
-            onClick={() => selectSymbol(i)}
-          >
-            {corrections[i] ? corrections[i] + " *" : s.text}
-          </button>
+          <Fragment key={i}>
+            {(s.part !== symbols[i - 1]?.part || s.row !== symbols[i - 1]?.row) && (
+              <small className={styles.mathRow}>
+                {s.row !== undefined
+                  ? t("可读行 ", "Readable row ") + (s.row + 1)
+                  : s.part === "numerator"
+                    ? t("分子", "Numerator")
+                    : s.part === "denominator"
+                      ? t("分母", "Denominator")
+                      : t("接原式", "Continue")}
+              </small>
+            )}
+            <button
+              type="button"
+              key={i}
+              data-symbol={s.text}
+              aria-label={accessibleName(i)}
+              title={accessibleName(i)}
+              aria-pressed={selected === i}
+              onClick={() => selectSymbol(i)}
+            >
+              {corrections[i] ? corrections[i] + " *" : print(s.text)}
+              {occurrence(i) && /[\p{L}∑∏∫]/u.test(s.text) && (
+                <small className={styles.occurrence}>{occurrence(i, true)}</small>
+              )}
+            </button>
+          </Fragment>
         ))}
       </div>
       <details className={styles.details} key={selected}>
@@ -376,14 +518,33 @@ export function Formula({
               ? t("AI 推演", "AI reasoning")
               : t("解释性推演 · 计算顺序", "Interpretation · order of operations")}
           </small>
-          <h3>{steps[index]?.expression}</h3>
-          <p>{steps[index]?.reason}</p>
+          <h3>
+            {!insight?.steps.length && (steps[index] as Step)?.symbolIndex !== undefined ? (
+              <PrintedSymbol text={steps[index].expression} />
+            ) : (
+              <MathText text={steps[index]?.expression ?? ""} formula />
+            )}
+          </h3>
+          <p>
+            <MathText text={steps[index]?.reason ?? ""} />
+          </p>
+          {insight?.steps.length ? (
+            <small>
+              {t(
+                "示例中的数值与函数是解释性假设，须核对原文。",
+                "Values and functions in examples are illustrative. Check the source.",
+              )}
+            </small>
+          ) : null}
           <Stepper length={steps.length} index={index} change={change} />
         </section>
       )}
       <div className={styles.bar}>
         <strong>
-          {edited ? edited + " *" : current.text} · {t("定义与用途", "Definition & role")}
+          {edited ? edited + " *" : print(current.text)}
+          {occurrence(selected) && (
+            <small className={styles.occurrence}>{occurrence(selected)}</small>
+          )} · {t("定义与用途", "Definition & role")}
         </strong>
         <button type="button" onClick={() => onExplore(edited || current.text, current.rect)}>
           {t("探索符号", "Explore symbol")}
@@ -432,7 +593,7 @@ export function Formula({
       {ai && (
         <p>
           {t("AI 推演", "AI interpretation")} ·{" "}
-          {[ai.meaning, ai.dimension, ai.purpose].filter(Boolean).join(" · ")}
+          <MathText text={[ai.meaning, ai.dimension, ai.purpose].filter(Boolean).join(" · ")} />
         </p>
       )}
       {!meaning && !mentions.length && !ai && (

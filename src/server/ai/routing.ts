@@ -18,7 +18,6 @@ import {
   syncRouting,
   getModelsPayload,
 } from "./models";
-import { listOllamaModels, inspectAccount } from "../desktop/accounts";
 import { endpoint, body, InvalidInput } from "../v7-http";
 
 function fromLegacy(choice: Selection, role: "reader" | "scorer"): ModelEndpointRef {
@@ -68,26 +67,9 @@ export async function saveLegacySelection(choice: Selection) {
     return;
   }
   const deep = fromLegacy(choice, "reader");
-  const keepFast = await fastReady(current.fast);
-  // A model probe can be in flight while a different window changes the route.
-  if (JSON.stringify(current) !== JSON.stringify(desktopRouting()))
-    throw new InvalidInput("模型路由已更改，请刷新后重试", undefined, 409);
-  saveRouting({ ...current, deep, fast: keepFast ? current.fast : deep });
-}
-async function fastReady(ref: ModelEndpointRef) {
-  const choice = selectionFor(ref);
-  if (choice.mode === "api") return apiReady(ref);
-  if (choice.mode === "ollama") {
-    const models = await listOllamaModels(AbortSignal.timeout(1200)).catch(
-      () => [] as string[],
-    );
-    const id = choice.model || "llama3.2";
-    return models.includes(id) || models.includes(id + ":latest");
-  }
-  const account = inspectAccount(choice.mode, {
-    skipSubprocess: process.env.OPENFOLIO_SMOKE === "1",
-  });
-  return account.installed && account.authorized !== false;
+  // A temporarily unavailable tool is still the user's chosen destination.
+  // Only an explicit unified route authorizes changing both assignments.
+  saveRouting({ ...current, deep });
 }
 function apiReady(ref: ModelEndpointRef) {
   return (

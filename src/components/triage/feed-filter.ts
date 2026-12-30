@@ -20,8 +20,12 @@ export function partitionRows<T extends ScorableRadarItem>(
   rows: T[],
   status: string,
   scoreMode: ScoreMode,
+  curatedOrder: "relevance" | "feed" = "relevance",
 ) {
-  const useCuratedGrouping = status === "new" && scoreMode === "curated";
+  // The server has already selected the curated feed. Today must keep its
+  // arrival order so an older high score cannot displace the preview.
+  const useCuratedGrouping =
+    status === "new" && scoreMode === "curated" && curatedOrder === "relevance";
   const mustReadRows = rows.filter(
     (item) => (effectiveScore(item) ?? -1) >= MUST_READ_THRESHOLD,
   );

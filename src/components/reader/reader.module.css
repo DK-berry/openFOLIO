@@ -2220,6 +2220,24 @@
   .zoomFit {padding:0 3px;}
   .rightTools [data-desk-trigger] span, .rightTools [data-desk-trigger] small {display:none;}
 }
+@media (min-width: 951px) and (max-width: 1120px) {
+  /* Keep page controls and the two inspector toggles on the same row.
+     The companion tools retain their accessible names and echo counts. */
+  .rightTools [data-reader-echo-btn],
+  .rightTools [data-reader-parallel-btn] {
+    min-width: 32px;
+    justify-content: center;
+    padding-inline: 7px;
+  }
+  .rightTools [data-reader-echo-btn] span:not([data-echo-count]),
+  .rightTools [data-reader-parallel-btn] span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 @media (max-width: 950px) {
   .topbar {flex-wrap:wrap;min-height:unset;height:auto;gap:4px 6px;padding:6px 10px;}
   .rightTools {margin-left:auto;}

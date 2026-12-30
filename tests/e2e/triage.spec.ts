@@ -362,6 +362,17 @@ test("default TikTok-style swipe feed, story anatomy, actions, responsive QA, an
       }),
     ).toBeVisible();
 
+    // Scrolling a bottom action into view must not snap the feed to its
+    // neighbor and leave the action inert. Reproduce start alignment directly.
+    const dismiss = activeSlide.getByRole("button", { name: "不感兴趣" });
+    expect(await dismiss.evaluate((button) => {
+      button.scrollIntoView({ block: "start", behavior: "instant" });
+      const track = button.closest("[data-swipe-slide]")!.parentElement!.getBoundingClientRect();
+      const bounds = button.getBoundingClientRect();
+      return bounds.top >= track.top && bounds.bottom <= track.bottom;
+    })).toBe(true);
+    await expect(activeSlide).toHaveAttribute("data-paper-id", paper2.id);
+
     // 5. Test "不感兴趣" dismisses + auto-advances to Completion Slide + Undo restores
     await page
       .locator('[data-active-slide="true"]')

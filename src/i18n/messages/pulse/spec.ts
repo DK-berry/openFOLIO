@@ -21,7 +21,9 @@ export type Spec = {
   prefsResetToast: Record<never, never>;
   prefsResetLocalToast: Record<never, never>;
   prefsResetFailedToast: Record<never, never>;
-  scheduleStagedToast: Record<never, never>;
+  scheduleRuntimePaused: Record<never, never>;
+  scheduleLoading: Record<never, never>;
+  scheduleRetry: Record<never, never>;
   scheduleSaveFailedToast: Record<never, never>;
   scheduleEnabledToast: Record<never, never>;
   schedulePausedToast: Record<never, never>;
@@ -76,7 +78,12 @@ export type Spec = {
   addSlotAria: Record<never, never>;
   addSlotBtn: Record<never, never>;
   partialSourcesSummary: { count: number };
+  allSourcesSummary: { count: number };
   emptyTodayTitle: Record<never, never>;
+  sourcesUnavailable: Record<never, never>;
+  noSavedBriefing: Record<never, never>;
+  showingCached: Record<never, never>;
+  noNewStories: Record<never, never>;
   emptyArchiveTitle: { day: string };
   emptyTodayDesc: Record<never, never>;
   emptyArchiveDesc: Record<never, never>;

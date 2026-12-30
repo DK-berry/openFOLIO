@@ -2,6 +2,7 @@
 import { useT } from "@/i18n/client/use-t";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ListChecks, X } from "lucide-react";
 import { useResource } from "../api";
 import dynamic from "next/dynamic";
@@ -31,6 +32,8 @@ export function TasksWatchPopover({
     right: number;
   } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => setNowMs(Date.now()));
@@ -42,8 +45,17 @@ export function TasksWatchPopover({
     function updatePosition() {
       const rect = wrapRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const top = Math.max(48, Math.round(rect.bottom + 8));
-      const right = Math.max(12, Math.round(window.innerWidth - rect.right));
+      const bar = wrapRef.current?.closest(".toolbar")?.getBoundingClientRect();
+      const top = Math.max(48, Math.round((bar ?? rect).bottom + 8));
+      // Leave the phone gutter intact when other actions follow the trigger.
+      const width = panelRef.current?.offsetWidth ?? 0;
+      const right = Math.max(
+        12,
+        Math.min(
+          Math.round(window.innerWidth - rect.right),
+          window.innerWidth - width - 12,
+        ),
+      );
       setPopoverPos({ top, right });
     }
     updatePosition();
@@ -72,16 +84,22 @@ export function TasksWatchPopover({
 
   useEffect(() => {
     if (!open) return;
+    if (triggerRef.current?.matches(":focus-visible"))
+      panelRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
     function onPointerDown(event: PointerEvent) {
       if (
         event.target instanceof Node &&
-        !wrapRef.current?.contains(event.target)
+        !wrapRef.current?.contains(event.target) &&
+        !panelRef.current?.contains(event.target)
       ) {
         setOpen(false);
       }
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     }
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
@@ -104,6 +122,7 @@ export function TasksWatchPopover({
   return (
     <div ref={wrapRef} className={styles.wrap}>
       <button
+        ref={triggerRef}
         type="button"
         className={styles.trigger}
         aria-expanded={open}
@@ -131,8 +150,11 @@ export function TasksWatchPopover({
         )}
       </button>
 
-      {open && (
+      {/* The toolbar's backdrop filter creates a containing block. The
+          viewport-positioned panel must also sit above settings controls. */}
+      {open && createPortal(
         <div
+          ref={panelRef}
           className={styles.popover}
           style={
             popoverPos
@@ -203,7 +225,8 @@ export function TasksWatchPopover({
               />
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

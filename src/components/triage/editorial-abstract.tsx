@@ -15,12 +15,18 @@ import {
 import { z } from "zod";
 import { useT } from "@/i18n/client/use-t";
 import { libraryFetch } from "../api";
+import {
+  buildOverviewAbstractPlan,
+  normalizeJatsInlineMarkup,
+} from "./abstract-findings";
+import { useFeedT } from "./feed-i18n";
 import styles from "./editorial-abstract.module.css";
 
 const translateResponseSchema = z.object({
   translationZh: z.string(),
   cached: z.boolean().optional(),
   mode: z.string().optional(),
+  reason: z.string().optional(),
 });
 
 // Module-level translation cache so switching views or slides stays instant
@@ -32,7 +38,9 @@ export {
 } from "@/shared/abstract-structure";
 
 export function parseEditorialAbstract(raw: string) {
-  const { sections, cleaned } = parseAbstractStructure(raw);
+  const { sections, cleaned } = parseAbstractStructure(
+    normalizeJatsInlineMarkup(raw),
+  );
   return sections.some((section) => section.label)
     ? { kind: "structured" as const, sections, cleaned }
     : {
@@ -202,7 +210,9 @@ export type EditorialAbstractProps = {
   itemId: string;
   abstract: string | null | undefined;
   defaultExpanded?: boolean;
-  collapsedLines?: 4 | 9;
+  collapsedLines?: 4 | 9 | "none";
+  prioritizeFindings?: boolean;
+  layout?: "stack" | "ledger";
   headerAction?: ReactNode;
   emptyFallback?: string;
   variant?: "card" | "detail";
@@ -221,13 +231,20 @@ function EditorialAbstractContent({
   abstract,
   defaultExpanded = false,
   collapsedLines = 4,
+  prioritizeFindings = false,
+  layout = "stack",
   headerAction,
   emptyFallback,
   variant = "card",
   cacheKey,
 }: EditorialAbstractProps & { cacheKey: string }) {
   const t = useT("triage");
+  const { t: tFeed } = useFeedT();
   const trimmed = abstract?.trim() ?? "";
+  const plan = useMemo(
+    () => (trimmed ? buildOverviewAbstractPlan(trimmed) : null),
+    [trimmed],
+  );
   const parsed = useMemo(
     () => (trimmed ? parseEditorialAbstract(trimmed) : null),
     [trimmed],
@@ -239,7 +256,9 @@ function EditorialAbstractContent({
   const [translationZh, setTranslationZh] = useState<string | null>(
     () => translationCache.get(cacheKey) ?? null,
   );
-  const [translateError, setTranslateError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<
+    "translateConfirm" | "translateOffline" | "translateNotReady" | "translateFailed" | "translateEmpty" | null
+  >(null);
   const translationRef = useRef<HTMLDivElement>(null);
   const translateAbortRef = useRef<AbortController | null>(null);
 
@@ -256,7 +275,7 @@ function EditorialAbstractContent({
 
   useEffect(() => {
     if (!bilingual) return;
-    if (!translationZh && !translateError) return;
+    if (!translationZh && !notice) return;
     const raf = requestAnimationFrame(() => {
       translationRef.current?.scrollIntoView({
         behavior: "smooth",
@@ -264,7 +283,7 @@ function EditorialAbstractContent({
       });
     });
     return () => cancelAnimationFrame(raf);
-  }, [bilingual, translationZh, translateError]);
+  }, [bilingual, translationZh, notice]);
 
   if (!parsed?.cleaned) {
     if (!emptyFallback && !headerAction) return null;
@@ -288,20 +307,41 @@ function EditorialAbstractContent({
     );
   }
 
+  const isUnclipped = collapsedLines === "none";
   const isGenerous = collapsedLines === 9;
-  const isLong = isGenerous
-    ? parsed.cleaned.length > 900 ||
-      (parsed.kind === "structured" && parsed.sections.length > 5) ||
-      (parsed.kind === "prose" && parsed.paragraphs.length > 4)
-    : parsed.cleaned.length > 250 ||
-      (parsed.kind === "structured" && parsed.sections.length > 2) ||
-      (parsed.kind === "prose" && parsed.paragraphs.length > 2);
+  const isStructured = plan?.kind === "structured";
+  const allStructuredSections = plan?.orderedSections ?? [];
+
+  const isLong = isUnclipped
+    ? false
+    : isGenerous
+      ? parsed.cleaned.length > 900 ||
+        (isStructured && allStructuredSections.length > 5) ||
+        (!isStructured && (plan?.paragraphs.length ?? 0) > 4)
+      : parsed.cleaned.length > 250 ||
+        (isStructured && allStructuredSections.length > 2) ||
+        (!isStructured && (plan?.paragraphs.length ?? 0) > 2);
 
   const isCollapsed = isLong && !expanded && !bilingual;
+  const hasStructuredFindings =
+    prioritizeFindings &&
+    !bilingual &&
+    isStructured &&
+    (plan?.findingSections.length ?? 0) > 0;
+  const hasProseFindings =
+    prioritizeFindings &&
+    !bilingual &&
+    !isStructured &&
+    (plan?.proseFindingSentences.length ?? 0) > 0;
+  const useLedgerSplit =
+    layout === "ledger" &&
+    !bilingual &&
+    hasStructuredFindings &&
+    (plan?.contextSections.length ?? 0) > 0;
 
-  async function handleToggleBilingual(nextBilingual: boolean) {
+  async function handleToggleBilingual(nextBilingual: boolean, confirmed = false) {
     setBilingual(nextBilingual);
-    setTranslateError(null);
+    setNotice(null);
     if (!nextBilingual) {
       translateAbortRef.current?.abort();
       translateAbortRef.current = null;
@@ -321,33 +361,40 @@ function EditorialAbstractContent({
     translateAbortRef.current = controller;
     setTranslating(true);
     try {
+      const library = itemId.startsWith("lib:");
       const res = await libraryFetch(
-        `/api/radar/${encodeURIComponent(itemId)}/translate`,
+        library
+          ? `/api/papers/${encodeURIComponent(itemId.slice(4))}/translate`
+          : `/api/radar/${encodeURIComponent(itemId)}/translate`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
+          body: JSON.stringify(library ? { abstractKey: cacheKey, confirmed } : {}),
           signal: controller.signal,
         },
       );
       if (controller.signal.aborted) return;
-      if (res.status === 404) {
-        setTranslateError(t("translateNotReady"));
+      if ([403, 404, 409].includes(res.status)) {
+        setNotice("translateNotReady");
         return;
       }
       if (!res.ok) {
-        setTranslateError(t("translateFailed"));
+        setNotice("translateFailed");
         return;
       }
       const data = translateResponseSchema.parse(await res.json());
       if (controller.signal.aborted) return;
-      const cleanedZh = data.translationZh.trim();
-      if (!cleanedZh) {
-        setTranslateError(t("translateEmpty"));
+      if (data.mode === "confirm") {
+        setNotice("translateConfirm");
         return;
       }
       if (data.mode === "offline") {
-        setTranslateError(cleanedZh);
+        setNotice(data.reason === "unavailable" ? "translateFailed" : "translateOffline");
+        return;
+      }
+      const cleanedZh = data.translationZh.trim();
+      if (!cleanedZh) {
+        setNotice("translateEmpty");
         return;
       }
       translationCache.set(cacheKey, cleanedZh);
@@ -359,7 +406,7 @@ function EditorialAbstractContent({
       ) {
         return;
       }
-      setTranslateError(t("translateFailed"));
+      setNotice("translateFailed");
     } finally {
       if (translateAbortRef.current === controller) {
         translateAbortRef.current = null;
@@ -373,14 +420,15 @@ function EditorialAbstractContent({
       className={styles.editorialBox}
       data-editorial-abstract="true"
       data-abstract-section="true"
-      data-abstract-kind={parsed.kind}
+      data-abstract-kind={plan?.kind ?? parsed.kind}
       data-bilingual-active={bilingual ? "true" : "false"}
       data-variant={variant}
+      data-findings-first={hasStructuredFindings || hasProseFindings ? "true" : "false"}
       aria-label={t("abstractAria")}
     >
       <div className={styles.headerRow}>
         <span className={styles.eyebrowTitle}>
-          {parsed.kind === "structured"
+          {isStructured
             ? t("structuredAbstractTitle")
             : t("abstractTitle")}
         </span>
@@ -434,11 +482,86 @@ function EditorialAbstractContent({
               : styles.contentWrap
           }
         >
-          {parsed.kind === "structured" ? (
+          {hasStructuredFindings && plan ? (
+            <div
+              className={
+                useLedgerSplit ? styles.ledgerGrid : styles.findingsFlow
+              }
+              data-structured-sections="true"
+              data-abstract-ledger={useLedgerSplit ? "true" : undefined}
+            >
+              <div
+                className={styles.findingsSpotlight}
+                data-findings-spotlight="true"
+              >
+                <span className={styles.spotlightEyebrow}>
+                  {tFeed("overviewFindingsSpotlightLabel")} ·{" "}
+                  {tFeed("provenanceOriginalText")}
+                </span>
+                <div className={styles.spotlightSections}>
+                  {plan.findingSections.map((sec, idx) => (
+                    <div
+                      key={`find-${sec.label}-${idx}`}
+                      className={styles.spotlightBlock}
+                      data-abstract-section-label={sec.label}
+                    >
+                      {sec.label && (
+                        <span className={styles.spotlightLabel}>
+                          {sec.label}
+                        </span>
+                      )}
+                      {sec.paragraphs.map((para, pIdx) => (
+                        <p key={pIdx} className={styles.spotlightParagraph}>
+                          {renderHighlightedText(para)}
+                        </p>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {plan.contextSections.length > 0 && (
+                <div
+                  className={styles.contextColumn}
+                  data-abstract-context="true"
+                >
+                  {useLedgerSplit && (
+                    <span className={styles.contextColumnEyebrow}>
+                      {tFeed("overviewContextSectionLabel")}
+                    </span>
+                  )}
+                  <div className={styles.sectionGrid}>
+                    {plan.contextSections.map((sec, idx) => (
+                      <div
+                        key={`ctx-${sec.label}-${idx}`}
+                        className={
+                          useLedgerSplit
+                            ? styles.sectionBlockCompact
+                            : styles.sectionBlock
+                        }
+                        data-abstract-section-label={sec.label}
+                      >
+                        {sec.label && (
+                          <span className={styles.sectionLabel}>
+                            {sec.label}
+                          </span>
+                        )}
+                        {sec.paragraphs.map((para, pIdx) => (
+                          <p key={pIdx} className={styles.proseParagraph}>
+                            {renderHighlightedText(para)}
+                          </p>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : isStructured && plan ? (
             <div className={styles.sectionGrid} data-structured-sections="true">
               {(isCollapsed
-                ? parsed.sections.slice(0, isGenerous ? 6 : 3)
-                : parsed.sections
+                ? allStructuredSections.slice(0, isGenerous ? 6 : 3)
+                : allStructuredSections
               ).map((sec, idx) => (
                 <div
                   key={`${sec.label}-${idx}`}
@@ -462,9 +585,30 @@ function EditorialAbstractContent({
             </div>
           ) : (
             <div className={styles.proseFlow} data-prose-paragraphs="true">
+              {hasProseFindings && plan && (
+                <div
+                  className={styles.findingsSpotlight}
+                  data-findings-spotlight="true"
+                >
+                  <span className={styles.spotlightEyebrow}>
+                    {tFeed("overviewFindingsSpotlightLabel")} ·{" "}
+                    {tFeed("provenanceOriginalText")}
+                  </span>
+                  {plan.proseFindingSentences.map((sentence, sIdx) => (
+                    <p key={sIdx} className={styles.spotlightParagraph}>
+                      {renderHighlightedText(sentence)}
+                    </p>
+                  ))}
+                </div>
+              )}
               {(isCollapsed
-                ? parsed.paragraphs.slice(0, isGenerous ? 5 : 3)
-                : parsed.paragraphs
+                ? (hasProseFindings
+                    ? plan?.proseContextParagraphs ?? []
+                    : plan?.paragraphs ?? []
+                  ).slice(0, isGenerous ? 5 : 3)
+                : hasProseFindings
+                  ? plan?.proseContextParagraphs ?? []
+                  : plan?.paragraphs ?? []
               ).map((para, idx) => (
                 <p key={idx} className={styles.proseParagraph}>
                   {renderHighlightedText(
@@ -497,18 +641,24 @@ function EditorialAbstractContent({
                 <LoaderCircle size={13} className="animate-spin" />
                 {t("translatingAbstract")}
               </p>
-            ) : translateError ? (
-              <div role="alert" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                <p className={styles.translationError}>{translateError}</p>
+            ) : notice ? (
+              <div role={notice === "translateConfirm" ? "status" : "alert"} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                <p className={notice === "translateConfirm" ? undefined : styles.translationError}>
+                  {t(notice)}
+                </p>
+                {notice === "translateOffline" && (
+                  <a className="secondary" href="/settings?tab=models">{t("translateSettings")}</a>
+                )}
                 <button
                   type="button"
                   className="secondary"
                   disabled={translating}
                   data-retry-translate="true"
-                  onClick={() => void handleToggleBilingual(true)}
+                  onClick={() => void handleToggleBilingual(true, notice === "translateConfirm")}
                 >
-                  <RotateCcw size={12} aria-hidden="true" />
-                  {t("retryTranslate")}
+                  {notice === "translateConfirm" ? t("translateSend") : (
+                    <><RotateCcw size={12} aria-hidden="true" />{t("retryTranslate")}</>
+                  )}
                 </button>
               </div>
             ) : zhBlocks.length > 0 ? (

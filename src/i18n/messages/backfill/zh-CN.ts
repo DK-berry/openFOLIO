@@ -8,6 +8,8 @@ const messages = {
   modeSwipe: "刷流",
   modeList: "列表",
   modeTimeline: "演进图谱",
+  filtersAndCoverage: "筛选与年份覆盖",
+  done: "完成",
   filterBarAria: "{range} 补档筛选栏",
   filterDirectionAria: "按研究方向筛选补档",
   allDirectionsOption: {
@@ -15,6 +17,10 @@ const messages = {
     other: "全部研究方向 ({count})",
   },
   filterVenueAria: "按刊会筛选补档",
+  allVenuesCompact: {
+    one: "全部刊会 ({count})",
+    other: "全部刊会 ({count})",
+  },
   allVenuesOption: {
     one: "全部已追踪刊会 ({count})",
     other: "全部已追踪刊会 ({count})",

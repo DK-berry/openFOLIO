@@ -84,7 +84,7 @@ export function YearRangePicker({
   maxYear: number;
   onChange: (next: YearFilter) => void;
   coverageExpanded: boolean;
-  onToggleCoverage: () => void;
+  onToggleCoverage?: () => void;
   coveredYearsCount: number;
   totalYearsCount: number;
 }) {
@@ -204,23 +204,29 @@ export function YearRangePicker({
         </Select>
       </div>
 
-      <button
-        type="button"
-        className={styles.coverageToggle}
-        aria-expanded={coverageExpanded}
-        data-coverage-toggle="true"
-        onClick={onToggleCoverage}
-      >
-        <span>{t("coverageOverviewBtn")}</span>
+      {onToggleCoverage ? (
+        <button
+          type="button"
+          className={styles.coverageToggle}
+          aria-expanded={coverageExpanded}
+          data-coverage-toggle="true"
+          onClick={onToggleCoverage}
+        >
+          <span>{t("coverageOverviewBtn")}</span>
+          <span className={styles.coverageRatio}>
+            {coveredYearsCount}/{totalYearsCount}
+          </span>
+          {coverageExpanded ? (
+            <ChevronUp size={13} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={13} aria-hidden="true" />
+          )}
+        </button>
+      ) : (
         <span className={styles.coverageRatio}>
-          {coveredYearsCount}/{totalYearsCount}
+          {t("coverageOverviewBtn")} {coveredYearsCount}/{totalYearsCount}
         </span>
-        {coverageExpanded ? (
-          <ChevronUp size={13} aria-hidden="true" />
-        ) : (
-          <ChevronDown size={13} aria-hidden="true" />
-        )}
-      </button>
+      )}
     </div>
   );
 }

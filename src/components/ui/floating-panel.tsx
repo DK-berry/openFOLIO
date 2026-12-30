@@ -27,6 +27,7 @@ function workArea(anchor: HTMLElement) {
 type Props = ComponentPropsWithoutRef<"div"> & {
   anchor: RefObject<HTMLElement | null>;
   onDismiss: () => void;
+  scrollDismissal?: "outside" | "ancestors";
   align?: "start" | "end" | "center";
   preferred?: Side;
   host?: HTMLElement;
@@ -35,7 +36,7 @@ type Props = ComponentPropsWithoutRef<"div"> & {
 // Mount on demand. Keep the portal inside a modal's active subtree when one
 // owns the trigger. Popover promotion also escapes dialog overflow clipping.
 export function FloatingPanel({
-  anchor, onDismiss, align = "start", preferred, host, ...props
+  anchor, onDismiss, scrollDismissal = "outside", align = "start", preferred, host, ...props
 }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const dismiss = useEffectEvent(onDismiss);
@@ -67,6 +68,8 @@ export function FloatingPanel({
     const outside = (event: Event) => {
       if (event.target instanceof Node && el.contains(event.target)) return;
       if (event.type === "pointerdown" && event.target instanceof Node && trigger.contains(event.target)) return;
+      if (event.type === "scroll" && scrollDismissal === "ancestors" &&
+        event.target instanceof Element && !event.target.contains(trigger)) return;
       if (event.type !== "pointerdown" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         if (el.dataset.leaving) return;
         el.dataset.leaving = "true";
@@ -89,7 +92,7 @@ export function FloatingPanel({
       window.removeEventListener("scroll", outside, true);
       if (el.hidePopover && el.matches(":popover-open")) el.hidePopover();
     };
-  }, [anchor, align, preferred]);
+  }, [anchor, align, preferred, scrollDismissal]);
 
   if (typeof document === "undefined") return null;
   return createPortal(

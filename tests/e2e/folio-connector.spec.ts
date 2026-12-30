@@ -198,9 +198,26 @@ test("a completed browser download immediately imports the registered article an
       await expect(
         popup.locator('header img[src="icons/folio-128.png"]'),
       ).toBeVisible();
-      await expect(
-        popup.getByRole("link", { name: /已自动入库（共 2 页）/ }),
-      ).toHaveAttribute("href", baseURL + result!.readerUrl);
+      // Extension messages use Chrome's UI language, independent of the
+      // Playwright page locale. Check both catalogs and the exact live link.
+      const messages = {
+        zh_CN: "✅ 已自动入库（共 2 页）· 在 openFOLIO 打开精读 ↗",
+        en_US: "Saved automatically (2 pages) · Open in openFOLIO ↗",
+      };
+      for (const [locale, message] of Object.entries(messages)) {
+        const file = resolve("extensions/folio-connector/_locales", locale, "messages.json");
+        const catalog = JSON.parse(await readFile(file, "utf8"));
+        expect(catalog.savedAutoReader.message.replace("$PAGES$", "2")).toBe(message);
+      }
+      // On macOS getUILanguage() can differ from the extension's loaded
+      // catalog. Require the link and the independent status to agree.
+      const status = popup.locator('#connection[data-connected="true"]');
+      await expect(status).toHaveText(/^(已连接本机 openFOLIO|Connected to local openFOLIO)$/);
+      const name = await status.innerText() === "Connected to local openFOLIO"
+        ? messages.en_US : messages.zh_CN;
+      await expect(popup.getByRole("link", { name, exact: true })).toHaveAttribute(
+        "href", baseURL + result!.readerUrl,
+      );
     });
   } finally {
     await request.post("/api/publishers/downloads", {
