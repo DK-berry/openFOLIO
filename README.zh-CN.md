@@ -14,7 +14,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.19.0-18181b?style=flat-square" alt="版本 v0.19.0" /></a>
+  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.19.1-18181b?style=flat-square" alt="版本 v0.19.1" /></a>
   <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Platforms-macOS%20Apple%20Silicon%20%26%20Windows%20x64-0066cc?style=flat-square" alt="支持 macOS Apple Silicon 与 Windows x64" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-15803d?style=flat-square" alt="MIT 开源协议" /></a>
   <img src="https://img.shields.io/badge/Local--First-Zero%20Telemetry-0f766e?style=flat-square" alt="本地优先 零遥测" />
@@ -108,7 +108,7 @@ npm run dev
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [CHANGELOG.md](CHANGELOG.md) | 版本记录、v0.19.0 更新要点与升级回退说明 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本记录、v0.19.1 更新要点与升级回退说明 |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | 桌面端首次打开放行、AI 工具实测、PDF 自动匹配与文库恢复排障 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 本地开发约定、验收门禁与 PR 协作指南 |
 | [SECURITY.md](SECURITY.md) | 本地优先隐私边界与安全漏洞负责任披露流程 |

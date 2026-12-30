@@ -1,3 +1,15 @@
+# openFOLIO v0.19.1
+
+## English
+
+Version 0.19.1 updates a development dependency used by ESLint. If you already use 0.19.0, the app reopens the selected library in `v0.19/` without copying it again. For the new features and instructions for upgrading from 0.18, see the 0.19.0 notes below.
+
+## 简体中文
+
+0.19.1 更新了 ESLint 使用的开发依赖。已使用 0.19.0 的用户会继续打开 `v0.19/` 中原先选定的文库，无需重新复制。本代新增功能和从 0.18 升级的方法见下方 0.19.0 说明。
+
+---
+
 # openFOLIO v0.19.0
 
 ## English

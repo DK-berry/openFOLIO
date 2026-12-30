@@ -51,7 +51,7 @@ node node_modules/vitest/vitest.mjs run tests/unit/library-session.test.ts tests
 )
 ```
 
-## 0.9.0 至 0.18.0 与 0.19.0 往返
+## 0.9.0 至 0.18.0 与 0.19.1 往返
 
 在公开版仓库根目录执行 `node tests/interop/desktop-upgrade.mjs`。安装好根目录锁定依赖，并确认本地 Git 包含下列对象后，即可离线运行。脚本按[固定版本](./desktop-upgrade.mjs)提取源码，在临时目录中创建合成库。
 

@@ -11,7 +11,7 @@
 **“Developer cannot be verified” or “app is damaged” / 无法验证开发者或应用已损坏**
 
 ```sh
-shasum -a 256 "openFOLIO_0.19.0_arm64.dmg"
+shasum -a 256 "openFOLIO_0.19.1_arm64.dmg"
 ```
 
 - **Unverified developer** — The example 0.19 package requires macOS 13 or later on Apple Silicon. Check the requirements for your release. Copy the app to Applications and try opening it once. If you trust the verified download and accept the signing status in the release notes, go to **System Settings → Privacy & Security → Open Anyway** for this app and confirm.
@@ -25,7 +25,7 @@ shasum -a 256 "openFOLIO_0.19.0_arm64.dmg"
 **“Windows protected your PC” / SmartScreen 拦截**
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath ".\openFOLIO-0.19.0-windows-x86_64-setup.exe"
+Get-FileHash -Algorithm SHA256 -LiteralPath ".\openFOLIO-0.19.1-windows-x86_64-setup.exe"
 ```
 
 The example installer is for Windows 10 or 11 on x64. If [SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) only warns about an unrecognized app, check the release’s signing notes and the filename under **More info**. Choose **Run anyway** only if the hash matches, you trust the source and your device policy allows it. Stop for a malware detection or policy block. If the button is missing on a managed PC, contact your administrator. Keep Defender and SmartScreen enabled.
@@ -72,7 +72,7 @@ If you set `OPENFOLIO_DATA_DIR`, use that root instead. / 如设置了 `OPENFOLI
 
 1. **Routine backup** — In Preferences, open the backup section, save a trusted destination and choose **Back up now**. Check the latest result. Encrypted `.folio` snapshots require the original OS credential store key to restore. They omit some local state such as reading position.
 2. **Install alongside the old app** — Save drafts and quit every version. Make and verify a separate copy of the **entire data root**, including library selection files, database files, settings and attachments. Keep access to system credentials. Allow space for a full copy and a temporary database snapshot. Use the community installer to add **openFOLIO 0.19** alongside 0.18. Keep both apps. The signed in-app updater can replace an app only within the same series, such as 0.19.x.
-3. **Check which library is open** — On first launch, 0.19 upgrades a separate copy of the library selected in 0.18, including a restored library if that was selected. It looks for earlier versions only if `v0.18/` is absent. Before editing, check the app version and recent notes or PDFs. Changes in `v0.19/` and `v0.18/` do not sync.
+3. **Check which library is open** — If you already have a 0.19 library, 0.19.1 reopens your current selection in `v0.19/`. On the first launch of the 0.19 series, the app upgrades a separate copy of the library selected in 0.18, including a restored library if that was selected. It looks for earlier versions only if `v0.18/` is absent. Before editing, check the app version and recent notes or PDFs. Changes in `v0.19/` and `v0.18/` do not sync.
 4. **Set up backups and download monitoring again** — Choose a backup destination and enable automatic backups if wanted. Turn on Downloads folder monitoring separately. Copied background jobs are paused. Review automation settings and reconfirm subscriptions. Turning scheduling back on does not restart unfinished jobs. Create new work items as needed.
 5. **Check AI connections** — A copied library does not transfer sign-ins. Under the same operating system user, the desktop app can reuse an API key from the system credential store only if the provider and service address match. If the key is missing or the address changed, verify the destination and enter the correct key again. Replacing or clearing a shared key can also affect the old app.
 6. **Missing reading plans** — Tasks already created from plans carry over. Plans with source excerpts, submission requests and undo receipts stay in the original library. Use the previous app with that library to review them. Undoing a task there will not change the new copy.
@@ -83,7 +83,7 @@ If you set `OPENFOLIO_DATA_DIR`, use that root instead. / 如设置了 `OPENFOLI
 
 1. **日常备份** — 在「偏好与设置 → 备份、迁移与更新」中选择可信位置，保存目录，点「立即备份」，检查最近记录。恢复加密的 `.folio` 快照需要原系统凭据库中的密钥。快照会排除阅读位置等部分本机状态。
 2. **新旧版并列安装** — 保存草稿，完全退出所有版本，另存并核验**完整数据根目录**，包括文库选择记录、数据库及配套文件、设置和附件。保留系统凭据，预留完整副本和数据库临时快照所需的空间。用社区版安装包单独安装 **openFOLIO 0.19**，保留 0.18 应用。应用内签名更新只允许在同一代内覆盖安装，例如从 0.19.0 更新到 0.19.1。
-3. **确认当前文库** — 0.19 首次启动时，会把 0.18 选中的文库复制到 `v0.19/` 再升级。如果之前选的是恢复库，复制的就是恢复库。只有 `v0.18/` 目录不存在时才查找更早版本。编辑前请核对应用版本、最近的笔记或 PDF，以免改错库。两边的修改不会同步。
+3. **确认当前文库** — 已有 0.19 文库时，0.19.1 继续打开 `v0.19/` 中原先选定的文库。首次启动 0.19 系列时，会把 0.18 选中的文库复制到 `v0.19/` 再升级。如果之前选的是恢复库，复制的就是恢复库。只有 `v0.18/` 目录不存在时才查找更早版本。编辑前请核对应用版本、最近的笔记或 PDF，以免改错库。两边的修改不会同步。
 4. **重新设置备份和下载监听** — 重新选择备份目录，按需打开自动备份，另行开启下载文件夹监听。副本里的后台作业暂停，请检查自动任务设置并重新确认订阅。恢复调度也不会重启旧库未完成的作业，需要继续的工单请重新创建。
 5. **核对 AI 连接** — 文库副本不会带走登录状态。使用同一系统用户时，只有服务和地址都匹配，桌面端才能复用系统凭据库中的 API 密钥。密钥缺失或地址有变时，先确认服务地址，再填写对应密钥。替换或清除共用的密钥也可能影响旧版。
 6. **找不到旧阅读计划** — 计划已生成的阅读任务会保留。含原文摘录的计划、提交请求和撤销回执只留在原库，可用旧版打开原库查看。在原库撤销操作不会改变新版副本。

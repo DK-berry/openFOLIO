@@ -14,7 +14,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.19.0-18181b?style=flat-square" alt="Release v0.19.0" /></a>
+  <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Release-v0.19.1-18181b?style=flat-square" alt="Release v0.19.1" /></a>
   <a href="https://github.com/DK-berry/openFOLIO/releases/latest"><img src="https://img.shields.io/badge/Platforms-macOS%20Apple%20Silicon%20%26%20Windows%20x64-0066cc?style=flat-square" alt="macOS Apple Silicon and Windows x64" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-15803d?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Local--First-Zero%20Telemetry-0f766e?style=flat-square" alt="Local-First Zero Telemetry" />
@@ -108,7 +108,7 @@ Open [the local workspace](http://127.0.0.1:13210) in your browser.
 
 | Resource | Description |
 | :--- | :--- |
-| [CHANGELOG.md](CHANGELOG.md) | Release history, v0.19.0 highlights, and guidance on upgrading and rolling back |
+| [CHANGELOG.md](CHANGELOG.md) | Release history, v0.19.1 highlights, and guidance on upgrading and rolling back |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Desktop first-launch guide, AI tool checks, PDF matching, and library recovery |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, verification gates, and pull request workflow |
 | [SECURITY.md](SECURITY.md) | Local-first privacy boundaries and responsible vulnerability reporting |
