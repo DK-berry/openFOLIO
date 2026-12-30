@@ -258,14 +258,14 @@ for (const [lang, slogan, loading, privacy, recovery] of [
 		"你的本地开源科研雷达",
 		"正在启动本地科研文献库与学术引擎…",
 		"文库保存在本机。联网检索、云端大模型与云盘备份会按需发送相关内容。",
-		"无法安全打开文库。请完全退出所有版本，检查磁盘空间、文库和附件是否完整后重试。请勿删除原库或入口文件。",
+		"无法安全打开文库。若刚导入或恢复，请勿假定切换成功。保留原库、副本和入口文件，完全退出所有版本后重开，核对当前文库。若仍失败，请检查磁盘空间、文库和附件完整性。",
 	],
 	[
 		"en",
 		"Your local, open-source research radar",
 		"Starting your library and research tools…",
 		"Your library stays on this device. Online searches, cloud models and cloud backups send relevant content as needed.",
-		"Unable to open your library safely. Quit all versions of openFOLIO, check free space and the integrity of your library and attachments, then try again. Keep the original library and its entry files.",
+		"Unable to open your library safely. An import or restore may not have taken effect. Keep all libraries and entry files. Quit all versions, reopen and check the selected library. If this persists, check free space and the integrity of your library and attachments.",
 	],
 ]) {
 	const html = (body) =>

@@ -41,12 +41,19 @@ pub fn plan(original: &Path) -> Result<(PathBuf, PathBuf)> {
 }
 
 fn active_library(root: &Path) -> Result<PathBuf> {
-    let pending = root.join("next-library");
-    let marker = match pending.symlink_metadata() {
-        Ok(_) => pending,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => root.join("active-library"),
-        Err(e) => return Err(e.into()),
-    };
+    match root.join("next-library").symlink_metadata() {
+        Ok(_) => selection(root, true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => selection(root, false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn selection(root: &Path, pending: bool) -> Result<PathBuf> {
+    let marker = root.join(if pending {
+        "next-library"
+    } else {
+        "active-library"
+    });
     let meta = marker.symlink_metadata()?;
     if !meta.is_file() || meta.len() > 64 {
         return Err("invalid marker".into());
@@ -69,10 +76,22 @@ fn active_library(root: &Path) -> Result<PathBuf> {
     }
     let path = root.join(id);
     if !path.symlink_metadata()?.is_dir()
-        || !path.join("app.db").symlink_metadata()?.is_file()
         || path.canonicalize()?.parent() != Some(root.canonicalize()?.as_path())
     {
         return Err("missing library".into());
+    }
+    match path.join("app.db").symlink_metadata() {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Err("invalid library file".into()),
+        Err(e) if pending && e.kind() == std::io::ErrorKind::NotFound => {
+            // Keep the requested path. Only the engine, under both locks, can
+            // validate the active DB and retire this request without opening it.
+            let current = selection(root, false)?.join("app.db").symlink_metadata()?;
+            if !current.is_file() || current.len() == 0 {
+                return Err("invalid current library".into());
+            }
+        }
+        Err(e) => return Err(e.into()),
     }
     Ok(path)
 }

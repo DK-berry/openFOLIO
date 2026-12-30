@@ -34,11 +34,16 @@ import {
 } from "@/server/import-legacy";
 import { restoreDesktopBackup, runBackup, updateBackupSettings } from "@/server/backup";
 
-const space = vi.hoisted(() => ({ full: false }));
+const space = vi.hoisted(() => ({ full: false, denied: "" }));
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
   return {
     ...fs,
+    lstatSync: (path: string, options?: { throwIfNoEntry: false }) => {
+      if (space.denied && path === space.denied)
+        throw Object.assign(Error("permission denied"), { code: "EACCES" });
+      return options ? fs.lstatSync(path, options) : fs.lstatSync(path);
+    },
     statfsSync: (path: string) =>
       space.full ? { bavail: 0, bsize: 4096 } : fs.statfsSync(path),
   };
@@ -67,6 +72,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   space.full = false;
+  space.denied = "";
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   rmSync(temp, { recursive: true, force: true });
@@ -238,6 +244,78 @@ it("returns to the previous selection after a failed import launch and retains t
   plan(id);
   (await start()).close();
 });
+
+it("archives only a missing pending database, restarts on the intact selection and permits a new import", async () => {
+  const prior = priorDesktop(false, "v0.18");
+  const history = fingerprint(prior.versions);
+  (await start()).close();
+  const id = basename(root);
+  const source = join(temp, "incoming");
+  const incoming = openRepository(db(source));
+  incoming.client.exec("UPDATE research_profile SET markdown='incoming'");
+  incoming.close();
+  const first = await stage(source, root);
+  await activate(root, first.runId);
+  const child = marker("next-library");
+  const activeHash = hash(db(root));
+  const candidate = join(root, child);
+  renameSync(db(candidate), join(candidate, "retained"));
+  const remains = fingerprint(candidate);
+  plan(id, child);
+  await expect(prepareDesktopLibrary()).rejects.toThrow();
+  expect(marker()).toBe("base");
+  expect(hash(db(root))).toBe(activeHash);
+  expect(fingerprint(candidate)).toEqual(remains);
+  expect(existsSync(join(root, "next-library"))).toBe(false);
+  expect(readdirSync(root).filter((n) => n.startsWith(".failed-")).map((n) => marker(n))).toEqual([child]);
+  const profile = "SELECT markdown FROM research_profile";
+  plan(id);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const active = await start();
+    expect(active.client.prepare(profile).pluck().get()).toBe("v0.18base");
+    active.close();
+  }
+  const retry = await stage(source, root);
+  await activate(root, retry.runId);
+  const next = marker("next-library");
+  await expect(prepareDesktopLibrary()).rejects.toThrow(); // a stale shell still points to base
+  expect(marker("next-library")).toBe(next);
+  plan(id, next);
+  const restored = await start();
+  expect(restored.client.prepare(profile).pluck().get()).toBe("incoming");
+  restored.close();
+  expect(fingerprint(candidate)).toEqual(remains);
+  expect(fingerprint(prior.versions)).toEqual(history);
+});
+
+it.each(["missing active", "corrupt active", "invalid marker", "missing directory", "symlink", "denied", "stale path"])(
+  "does not cancel a request when the missing-copy diagnosis is unsafe (%s)",
+  async (fault) => {
+    (await start()).close();
+    const source = join(temp, "prior");
+    openRepository(db(source)).close();
+    const { runId } = await stage(source, root);
+    await activate(root, runId);
+    const child = marker("next-library");
+    const target = join(root, child);
+    renameSync(db(target), join(temp, "kept"));
+    if (fault === "missing active") renameSync(db(root), join(temp, "active"));
+    if (fault === "corrupt active") writeFileSync(db(root), "not a database");
+    if (fault === "invalid marker") writeFileSync(join(root, "next-library"), "../old");
+    if (fault === "missing directory") renameSync(target, join(temp, "aside"));
+    if (fault === "symlink") {
+      renameSync(target, join(temp, "aside"));
+      symlinkSync(join(temp, "aside"), target, "junction");
+    }
+    if (fault === "denied") space.denied = db(target);
+    const before = marker("next-library");
+    plan(basename(root), fault === "stale path" ? "" : child);
+    await expect(prepareDesktopLibrary()).rejects.toThrow();
+    expect(marker("next-library")).toBe(before);
+    expect(marker()).toBe("base");
+    expect(readdirSync(root).some((n) => n.startsWith(".failed-"))).toBe(false);
+  },
+);
 
 it("stages import, restore and rollback in the selected generation and protects pending and preceding copies", async () => {
   seed();

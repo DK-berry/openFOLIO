@@ -739,6 +739,16 @@ fn restored_library_is_selected_only_with_a_local_database() {
     let restored = base.join(id);
     fs::create_dir(&restored).unwrap();
     assert!(library::plan(&root).is_err());
+    // Only a missing pending file with an existing, nonempty current database
+    // may reach the engine's locked recovery path. Rust never changes pointers.
+    fs::write(base.join("app.db"), b"current").unwrap();
+    assert_eq!(library::plan(&root).unwrap().1, restored);
+    assert!(!restored.join("app.db").exists());
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "base");
+    assert_eq!(fs::read_to_string(base.join("next-library")).unwrap(), id);
+    fs::remove_file(base.join("app.db")).unwrap();
+    assert!(library::plan(&root).is_err());
+    fs::write(base.join("app.db"), b"current").unwrap();
     fs::write(restored.join("app.db"), []).unwrap();
     assert_eq!(library::plan(&root).unwrap().1, restored);
     fs::remove_dir_all(&root).unwrap();

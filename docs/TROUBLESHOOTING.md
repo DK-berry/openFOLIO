@@ -77,6 +77,7 @@ If you set `OPENFOLIO_DATA_DIR`, use that root instead. / 如设置了 `OPENFOLI
 5. **Check AI connections** — A copied library does not transfer sign-ins. Under the same operating system user, the desktop app can reuse an API key from the system credential store only if the provider and service address match. If the key is missing or the address changed, verify the destination and enter the correct key again. Replacing or clearing a shared key can also affect the old app.
 6. **Missing reading plans** — Tasks already created from plans carry over. Plans with source excerpts, submission requests and undo receipts stay in the original library. Use the previous app with that library to review them. Undoing a task there will not change the new copy.
 7. **Rollback** — Quit 0.19 and back up the entire data root again, keeping your earlier backup. Reopen 0.18 with the same root to use the original library under `v0.18/`. To restore an older backup, use its matching app version. Never move the 0.19 database into an older folder or edit the library selection files by hand.
+8. **Startup fails after an import or restore in 0.19** — If only the requested copy’s `app.db` is missing from its `restored-…` directory and the current database passes validation, startup stops and the app archives the request as `.failed-…`. The selection stays unchanged. Keep both libraries and the failed request. Quit and reopen, check the original library, then start a new import or restore from a verified source. If the current library or target directory is missing, permissions are insufficient, or a path is unsafe, startup will still stop. This recovery does not apply to upgrades from earlier versions.
 
 **简体中文**
 
@@ -87,6 +88,7 @@ If you set `OPENFOLIO_DATA_DIR`, use that root instead. / 如设置了 `OPENFOLI
 5. **核对 AI 连接** — 文库副本不会带走登录状态。使用同一系统用户时，只有服务和地址都匹配，桌面端才能复用系统凭据库中的 API 密钥。密钥缺失或地址有变时，先确认服务地址，再填写对应密钥。替换或清除共用的密钥也可能影响旧版。
 6. **找不到旧阅读计划** — 计划已生成的阅读任务会保留。含原文摘录的计划、提交请求和撤销回执只留在原库，可用旧版打开原库查看。在原库撤销操作不会改变新版副本。
 7. **跨代回退** — 退出 0.19，再次完整备份数据根目录，保留升级前的备份。用 0.18 打开同一根目录，继续使用 `v0.18/` 下的原库。恢复旧备份请使用对应的旧版应用。请勿把 0.19 的数据库移入旧版目录或手动更改文库选择记录。
+8. **在 0.19 内导入或恢复后启动失败** — 若待切换副本的 `restored-…` 目录仍在，仅缺少 `app.db`，且当前数据库通过校验，应用会中止本次启动，将切换请求保留为 `.failed-…`，当前文库选择不变。请保留原库、失败副本和请求记录，完全退出再打开，核对原库后用已核验的来源重新导入或恢复。若当前库或目标目录缺失、权限不足或路径不安全，应用仍会拒绝启动。这项处理不适用于跨代升级。
 
 If migration stops, use the matching older app to check its selected library first. / 迁移中断时先用对应旧版确认原文库。详见[桌面架构与迁移流程](../desktop/docs/FULL-DESKTOP-ARCHITECTURE.md)。
 

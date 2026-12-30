@@ -309,6 +309,34 @@ function publish(source: string, destination: string) {
   }
 }
 
+// A missing requested file is recoverable only inside the already published
+// generation. Never create that database or modify the active one to test it.
+async function retireMissingRequest(root: string, active: string, target: string) {
+  const request = join(root, "next-library");
+  const before = regular(request);
+  const selected = join(root, active);
+  const missing = join(root, target);
+  await locked(root, () => {
+    validateDatabase(selected);
+    const view = readDb(selected);
+    try {
+      check(view.db);
+      requireCurrent(view.db);
+      const after = regular(request);
+      requireSafe(
+        before.dev === after.dev && before.ino === after.ino && before.ctimeMs === after.ctimeMs &&
+          pointer(root) === active && managedSelection(root, "next-library") === target &&
+          publishedRoot(dirname(root)) === root && view.unchanged() &&
+          !markerExists(directory(missing), "app.db"),
+      );
+      renameSync(request, join(root, ".failed-" + randomUUID()));
+      sync(root);
+    } finally {
+      view.close();
+    }
+  });
+}
+
 // Rust only proposes a directory. Recheck its identity in the engine before
 // opening anything writable. Serialize competing launches through publication.
 export async function prepareDesktopLibrary() {
@@ -337,7 +365,18 @@ export async function prepareDesktopLibrary() {
     } else {
       requireSafe(marker(entry, "current") === id);
       active = pointer(root);
-      if (markerExists(root, "next-library")) pending = pointer(root, "next-library");
+      if (markerExists(root, "next-library")) {
+        const target = managedSelection(root, "next-library");
+        const requested = target === "base" ? "" : target;
+        // A newer request may have replaced the one seen by the shell.
+        requireSafe(join(root, requested) === data);
+        if (requested && requested !== active && !markerExists(directory(data), "app.db")) {
+          await retireMissingRequest(root, active, requested);
+          throw Error("Missing requested library. Reopen to use the previous selection.");
+        }
+        requireSafe(pointer(root, "next-library") === requested);
+        pending = requested;
+      }
       requireSafe(join(root, pending ?? active) === data);
       validateDatabase(data);
     }
