@@ -1,4 +1,4 @@
-// Execute historical releases and the pinned 0.17 release in fresh, offline processes.
+// Execute historical releases and the pinned 0.18 release in fresh, offline processes.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -29,12 +29,13 @@ const revisions = {
   "v0.13.0": "23db8e35ba98fbf4635f556a043cb665cc786f81",
   "v0.14.0": "fbbf1c2593e59ae4ec1c4ea7a1e511685077c4f6",
   "v0.15.0": "645cf9177fd56ef4bdbcd7719180ffc8b26313f2",
-  "v0.17.0": "5b583cb8192f087556221a52abbde794cc8920de",
   "v0.16.0": "1297bbcc187b9fb8216f5a26dbc0475871ce8754",
+  "v0.17.0": "5b583cb8192f087556221a52abbde794cc8920de",
+  "v0.18.0": "0c496dbb859c0b648e3636d39d439a6a3eb2a203",
 };
 const priorRows = {
   "v0.10": 11, "v0.11": 12, "v0.12": 13, "v0.13": 14,
-  "v0.14": 15, "v0.15": 16, "v0.16": 17, "v0.17": 18,
+  "v0.14": 15, "v0.15": 16, "v0.16": 17, "v0.17": 18, "v0.18": 19,
 };
 
 async function engineProbe(engine, original, home, mode) {
@@ -44,7 +45,7 @@ async function engineProbe(engine, original, home, mode) {
   socket.close();
   await once(socket, "close");
   const token = randomBytes(32).toString("hex");
-  const versions = join(original, "v0.18");
+  const versions = join(original, "v0.19");
   const current = join(versions, "entry", "current");
   const generation = existsSync(current)
     ? readFileSync(current, "utf8")
@@ -135,7 +136,7 @@ if (!phase) {
     const base = join(tmp, "original");
     const restored = "restored-" + randomUUID();
     const old = join(base, restored);
-    const current = join(base, "v0.18", "entry", "current");
+    const current = join(base, "v0.19", "entry", "current");
     const home = join(tmp, "home");
     for (const path of [home, old, release]) mkdirSync(path, { recursive: true });
     writeFileSync(join(base, "active-library"), restored);
@@ -170,7 +171,7 @@ if (!phase) {
       const original = pair ?? (partial ? join(tmp, "partial") : base);
       const legacy = ["seed", "rollback", "confirm", "unsafe", "conflict"].includes(step);
       const prior = step.startsWith("prior-");
-      const version = prior ? basename(dirname(pair)).slice(5) : "v0.18";
+      const version = prior ? basename(dirname(pair)).slice(5) : "v0.19";
       const cwd = legacy ? release : prior ? previous.get(version) : checkout;
       const versions = join(original, version);
       const selector = join(versions, "entry", "current");
@@ -280,9 +281,9 @@ if (!phase) {
       assert.equal(run("pair-confirm", false, pair), upgraded);
       assert.deepEqual(fingerprint(), edited);
       assert.equal(run("prior-confirm", false, pair), prior);
-      if (version === "v0.17" && choice === "base") {
-        // Negative control: v0.17 engine must refuse to open a copied v0.18 DB.
-        const rejectedDir = join(tmp, "v017-rejects-v018");
+      if (["v0.17", "v0.18"].includes(version) && choice === "base") {
+        // Negative control: each older engine must refuse to open a copied v0.19 DB.
+        const rejectedDir = join(tmp, version + "-rejects-v019");
         mkdirSync(rejectedDir, { recursive: true });
         copyFileSync(join(upgraded, "app.db"), join(rejectedDir, "app.db"));
         const probeReject = spawnSync(
@@ -315,12 +316,12 @@ if (!phase) {
             },
           },
         );
-        assert.equal(probeReject.status, 0, "v0.17 must refuse to open v0.18 DB");
+        assert.equal(probeReject.status, 0, version + " must refuse to open v0.19 DB");
         assert.equal(digest(join(rejectedDir, "app.db")), digest(join(upgraded, "app.db")));
-        console.log("PASS v0.17 refused the v0.18 copy without changing it.");
+        console.log("PASS " + version + " refused the v0.19 copy without changing it.");
       }
       console.log(
-        `PASS ${version}.0 ${choice} → 0.18 → ${version}.0. Independent edits and intact selectors.`,
+        `PASS ${version}.0 ${choice} → 0.19 → ${version}.0. Independent edits and intact selectors.`,
       );
     }
     const partial = run("conflict");
@@ -328,7 +329,7 @@ if (!phase) {
     run("blocked");
     if (engine) await engineProbe(resolve(engine), partial, home, "blocked");
     assert.equal(digest(join(partial, "app.db")), hash);
-    assert(!existsSync(join(partial, "v0.18", "entry")));
+    assert(!existsSync(join(partial, "v0.19", "entry")));
     console.log(
       "PASS v0.9.0 recent_reading conflict. Original bytes unchanged, no entry.",
     );
@@ -429,7 +430,7 @@ if (!phase) {
     const choice = basename(source);
     const priorVersion = basename(dirname(source)).slice(5);
     const journalRows = db.prepare("SELECT count(*) FROM __drizzle_migrations").pluck().get();
-    assert.equal(journalRows, phase.startsWith("pair-") ? 19 : priorRows[priorVersion]);
+    assert.equal(journalRows, phase.startsWith("pair-") ? 20 : priorRows[priorVersion]);
     const profile = () =>
       db.prepare("SELECT markdown FROM research_profile").pluck().get();
     const update = (text) =>
@@ -455,7 +456,7 @@ if (!phase) {
       if (phase === "pair-copy") {
         assert.equal(
           db.prepare("SELECT generation FROM engine_generation").pluck().get(),
-          "v0.18",
+          "v0.19",
         );
         update("independent");
       }
@@ -474,7 +475,7 @@ if (!phase) {
         ));
         db.prepare(`INSERT INTO papers(id,unique_key,title,external_url,pdf_status,pdf_path,metadata_json,created_at,updated_at)
           VALUES(?,'title:fixture','Fixture','https://example.org','ready',?,?,'','')`)
-          .run(id, pdf, JSON.stringify({ pdfSha256: digest(pdf), pageCount: 2 }));
+          .run(id, pdf, JSON.stringify({ pdfSha256: digest(pdf), pdfVersion: 1, pageCount: 2 }));
         db.prepare(`INSERT INTO highlights(id,paper_id,page,rects_json,text,color,created_at,updated_at,kind,image_path)
           VALUES('area',?,2,'[]','area','#fff','','','area',?)`).run(id, clip);
         if (priorRows[priorVersion] >= 13)
@@ -486,6 +487,30 @@ if (!phase) {
         });
         db.exec(`INSERT INTO watch_bindings(id,name,source_type,source_id,scope_digest,schedule,last_checked_at,delta_json)
           VALUES('watch','Fixture','direction','sample','scope','daily','','{}')`);
+        if (priorVersion === "v0.18") {
+          db.exec(`INSERT INTO radar_items(id,unique_key,title,external_url,triage_status,fetched_at)
+            VALUES('saved','title:fixture','Fixture','https://example.org','saved','')`);
+          db.prepare("UPDATE papers SET radar_item_id='saved' WHERE id=?").run(id);
+          const { scope } = await api("notes");
+          assert.equal((await write("retained note", 0, scope)).status, 200);
+          const { recordInterestSignal } = await load("src/server/interests/store.ts");
+          assert.equal(recordInterestSignal(repo, {
+            signalKind: "figure_zoom", paperId: id, attachment: id + ":1:" + digest(pdf),
+            page: 2, anchorId: "area", kind: "figure", sourceSurface: "reader",
+            hintText: "diffusion model architecture",
+          }).recorded, true);
+          db.exec("UPDATE interest_settings SET learning_paused=1");
+          const { createTask } = await load("src/server/research/tasks.ts");
+          const task = createTask(repo, { kind: "reading", paperId: id, title: "Retained task" });
+          db.prepare("INSERT INTO reading_plans_v2 VALUES(?,?,?,?,?,?)")
+            .run(scope, "plan", 1, "delivered", '{"quote":"fixture"}', "digest");
+          db.prepare("INSERT INTO reading_plan_requests_v2 VALUES(?,?,?,?,?,?)")
+            .run(scope, "request", "plan", 1, "digest", "submit");
+          const { recordDelivery } = await load("src/server/research/assistant/plan-store.ts");
+          db.transaction(() => recordDelivery(db, scope, "plan", "request", [
+            { rowId: "row", paperId: id, taskId: task.id, action: "create" },
+          ], 1)).immediate();
+        }
       }
       if (phase !== "prior-restored") {
         assert.equal(repo.getPaper(id).pdfPath, pdf);
@@ -497,6 +522,24 @@ if (!phase) {
           assert.equal(db.prepare("SELECT caption_zh FROM figure_clip_meta").pluck().get(), "offline caption");
         const upgraded = phase.startsWith("pair-");
         assert.equal(db.prepare("SELECT enabled FROM watch_bindings").pluck().get(), upgraded ? 0 : 1);
+        if (priorVersion === "v0.18") {
+          assert.equal(db.pragma("integrity_check", { simple: true }), "ok");
+          assert.deepEqual(db.pragma("foreign_key_check"), []);
+          assert.equal((await api("notes")).data.note.markdown, "retained note");
+          assert.equal(db.prepare(`SELECT r.triage_status FROM radar_items r
+            JOIN papers p ON p.radar_item_id=r.id WHERE p.id=?`).pluck().get(id), "saved");
+          assert.equal(db.prepare("SELECT learning_paused FROM interest_settings").pluck().get(), 1);
+          assert.ok(db.prepare("SELECT 1 FROM interest_signals WHERE attachment_token=? AND page=2")
+            .get(id + ":1:" + digest(pdf)));
+          assert.deepEqual(db.prepare("SELECT title FROM research_tasks WHERE paper_id=? AND kind='reading'")
+            .pluck().all(id), ["Retained task"]);
+          // The old scope owns its source quotes and undo authority. Only delivered tasks travel.
+          for (const table of ["reading_plans_v2", "reading_plan_rows_v2",
+            "reading_plan_receipts_v2", "reading_plan_requests_v2"]) {
+            assert.equal(db.prepare("SELECT count(*) FROM " + table).pluck().get(), upgraded ? 0 : 1);
+          }
+          if (upgraded) assert.equal(db.prepare("SELECT jobs_paused FROM workspace_state").pluck().get(), 1);
+        }
         if (upgraded) {
           const { librarySession } = await load("src/server/library-session.ts");
           const { GET } = await load("src/app/api/gallery/clips/route.ts");

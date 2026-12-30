@@ -12,6 +12,18 @@ function dropInterests(db: Database.Database) {
   `);
 }
 
+export function beforeV019(db: Database.Database) {
+  db.exec(`
+    DROP TABLE engine_generation;
+    CREATE TABLE engine_generation (
+      id INTEGER PRIMARY KEY CHECK(id=1),
+      generation TEXT NOT NULL CHECK(generation='v0.18')
+    );
+    INSERT INTO engine_generation VALUES(1,'v0.18');
+    DELETE FROM __drizzle_migrations WHERE created_at > 1797490018000;
+  `);
+}
+
 export function beforeV018(db: Database.Database) {
   dropInterests(db);
   db.exec(`

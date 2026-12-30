@@ -467,14 +467,15 @@ mod tests {
     #[test]
     fn signed_installers_cannot_replace_an_older_generation() {
         let current = env!("CARGO_PKG_VERSION");
-        assert!(same_generation(current, "0.18.1").unwrap());
+        assert!(same_generation(current, "0.19.1").unwrap());
         for previous in [
             "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.17.0",
+            "0.18.0",
         ] {
             assert!(!same_generation(previous, current).unwrap());
             assert!(!same_generation(current, previous).unwrap());
         }
-        assert!(!same_generation(current, "1.18.0").unwrap());
+        assert!(!same_generation(current, "1.19.0").unwrap());
     }
 
     #[test]

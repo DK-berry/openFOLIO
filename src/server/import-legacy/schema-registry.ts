@@ -107,6 +107,11 @@ const readingPlans = {
   required: { ...scheduled.required, ...readingPlanColumns },
 };
 
+const interests = {
+  ...readingPlans,
+  required: { ...readingPlans.required, ...feedbackColumns, ...interestColumns },
+};
+
 // Oldest to newest. Unknown lengths (including incomplete releases) never
 // inherit capabilities by inequality. Only the final generation is writable.
 export const SchemaCapabilityRegistry: readonly SchemaCapability[] = [
@@ -158,12 +163,8 @@ export const SchemaCapabilityRegistry: readonly SchemaCapability[] = [
     prefix: 18,
     required: { ...readingPlans.required, ...feedbackColumns },
   },
-  {
-    ...readingPlans,
-    generation: "v0.18",
-    prefix: 19,
-    required: { ...readingPlans.required, ...feedbackColumns, ...interestColumns },
-  },
+  { ...interests, generation: "v0.18", prefix: 19 },
+  { ...interests, generation: "v0.19", prefix: 20 },
 ];
 export const currentGeneration = SchemaCapabilityRegistry.at(-1)!.generation;
 export const managedGenerations = SchemaCapabilityRegistry.filter(

@@ -43,8 +43,9 @@ beforeEach(() => {
   generation("v0.14");
   generation("v0.15");
   generation("v0.16");
-  prior = generation("v0.17");
-  current = generation("v0.18");
+  generation("v0.17");
+  prior = generation("v0.18");
+  current = generation("v0.19");
   vi.stubEnv("OPENFOLIO_ORIGINAL_ROOT", original);
   vi.stubEnv("OPENFOLIO_LIBRARY_ROOT", current);
   vi.stubEnv("FOLIO_DATA_DIR", current);
@@ -74,6 +75,7 @@ it("counts logical attachment bytes across all generations without opening SQLit
     expect(raw).not.toContain(value);
   const result = storageLedgerV1.parse(JSON.parse(raw));
   expect(result.generations.map((row) => row.generation)).toEqual([
+    "v0.19",
     "v0.18",
     "v0.17",
     "v0.16",
@@ -97,7 +99,7 @@ it("counts logical attachment bytes across all generations without opening SQLit
       { kind: "restored", protectReason: "fallback" },
     ],
   });
-  expect(result.logicalBytes).toBe(201);
+  expect(result.logicalBytes).toBe(219);
   expect(readdirSync(original, { recursive: true }).sort()).toEqual(before);
 });
 
@@ -113,7 +115,7 @@ it("distinguishes rollback predecessors from pending, retained and unpublished c
   const next = "restored-" + randomUUID();
   const orphan = "restored-" + randomUUID();
   for (const name of [restored, next, orphan]) library(join(current, name));
-  const unpublished = join(original, "v0.18", "b".repeat(32));
+  const unpublished = join(original, "v0.19", "b".repeat(32));
   library(unpublished);
   const run = join(current, ".imports", randomUUID());
   library(join(run, "candidate"));

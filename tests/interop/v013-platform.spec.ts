@@ -26,7 +26,7 @@ test("the desktop session reads only the public diagnostic and ledger fields", a
   expect(storage.managed).toBe(true);
   expect(storage.databaseBytes).toBeGreaterThan(0);
   expect(storage.generations).toMatchObject([
-    { generation: "v0.18", libraries: [{ kind: "base", protectReason: "active" }] },
+    { generation: "v0.19", libraries: [{ kind: "base", protectReason: "active" }] },
   ]);
 });
 

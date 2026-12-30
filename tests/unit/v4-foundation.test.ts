@@ -103,7 +103,7 @@ afterEach(() => {
 });
 
 it("migrates both a fresh DB and a populated 0001 DB cleanly while preserving all V3 data and adding V4 tables/columns", () => {
-  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(19);
+  expect(repo.db.all(sql`select * from __drizzle_migrations`)).toHaveLength(20);
 
   // Prepare a 0001-only DB copy with populated radar_items, papers, highlights, scholars
   const source = join(process.cwd(), "src/server/db/migrations");
@@ -145,7 +145,7 @@ it("migrates both a fresh DB and a populated 0001 DB cleanly while preserving al
   try {
     expect(
       upgraded.db.all(sql`select * from __drizzle_migrations`),
-    ).toHaveLength(19);
+    ).toHaveLength(20);
     expect(upgraded.db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
 
     const migratedRadar = radarItem.parse(upgraded.getRadar("r1"));

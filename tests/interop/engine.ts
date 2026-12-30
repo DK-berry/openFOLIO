@@ -58,6 +58,7 @@ export const test = base.extend<{ openLibrary: (priorEngine?: string) => Promise
         const versioned = readFileSync(join(executable, "boot.cjs"), "utf8")
           .includes('report("activated")');
         const migrations = [
+          ["v0.19", "0019_v019_generation"],
           ["v0.18", "0018_v018_generation"],
           ["v0.17", "0017_v017_generation"],
           ["v0.16", "0016_v016_reading_plans"],

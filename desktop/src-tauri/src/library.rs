@@ -4,7 +4,7 @@ use std::path::Path;
 // A session gets a new, unpublished directory until the engine confirms
 // migration and health. Never pass the old active-library to the new engine.
 pub fn plan(original: &Path) -> Result<(PathBuf, PathBuf)> {
-    let versions = original.join("v0.18");
+    let versions = original.join("v0.19");
     if !original.symlink_metadata()?.is_dir() {
         return Err("invalid library root".into());
     }
