@@ -93,7 +93,13 @@ export async function verifyBrowser(engine, base, cookie) {
 				);
 			if (path === "/settings") {
 				await page.locator('[data-settings-tab="models"]').click();
+				await page.locator("[data-connection-details] > summary").click();
 				await page.locator("[data-desktop-settings]").waitFor();
+				await page
+					.locator(
+						'[data-desktop-settings] [data-desktop-mode-switcher="true"][role="group"][aria-label]',
+					)
+					.waitFor();
 			}
 		}
 		const fixture = buildFixturePdf([

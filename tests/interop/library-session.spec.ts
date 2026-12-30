@@ -132,7 +132,7 @@ test("restoring a keyword sends only the selective query for 15,000 papers", asy
   await held.started;
   try {
     await expect(search).toHaveValue("Marker");
-    await expect(page.getByRole("status").filter({ hasText: "正在载入" })).toBeVisible();
+    await expect(page.getByRole("status", { name: "正在载入…", exact: true })).toBeVisible();
     await expect(rows).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: /还没有收藏论文|没有符合条件的论文/ }),
