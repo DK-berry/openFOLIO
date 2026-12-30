@@ -2,6 +2,66 @@ import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { buildFixturePdf } from "../fixtures/reader-pdf";
 
+test.describe("inline MathML on a narrow screen", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+
+  test("accented steps fit vertically and long expressions still pan", async ({ page, request }) => {
+    const pdf = buildFixturePdf(["Measures"], undefined, { 1: "BT /F1 10 Tf 260 500 Td (y = w + b) Tj ET" });
+    const imported = await request.post("/api/papers/import", {
+      multipart: {
+        title: "Inline math " + randomUUID(),
+        file: { name: "inline.pdf", mimeType: "application/pdf", buffer: pdf },
+      },
+    });
+    expect(imported.ok()).toBe(true);
+    const { paper } = await imported.json();
+    const expression = "(s_x,m_i) \\xrightarrow[\\text{block } i]{\\widehat{g}_{\\phi}^{(i)}} \\hat{s}_{y,i}";
+    const reason = "Compare f_θ̄.";
+    const steps = [
+      { expression, reason },
+      { expression: expression + "+s_i".repeat(30), reason: "" },
+    ];
+    await page.route("**/api/reader/regions/interpret", (route) =>
+      route.fulfill({
+        json: route.request().method() === "GET"
+          ? { recipient: { id: "a".repeat(64), label: "Fixture", image: "verified", text: "verified" } }
+          : { insight: { mode: "image", intuition: reason, steps, symbols: [] } },
+      }),
+    );
+    try {
+      await page.goto("/reader/" + paper.id);
+      await page.locator("[data-region-open]").tap();
+      const dialog = page.locator("dialog[data-region-reader][open]");
+      const vision = dialog.locator('[data-analysis="image"]');
+      await vision.tap();
+      await expect(vision).toContainText("确认发送原图");
+      await vision.tap();
+      const math = dialog.locator("[data-analysis-step] span:has(> math)");
+      await expect(math).toHaveCount(3);
+      const accent = math.nth(1).locator("msub mover");
+      await expect(accent).toHaveAttribute("aria-label", "θ̄");
+      await expect(accent).toHaveText("θ¯");
+      const bar = (await accent.locator("mo").boundingBox())!;
+      const wrapper = (await math.nth(1).boundingBox())!;
+      expect(bar.y).toBeGreaterThanOrEqual(wrapper.y);
+      expect(bar.y + bar.height).toBeLessThanOrEqual(wrapper.y + wrapper.height);
+      const ranges = await math.evaluateAll((elements) => elements.map((el) => {
+        el.scrollTop = el.scrollHeight;
+        el.scrollLeft = el.scrollWidth;
+        return { x: el.scrollLeft, y: el.scrollTop };
+      }));
+      expect(ranges.map((range) => range.y)).toEqual([0, 0, 0]);
+      expect(ranges.slice(0, 2).map((range) => range.x)).toEqual([0, 0]);
+      expect(ranges[2].x).toBeGreaterThan(0);
+      const raw = dialog.locator("details").filter({ hasText: "查看或复制推演原文" });
+      await raw.locator("summary").tap();
+      expect(await raw.locator("pre").first().textContent()).toBe(expression + "\n" + reason);
+    } finally {
+      await request.delete("/api/papers/import?id=" + paper.id);
+    }
+  });
+});
+
 test("checks capabilities first, binds consent to one mode and discards late results", async ({
   page,
   request,

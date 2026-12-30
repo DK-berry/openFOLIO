@@ -696,6 +696,11 @@
   overflow-x: auto;
   padding-block: 1px;
 }
+.inlineMath > math:has(mover, munderover) {
+  /* Leave room for accents and arrow labels beyond the MathML line box
+     so the horizontal scroller doesn't also scroll a few pixels vertically. */
+  margin-block: 0.35em;
+}
 .bold {
   font-weight: 700;
 }
