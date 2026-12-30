@@ -1,3 +1,41 @@
+# openFOLIO v0.19.0
+
+## English
+
+- **Review a paper without losing your place.** The title, authors and five views now sit across the top of the card. Overview highlights results and conclusions when it can identify them in the original abstract. Long abstracts scroll inside the card. The undo button stays within reach with the assistant open. When a saved abstract needs a new translation, you can check what will be sent before continuing.
+- **Pick up where you left off.** Review remains the default. Opt into Today to resume a PDF, review the next paper or preview a cached Daily pick. Opening Research pulse can refresh online even when scheduled updates are paused. The sidebar now opens your local Research profile directly.
+- **Check an AI tool before assigning it.** Preferences → AI Tools separates discovery, sample tests and saving. Run a text check and, where supported, an image check. Samples may use quota. No paper is sent by the test, and your assignments stay unchanged. Results expire after 24 hours. Retest manually after expiry or a change of connection.
+- **Check the PDF behind an interpretation.** Follow branches in a diagram, compare cells with the original table and distinguish repeated symbols in an equation. The reader uses column boundaries to look for nearby passages. If the text layer or layout is unclear, recrop and check the original. For optional AI analysis, confirm the recipient and what to send separately from the sample test. Review the proposed interpretation against the PDF before applying it. You can undo it.
+
+### Desktop upgrade and rollback
+
+Quit the app and back up the [entire data folder](docs/TROUBLESHOOTING.md#4-backups). Install the community edition of 0.19 alongside 0.18. Keep both apps. Signed in-app updates only replace an app within the same series, such as 0.19.x.
+
+- **Check the copy before editing.** On first launch, 0.19 copies the library selected in 0.18 into `v0.19/`. It looks for earlier libraries only if the 0.18 folder is absent. Check the app version, PDFs and recent notes.
+- **Reading tasks carry over.** Plans with their source excerpts, submission requests and undo receipts stay in the original library. Use the previous app to review them there.
+- **Review automatic tasks.** Copied background jobs and subscriptions start paused. Reconfirm subscriptions and create new work items for unfinished jobs. Set up backups and Downloads folder monitoring again.
+- **Check your connections.** Under the same operating system user, saved API keys can be reused only for a matching provider and address. If a key is missing or the address changed, verify the destination and enter the key again. Changing a shared key can affect the old app.
+- **To roll back**, quit 0.19, back up your new work and reopen 0.18 with the same data root. It uses the original library under `v0.18/`. Edits do not merge. Never replace the old database with the 0.19 copy.
+
+## 简体中文
+
+- **在同一张卡片上读完摘要、切换视角。** 题名、作者和五个视角移到卡片上方。「概览」在能从摘要识别结果与结论时突出显示原句。长摘要可在卡片内滚动，打开助手后也能翻篇和撤销滑动操作。文库中已收藏的论文需要新译文时，会先提示你确认发送摘要。
+- **从上次读到的地方继续。** 启动时默认打开「待审阅」，也可以改为「今日」，接着读 PDF、查看下一篇待审阅论文或预览已缓存的每日一文标题。即使暂停定时更新，打开「学术热点」仍会尝试联网刷新。从侧栏可直接进入保存在本机的「科研画像」。
+- **先实测 AI 工具，再决定如何分工。** 「偏好与设置 → AI 工具」把发现工具、样本测试和保存分开。可主动测试文字能力，支持图片的连接还可以测试识图。测试可能消耗额度，不发送论文，也不改变当前分工。结果有效期为 24 小时，到期或更换连接后可手动复测。
+- **对照 PDF 核实解读。** 沿图中分支查看连线，点选表格单元格核对原值，区分同一符号在公式中出现的不同位置。查找附近原句时会区分分栏。文字层或版面不清时，可重框并核对原文。选用 AI 解读时，样本实测后仍需单独确认接收工具和发送内容。对照原图后再决定是否采用推演，采用后可撤销。
+
+### 安全升级与成对回退
+
+先退出应用，备份[完整数据目录](docs/TROUBLESHOOTING.md#4-backups)。安装 0.19 社区版时，请与 0.18 并列安装，保留旧版应用。应用内签名更新仅在同一代内覆盖安装，例如从 0.19.0 更新到 0.19.1。
+
+- **编辑前先确认文库。** 0.19 首次启动时将 0.18 选中的文库复制到 `v0.19/`，只在副本上升级。只有 0.18 目录不存在时才查找更早的文库。请核对应用版本、PDF 和最近的笔记。
+- **阅读计划已生成的任务会保留。** 含原文摘录的计划、提交请求和撤销回执只留在原库，可用旧版打开原库查看。
+- **重新检查自动任务。** 副本中的后台作业和订阅默认暂停。请重新确认订阅，未完成的工单按需重新创建。备份和下载文件夹监听需要重新设置。
+- **核对 AI 连接。** 使用同一系统用户且服务和地址匹配时，可复用已保存的 API 密钥。密钥缺失或地址变动时，请先核对地址，再填写对应密钥。更改共用密钥也可能影响旧版。
+- **回退时**退出 0.19，另存新版工作，再用 0.18 打开同一数据根目录中的 `v0.18/` 原库。两边的修改不会合并，请勿用 0.19 的数据库覆盖旧库。
+
+---
+
 # openFOLIO v0.18.0
 
 ## English

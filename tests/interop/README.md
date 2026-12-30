@@ -17,7 +17,7 @@ node node_modules/@playwright/test/cli.js test --config tests/interop/playwright
 
 ### Production browser checks
 
-Run the commands above from the repository root with Node 24, locked dependencies and matching Playwright Chromium installed. Both suites use the standalone production build. Each repeat starts a fresh local server and temporary library with models and scheduled tasks disabled. The 0.12 suite exercises the gallery, Desk and `/present`. The 0.11 suite checks work items, watches and PDF reading against the same candidate. Use `node tests/interop/desktop-upgrade.mjs` with the four local release tags and 0.13 commit below to check older libraries separately.
+Run the commands above from the repository root with Node 24, locked dependencies and matching Playwright Chromium installed. Both suites use the standalone production build. Each repeat starts a fresh local server and temporary library with models and scheduled tasks disabled. The 0.12 suite exercises the gallery, Desk and `/present`. The 0.11 suite checks work items, watches and PDF reading against the same candidate. Use `node tests/interop/desktop-upgrade.mjs` with the four local tags and the 0.13–0.18 revisions listed below to check older libraries separately.
 
 ## 桌面内置引擎
 
@@ -51,13 +51,32 @@ node node_modules/vitest/vitest.mjs run tests/unit/library-session.test.ts tests
 )
 ```
 
-## 0.9.0 至 0.17.0 与 0.18.0 往返
+## 0.9.0 至 0.18.0 与 0.19.0 往返
 
-本地已有公开标签 `v0.9.0`、`v0.10.0`、`v0.11.0` 和 `v0.12.0` 以及 0.13.0 提交 `23db8e35ba98fbf4635f556a043cb665cc786f81`、0.14.0 提交 `fbbf1c2593e59ae4ec1c4ea7a1e511685077c4f6`、0.15.0 提交 `645cf9177fd56ef4bdbcd7719180ffc8b26313f2`、0.16.0 发布提交 `1297bbcc187b9fb8216f5a26dbc0475871ce8754`、0.17.0 基线 `5b583cb8192f087556221a52abbde794cc8920de` 时，执行 `node tests/interop/desktop-upgrade.mjs` 即可离线检查源码版本。脚本使用各版本的实际代码与临时合成库，分别从 0.10、0.11、0.12、0.13、0.14、0.15、0.16 和 0.17 的基础库和已导入恢复库升级，核对旧代整棵目录的文件摘要，再用旧版打开原库，检查两版各自的编辑。0.11 至 0.17 用例另验证历史 PNG 剪藏、手边页码和订阅暂停。0.12 至 0.17 用例还核对图鉴元数据。脚本另用 0.17 引擎验证它会拒开 0.18 数据库的临时副本，且数据库摘要不变。macOS 上脚本会用 Xcode 命令行工具在临时目录编译计量探针，通过 APFS 的共享克隆 ID 与私有字节数确认 0.10 至 0.17 各组附件均使用写时复制，再独立改写副本。0.9 用例覆盖首次复制中断、健康确认、重试、旧入口回退以及两版独立的笔记、问答与附件。
+在公开版仓库根目录执行 `node tests/interop/desktop-upgrade.mjs`。安装好根目录锁定依赖，并确认本地 Git 包含下列对象后，即可离线运行。脚本按[固定版本](./desktop-upgrade.mjs)提取源码，在临时目录中创建合成库。
 
-桌面升级顺序为 `v0.17/entry/current` → 32 位十六进制代目录 → `active-library` → 基础库或恢复库。只在 `v0.18/` 下迁移副本。0.17 目录缺失时才依次检查 0.16、0.15、0.14、0.13、0.12、0.11、0.10、0.9。已有历史但指针损坏或存在待切换请求时应停止升级。更多边界见 [desktop-upgrade.test.ts](../unit/desktop-upgrade.test.ts) 与[安全升级与成对回退](../../CHANGELOG.md#安全升级与成对回退)。
+| 旧版本 | 本地标签或提交 |
+| --- | --- |
+| 0.9–0.12 | `v0.9.0`、`v0.10.0`、`v0.11.0`、`v0.12.0` |
+| 0.13 | `23db8e35ba98fbf4635f556a043cb665cc786f81` |
+| 0.14 | `fbbf1c2593e59ae4ec1c4ea7a1e511685077c4f6` |
+| 0.15 | `645cf9177fd56ef4bdbcd7719180ffc8b26313f2` |
+| 0.16 | `1297bbcc187b9fb8216f5a26dbc0475871ce8754` |
+| 0.17 | `5b583cb8192f087556221a52abbde794cc8920de` |
+| 0.18 | `0c496dbb859c0b648e3636d39d439a6a3eb2a203` |
 
-已有桌面引擎构建时还可执行 `OPENFOLIO_TEST_ENGINE=desktop/src-tauri/engine node tests/interop/desktop-upgrade.mjs`。另可为 Playwright 设置 `OPENFOLIO_PREVIOUS_ENGINE`，指向用上例方法从 v0.9.0、v0.10.0、v0.11.0、v0.12.0、v0.13.0、v0.14.0、v0.15.0 或 v0.17.0 构建的引擎，以核对真实旧版到当前版本的视图和 PDF。
+- **0.9** 覆盖首次复制中断、健康确认、重试、旧入口回退，以及两版各自的笔记、问答与附件。
+- **0.10 至 0.18** 分别从基础库和恢复库升级，核对旧目录内的文件摘要、文库入口和两版独立编辑。macOS 上，脚本使用 Xcode 命令行工具编译临时探针，通过 APFS 共享克隆 ID 与私有字节数核对附件写时复制。
+- **0.11 起** 另查 PNG 剪藏、手边页码和订阅暂停。**0.12 起** 还检查图鉴元数据。**0.17 与 0.18** 旧引擎须拒开 0.19 数据库的临时副本，且副本摘要不变。
+- **0.18** 另查笔记、收藏、兴趣记录和暂停学习状态。副本保留已生成的阅读任务，后台作业暂停。含原文的阅读计划、计划行、提交请求和撤销回执只留在原库，回退后再次核对。
+
+0.19 首次启动时，按 `v0.18/entry/current` → 32 位十六进制目录名 → `active-library` 解析选中的基础库或恢复库。仅当该版本目录缺失才按版本从新到旧继续查找，最早检查 0.9 入口。遇到损坏的入口或待定切换请求应停止。只在 `v0.19/` 下升级副本。更多边界见 [desktop-upgrade.test.ts](../unit/desktop-upgrade.test.ts) 与[安全升级与成对回退](../../CHANGELOG.md#安全升级与成对回退)。
+
+已有可信的 0.19 桌面引擎构建时，可执行 `OPENFOLIO_TEST_ENGINE=desktop/src-tauri/engine node tests/interop/desktop-upgrade.mjs` 追加启动、激活与重启检查。另可在运行 Playwright 的 [library-views.spec.ts](./library-views.spec.ts) 时，将 `OPENFOLIO_PREVIOUS_ENGINE` 指向按上例构建的旧版引擎（例如 v0.9.0），核对视图与 PDF。该可选用例的旧版目录断言只把 0.10 至 0.14 识别为分代目录，0.18 到 0.19 的往返请用上面的 `desktop-upgrade.mjs`。
+
+### Desktop upgrade and rollback checks
+
+Run `node tests/interop/desktop-upgrade.mjs` with the local Git objects above. The script checks 0.9 interruption and recovery, then upgrades base and restored libraries from 0.10 through 0.18 into independent 0.19 copies. Both 0.17 and 0.18 must reject a disposable 0.19 database without changing it. The 0.18 checks also verify that delivered reading tasks survive, copied background jobs and subscriptions are paused, and plans with source excerpts, requests and undo receipts stay in the original library. Reopen the old app with its own library to [roll back](../../docs/TROUBLESHOOTING.md#4-backups).
 
 ## 演示隔离
 
