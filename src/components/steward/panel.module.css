@@ -25,6 +25,11 @@
     box-shadow: none;
     z-index: var(--z-floating);
   }
+
+  /* The positioned message stream paints after the dock's resize handle. */
+  :global(.inspector):has(.stewardRoot) > :global(.resizer.right) {
+    z-index: 1;
+  }
 }
 
 .stewardRoot > .header {

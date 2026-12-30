@@ -1,5 +1,43 @@
 import { expect, test, type Locator } from "@playwright/test";
 
+test("dragging the assistant by the message stream resizes without selecting or changing papers", async ({
+  page, request,
+}) => {
+  const ids: string[] = [];
+  try {
+    for (const aiScore of [98, 99]) {
+      const response = await request.post("/api/radar", { data: {
+        title: "Reading notes " + aiScore, authors: [], aiScore,
+        abstract: "Long abstract with selectable text. ".repeat(50),
+        externalUrl: "https://example.org/" + crypto.randomUUID(), uniqueKey: "title:" + crypto.randomUUID(),
+      } });
+      expect(response.status()).toBe(201);
+      ids.push((await response.json()).id);
+    }
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await page.goto("/triage");
+    const card = page.locator("[data-active-slide=true][data-paper-id]");
+    await expect(card).toHaveAttribute("data-paper-id", ids[1]);
+    await page.locator("button.agent-toggle").click();
+    await expect(page.locator("[data-steward-panel]")).toBeVisible();
+    const handle = page.locator(".inspector .resizer");
+    await expect(handle).toHaveAttribute("aria-valuenow", "380");
+    for (const [y, delta, width] of [[430, -70, 450], [75, 70, 380], [808, -70, 450]]) {
+      const box = (await handle.boundingBox())!;
+      const x = box.x + box.width / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + delta, y, { steps: 8 });
+      await page.mouse.up();
+      expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
+      await expect(handle).toHaveAttribute("aria-valuenow", String(width));
+      await expect(card).toHaveAttribute("data-paper-id", ids[1]);
+    }
+  } finally {
+    for (const id of ids) await request.post("/api/radar/" + id + "/triage", { data: { action: "dismiss" } });
+  }
+});
+
 async function checkToolbar(toolbar: Locator) {
   await expect.poll(() => toolbar.evaluate((bar) => {
     const bounds = bar.getBoundingClientRect();
