@@ -71,10 +71,14 @@ const CHINA_MIRRORS = { macosUrl: "", windowsUrl: "", panUrl: "", panCode: "" };
       const res = await fetch(latest, {signal:controller.signal, credentials:"omit", referrerPolicy:"no-referrer"});
       if (!res.ok) return;
       const {tag_name:tag, draft, prerelease, assets} = await res.json();
-      if (draft || prerelease || !/^v\d+\.\d+\.\d+$/.test(tag) || !Array.isArray(assets)) return;
+      if (draft !== false || prerelease !== false || typeof tag !== "string" || !/^v\d+\.\d+\.\d+$/.test(tag) || !Array.isArray(assets)) return;
       const version = tag.slice(1);
-      const [major, minor] = version.split(".").map(Number);
-      if (major === 0 && minor < 16) return;
+      // A cached response must never roll back the complete static release.
+      const floor = one("[data-version]").textContent.slice(1).split(".").map(Number);
+      const parts = version.split(".").map(Number);
+      if (!parts.every(Number.isSafeInteger) || parts.join(".") !== version) return;
+      const changed = parts.findIndex((n, i) => n !== floor[i]);
+      if (changed !== -1 && parts[changed] < floor[changed]) return;
       const files = {
         mac: "openFOLIO_" + version + "_arm64.dmg",
         windows: "openFOLIO-" + version + "-windows-x86_64-setup.exe",
@@ -84,12 +88,12 @@ const CHINA_MIRRORS = { macosUrl: "", windowsUrl: "", panUrl: "", panCode: "" };
       const sizes = {};
       for (const [key, file] of Object.entries(files)) {
         const asset = assets.find(a => a.name === file && a.browser_download_url === folder + file);
-        if (!asset || (asset.state && asset.state !== "uploaded")) return;
+        if (!asset || asset.state !== "uploaded" || !Number.isSafeInteger(asset.size) || asset.size <= 0) return;
         if (key !== "sums") {
-          if (!Number.isSafeInteger(asset.size) || asset.size <= 0) return;
           sizes[key] = (asset.size / 1048576).toFixed(1) + " MB";
         }
       }
+      if (changed !== -1) all("[data-this-release]").forEach(node => node.hidden = true);
       all("[data-version]").forEach(node => node.textContent = tag);
       all("[data-tag]").forEach(link => link.href = repo + "/releases/tag/" + tag);
       for (const [key, file] of Object.entries(files)) {
@@ -199,6 +203,7 @@ const CHINA_MIRRORS = { macosUrl: "", windowsUrl: "", panUrl: "", panCode: "" };
   enlarged.onclick = () => enlarged.classList.toggle("large");
   viewer.onclick = e => { if (e.target === viewer) viewer.close(); };
   chooseLanguage(initial);
+  guide(one("#mac-tab"));
   detectPlatform();
   refreshRelease();
 })();
