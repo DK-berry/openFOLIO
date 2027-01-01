@@ -555,6 +555,23 @@ const messages = {
   syncDisabledHint: "Off",
   syncManualHint: "Manual",
   syncIssuesTotal: { one: " ({count} issue)", other: " ({count} issues)" },
+
+  diagnosticsTitle: "Redacted Diagnostics Summary",
+  diagnosticsDesc:
+    "Includes only app version, OS/architecture, engine and sync health, and redacted error codes. Excludes API keys, local paths, usernames, paper titles, and notes. Never uploaded automatically.",
+  diagnosticsCopyBtn: "Copy redacted diagnostics",
+  diagnosticsExportBtn: "Export .txt",
+  diagnosticsLoadingBtn: "Generating…",
+  diagnosticsCopiedNotice:
+    "Copied redacted diagnostics. Review the preview below before pasting into a feedback form.",
+  diagnosticsExportedNotice:
+    "Exported redacted diagnostics file locally. Nothing was uploaded.",
+  diagnosticsCopyFailedNotice:
+    "Clipboard unavailable. Expand the preview below to copy manually.",
+  diagnosticsFetchFailedNotice:
+    "Could not generate diagnostics right now. Please try again.",
+  diagnosticsPreviewSummary: "Preview redacted output (inspect line by line)",
+  diagnosticsPreviewAria: "Redacted diagnostics preview",
 } as const satisfies Catalog<Spec>;
 
 export type Check = Assert<Exact<Spec, typeof messages>>;

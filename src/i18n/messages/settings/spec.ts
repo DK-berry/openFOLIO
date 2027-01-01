@@ -475,4 +475,17 @@ export type Spec = {
   syncDisabledHint: Record<never, never>;
   syncManualHint: Record<never, never>;
   syncIssuesTotal: { count: number };
+
+  // Redacted diagnostics card
+  diagnosticsTitle: Record<never, never>;
+  diagnosticsDesc: Record<never, never>;
+  diagnosticsCopyBtn: Record<never, never>;
+  diagnosticsExportBtn: Record<never, never>;
+  diagnosticsLoadingBtn: Record<never, never>;
+  diagnosticsCopiedNotice: Record<never, never>;
+  diagnosticsExportedNotice: Record<never, never>;
+  diagnosticsCopyFailedNotice: Record<never, never>;
+  diagnosticsFetchFailedNotice: Record<never, never>;
+  diagnosticsPreviewSummary: Record<never, never>;
+  diagnosticsPreviewAria: Record<never, never>;
 };

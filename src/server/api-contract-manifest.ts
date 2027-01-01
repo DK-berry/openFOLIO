@@ -96,6 +96,7 @@ export const apiContractManifest = {
   "GET /api/desktop": app("none", 0, "none", "framework"),
   "POST /api/desktop": desktop("none", 16_384, "model-release", "desktop"),
   "GET /api/desktop/diagnostics": desktop("required", 0, "none", "failure"),
+  "GET /api/desktop/diagnostics/report": desktop("required", 0, "none", "failure"),
   "GET /api/desktop/storage-ledger": desktop("required", 0, "none", "failure"),
   "POST /api/desktop/import/activate": desktop("none", json, "none", "endpoint"),
   "POST /api/desktop/import/cancel": desktop("none", json, "none", "endpoint"),

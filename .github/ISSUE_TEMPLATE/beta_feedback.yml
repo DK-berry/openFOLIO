@@ -1,0 +1,96 @@
+name: Beta trial feedback / 真实用户试用反馈
+description: Share structured feedback from trying openFOLIO on your own desktop workflow. / 提交你在真实科研工作流中的 openFOLIO 试用反馈。
+title: "[Beta Feedback] "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or 简体中文 · [FAQ / 快速排障](https://github.com/DK-berry/openFOLIO/blob/main/docs/TROUBLESHOOTING.md) · [Releases / 发布页](https://github.com/DK-berry/openFOLIO/releases)
+
+        **This issue is public.** Never paste API keys, tokens, pairing codes, local home paths (`/Users/...` or `C:\Users\...`), emails, private paper titles, notes, or raw logs. Check screenshots before uploading. For security issues, follow [SECURITY.md](https://github.com/DK-berry/openFOLIO/security/policy).
+
+        **本议题公开可见。** 请勿粘贴 API 密钥、令牌、配对码、本机路径（`/Users/...` 或 `C:\Users\...`）、邮箱、非公开论文标题、个人笔记或原始日志，上传截图前请先脱敏。安全问题请走 [安全报告渠道](https://github.com/DK-berry/openFOLIO/security/policy)。
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / 使用平台
+      options:
+        - macOS Apple Silicon (arm64)
+        - Windows 10/11 (x64)
+        - Self-hosted from source (Node.js)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: openFOLIO version / 应用版本
+      placeholder: "0.19.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: ai_mode
+    attributes:
+      label: AI setup used during trial / 试用时的 AI 配置方式
+      options:
+        - No AI configured (offline / public metadata only) / 零配置（仅基础流与本地阅读）
+        - API Key (DeepSeek / OpenAI-compatible / Gemini) / 填写 API Key
+        - Local CLI (Codex / Antigravity / Gemini / Claude) / 本机已安装官方 CLI
+        - Local Ollama / 本机 Ollama
+    validations:
+      required: true
+  - type: textarea
+    id: first_10min
+    attributes:
+      label: First 10 minutes (download, install, OS approval, cold start) / 首 10 分钟体验（下载、放行与冷启动）
+      description: Note where you paused or got stuck during download, checksum verification, Gatekeeper/SmartScreen approval, or 3-step setup. / 请记录在下载、校验、系统首次放行或 3 步引导中遇到的卡点。
+    validations:
+      required: true
+  - type: textarea
+    id: core_workflow
+    attributes:
+      label: Core workflow ratings & friction (1–5) / 核心路径评分（1–5 分）与卡点
+      description: Rate and comment briefly on the steps you tried. / 请对你实际体验的环节打分并补充最明显的卡点。
+      placeholder: |
+        1. Interests, venues & deadlines / 研究方向、刊会与截稿: _ / 5
+        2. 5-perspective feed & feedback / 五视角刷流与反馈: _ / 5
+        3. Research pulse (Daily pick & news) / 学术热点（破茧一文与快报）: _ / 5
+        4. PDF reader, Inspect & Desk / PDF 阅读、图表公式精读与手边: _ / 5
+        5. AI setup & active test / AI 连接与能力实测: _ / 5
+    validations:
+      required: true
+  - type: dropdown
+    id: stability
+    attributes:
+      label: Did you hit crashes, freezes, or data loss after restart? / 是否遇到崩溃、卡死或重启后数据异常？
+      options:
+        - No issues / 无异常，重启后数据完整保留
+        - Minor UI glitch or timeout (recovered) / 轻微界面异常或超时（可恢复）
+        - Crash or freeze / 崩溃或卡死
+        - Data or reading state did not persist / 收藏、笔记或进度未正确留存
+    validations:
+      required: true
+  - type: textarea
+    id: top_improvements
+    attributes:
+      label: Would you keep using openFOLIO? What are the top 1–2 things to fix first? / 真实留存意愿与最想改的 1–2 点
+      description: Be candid — telling us why you would stop using it is the most helpful signal. / 请直说真实感受，包括让你不想继续用的原因。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics summary (optional) / 脱敏诊断摘要（可选）
+      description: Copy from Preferences → Backup & Updates → Copy redacted diagnostics. / 可在「偏好与设置 → 备份、迁移与更新 → 复制脱敏诊断」获取。
+      placeholder: |
+        openFOLIO Redacted Diagnostics (v1)
+        ...
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy_checks
+    attributes:
+      label: Privacy check before submitting / 提交前隐私确认
+      options:
+        - label: I removed API keys, tokens, local paths, emails, private paper titles, and notes from text and screenshots. / 正文和截图中均已移除 API 密钥、令牌、本机路径、邮箱、非公开论文标题与个人笔记。
+          required: true
