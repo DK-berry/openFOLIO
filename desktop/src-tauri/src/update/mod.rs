@@ -53,8 +53,74 @@ pub fn error_code(reason: &str) -> &'static str {
     match reason {
         "manifest" | "length" | "checksum" | "asset digest" | "size" | "mismatch" | "oversized"
         | "tampered" => "UPDATE_INTEGRITY",
+        "next generation" | "install the next generation separately" => "UPDATE_NEXT_GENERATION",
         _ => "NATIVE_OPERATION_FAILED",
     }
+}
+
+fn ensure_same_generation_for_install(current: &str, target: &str) -> Result<()> {
+    if !same_generation(current, target)? {
+        return Err("install the next generation separately".into());
+    }
+    Ok(())
+}
+
+fn build_check_response(
+    current: &str,
+    release: Option<&Release>,
+    meta: &Value,
+    signed_channel: bool,
+) -> Result<Value> {
+    let metadata = |mut value: Value| {
+        if let Some(reason) = meta["fallback"].as_str() {
+            value["metadataSource"] = json!("direct_fallback");
+            value["fallbackReason"] = json!(reason);
+        } else {
+            value["metadataSource"] = json!("github_api");
+        }
+        value
+    };
+    let url = format!(
+        "https://github.com/DK-berry/openFOLIO/releases/tag/{}",
+        meta["tag_name"].as_str().ok_or("tag")?
+    );
+    let published = &meta["published_at"];
+    let Some(r) = release else {
+        let latest = meta["tag_name"]
+            .as_str()
+            .ok_or("tag")?
+            .trim_start_matches('v');
+        let notes: String = meta["body"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(16000)
+            .collect();
+        return Ok(metadata(json!({
+            "available": false,
+            "nextGeneration": false,
+            "current": current,
+            "latest": latest,
+            "publishedAt": published,
+            "releaseUrl": url,
+            "notesZh": notes,
+            "notesEn": notes
+        })));
+    };
+    let next_generation = !same_generation(current, &r.version)?;
+    Ok(metadata(json!({
+        "current": current,
+        "available": true,
+        "nextGeneration": next_generation,
+        "latest": r.version,
+        "publishedAt": published,
+        "releaseUrl": url,
+        "notesZh": r.notes,
+        "notesEn": r.notes,
+        "runId": r.id,
+        "channel": if signed_channel { "signed" } else { "community" },
+        "asset": { "name": r.name, "size": r.size }
+    })))
 }
 fn package_part(name: &str) -> bool {
     let Some(name) = name.strip_suffix(".part") else {
@@ -260,9 +326,9 @@ fn copy_verified(
     Ok(n)
 }
 impl State {
-    pub fn execute(
+    pub fn execute<R: tauri::Runtime>(
         &self,
-        app: &tauri::AppHandle,
+        app: &tauri::AppHandle<R>,
         data: &Path,
         msg: &Value,
         emit: impl Fn(Value),
@@ -285,72 +351,51 @@ impl State {
         if op == "check_update" {
             *guard = None;
             let client = github::client(data)?;
+            #[cfg_attr(not(feature = "signed-updates"), allow(unused_mut))]
             let (mut release, meta) = github::check(&client)?;
-            let metadata = |mut value: Value| {
-                if let Some(reason) = meta["fallback"].as_str() {
-                    value["metadataSource"] = json!("direct_fallback");
-                    value["fallbackReason"] = json!(reason);
-                } else {
-                    value["metadataSource"] = json!("github_api");
-                }
-                value
-            };
-            let url = format!(
-                "https://github.com/DK-berry/openFOLIO/releases/tag/{}",
-                meta["tag_name"].as_str().ok_or("tag")?
-            );
-            let published = &meta["published_at"];
             let current = env!("CARGO_PKG_VERSION");
-            let Some(r) = release.as_mut() else {
-                let latest = meta["tag_name"]
-                    .as_str()
-                    .ok_or("tag")?
-                    .trim_start_matches('v');
-                let notes: String = meta["body"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(16000)
-                    .collect();
-                return Ok(metadata(
-                    json!({"available":false,"current":current,"latest":latest,"publishedAt":published,"releaseUrl":url,"notesZh":notes,"notesEn":notes}),
-                ));
-            };
             #[cfg(feature = "signed-updates")]
-            {
+            if let Some(r) = release.as_mut() {
                 // Signed installers replace the running bundle. Each library
-                // generation needs a separate installation for paired rollback.
-                if !same_generation(current, &r.version)? {
-                    return Err("install the next generation separately".into());
+                // generation needs a separate installation for paired rollback,
+                // so only fetch signed in-place metadata within the same generation.
+                if same_generation(current, &r.version)? {
+                    use tauri_plugin_updater::UpdaterExt;
+                    let raw: Value = serde_json::from_str(&github::small(
+                        &client,
+                        &format!("{}latest.json", r.base),
+                        1_000_000,
+                    )?)?;
+                    let update = app
+                        .updater()?
+                        .restore_update(raw)?
+                        .ok_or("signed metadata")?;
+                    if update.version != r.version
+                        || update.download_url.as_str() != format!("{}{}", r.base, r.name)
+                        || update.signature.is_empty()
+                    {
+                        return Err("signature metadata".into());
+                    }
+                    r.signed = Some(update);
                 }
-                use tauri_plugin_updater::UpdaterExt;
-                let raw: Value = serde_json::from_str(&github::small(
-                    &client,
-                    &format!("{}latest.json", r.base),
-                    1_000_000,
-                )?)?;
-                let update = app
-                    .updater()?
-                    .restore_update(raw)?
-                    .ok_or("signed metadata")?;
-                if update.version != r.version
-                    || update.download_url.as_str() != format!("{}{}", r.base, r.name)
-                    || update.signature.is_empty()
-                {
-                    return Err("signature metadata".into());
-                }
-                r.signed = Some(update);
             }
-            let info = metadata(
-                json!({"current":current,"available":true,"latest":r.version,"publishedAt":published,"releaseUrl":url,"notesZh":r.notes,"notesEn":r.notes,"runId":r.id,"channel":if cfg!(feature="signed-updates"){"signed"}else{"community"},"asset":{"name":r.name,"size":r.size}}),
-            );
+            let info = build_check_response(
+                current,
+                release.as_ref(),
+                &meta,
+                cfg!(feature = "signed-updates"),
+            )?;
             *guard = release;
             return Ok(info);
+        }
+        if !matches!(op, "download_update" | "verify_update" | "install_update") {
+            return Err("unknown operation".into());
         }
         let r = guard.as_mut().ok_or("check first")?;
         if msg["runId"] != r.id {
             return Err("stale".into());
         }
+        ensure_same_generation_for_install(env!("CARGO_PKG_VERSION"), &r.version)?;
         let root = dir(data)?;
         let _lock = update_lock(&root)?;
         let final_path = root.join(&r.name);
@@ -453,7 +498,6 @@ impl State {
         }
     }
 }
-#[cfg(any(feature = "signed-updates", test))]
 fn same_generation(current: &str, release: &str) -> Result<bool> {
     let current = semver::Version::parse(current)?;
     let release = semver::Version::parse(release)?;
@@ -477,7 +521,95 @@ mod tests {
             assert!(!same_generation(previous, current).unwrap());
             assert!(!same_generation(current, previous).unwrap());
         }
+        assert!(!same_generation(current, "1.0.0").unwrap());
         assert!(!same_generation(current, "1.19.0").unwrap());
+    }
+
+    #[test]
+    fn cross_generation_check_returns_structured_next_generation_and_install_rejects_with_code() {
+        let meta = json!({
+            "tag_name": "v1.0.0",
+            "published_at": "2027-01-01T00:00:00Z",
+            "body": "openFOLIO 1.0.0 release notes"
+        });
+        let release = Release {
+            id: "a".repeat(64),
+            version: "1.0.0".into(),
+            name: "openFOLIO_1.0.0_arm64.dmg".into(),
+            size: 123456,
+            notes: "openFOLIO 1.0.0 release notes".into(),
+            ..Default::default()
+        };
+        for signed_channel in [false, true] {
+            let info =
+                build_check_response("0.19.1", Some(&release), &meta, signed_channel).unwrap();
+            assert_eq!(info["available"], true);
+            assert_eq!(info["nextGeneration"], true);
+            assert_eq!(info["current"], "0.19.1");
+            assert_eq!(info["latest"], "1.0.0");
+            assert_eq!(
+                info["releaseUrl"],
+                "https://github.com/DK-berry/openFOLIO/releases/tag/v1.0.0"
+            );
+            assert_eq!(
+                info["channel"],
+                if signed_channel {
+                    "signed"
+                } else {
+                    "community"
+                }
+            );
+            assert_eq!(info["asset"]["name"], "openFOLIO_1.0.0_arm64.dmg");
+            assert_eq!(info["metadataSource"], "github_api");
+        }
+
+        let same_gen = Release {
+            id: "b".repeat(64),
+            version: "0.19.2".into(),
+            name: "openFOLIO_0.19.2_arm64.dmg".into(),
+            size: 123456,
+            ..Default::default()
+        };
+        let same_meta = json!({
+            "tag_name": "v0.19.2",
+            "published_at": "2027-01-01T00:00:00Z",
+            "body": "patch"
+        });
+        let patch_info = build_check_response("0.19.1", Some(&same_gen), &same_meta, true).unwrap();
+        assert_eq!(patch_info["available"], true);
+        assert_eq!(patch_info["nextGeneration"], false);
+
+        let none_info = build_check_response("0.19.1", None, &same_meta, false).unwrap();
+        assert_eq!(none_info["available"], false);
+        assert_eq!(none_info["nextGeneration"], false);
+
+        let err = ensure_same_generation_for_install("0.19.1", "1.0.0").unwrap_err();
+        assert_eq!(error_code(&err.to_string()), "UPDATE_NEXT_GENERATION");
+        assert!(ensure_same_generation_for_install("0.19.1", "0.19.2").is_ok());
+
+        let state = State::default();
+        *state.release.lock().unwrap() = Some(release);
+        let context = tauri::test::mock_context(tauri::test::noop_assets());
+        let app = tauri::test::mock_builder().build(context).unwrap();
+        let tmp = std::env::temp_dir().join(random());
+        fs::create_dir(&tmp).unwrap();
+        let install_err = state
+            .execute(
+                app.handle(),
+                &tmp,
+                &json!({
+                    "op": "install_update",
+                    "runId": "a".repeat(64),
+                    "installToken": "c".repeat(64)
+                }),
+                |_| {},
+            )
+            .unwrap_err();
+        assert_eq!(
+            error_code(&install_err.to_string()),
+            "UPDATE_NEXT_GENERATION"
+        );
+        fs::remove_dir_all(tmp).unwrap();
     }
 
     #[test]

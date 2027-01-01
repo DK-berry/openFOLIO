@@ -1,14 +1,31 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+	copyFileSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { test } from "node:test";
+import vm from "node:vm";
 import {
 	containsBuildPath,
 	normalized,
 	runtimePath,
 	stagedPath,
 } from "../engine-files.mjs";
+import {
+	DEFAULT_ERROR_CODE,
+	ERROR_CATALOG,
+	renderShellPages,
+} from "../scripts/error-pages.mjs";
 import { cleanupWebView } from "./cleanup.mjs";
+import { safeTail, waitForReady } from "./smoke-state.mjs";
 import {
 	descendants,
 	measureTree,
@@ -276,11 +293,6 @@ test("Windows profile cleanup retries locked files and preserves a prior failure
 	assert.equal(warnings, 1);
 });
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { safeTail, waitForReady } from "./smoke-state.mjs";
-
 test("smoke separates ready, native failure, exit and timeout and redacts output", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "smoke-protocol-"));
 	const running = { exitCode: null, signalCode: null };
@@ -321,4 +333,156 @@ test("WebView smoke script uses locale-independent selectors", () => {
 	assert.doesNotMatch(script, /\p{Script=Han}/u);
 	assert.match(script, /data-venue-recommend-topic/);
 	assert.match(script, /data-desktop-mode-switcher/);
+});
+
+test("error pages render structured allowlisted codes, retry controls and stay CSP-safe", () => {
+	const pages = renderShellPages();
+	for (const [file, retryHref, retryText] of [
+		["error-zh.html", "index.html?retry=1", "重试启动"],
+		["error-en.html", "index-en.html?retry=1", "Retry"],
+	]) {
+		const html = pages[file];
+		assert(html.includes('<script src="error.js"></script>'), file);
+		assert(!/<script(?:\s+[^>]*)?>[^<]+<\/script>/.test(html), file);
+		assert(html.includes(`href="${retryHref}"`), file);
+		assert(html.includes(retryText), file);
+		assert(html.includes('id="error-code"'), file);
+		assert(html.includes('id="error-reason"'), file);
+	}
+
+	const runErrorScript = (lang, search) => {
+		const els = {
+			"error-code": { textContent: "" },
+			"error-reason": { textContent: "" },
+			"error-detail": { textContent: "" },
+			"retry-btn": {
+				attrs: {},
+				setAttribute(k, v) {
+					this.attrs[k] = v;
+				},
+				addEventListener() {},
+			},
+		};
+		vm.runInNewContext(pages["error.js"], {
+			URLSearchParams,
+			location: { search },
+			document: {
+				documentElement: { lang },
+				getElementById: (id) => els[id] ?? null,
+			},
+		});
+		return els;
+	};
+
+	const zhConflict = runErrorScript("zh-CN", "?code=PORT_CONFLICT");
+	assert.equal(zhConflict["error-code"].textContent, "错误码：PORT_CONFLICT");
+	assert.equal(
+		zhConflict["error-reason"].textContent,
+		ERROR_CATALOG.PORT_CONFLICT.zh.reason,
+	);
+
+	const enRunning = runErrorScript("en", "?code=ALREADY_RUNNING");
+	assert.equal(
+		enRunning["error-code"].textContent,
+		"Error code: ALREADY_RUNNING",
+	);
+	assert.equal(
+		enRunning["error-reason"].textContent,
+		ERROR_CATALOG.ALREADY_RUNNING.en.reason,
+	);
+
+	const untrusted = runErrorScript(
+		"zh-CN",
+		"?code=sk-secret-leak-<script>alert(1)</script>",
+	);
+	assert.equal(
+		untrusted["error-code"].textContent,
+		`错误码：${DEFAULT_ERROR_CODE}`,
+	);
+	assert(!untrusted["error-code"].textContent.includes("sk-secret-leak"));
+	assert(!untrusted["error-reason"].textContent.includes("script"));
+});
+
+test("boot.cjs forwards UPDATE_NEXT_GENERATION error code and reports EADDRINUSE bind_error", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "of-boot-contract-"));
+	const bootSrc = new URL("../boot.cjs", import.meta.url);
+	try {
+		copyFileSync(bootSrc, join(dir, "boot.cjs"));
+		writeFileSync(
+			join(dir, "server.js"),
+			`const http = require("node:http");
+const server = http.createServer();
+server.on("error", () => {});
+server.emit("error", Object.assign(Error("in use"), { code: "EADDRINUSE" }));
+(async () => {
+	const results = {};
+	for (const op of ["install_update", "verify_update", "check_update"]) {
+		try {
+			await globalThis.openfolio.native(op, {});
+		} catch (err) {
+			results[op] = { message: err.message, code: err.code ?? null };
+		}
+	}
+	require("node:fs").writeFileSync(
+		require("node:path").join(__dirname, "out.json"),
+		JSON.stringify(results),
+	);
+	process.exit(0);
+})();
+`,
+		);
+		const child = spawn(process.execPath, ["boot.cjs"], {
+			cwd: dir,
+			env: {
+				HOSTNAME: "127.0.0.1",
+				PORT: "45123",
+				OPENFOLIO_VAULT_STATUS: "ok",
+			},
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+		const frames = [];
+		const lines = createInterface({ input: child.stdout });
+		lines.on("line", (line) => {
+			if (!line.startsWith("OF:")) return;
+			const msg = JSON.parse(line.slice(3));
+			frames.push(msg);
+			if (msg.op === "install_update") {
+				child.stdin.write(
+					`${JSON.stringify({ v: 2, seq: msg.seq, kind: "error", payload: { code: "UPDATE_NEXT_GENERATION" } })}\n`,
+				);
+			} else if (msg.op === "verify_update") {
+				child.stdin.write(
+					`${JSON.stringify({ v: 2, seq: msg.seq, kind: "error", payload: { code: "UPDATE_INTEGRITY" } })}\n`,
+				);
+			} else if (msg.op === "check_update") {
+				child.stdin.write(
+					`${JSON.stringify({ v: 2, seq: msg.seq, kind: "error", payload: { code: "NATIVE_OPERATION_FAILED" } })}\n`,
+				);
+			}
+		});
+		child.stdin.write(
+			`${JSON.stringify({ OPENFOLIO_SESSION_TOKEN: "a".repeat(64), keys: {} })}\n`,
+		);
+		const [code] = await once(child, "exit");
+		assert.equal(code, 0);
+		assert(
+			frames.some((f) => f.op === "bind_error" && f.code === "EADDRINUSE"),
+			"expected bind_error frame",
+		);
+		const results = JSON.parse(readFileSync(join(dir, "out.json"), "utf8"));
+		assert.deepEqual(results.install_update, {
+			message: "UPDATE_NEXT_GENERATION",
+			code: "UPDATE_NEXT_GENERATION",
+		});
+		assert.deepEqual(results.verify_update, {
+			message: "UPDATE_INTEGRITY",
+			code: "UPDATE_INTEGRITY",
+		});
+		assert.deepEqual(results.check_update, {
+			message: "native operation failed",
+			code: null,
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
