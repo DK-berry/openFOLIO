@@ -30,9 +30,36 @@ export const validRun = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 export function requireSafe(ok: unknown): asserts ok {
   if (!ok) throw Error("Invalid or inconsistent library");
 }
+export function stripWindowsVerbatimPrefix(
+  input: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform !== "win32") return input;
+  const driveMatch = /^\\\\\?\\([A-Za-z]:[\\/].*)$/.exec(input);
+  if (driveMatch) return driveMatch[1]!;
+  const uncMatch = /^\\\\\?\\UNC\\(.+)$/i.exec(input);
+  if (uncMatch) return "\\\\" + uncMatch[1]!;
+  return input;
+}
+
+export function normalizeRealPath(
+  input: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const stripped = stripWindowsVerbatimPrefix(input, platform);
+  if (platform !== "win32") return stripped;
+  return stripped.replace(
+    /^([a-z]):([\\/])/,
+    (_, drive: string, slash: string) => drive.toUpperCase() + ":" + slash,
+  );
+}
+
 export function directory(path: string) {
-  const full = resolve(path);
-  requireSafe(lstatSync(full).isDirectory() && realpathSync(full) === full);
+  const cleaned = stripWindowsVerbatimPrefix(path);
+  const full = normalizeRealPath(resolve(cleaned));
+  requireSafe(
+    lstatSync(full).isDirectory() && normalizeRealPath(realpathSync(full)) === full,
+  );
   return full;
 }
 export function regular(file: string) {
@@ -319,7 +346,7 @@ export async function inventory(root: string, to?: string, signal?: AbortSignal)
       requireSafe(!entry.name.includes("\\") && !entry.name.includes(":"));
       const file = child(root, key);
       const st = regular(file);
-      requireSafe(realpathSync(file) === file);
+      requireSafe(normalizeRealPath(realpathSync(file)) === normalizeRealPath(file));
       const input = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       const digest = createHash("sha256");
       let size = 0;
@@ -428,13 +455,19 @@ export function markerExists(root: string, name: string) {
 // Reject both a legacy desktop parent and any direct target inside its
 // older managed trees, including attempts to create a missing file through a symlink.
 export function requireWritableLocation(root: string) {
-  let existing = resolve(root);
+  const cleaned = stripWindowsVerbatimPrefix(root);
+  let existing = resolve(cleaned);
   while (!lstatSync(existing, { throwIfNoEntry: false })) {
     const parent = dirname(existing);
     requireSafe(parent !== existing);
     existing = parent;
   }
-  const target = resolve(realpathSync(existing), relative(existing, resolve(root)));
+  const target = normalizeRealPath(
+    resolve(
+      normalizeRealPath(realpathSync(existing)),
+      relative(existing, resolve(cleaned)),
+    ),
+  );
   requireSafe(!target.split(sep).some((part) => previousGenerations.includes(part.toLowerCase())));
   const owner = basename(target).startsWith("restored-") ? dirname(target) : target;
   for (const path of new Set([owner, target]))

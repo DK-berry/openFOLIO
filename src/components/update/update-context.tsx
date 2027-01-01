@@ -19,10 +19,14 @@ import {
   updateEvent,
   verified as verifiedSchema,
 } from "@/shared/desktop-update";
+import {
+  getClientPref,
+  hydrateClientPrefs,
+  setClientPref,
+  subscribeClientPref,
+} from "@/lib/client-prefs";
 import { libraryFetch } from "../api";
 import { useDesktop } from "../settings/desktop";
-
-const IGNORED_VERSION_KEY = "openfolio:ignored-update-version";
 
 const statusResponseSchema = z.object({
   phase: z.string(),
@@ -68,11 +72,33 @@ type UpdateContextValue = {
 const UpdateContext = createContext<UpdateContextValue | null>(null);
 
 function readIgnoredVersion(): string | null {
-  try {
-    return window.localStorage.getItem(IGNORED_VERSION_KEY);
-  } catch {
-    return null;
+  return getClientPref("ignoredUpdateVersion", null);
+}
+
+function responseIsNextGeneration(res: Response, raw: unknown): boolean {
+  if (res.headers.get("X-OpenFOLIO-Reason") === "UPDATE_NEXT_GENERATION") {
+    return true;
   }
+  if (raw && typeof raw === "object") {
+    const obj = raw as {
+      nextGeneration?: unknown;
+      error?: { code?: unknown; message?: unknown };
+    };
+    if (obj.nextGeneration === true) return true;
+    if (
+      typeof obj.error?.code === "string" &&
+      obj.error.code.includes("UPDATE_NEXT_GENERATION")
+    ) {
+      return true;
+    }
+    if (
+      typeof obj.error?.message === "string" &&
+      obj.error.message.includes("UPDATE_NEXT_GENERATION")
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
@@ -92,7 +118,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     | "interrupted"
     | "tokenExpired"
     | "installFailed"
-    | "launchFailed";
+    | "launchFailed"
+    | "nextGeneration";
   const [errorKey, setErrorMessage] = useState<StatusKey | null>(null);
   const errorMessage = errorKey && t(errorKey);
   const [installKey, setInstallMessage] = useState<
@@ -104,6 +131,21 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
 
   const checkStarted = useRef(false);
   const downloadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    void hydrateClientPrefs();
+  }, []);
+
+  useEffect(() => {
+    if (!info?.latest) return;
+    const syncIgnored = () => {
+      if (readIgnoredVersion() === info.latest) {
+        setBadgeDismissed(true);
+      }
+    };
+    syncIgnored();
+    return subscribeClientPref("ignoredUpdateVersion", syncIgnored);
+  }, [info?.latest]);
 
   // Sync any in-flight update status on mount (desktop only)
   useEffect(() => {
@@ -166,6 +208,12 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         });
         const raw: unknown = await res.json().catch(() => null);
         if (!res.ok) {
+          if (responseIsNextGeneration(res, raw)) {
+            setPhase("error");
+            setErrorMessage("nextGeneration");
+            if (openSheet) setSheetOpen(true);
+            return null;
+          }
           const msg = "offline";
           setPhase("error");
           setErrorMessage(msg);
@@ -203,6 +251,11 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   );
 
   const startDownload = useCallback(async () => {
+    if (info?.nextGeneration) {
+      setPhase("available");
+      setErrorMessage(null);
+      return;
+    }
     if (!info?.runId) {
       setPhase("error");
       setErrorMessage("expired");
@@ -228,6 +281,13 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
+        const raw: unknown = await res.json().catch(() => null);
+        if (responseIsNextGeneration(res, raw)) {
+          setInfo((prev) => (prev ? { ...prev, nextGeneration: true } : prev));
+          setPhase(info ? "available" : "error");
+          setErrorMessage(info ? null : "nextGeneration");
+          return;
+        }
         setPhase("error");
         setErrorMessage("downloadFailed");
         return;
@@ -302,6 +362,11 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, [info]);
 
   const triggerInstall = useCallback(async () => {
+    if (info?.nextGeneration) {
+      setPhase("available");
+      setErrorMessage(null);
+      return;
+    }
     if (!verified?.installToken) {
       setPhase("error");
       setErrorMessage("tokenExpired");
@@ -316,6 +381,14 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify({ installToken: verified.installToken }),
       });
       if (!res.ok) {
+        const raw: unknown = await res.json().catch(() => null);
+        if (responseIsNextGeneration(res, raw)) {
+          setInfo((prev) => (prev ? { ...prev, nextGeneration: true } : prev));
+          setVerified(null);
+          setPhase(info ? "available" : "error");
+          setErrorMessage(info ? null : "nextGeneration");
+          return;
+        }
         setPhase("error");
         setErrorMessage("installFailed");
         return;
@@ -331,11 +404,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, [info, verified]);
 
   const ignoreVersion = useCallback((version: string) => {
-    try {
-      window.localStorage.setItem(IGNORED_VERSION_KEY, version);
-    } catch {
-      // Ignore storage errors
-    }
+    setClientPref("ignoredUpdateVersion", version);
     setBadgeDismissed(true);
     setSheetOpen(false);
   }, []);

@@ -11,6 +11,7 @@ const messages = {
   BUSY: "数据库繁忙，请稍后重试",
   UNSUPPORTED_MEDIA_TYPE: "请使用 JSON 请求体",
   UPDATE_UNAVAILABLE: "更新服务暂时不可用",
+  UPDATE_NEXT_GENERATION: "新大版本已发布，请前往发布页下载并列安装（旧版数据与回退能力保持完整）",
   LIBRARY_CHANGED: "文库已切换，请刷新后重试",
   SCOPE_CHANGED: "文库作用域已变更，请刷新后重试",
   SOURCE_CHANGED: "附件已变更，请重新生成",

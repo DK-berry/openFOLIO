@@ -10,9 +10,14 @@ import { lookup, location } from "./api";
 import { useCopy } from "./copy";
 import { Exploration } from "./explore";
 import { located, type Original } from "./originals";
+import {
+  getClientPref,
+  hydrateClientPrefs,
+  setClientPref,
+  subscribeClientPref,
+} from "@/lib/client-prefs";
 import styles from "./discover.module.css";
 
-const key = "folio:discover:hide-echo";
 type Pair = { pages: Original[]; title: string; terms: string[] };
 
 // Subscribe to the same immutable SWR snapshot as the main reader. No
@@ -24,16 +29,17 @@ export function usePageMatch(paperId: string, page: number, rendered?: string) {
   const [pair, setPair] = useState<Pair>();
   const [open, setOpen] = useState<Pair>();
   useEffect(() => {
+    void hydrateClientPrefs();
     const sync = () => {
-      try {
-        setEnabled(localStorage.getItem(key) !== "1");
-      } catch {
-        setEnabled(false);
-      }
+      setEnabled(getClientPref("echoEnabled", true));
     };
     sync();
+    const unsub = subscribeClientPref("echoEnabled", sync);
     window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
+    return () => {
+      unsub();
+      window.removeEventListener("storage", sync);
+    };
   }, []);
   useEffect(() => {
     if (!enabled || !attachment || !page) return;
@@ -77,13 +83,10 @@ export function usePageMatch(paperId: string, page: number, rendered?: string) {
     current,
     enabled,
     toggle() {
-      try {
-        localStorage.setItem(key, enabled ? "1" : "0");
-      } catch {
-        /* This tab only. */
-      }
+      const next = !enabled;
+      setClientPref("echoEnabled", next);
       setPair(undefined);
-      setEnabled(!enabled);
+      setEnabled(next);
     },
     launch() {
       setOpen(current);

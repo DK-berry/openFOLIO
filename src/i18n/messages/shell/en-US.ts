@@ -133,6 +133,16 @@ const messages = {
   installerOpened:
     "SHA-256 verified. Follow the installer instructions. Your local library and keychain will be preserved.",
   launchFailed: "Couldn’t open the installer. Try again.",
+  nextGeneration:
+    "A new major release is available. Please download it from the Releases page to install side by side (your existing library and rollback capability remain intact).",
+  migrationNoticeTitle: "Library migrated to this version",
+  migrationNoticeBoth:
+    "Your reading tasks are preserved. {plans} legacy reading plan(s) remain in the previous generation library, and {watches} watch rule(s) are paused pending confirmation.",
+  migrationNoticePlansOnly:
+    "Your reading tasks are preserved. {plans} legacy reading plan(s) and receipts remain in the previous generation library.",
+  migrationNoticeWatchesOnly:
+    "Your reading tasks are preserved. {watches} watch rule(s) are paused until you re-enable and confirm them.",
+  migrationNoticeDismiss: "Got it",
   syncFailed: "Sync incomplete",
   failedVenues: "Unreachable sources: {total}",
 } as const satisfies Catalog<Spec>;

@@ -89,6 +89,9 @@ function UpdateSheetModalBody() {
 
   const isBusyDownload = phase === "downloading" || phase === "verifying";
   const isDirectFallback = info?.metadataSource === "direct_fallback";
+  const isNextGeneration = Boolean(info?.nextGeneration);
+  const nextGenerationUrl =
+    info?.releaseUrl ?? "https://github.com/DK-berry/openFOLIO/releases/latest";
   const hasKnownTotal = Boolean(progress && progress.totalBytes > 0);
   const safePercent = hasKnownTotal
     ? Math.min(100, Math.max(0, progress!.percent))
@@ -107,7 +110,9 @@ function UpdateSheetModalBody() {
             ? info
               ? t("incomplete")
               : t("failed")
-            : t("available");
+            : isNextGeneration
+              ? t("nextGenerationTitle")
+              : t("available");
   const downloadTargetName = info?.asset?.name?.trim() ?? "";
   const assetDisplayName = downloadTargetName || verified?.fileName || "";
 
@@ -181,6 +186,32 @@ function UpdateSheetModalBody() {
                 {t("latest", { version: info.current })}
               </span>
               <p className={styles.honestNote}>{t("privacy")}</p>
+            </div>
+          )}
+
+          {isNextGeneration && info && phase !== "up_to_date" && (
+            <div
+              className={styles.nextGenCard}
+              role="status"
+              data-update-next-generation="true"
+            >
+              <div className={styles.nextGenHead}>
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>{t("nextGenerationTitle")}</span>
+              </div>
+              <p className={styles.nextGenBody}>
+                {t("nextGenerationBody", { version: info.latest })}
+              </p>
+              <a
+                href={nextGenerationUrl}
+                target="_blank"
+                rel="noreferrer"
+                className={styles.fallbackReleaseLink}
+                data-update-next-gen-link="true"
+              >
+                {t("nextGenerationDownloadBtn")}
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </a>
             </div>
           )}
 
@@ -390,15 +421,29 @@ function UpdateSheetModalBody() {
                 >
                   {t("later")}
                 </button>
-                <button
-                  type="button"
-                  className="primary"
-                  data-update-start-btn="true"
-                  onClick={() => void startDownload()}
-                >
-                  <Download size={14} aria-hidden="true" />
-                  {t("update")}
-                </button>
+                {isNextGeneration ? (
+                  <a
+                    href={nextGenerationUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={`primary ${styles.releaseActionLink}`}
+                    data-update-next-gen-cta="true"
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    {t("nextGenerationDownloadBtn")}
+                    <ArrowUpRight size={13} aria-hidden="true" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary"
+                    data-update-start-btn="true"
+                    onClick={() => void startDownload()}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    {t("update")}
+                  </button>
+                )}
               </>
             )}
 

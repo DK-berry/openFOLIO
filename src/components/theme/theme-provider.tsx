@@ -9,6 +9,18 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import {
+  getClientPref,
+  hydrateClientPrefs,
+  seedClientPrefs,
+  setClientPref,
+  subscribeClientPref,
+} from "@/lib/client-prefs";
+import {
+  formatThemeCookie,
+  THEME_COOKIE,
+  type ClientPrefs,
+} from "@/shared/client-prefs";
 
 export type ThemePreference = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -16,7 +28,7 @@ export type ResolvedTheme = "light" | "dark";
 export const THEME_STORAGE_KEY = "folio-theme";
 export const DEFAULT_THEME: ThemePreference = "light";
 
-export const THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem("${THEME_STORAGE_KEY}");if(p!=="light"&&p!=="dark"&&p!=="system")p="${DEFAULT_THEME}";var r=p==="system"?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):p;var d=document.documentElement;d.dataset.theme=r;d.dataset.themePref=p;d.style.colorScheme=r;}catch(e){var d=document.documentElement;d.dataset.theme="${DEFAULT_THEME}";d.dataset.themePref="${DEFAULT_THEME}";d.style.colorScheme="${DEFAULT_THEME}";}})();`;
+export const THEME_INIT_SCRIPT = `(function(){try{var d=document.documentElement;var p=null;try{p=localStorage.getItem("${THEME_STORAGE_KEY}");}catch(e){}if(p!=="light"&&p!=="dark"&&p!=="system"){var m=document.cookie.match(/(?:^|;\\s*)${THEME_COOKIE}=(light|dark|system)(?:;|$)/);if(m)p=m[1];}if(p!=="light"&&p!=="dark"&&p!=="system"){var a=d.dataset.themePref;if(a==="light"||a==="dark"||a==="system")p=a;}if(p!=="light"&&p!=="dark"&&p!=="system")p="${DEFAULT_THEME}";var r=p==="system"?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):p;d.dataset.theme=r;d.dataset.themePref=p;d.style.colorScheme=r;}catch(e){var d=document.documentElement;d.dataset.theme="${DEFAULT_THEME}";d.dataset.themePref="${DEFAULT_THEME}";d.style.colorScheme="${DEFAULT_THEME}";}})();`;
 
 type ThemeContextValue = {
   theme: ThemePreference;
@@ -33,20 +45,14 @@ export function parseThemePreference(raw: unknown): ThemePreference | null {
   return null;
 }
 
-function readStoredTheme(): ThemePreference {
-  if (typeof window === "undefined") return DEFAULT_THEME;
-  try {
-    const parsed = parseThemePreference(
-      window.localStorage.getItem(THEME_STORAGE_KEY),
-    );
-    return parsed ?? DEFAULT_THEME;
-  } catch {
-    return DEFAULT_THEME;
-  }
+function readStoredTheme(fallback: ThemePreference = DEFAULT_THEME): ThemePreference {
+  if (typeof window === "undefined") return fallback;
+  return getClientPref("theme", fallback);
 }
 
 function subscribeTheme(listener: () => void) {
   themeListeners.add(listener);
+  const unsubClientPref = subscribeClientPref("theme", listener);
   function onStorage(event: StorageEvent) {
     if (event.key === null || event.key === THEME_STORAGE_KEY) {
       listener();
@@ -55,6 +61,7 @@ function subscribeTheme(listener: () => void) {
   window.addEventListener("storage", onStorage);
   return () => {
     themeListeners.delete(listener);
+    unsubClientPref();
     window.removeEventListener("storage", onStorage);
   };
 }
@@ -99,11 +106,26 @@ function applyThemeToDocument(
   root.style.colorScheme = resolved;
 }
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
+export function ThemeProvider({
+  children,
+  initialTheme = DEFAULT_THEME,
+  initialPrefs,
+}: {
+  children: ReactNode;
+  initialTheme?: ThemePreference;
+  initialPrefs?: ClientPrefs;
+}) {
+  useEffect(() => {
+    if (initialPrefs) {
+      seedClientPrefs(initialPrefs);
+    }
+    void hydrateClientPrefs();
+  }, [initialPrefs]);
+
   const theme = useSyncExternalStore(
     subscribeTheme,
-    readStoredTheme,
-    () => DEFAULT_THEME,
+    () => readStoredTheme(initialTheme),
+    () => initialTheme,
   );
   const systemDark = useSyncExternalStore(
     subscribeSystemDark,
@@ -117,10 +139,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setTheme = useCallback((next: ThemePreference) => {
     const valid = parseThemePreference(next);
     if (!valid) return;
+    setClientPref("theme", valid);
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, valid);
+      document.cookie = formatThemeCookie(valid, {
+        secure:
+          typeof window !== "undefined" &&
+          window.location?.protocol === "https:",
+      });
     } catch {
-      // Ignore storage errors in restricted environments
+      // Ignore cookie write failures in restricted environments.
     }
     const nextResolved: ResolvedTheme =
       valid === "system" ? (getSystemDarkSnapshot() ? "dark" : "light") : valid;

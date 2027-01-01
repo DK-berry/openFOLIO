@@ -73,6 +73,12 @@ const messages = {
   aboutPrivacyNote:
     "Checks public releases anonymously only when you click Check for updates. Falls back to direct release verification under shared proxy limits with strict SHA-256 checks.",
   upToDateNotice: "You are on the latest release (v{version}).",
+  nextGenerationNotice:
+    "Major release v{version} is available. Please download it from the Releases page to install side by side (your existing library and rollback capability remain intact).",
+  nextGenerationLinkBtn: "Download from Releases",
+  vaultDeniedTitle: "System keychain access was denied",
+  vaultDeniedBody:
+    "The system keychain denied read access to openFOLIO, so saved API keys or your encrypted backup key may be temporarily unavailable. Re-authorize openFOLIO in your system keychain and restart the app, or re-enter your API keys below.",
 
   accountAgySub: "Official multi-model fast lane",
   accountCodexTitle: "OpenAI Codex",

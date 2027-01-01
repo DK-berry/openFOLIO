@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
+import { noteLibraryHeader } from "@/app/api/papers/[id]/notes/contract";
 import type { Highlight } from "@/shared";
+import { libraryFetch } from "../api";
 import {
   annotationMarkdown,
   CLIP_LINE,
@@ -89,6 +91,7 @@ export function useNoteDraft(
 ) {
   const prefix = `folio:note-draft-v2:${libraryScope}:${encodeURIComponent(paperId)}:`;
   const legacyPrefix = `folio:note-draft:${paperId}:`;
+  const draftUrl = `/api/papers/${encodeURIComponent(paperId)}/notes/draft`;
   const [legacy, setLegacy] = useState<Draft[]>([]);
   const [draft, setCurrent] = useState<Draft | null>(null);
   const draftRef = useRef<Draft | null>(null);
@@ -99,7 +102,20 @@ export function useNoteDraft(
   const [confirmed, setConfirmed] = useState<NoteVersion | null>(null);
   const [loaded, setLoaded] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
+  const draftSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftSyncAbort = useRef<AbortController | null>(null);
+  const changedRef = useRef(changed);
+  useEffect(() => {
+    changedRef.current = changed;
+  }, [changed]);
+  useEffect(
+    () => () => {
+      pending.current?.abort();
+      draftSyncAbort.current?.abort();
+      if (draftSyncTimer.current !== null) clearTimeout(draftSyncTimer.current);
+    },
+    [],
+  );
   const base =
     confirmed && confirmed.revision >= (saved?.revision ?? 0)
       ? confirmed
@@ -110,32 +126,198 @@ export function useNoteDraft(
     draft && latest && draft.revision !== latest.revision ? latest : null;
   const conflictVersion = stale ?? conflict;
 
-  const replaceDraft = useCallback((next: Draft | null) => {
-    writeDraft(next, draftRef.current);
-    draftRef.current = next;
-    setCurrent(next);
-  }, []);
+  const syncDraftRemote = useCallback(
+    async (target: Draft | null, keepalive = false) => {
+      if (changedRef.current || !libraryScope) return;
+      if (target === null) {
+        try {
+          await libraryFetch(draftUrl, {
+            method: "DELETE",
+            skipLibraryProbe: true,
+            keepalive,
+            headers: { [noteLibraryHeader]: libraryScope },
+          });
+        } catch {
+          // Best-effort draft cleanup.
+        }
+        return;
+      }
+
+      if (keepalive) {
+        try {
+          await libraryFetch(draftUrl, {
+            method: "PUT",
+            skipLibraryProbe: true,
+            keepalive: true,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              markdown: target.markdown,
+              revision: target.revision,
+              editedAt: target.editedAt,
+              libraryScope,
+            }),
+          });
+        } catch {
+          // Best-effort unload flush.
+        }
+        return;
+      }
+
+      draftSyncAbort.current?.abort();
+      const controller = new AbortController();
+      draftSyncAbort.current = controller;
+      try {
+        // Verify the library scope before sending draft text over the wire.
+        const head = await libraryFetch(draftUrl, {
+          method: "HEAD",
+          cache: "no-store",
+          skipLibraryProbe: true,
+          signal: controller.signal,
+          headers: { [noteLibraryHeader]: libraryScope },
+        });
+        if (
+          controller.signal.aborted ||
+          !head.ok ||
+          head.headers.get(noteLibraryHeader) !== libraryScope
+        ) {
+          return;
+        }
+        await libraryFetch(draftUrl, {
+          method: "PUT",
+          skipLibraryProbe: true,
+          signal: controller.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            markdown: target.markdown,
+            revision: target.revision,
+            editedAt: target.editedAt,
+            libraryScope,
+          }),
+        });
+      } catch {
+        // Keep local draft intact if persistence fails transiently.
+      } finally {
+        if (draftSyncAbort.current === controller) {
+          draftSyncAbort.current = null;
+        }
+      }
+    },
+    [draftUrl, libraryScope],
+  );
+
+  const replaceDraft = useCallback(
+    (next: Draft | null) => {
+      writeDraft(next, draftRef.current);
+      draftRef.current = next;
+      setCurrent(next);
+      if (draftSyncTimer.current !== null) {
+        clearTimeout(draftSyncTimer.current);
+        draftSyncTimer.current = null;
+      }
+      if (next === null) {
+        draftSyncAbort.current?.abort();
+        void syncDraftRemote(null);
+      } else {
+        draftSyncTimer.current = setTimeout(() => {
+          draftSyncTimer.current = null;
+          void syncDraftRemote(next);
+        }, 200);
+      }
+    },
+    [syncDraftRemote],
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    function handlePageHide() {
+      if (changedRef.current) return;
+      const currentDraft = draftRef.current;
+      if (!currentDraft) return;
+      if (draftSyncTimer.current !== null) {
+        clearTimeout(draftSyncTimer.current);
+        draftSyncTimer.current = null;
+      }
+      void syncDraftRemote(currentDraft, true);
+    }
+    window.addEventListener("pagehide", handlePageHide);
+    return () => window.removeEventListener("pagehide", handlePageHide);
+  }, [syncDraftRemote]);
 
   useEffect(() => {
     if (!saved || loaded || changed) return;
     // Restore once when the server revision is available, before editing.
+    // Merge same-session localStorage cache with SQLite-backed draft so drafts
+    // survive random desktop port restarts where localStorage starts empty.
     let active = true;
-    queueMicrotask(() => {
+    const controller = new AbortController();
+    void (async () => {
+      const localCandidate =
+        localDrafts(prefix).find((entry) => entry.markdown !== saved.markdown) ??
+        null;
+      let remoteCandidate: Draft | null = null;
+      if (libraryScope) {
+        try {
+          const res = await libraryFetch(draftUrl, {
+            method: "GET",
+            cache: "no-store",
+            skipLibraryProbe: true,
+            signal: controller.signal,
+            headers: { [noteLibraryHeader]: libraryScope },
+          });
+          if (
+            res.ok &&
+            res.headers.get(noteLibraryHeader) === libraryScope
+          ) {
+            const payload = (await res.json().catch(() => null)) as {
+              draft?: {
+                markdown?: unknown;
+                revision?: unknown;
+                editedAt?: unknown;
+              } | null;
+            } | null;
+            const remote = payload?.draft;
+            if (
+              remote &&
+              typeof remote.markdown === "string" &&
+              Number.isSafeInteger(remote.revision) &&
+              typeof remote.editedAt === "number" &&
+              Number.isFinite(remote.editedAt) &&
+              remote.markdown !== saved.markdown
+            ) {
+              remoteCandidate = {
+                key: `${prefix}${remote.revision}:sqlite`,
+                markdown: remote.markdown,
+                revision: remote.revision as number,
+                editedAt: remote.editedAt,
+              };
+            }
+          }
+        } catch {
+          // Fall back to same-session localStorage draft if offline.
+        }
+      }
       if (!active) return;
       if (!draftRef.current) {
-        const restored = localDrafts(prefix).find(
-          (entry) => entry.markdown !== saved.markdown,
-        ) ?? null;
+        const restored =
+          localCandidate && remoteCandidate
+            ? remoteCandidate.editedAt > localCandidate.editedAt
+              ? remoteCandidate
+              : localCandidate
+            : (remoteCandidate ?? localCandidate);
+        if (restored) {
+          writeDraft(restored, null);
+        }
         draftRef.current = restored;
         setCurrent(restored);
       }
       setLegacy(localDrafts(legacyPrefix, true));
       setLoaded(true);
-    });
+    })();
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [loaded, prefix, legacyPrefix, saved, changed]);
+  }, [loaded, prefix, legacyPrefix, saved, changed, draftUrl, libraryScope]);
 
   function setDraft(
     change: string | ((current: string | null) => string),

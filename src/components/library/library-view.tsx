@@ -110,6 +110,12 @@ import { publicationStatus } from "@/shared/publication-status";
 import { PaperReview, PublicationHint } from "./paper-review";
 import { FigureGalleryView } from "../gallery/figure-gallery-view";
 import { fetchGalleryClips } from "../gallery/gallery-api";
+import {
+  getClientPref,
+  hydrateClientPrefs,
+  setClientPref,
+  subscribeClientPref,
+} from "@/lib/client-prefs";
 import styles from "./library.module.css";
 
 const STATUS_TAB_KEYS = [["all", "statusAll"], ...READ_STATUS_KEYS] as const;
@@ -132,36 +138,28 @@ const PDF_FILTER_KEY_LIST: ReadonlyArray<
   ["ready", "pdfReady"],
   ["none", "pdfNone"],
 ];
-const VIEW_STORAGE_KEY = "folio-library-view";
 const VIEW_CHANGE_EVENT = "folio:library-view-change";
 
 type LibraryViewMode = "compact" | "cards" | "gallery";
 
 function subscribeViewMode(callback: () => void) {
+  void hydrateClientPrefs();
+  const unsub = subscribeClientPref("libraryViewMode", callback);
   window.addEventListener("storage", callback);
   window.addEventListener(VIEW_CHANGE_EVENT, callback);
   return () => {
+    unsub();
     window.removeEventListener("storage", callback);
     window.removeEventListener(VIEW_CHANGE_EVENT, callback);
   };
 }
 
 function readStoredViewMode(): LibraryViewMode {
-  try {
-    const raw = window.localStorage.getItem(VIEW_STORAGE_KEY);
-    if (raw === "cards" || raw === "compact" || raw === "gallery") return raw;
-  } catch {
-    // Ignore storage access failures in restricted environments.
-  }
-  return "compact";
+  return getClientPref("libraryViewMode", "compact");
 }
 
 function writeStoredViewMode(mode: LibraryViewMode) {
-  try {
-    window.localStorage.setItem(VIEW_STORAGE_KEY, mode);
-  } catch {
-    // Ignore storage write failures.
-  }
+  setClientPref("libraryViewMode", mode);
   window.dispatchEvent(new Event(VIEW_CHANGE_EVENT));
 }
 

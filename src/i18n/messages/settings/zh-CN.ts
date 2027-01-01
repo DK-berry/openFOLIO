@@ -70,6 +70,12 @@ const messages = {
   aboutPrivacyNote:
     "仅在你主动点击「检查更新」时匿名查询公开正式版信息；遇到共享代理限流时自动切换官方发布页直连核验，并严格执行 SHA-256 完整性校验。",
   upToDateNotice: "当前已是最新正式版（v{version}）。",
+  nextGenerationNotice:
+    "新大版本 v{version} 已发布，请前往发布页下载并列安装（旧版数据与回退能力保持完整）。",
+  nextGenerationLinkBtn: "前往发布页下载",
+  vaultDeniedTitle: "系统钥匙串读取授权被拒绝",
+  vaultDeniedBody:
+    "系统钥匙串拒绝了 openFOLIO 的读取请求，已保存的 API 密钥或加密备份密钥可能暂时不可用。请在系统钥匙串中重新授权后重启应用，或在下方重新填写 API 密钥。",
 
   accountAgySub: "官方多模型快速通道",
   accountCodexTitle: "OpenAI Codex",

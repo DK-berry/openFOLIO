@@ -129,6 +129,16 @@ const messages = {
   installerOpened:
     "安装包已通过 SHA-256 校验并已打开，请按系统提示完成安装；本地文献库与钥匙串数据将完整保留。",
   launchFailed: "启动安装程序失败，请重试。",
+  nextGeneration:
+    "新大版本已发布，请前往发布页下载并列安装（旧版数据与回退能力保持完整）。",
+  migrationNoticeTitle: "已完成跨版本文库迁移",
+  migrationNoticeBoth:
+    "已生成的阅读任务已保留；旧版 {plans} 份阅读计划留在旧代文库，{watches} 条跟进订阅已暂停待重新确认。",
+  migrationNoticePlansOnly:
+    "已生成的阅读任务已保留；旧版 {plans} 份阅读计划与回执留在旧代文库。",
+  migrationNoticeWatchesOnly:
+    "已生成的阅读任务已保留；{watches} 条跟进订阅已暂停，可在需要时重新启用确认。",
+  migrationNoticeDismiss: "知道了",
   syncFailed: "同步未完成",
   failedVenues: "{total} 个源暂未连上",
 } as const satisfies Catalog<Spec>;

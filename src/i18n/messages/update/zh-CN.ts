@@ -50,6 +50,10 @@ const messages = {
   close: "关闭",
   retry: "重试",
   ok: "好的",
+  nextGenerationTitle: "发现 openFOLIO 新大版本",
+  nextGenerationBody:
+    "新大版本 v{version} 已发布，请前往发布页下载并列安装（旧版数据与回退能力保持完整）。",
+  nextGenerationDownloadBtn: "前往发布页下载",
 } as const satisfies Catalog<Spec>;
 export type Check = Assert<Exact<Spec, typeof messages>>;
 export default messages;

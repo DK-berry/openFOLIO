@@ -26,6 +26,7 @@ export const updateEvent = z.discriminatedUnion("type", [
 
 export const updateInfo = z.object({
   available: z.boolean(),
+  nextGeneration: z.boolean().optional(),
   current: z.string(),
   latest: z.string(),
   releaseUrl: z

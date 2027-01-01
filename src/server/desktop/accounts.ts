@@ -1,7 +1,9 @@
 import {
   accessSync,
   constants,
+  lstatSync,
   mkdtempSync,
+  readFileSync,
   writeFileSync,
   existsSync,
   readdirSync,
@@ -9,7 +11,7 @@ import {
   statSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import type { OllamaTagsState } from "@/shared/ollama";
@@ -23,88 +25,454 @@ const npmEntries = {
   gemini: "@google/gemini-cli/bundle/gemini.js",
   claude: "@anthropic-ai/claude-code/cli.js",
 };
-export function locate(name: Account) {
-  const home = homedir(),
-    nvm = join(home, ".nvm/versions/node");
-  const dirs = [
-    join(home, ".local/bin"),
-    ...(process.env.PATH ?? "").split(delimiter),
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    join(home, ".volta/bin"),
-    join(home, ".npm-global/bin"),
-    join(home, ".npm/bin"),
-  ];
-  if (win)
-    dirs.push(
-      join(process.env.APPDATA || home, "npm"),
-      join(process.env.LOCALAPPDATA || home, "Programs", name),
-      join(home, ".local", "bin"),
-    );
-  try {
-    dirs.push(
-      ...readdirSync(nvm)
-        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
-        .map((v) => join(nvm, v, "bin")),
-    );
-  } catch {}
-  for (const dir of dirs.filter(isAbsolute)) {
-    const files = [join(dir, name + (win ? ".exe" : ""))];
-    if (win && npmEntries[name])
-      files.push(join(dir, "node_modules", npmEntries[name]));
-    for (const file of files)
-      try {
-        accessSync(file, constants.X_OK);
-        if (statSync(file).isFile()) return file;
-      } catch {}
+const CLI_ENV_ALLOWLIST = [
+  "HOME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "TMP",
+  "TEMP",
+  "TMPDIR",
+  "SystemRoot",
+  "WINDIR",
+  "COMSPEC",
+  "PATHEXT",
+  "ProgramFiles",
+  "ProgramFiles(x86)",
+  "ProgramData",
+  "LANG",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "NO_PROXY",
+] as const;
+
+const STALE_TEMP_DIR_RE = /^openfolio-(?:login|ai)-[A-Za-z0-9_-]+$/;
+const STALE_TEMP_MAX_AGE_MS = 30 * 60_000;
+const STALE_CLEANUP_INTERVAL_MS = 10 * 60_000;
+let lastTempCleanupAt = 0;
+
+type EnvMap = Readonly<Record<string, string | undefined>>;
+
+function readEnvInsensitive(
+  env: EnvMap,
+  key: string,
+  caseInsensitive: boolean,
+): string | undefined {
+  if (env[key] !== undefined) return env[key];
+  if (!caseInsensitive) return undefined;
+  const target = key.toLowerCase();
+  for (const [k, v] of Object.entries(env)) {
+    if (k.toLowerCase() === target && v !== undefined) return v;
   }
+  return undefined;
 }
-function command(name: Account) {
-  const file = locate(name);
-  if (!file) throw Error("CLI missing");
-  const js = file.endsWith(".js");
+
+export function buildCliEnv(
+  file: string,
+  options?: {
+    platform?: NodeJS.Platform;
+    sourceEnv?: EnvMap;
+    execPath?: string;
+  },
+): NodeJS.ProcessEnv {
+  const isWin = (options?.platform ?? process.platform) === "win32";
+  const pathApi = isWin ? win32 : posix;
+  const sep = isWin ? ";" : ":";
+  const sourceEnv = options?.sourceEnv ?? process.env;
+  const execPath = options?.execPath ?? process.execPath;
+  const inheritedPath = readEnvInsensitive(sourceEnv, "PATH", isWin);
+  const pathParts = [
+    pathApi.dirname(file),
+    pathApi.dirname(execPath),
+    ...(inheritedPath ? [inheritedPath] : []),
+  ].filter(Boolean);
   const env: NodeJS.ProcessEnv = {
     NODE_ENV: "production",
-    PATH: [dirname(file), dirname(process.execPath), process.env.PATH].join(
-      delimiter,
-    ),
+    PATH: pathParts.join(sep),
   };
-  for (const k of [
-    "HOME",
-    "USERPROFILE",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "TMP",
-    "TEMP",
-    "TMPDIR",
-    "SystemRoot",
-    "ProgramFiles",
-    "ProgramData",
-    "LANG",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
-  ])
-    if (process.env[k]) env[k] = process.env[k];
-  return { bin: js ? process.execPath : file, prefix: js ? [file] : [], env };
+  for (const key of CLI_ENV_ALLOWLIST) {
+    const val = readEnvInsensitive(sourceEnv, key, isWin);
+    if (val) env[key] = val;
+  }
+  return env;
 }
-export function login(name: Account) {
-  const { bin, prefix, env } = command(name);
-  const args = [
-    ...prefix,
-    ...{
-      agy: ["login"],
-      codex: ["login"],
-      gemini: [],
-      claude: ["auth", "login"],
-    }[name],
+
+export function candidateCliDirs(
+  name: Account,
+  options?: {
+    platform?: NodeJS.Platform;
+    env?: EnvMap;
+    home?: string;
+    listDir?: (dir: string) => string[];
+  },
+): string[] {
+  const isWin = (options?.platform ?? process.platform) === "win32";
+  const pathApi = isWin ? win32 : posix;
+  const sep = isWin ? ";" : ":";
+  const env = options?.env ?? process.env;
+  const home = options?.home ?? homedir();
+  const listDir = options?.listDir ?? ((dir: string) => readdirSync(dir));
+  const rawPath = readEnvInsensitive(env, "PATH", isWin) ?? "";
+  const dirs: string[] = [
+    pathApi.join(home, ".local", "bin"),
+    ...rawPath.split(sep).filter(Boolean),
+    ...(isWin ? [] : ["/opt/homebrew/bin", "/usr/local/bin"]),
+    pathApi.join(home, ".volta", "bin"),
+    pathApi.join(home, ".npm-global", "bin"),
+    pathApi.join(home, ".npm", "bin"),
   ];
+  if (isWin) {
+    const appData = readEnvInsensitive(env, "APPDATA", true) || home;
+    const localAppData = readEnvInsensitive(env, "LOCALAPPDATA", true) || home;
+    const userProfile = readEnvInsensitive(env, "USERPROFILE", true) || home;
+    const programFiles = readEnvInsensitive(env, "ProgramFiles", true);
+    const pnpmHome = readEnvInsensitive(env, "PNPM_HOME", true);
+    const nvmSymlink = readEnvInsensitive(env, "NVM_SYMLINK", true);
+    const fnmMultishell = readEnvInsensitive(env, "FNM_MULTISHELL_PATH", true);
+    const fnmDir =
+      readEnvInsensitive(env, "FNM_DIR", true) || pathApi.join(appData, "fnm");
+
+    dirs.push(
+      pathApi.join(appData, "npm"),
+      pathApi.join(localAppData, "Programs", name),
+      pathApi.join(localAppData, "Programs", name, "bin"),
+    );
+    if (name === "agy") {
+      dirs.push(
+        pathApi.join(localAppData, "Programs", "Antigravity", "bin"),
+        pathApi.join(localAppData, "Programs", "Antigravity"),
+      );
+      if (programFiles) {
+        dirs.push(pathApi.join(programFiles, "Antigravity", "bin"));
+      }
+    }
+    if (pnpmHome) dirs.push(pnpmHome);
+    dirs.push(
+      pathApi.join(localAppData, "pnpm"),
+      pathApi.join(userProfile, "scoop", "shims"),
+    );
+    if (nvmSymlink) dirs.push(nvmSymlink);
+    if (fnmMultishell) dirs.push(fnmMultishell);
+    dirs.push(
+      pathApi.join(fnmDir, "aliases", "default"),
+      pathApi.join(localAppData, "fnm", "aliases", "default"),
+      pathApi.join(home, ".fnm", "aliases", "default"),
+    );
+    for (const versionsRoot of [
+      pathApi.join(fnmDir, "node-versions"),
+      pathApi.join(localAppData, "fnm", "node-versions"),
+      pathApi.join(home, ".fnm", "node-versions"),
+    ]) {
+      try {
+        dirs.push(
+          ...listDir(versionsRoot)
+            .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+            .map((v) => pathApi.join(versionsRoot, v, "installation")),
+        );
+      } catch {}
+    }
+    dirs.push(pathApi.join(home, ".local", "bin"));
+  } else {
+    const nvm = pathApi.join(home, ".nvm/versions/node");
+    try {
+      dirs.push(
+        ...listDir(nvm)
+          .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+          .map((v) => pathApi.join(nvm, v, "bin")),
+      );
+    } catch {}
+  }
+
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const dir of dirs) {
+    if (!dir || !pathApi.isAbsolute(dir)) continue;
+    const key = isWin ? dir.toLowerCase() : dir;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(dir);
+  }
+  return result;
+}
+
+export function candidateCliFiles(
+  dir: string,
+  name: Account,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  const isWin = platform === "win32";
+  const pathApi = isWin ? win32 : posix;
+  if (!isWin) return [pathApi.join(dir, name)];
+  const files = [
+    pathApi.join(dir, name + ".exe"),
+    pathApi.join(dir, name + ".cmd"),
+    pathApi.join(dir, name + ".bat"),
+  ];
+  if (npmEntries[name]) {
+    files.push(
+      pathApi.join(dir, "node_modules", npmEntries[name]),
+      pathApi.join(dir, "global", "5", "node_modules", npmEntries[name]),
+    );
+  }
+  return files;
+}
+
+export function locate(
+  name: Account,
+  options?: {
+    platform?: NodeJS.Platform;
+    env?: EnvMap;
+    home?: string;
+    listDir?: (dir: string) => string[];
+    isExecutableFile?: (file: string) => boolean;
+  },
+) {
+  const platform = options?.platform ?? process.platform;
+  const checkFile =
+    options?.isExecutableFile ??
+    ((file: string) => {
+      try {
+        accessSync(file, constants.X_OK);
+        return statSync(file).isFile();
+      } catch {
+        return false;
+      }
+    });
+  for (const dir of candidateCliDirs(name, options)) {
+    for (const file of candidateCliFiles(dir, name, platform)) {
+      if (checkFile(file)) return file;
+    }
+  }
+}
+
+export function resolveWindowsCmdShim(
+  shimPath: string,
+  options?: {
+    platform?: NodeJS.Platform;
+    readText?: (file: string) => string;
+    isRegularFile?: (file: string) => boolean;
+  },
+): { kind: "node"; script: string } | { kind: "exe"; binary: string } | null {
+  const isWin = (options?.platform ?? process.platform) === "win32";
+  const pathApi = isWin ? win32 : posix;
+  const readText =
+    options?.readText ??
+    ((file: string) => {
+      const st = lstatSync(file);
+      if (!st.isFile() || st.size > 65_536) throw Error("Invalid shim");
+      return readFileSync(file, "utf8");
+    });
+  const isRegularFile =
+    options?.isRegularFile ??
+    ((file: string) => {
+      try {
+        return statSync(file).isFile();
+      } catch {
+        return false;
+      }
+    });
+
+  let content: string;
+  try {
+    content = readText(shimPath);
+  } catch {
+    return null;
+  }
+
+  const baseDir = pathApi.dirname(shimPath);
+  const expandShimVars = (raw: string) =>
+    raw
+      .replace(/%~dp0\\?/gi, baseDir + pathApi.sep)
+      .replace(/%dp0%\\?/gi, baseDir + pathApi.sep)
+      .replace(/%basedir%\\?/gi, baseDir + pathApi.sep);
+
+  // Extract quoted or whitespace-delimited paths ending in .js/.cjs/.mjs/.exe
+  const matches = [
+    ...content.matchAll(/"([^"\r\n]+?\.(?:[cm]?js|exe))"/gi),
+    ...content.matchAll(/(?:^|\s)([^\s"'\r\n]+?\.(?:[cm]?js|exe))(?=\s|$)/gi),
+  ];
+  for (const match of matches) {
+    const rawCandidate = match[1]?.trim();
+    if (!rawCandidate) continue;
+    const expanded = expandShimVars(rawCandidate);
+    if (/%[^%]+%/.test(expanded)) continue;
+    const candidate = pathApi.isAbsolute(expanded)
+      ? pathApi.normalize(expanded)
+      : pathApi.resolve(baseDir, expanded);
+    // Skip node.exe itself when scanning an npm/pnpm shim header.
+    const lower = candidate.toLowerCase();
+    if (lower.endsWith("\\node.exe") || lower.endsWith("/node.exe")) continue;
+    if (!isRegularFile(candidate)) continue;
+    if (/\.[cm]?js$/i.test(candidate)) {
+      return { kind: "node", script: candidate };
+    }
+    if (/\.exe$/i.test(candidate)) {
+      return { kind: "exe", binary: candidate };
+    }
+  }
+  return null;
+}
+
+function escapeCmdExeToken(token: string): string {
+  if (/[\r\n\0]/.test(token)) {
+    throw new Error("Unsafe control character in CLI argument");
+  }
+  // Escape cmd.exe metacharacters outside quotes and neutralize % / ! env expansion.
+  // Double quotes are doubled inside an escaped sequence so cmd.exe /d /s /c treats
+  // the token strictly as literal data.
+  let out = "";
+  for (const ch of token) {
+    switch (ch) {
+      case "%":
+        out += "^%";
+        break;
+      case "!":
+        out += "^!";
+        break;
+      case "^":
+      case "&":
+      case "|":
+      case "<":
+      case ">":
+      case "(":
+      case ")":
+      case '"':
+      case " ":
+      case "\t":
+      case ";":
+      case ",":
+      case "=":
+        out += "^" + ch;
+        break;
+      default:
+        out += ch;
+    }
+  }
+  return out || '""';
+}
+
+export function formatWindowsCmdCommand(
+  shimPath: string,
+  args: string[],
+): string {
+  if (/[\r\n\0"&|<>^%!()]/.test(shimPath)) {
+    throw new Error("Unsafe characters in Windows shim path");
+  }
+  const quotedShim = `"${shimPath}"`;
+  const escapedArgs = args.map(escapeCmdExeToken);
+  return `"${[quotedShim, ...escapedArgs].join(" ")}"`;
+}
+
+export function buildCliInvocation(
+  file: string,
+  args: string[],
+  options?: {
+    platform?: NodeJS.Platform;
+    sourceEnv?: EnvMap;
+    execPath?: string;
+    readText?: (path: string) => string;
+    isRegularFile?: (path: string) => boolean;
+  },
+): {
+  bin: string;
+  argv: string[];
+  env: NodeJS.ProcessEnv;
+  windowsVerbatimArguments?: boolean;
+} {
+  const isWin = (options?.platform ?? process.platform) === "win32";
+  const execPath = options?.execPath ?? process.execPath;
+  const env = buildCliEnv(file, options);
+  const lower = file.toLowerCase();
+
+  if (/\.[cm]?js$/.test(lower)) {
+    return { bin: execPath, argv: [file, ...args], env };
+  }
+  if (isWin && (lower.endsWith(".cmd") || lower.endsWith(".bat"))) {
+    const resolved = resolveWindowsCmdShim(file, options);
+    if (resolved?.kind === "node") {
+      return { bin: execPath, argv: [resolved.script, ...args], env };
+    }
+    if (resolved?.kind === "exe") {
+      return { bin: resolved.binary, argv: [...args], env };
+    }
+    const comspec =
+      readEnvInsensitive(env, "COMSPEC", true) || "cmd.exe";
+    return {
+      bin: comspec,
+      argv: ["/d", "/s", "/c", formatWindowsCmdCommand(file, args)],
+      env,
+      windowsVerbatimArguments: true,
+    };
+  }
+  return { bin: file, argv: [...args], env };
+}
+
+export function cleanupStaleCliTempDirs(options?: {
+  baseDir?: string;
+  now?: number;
+  maxAgeMs?: number;
+  force?: boolean;
+}): number {
+  const now = options?.now ?? Date.now();
+  if (
+    !options?.force &&
+    now - lastTempCleanupAt < STALE_CLEANUP_INTERVAL_MS
+  ) {
+    return 0;
+  }
+  if (!options?.baseDir) {
+    lastTempCleanupAt = now;
+  }
+  const baseDir = options?.baseDir ?? tmpdir();
+  const maxAgeMs = options?.maxAgeMs ?? STALE_TEMP_MAX_AGE_MS;
+  const uid = process.getuid?.();
+  let removed = 0;
+  let entries: string[];
+  try {
+    entries = readdirSync(baseDir);
+  } catch {
+    return 0;
+  }
+  for (const name of entries) {
+    if (!STALE_TEMP_DIR_RE.test(name)) continue;
+    const full = join(baseDir, name);
+    try {
+      const st = lstatSync(full);
+      if (!st.isDirectory() || st.isSymbolicLink()) continue;
+      if (uid !== undefined && st.uid !== uid) continue;
+      if (now - st.mtimeMs < maxAgeMs) continue;
+      rmSync(full, { recursive: true, force: true });
+      removed++;
+    } catch {
+      // Ignore concurrent cleanup or permission errors.
+    }
+  }
+  return removed;
+}
+
+function command(name: Account, args: string[] = []) {
+  const file = locate(name);
+  if (!file) throw Error("CLI missing");
+  return buildCliInvocation(file, args);
+}
+
+export function login(name: Account) {
+  cleanupStaleCliTempDirs();
+  const subArgs = {
+    agy: ["login"],
+    codex: ["login"],
+    gemini: [],
+    claude: ["auth", "login"],
+  }[name];
+  const { bin, argv, env } = command(name, subArgs);
   const cwd = mkdtempSync(join(tmpdir(), "openfolio-login-"));
   // All path and proxy values are data. No prompt or key enters shell syntax.
   if (win) {
     const script =
-      "$exe=$env:OF_CLI; $argv=@(ConvertFrom-Json $env:OF_ARGS); & $exe @argv";
+      "try { $exe=$env:OF_CLI; $argv=@(ConvertFrom-Json $env:OF_ARGS); & $exe @argv } finally { Set-Location $env:TEMP; Remove-Item -LiteralPath $env:OF_CWD -Recurse -Force -ErrorAction SilentlyContinue }";
     const result = spawnSync(
       "powershell.exe",
       [
@@ -115,26 +483,33 @@ export function login(name: Account) {
           "'",
       ],
       {
-        env: { ...env, OF_CLI: bin, OF_ARGS: JSON.stringify(args) },
+        env: { ...env, OF_CLI: bin, OF_ARGS: JSON.stringify(argv), OF_CWD: cwd },
         cwd,
         windowsHide: true,
         timeout: 10000,
       },
     );
-    return result.status === 0;
+    if (result.status !== 0) {
+      rmSync(cwd, { recursive: true, force: true });
+      return false;
+    }
+    return true;
   }
   const script =
-    'on run argv\nset line to "cd " & quoted form of item 1 of argv & " && /usr/bin/env"\nrepeat with i from 2 to count of argv\nset line to line & " " & quoted form of item i of argv\nend repeat\ntell application "Terminal" to do script line\nend run';
+    'on run argv\nset dirPath to item 1 of argv\nset line to "cd " & quoted form of dirPath & " && /usr/bin/env"\nrepeat with i from 2 to count of argv\nset line to line & " " & quoted form of item i of argv\nend repeat\nset line to line & "; cd / && rm -rf " & quoted form of dirPath\ntell application "Terminal" to do script line\nend run';
   const vars = Object.entries(env)
     .filter(([k]) => k.endsWith("PROXY") || k === "PATH")
     .map(([k, v]) => k + "=" + v);
-  return (
+  const ok =
     spawnSync(
       "/usr/bin/osascript",
-      ["-e", script, "--", cwd, ...vars, bin, ...args],
+      ["-e", script, "--", cwd, ...vars, bin, ...argv],
       { env, timeout: 15000 },
-    ).status === 0
-  );
+    ).status === 0;
+  if (!ok) {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+  return ok;
 }
 
 async function run(
@@ -146,27 +521,34 @@ async function run(
   image?: { mimeType: "image/png" | "image/webp"; bytes: Buffer },
 ) {
   signal.throwIfAborted();
-  const { bin, prefix, env } = command(name);
+  cleanupStaleCliTempDirs();
+  const file = locate(name);
+  if (!file) throw Error("CLI missing");
   const cwd = mkdtempSync(join(tmpdir(), "openfolio-ai-"));
-  if (typeof input !== "string") args.push("--log-file", join(cwd, "cli.log"));
+  const runArgs = [...args];
+  if (typeof input !== "string") runArgs.push("--log-file", join(cwd, "cli.log"));
   if (image) {
     try {
       if (name !== "codex") throw Error("No image adapter");
-      const file = join(cwd, image.mimeType === "image/png" ? "input.png" : "input.webp");
-      writeFileSync(file, image.bytes, { mode: 0o600, flag: "wx" });
+      const attachment = join(
+        cwd,
+        image.mimeType === "image/png" ? "input.png" : "input.webp",
+      );
+      writeFileSync(attachment, image.bytes, { mode: 0o600, flag: "wx" });
       // One explicit attachment. Keep stdin last and the existing sandbox intact.
-      args.splice(-1, 0, "--image", file);
+      runArgs.splice(-1, 0, "--image", attachment);
     } catch (error) {
       rmSync(cwd, { force: true, recursive: true });
       throw error;
     }
   }
+  const extraEnv: Record<string, string | undefined> = {};
   if (name === "gemini") {
     const admin = win
       ? "C:/ProgramData/gemini-cli/settings.json"
       : "/Library/Application Support/GeminiCli/settings.json";
     if (existsSync(admin)) {
-      rmSync(cwd, { recursive: true });
+      rmSync(cwd, { recursive: true, force: true });
       throw Error("Gemini admin policy");
     }
     const policy = join(cwd, "deny.toml");
@@ -174,10 +556,10 @@ async function run(
       policy,
       '[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 999\n',
     );
-    env.GEMINI_CLI_HOME = cwd;
-    env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = join(cwd, "settings.json");
+    extraEnv.GEMINI_CLI_HOME = cwd;
+    extraEnv.GEMINI_CLI_SYSTEM_SETTINGS_PATH = join(cwd, "settings.json");
     writeFileSync(
-      env.GEMINI_CLI_SYSTEM_SETTINGS_PATH,
+      extraEnv.GEMINI_CLI_SYSTEM_SETTINGS_PATH,
       JSON.stringify({
         hooksConfig: { enabled: false },
         tools: { core: ["__no_tools__"] },
@@ -190,12 +572,20 @@ async function run(
         telemetry: { enabled: false },
       }),
     );
-    args.push("--policy", policy);
+    runArgs.push("--policy", policy);
   }
-  const child = spawn(bin, [...prefix, ...args], {
-    env,
+  let invocation: ReturnType<typeof buildCliInvocation>;
+  try {
+    invocation = buildCliInvocation(file, runArgs);
+  } catch (error) {
+    rmSync(cwd, { force: true, recursive: true });
+    throw error;
+  }
+  const child = spawn(invocation.bin, invocation.argv, {
+    env: { ...invocation.env, ...extraEnv },
     cwd,
     windowsHide: true,
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     stdio: ["pipe", "pipe", "ignore"],
   });
   const stop = () => {
@@ -356,21 +746,24 @@ export function inspectAccount(
   let version: string | null = cached?.version ?? null;
   let authorized: boolean | null = cached?.authorized ?? null;
   try {
-    const { bin, prefix, env } = command(name);
-    const ver = spawnSync(bin, [...prefix, "--version"], {
-      env,
+    const verCmd = command(name, ["--version"]);
+    const ver = spawnSync(verCmd.bin, verCmd.argv, {
+      env: verCmd.env,
       encoding: "utf8",
       windowsHide: true,
+      windowsVerbatimArguments: verCmd.windowsVerbatimArguments,
       timeout: 1500,
     });
     if (ver.status === 0) {
       version = parseCliVersion(ver.stdout || ver.stderr || "") ?? version;
     }
     if (name === "codex") {
-      const auth = spawnSync(bin, [...prefix, "login", "status"], {
-        env,
+      const authCmd = command(name, ["login", "status"]);
+      const auth = spawnSync(authCmd.bin, authCmd.argv, {
+        env: authCmd.env,
         encoding: "utf8",
         windowsHide: true,
+        windowsVerbatimArguments: authCmd.windowsVerbatimArguments,
         timeout: 1500,
       });
       authorized = auth.status === 0 ? true : auth.status === 1 ? false : null;

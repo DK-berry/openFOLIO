@@ -8,6 +8,7 @@ export type Spec = {
   BUSY: Record<never, never>;
   UNSUPPORTED_MEDIA_TYPE: Record<never, never>;
   UPDATE_UNAVAILABLE: Record<never, never>;
+  UPDATE_NEXT_GENERATION: Record<never, never>;
   LIBRARY_CHANGED: Record<never, never>;
   SCOPE_CHANGED: Record<never, never>;
   SOURCE_CHANGED: Record<never, never>;

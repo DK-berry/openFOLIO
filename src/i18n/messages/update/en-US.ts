@@ -50,6 +50,10 @@ const messages = {
   close: "Close",
   retry: "Retry",
   ok: "OK",
+  nextGenerationTitle: "New major openFOLIO release",
+  nextGenerationBody:
+    "Major release v{version} is available. Please download it from the Releases page to install side by side (your existing library and rollback capability remain intact).",
+  nextGenerationDownloadBtn: "Download from Releases",
 } as const satisfies Catalog<Spec>;
 export type Check = Assert<Exact<Spec, typeof messages>>;
 export default messages;

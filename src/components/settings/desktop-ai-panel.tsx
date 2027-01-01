@@ -45,11 +45,21 @@ export type DesktopAccount = {
   models?: string[];
 };
 
+export type DesktopMigrationNotice = {
+  runId: string;
+  kind: "upgrade" | "import" | "restore";
+  clearedReadingPlans: number;
+  pausedWatches: number;
+  preservedTasks: number;
+};
+
 export type DesktopSnapshot = {
   desktop: true;
   personalDiscovery?: boolean;
   onboardingCompleted?: boolean;
   totalPapersCount?: number;
+  vaultStatus?: "ok" | "denied";
+  migrationNotice?: DesktopMigrationNotice | null;
   app?: { version: string; build: string };
   selection: Selection;
   accounts: DesktopAccount[];

@@ -16,9 +16,11 @@ import {
 import {
   CalendarDays,
   ChevronDown,
+  Info,
   NotebookPen,
   PanelLeft,
   Sparkles,
+  X,
 } from "lucide-react";
 import { z } from "zod";
 import { PAPER_COUNT_URL, paperCount } from "@/shared";
@@ -47,7 +49,8 @@ import {
   useScholarDrawer,
 } from "../scholars/scholar-context";
 import { ThemeSwitcher } from "../theme/theme-switcher";
-import { useDesktop } from "../settings/desktop";
+import { useDesktop, type DesktopMigrationNotice } from "../settings/desktop";
+import { setClientPref, useClientPref } from "@/lib/client-prefs";
 import { OpenFolioBrand, OpenFolioMark } from "../brand/openfolio-mark";
 import { TasksWatchPopover } from "../tasks/tasks-watch-popover";
 import { UpdateProvider, useDesktopUpdate } from "../update/update-context";
@@ -79,12 +82,66 @@ const UpdateSheetModal = dynamic(
   { ssr: false },
 );
 
+export const SIDEBAR_COLLAPSE_BREAKPOINT = 960;
+
+export function resolveWorkspaceBreakpoint(width: number): "phone" | "desktop" {
+  return width < SIDEBAR_COLLAPSE_BREAKPOINT ? "phone" : "desktop";
+}
+
 function subscribe(callback: () => void) {
   window.addEventListener("resize", callback);
   return () => window.removeEventListener("resize", callback);
 }
 function breakpoint() {
-  return window.innerWidth < 760 ? "phone" : "desktop";
+  return resolveWorkspaceBreakpoint(window.innerWidth);
+}
+
+export function MigrationNoticeBanner({
+  notice,
+  dismissedId,
+  onDismiss,
+}: {
+  notice: DesktopMigrationNotice | null | undefined;
+  dismissedId: string | null;
+  onDismiss: (runId: string) => void;
+}) {
+  const t = useT("shell");
+  if (!notice || dismissedId === notice.runId) return null;
+  const hasPlans = notice.clearedReadingPlans > 0;
+  const hasWatches = notice.pausedWatches > 0;
+  if (!hasPlans && !hasWatches) return null;
+  const detail =
+    hasPlans && hasWatches
+      ? t("migrationNoticeBoth", {
+          plans: notice.clearedReadingPlans,
+          watches: notice.pausedWatches,
+        })
+      : hasPlans
+        ? t("migrationNoticePlansOnly", { plans: notice.clearedReadingPlans })
+        : t("migrationNoticeWatchesOnly", { watches: notice.pausedWatches });
+  return (
+    <div
+      role="status"
+      className="migration-notice-banner"
+      data-migration-notice-banner="true"
+    >
+      <Info aria-hidden="true" />
+      <span className="migration-notice-text">
+        <strong>{t("migrationNoticeTitle")}</strong>
+        {" · "}
+        {detail}
+      </span>
+      <button
+        type="button"
+        className="migration-notice-dismiss"
+        data-migration-notice-dismiss="true"
+        onClick={() => onDismiss(notice.runId)}
+      >
+        <X aria-hidden="true" />
+        <span>{t("migrationNoticeDismiss")}</span>
+      </button>
+    </div>
+  );
 }
 
 const askPaperUrl = z.httpUrl().max(4096);
@@ -230,6 +287,10 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   const desktopRes = useDesktop();
+  const [dismissedMigrationId, setDismissedMigrationId] = useClientPref(
+    "dismissedMigrationNoticeId",
+    null,
+  );
   const savedRes = useResource(PAPER_COUNT_URL, paperCount);
   const savedCount = savedRes.data?.total ?? 0;
   const latestRadarRes = useResource(RADAR_LATEST_COUNT, radarCounts);
@@ -595,6 +656,11 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
             </div>
           </header>
           <SyncBanner />
+          <MigrationNoticeBanner
+            notice={desktopRes.data?.migrationNotice}
+            dismissedId={dismissedMigrationId}
+            onDismiss={setDismissedMigrationId}
+          />
           {children}
         </main>
 
@@ -614,14 +680,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
             open={onboardingOpen}
             onClose={() => {
               setOnboardingOpen(false);
-              try {
-                window.localStorage.setItem(
-                  "openfolio:onboarding-dismissed",
-                  "1",
-                );
-              } catch {
-                // Ignore storage errors
-              }
+              setClientPref("onboardingDismissed", true);
             }}
             onCompleted={() => {
               window.dispatchEvent(new Event("folio:sync-completed"));
