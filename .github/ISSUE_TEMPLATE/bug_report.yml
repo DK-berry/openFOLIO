@@ -23,7 +23,7 @@ body:
     attributes:
       label: openFOLIO version / 应用版本
       description: Give the release number or source commit. / 请填写发布版本号或源码提交号。
-      placeholder: "0.13.0"
+      placeholder: "0.19.1"
     validations:
       required: true
   - type: textarea
@@ -49,6 +49,16 @@ body:
       description: Include only a short, redacted error if useful. / 如有必要，只摘录简短且已脱敏的报错。
     validations:
       required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics summary (optional) / 脱敏诊断摘要（可选）
+      description: Copy from Preferences → Backup & Updates → Copy redacted diagnostics. Never paste raw logs, keys, local paths, or private paper titles. / 可在「偏好与设置 → 备份、迁移与更新 → 复制脱敏诊断」获取。请勿粘贴原始日志、密钥、本机路径或私人论文标题。
+      placeholder: |
+        openFOLIO Redacted Diagnostics (v1)
+        ...
+    validations:
+      required: false
   - type: checkboxes
     id: checks
     attributes:

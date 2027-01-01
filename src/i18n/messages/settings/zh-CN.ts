@@ -529,6 +529,19 @@ const messages = {
   syncDisabledHint: "未启用",
   syncManualHint: "仅手动",
   syncIssuesTotal: { one: "（共 {count} 项）", other: "（共 {count} 项）" },
+
+  diagnosticsTitle: "脱敏诊断摘要",
+  diagnosticsDesc:
+    "仅包含应用版本、系统与架构、引擎与同步健康状态及脱敏错误代码；不包含 API 密钥、本机路径、用户名、论文标题或笔记，不会自动上传。",
+  diagnosticsCopyBtn: "复制脱敏诊断",
+  diagnosticsExportBtn: "导出 .txt",
+  diagnosticsLoadingBtn: "正在生成…",
+  diagnosticsCopiedNotice: "已复制脱敏诊断摘要，可在下方预览后再粘贴到反馈表。",
+  diagnosticsExportedNotice: "已导出脱敏诊断文件（仅保存至本机，不会自动上传）。",
+  diagnosticsCopyFailedNotice: "剪贴板不可用，请在下方展开预览后手动复制。",
+  diagnosticsFetchFailedNotice: "暂时无法生成诊断摘要，请重试。",
+  diagnosticsPreviewSummary: "预览已脱敏内容（提交前可逐行核对）",
+  diagnosticsPreviewAria: "已脱敏诊断摘要预览",
 } as const satisfies Catalog<Spec>;
 
 export type Check = Assert<Exact<Spec, typeof messages>>;

@@ -27,6 +27,7 @@ import {
   DesktopAboutUpdateCard,
   DesktopProxyCard,
 } from "@/components/settings/desktop";
+import { DiagnosticsExportCard } from "@/components/settings/diagnostics-card";
 import { PublishersAccessCard } from "@/components/settings/publishers-access-card";
 import {
   resolveSettingsTarget,
@@ -786,6 +787,7 @@ function SettingsInner() {
             <>
               <BackupCard />
               <DesktopAboutUpdateCard />
+              <DiagnosticsExportCard />
             </>
           )}
         </div>
