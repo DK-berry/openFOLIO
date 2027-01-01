@@ -1,3 +1,25 @@
+# openFOLIO v0.19.2-beta.1 (Pre-release / 预发布测试版)
+
+## English
+
+> **Pre-release preview**: This beta build targets desktop stability, cross-port persistence, Windows parity, and PDF/UI polish ahead of v1.0.0. It is published as a GitHub Pre-release and is not pushed to `v0.19.1` stable users via the in-app updater. Back up your data folder before testing.
+
+- **Preferences and drafts survive desktop restarts.** Theme, triage view mode, library view mode, reader tone, highlight color, onboarding dismissal, and Desk canvas mode now persist across random desktop port restarts without a light-mode flash. Unsaved reading note drafts also persist locally in SQLite and remain excluded from backup snapshots.
+- **Native shell, Windows, and backup hardening.** Consolidated API provider keys in the OS keychain to reduce repeated unlock prompts, surfaced a clear banner if keychain access is denied, added a same-generation single-instance lock, and replaced external archive tools with a built-in UTF-8 TAR implementation for reliable backups on Windows paths with spaces or non-ASCII characters. Backups now preserve venue logos, and pre-upgrade rollback snapshots keep only the latest two copies.
+- **PDF diagram/formula inspection & responsive layouts.** Improved vector diagram node/edge extraction and formula ordering/superscripts, clearly flagged raster figures for optional visual inspection, made Research pulse cold-starts open instantly from local cache, tuned Review toolbars and abstract clamping for compact desktop windows (`1140×780` and `820×580` with automatic sidebar collapse below `960px`), and compacted text-only Desk canvas cards.
+- **One-click redacted diagnostics.** Added a local-only Redacted Diagnostics Summary card under **Preferences → Backup & Updates** to inspect, copy, or export sanitized runtime and sync health metadata without API keys, local paths, usernames, paper titles, or notes.
+
+## 简体中文
+
+> **预发布测试说明**：本测试版面向 v1.0.0 前的桌面稳定性、跨端口持久化、Windows 体验与 PDF/排版细节加固，以 GitHub Pre-release 形式提供，不会推送给 `v0.19.1` 正式版用户。测试前仍建议先备份完整数据目录。
+
+- **界面偏好与未保存笔记草稿在重启后完整留存。** 深色/浅色主题、待审阅视图（刷流/列表）、文库视图、阅读纸张色调、高亮色、新手引导关闭状态与手边「清单/桌面」模式现可跨桌面随机端口重启留存，不再出现主题首帧闪白；未提交的精读笔记草稿同步存入本地 SQLite，且加密备份自动剔除未提交草稿。
+- **桌面外壳、Windows 与备份迁移加固。** 合并系统钥匙串中的模型凭据条目以减少重复授权弹窗，并在钥匙串拒绝读取时给出明确警示横幅；新增同代单实例互斥锁、更安全的端口重试与错误提示页；备份引擎改用内置纯 Node UTF-8 TAR 实现，修复 Windows 中文/空格路径与 CLI 探测问题，完整保留刊会图标并自动将升级回滚快照精简至最新 2 份。
+- **PDF 图表/公式精读与多视口适配改进。** 显著提升矢量结构图节点/连线检出与复杂公式上标/排序还原精度，光栅图清晰提示可选视觉解读；「学术热点」离线/冷启动秒开缓存空态且支持非 AI 学科源；优化 `1140×780` 单行顶栏、`820×580` 侧栏自动收起与摘要防硬截断，并压缩手边桌面画布纯论文卡片留白。
+- **一键脱敏诊断导出。** 在 **「偏好与设置 → 备份、迁移与更新」** 新增纯本地脱敏诊断摘要卡片，支持逐行预览、一键复制与导出 `.txt`（不包含 API 密钥、本机路径、用户名、论文标题或笔记，绝不自动上传）。
+
+---
+
 # openFOLIO v0.19.1
 
 ## English

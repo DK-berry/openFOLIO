@@ -233,15 +233,17 @@ describe("P0-2: cross-port UI preferences persistence & of_theme SSR cookie", ()
     expect(getClientPref("triageViewMode", "swipe")).toBe("list");
   });
 
-  it("THEME_INIT_SCRIPT reads of_theme cookie and SSR data-theme-pref when localStorage is empty on a new port", () => {
+  it("THEME_INIT_SCRIPT reads authoritative server/cookie theme over stale reused-port localStorage while preserving fresh E2E localStorage overrides", () => {
     const runInit = (state: {
       storage?: string | null;
       cookie?: string;
       themePref?: string;
+      themeSource?: string;
       systemDark?: boolean;
     }) => {
       const dataset: Record<string, string> = {};
       if (state.themePref) dataset.themePref = state.themePref;
+      if (state.themeSource) dataset.themeSource = state.themeSource;
       const style: Record<string, string> = {};
       const fn = new Function(
         "localStorage",
@@ -267,7 +269,7 @@ describe("P0-2: cross-port UI preferences persistence & of_theme SSR cookie", ()
       dataset: { theme: "dark", themePref: "dark" },
       style: { colorScheme: "dark" },
     });
-    // Fallback to SSR data-theme-pref when cookie absent
+    // Fallback to explicit non-default SSR data-theme-pref when cookie absent
     expect(runInit({ themePref: "dark" })).toEqual({
       dataset: { theme: "dark", themePref: "dark" },
       style: { colorScheme: "dark" },
@@ -277,10 +279,42 @@ describe("P0-2: cross-port UI preferences persistence & of_theme SSR cookie", ()
       dataset: { theme: "dark", themePref: "system" },
       style: { colorScheme: "dark" },
     });
-    // Explicit localStorage override still takes priority (E2E init scripts)
+    // Reused old random port: stale localStorage="light" must NOT override cross-port cookie or server theme="dark"
     expect(runInit({ storage: "light", cookie: "of_theme=dark" })).toEqual({
-      dataset: { theme: "light", themePref: "light" },
+      dataset: { theme: "dark", themePref: "dark" },
+      style: { colorScheme: "dark" },
+    });
+    expect(
+      runInit({
+        storage: "light",
+        themeSource: "server",
+        themePref: "dark",
+      }),
+    ).toEqual({
+      dataset: { theme: "dark", themePref: "dark", themeSource: "server" },
+      style: { colorScheme: "dark" },
+    });
+    // Reused old random port: stale localStorage="dark" must NOT override server-persisted "light"
+    expect(
+      runInit({
+        storage: "dark",
+        themeSource: "server",
+        themePref: "light",
+      }),
+    ).toEqual({
+      dataset: { theme: "light", themePref: "light", themeSource: "server" },
       style: { colorScheme: "light" },
+    });
+    // Fresh session / E2E init scripts (default SSR light without server source or cookie) still honor localStorage
+    expect(runInit({ storage: "dark", themePref: "light" })).toEqual({
+      dataset: { theme: "dark", themePref: "dark" },
+      style: { colorScheme: "dark" },
+    });
+    expect(
+      runInit({ storage: "system", themePref: "light", systemDark: true }),
+    ).toEqual({
+      dataset: { theme: "dark", themePref: "system" },
+      style: { colorScheme: "dark" },
     });
   });
 

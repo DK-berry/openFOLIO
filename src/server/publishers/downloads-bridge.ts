@@ -207,15 +207,18 @@ export function resolveDownloadsDir(overrideDir?: string): string {
 }
 
 export function formatDisplayDir(dir: string, homeDir = homedir()): string {
-  const normalizedHome = homeDir.replace(/[\\/]+$/, "");
+  const normalizedHome = homeDir.replaceAll("\\", "/").replace(/\/+$/, "");
   if (!normalizedHome) return dir;
-  const isWinHome = /^[A-Za-z]:\\/.test(normalizedHome);
-  const candidate = isWinHome ? dir.toLowerCase() : dir;
+  const normalizedDir = dir.replaceAll("\\", "/").replace(/\/+$/, "");
+  const isWinHome = /^[A-Za-z]:(?:\/|$)/.test(normalizedHome);
+  const candidate = isWinHome ? normalizedDir.toLowerCase() : normalizedDir;
   const prefix = isWinHome ? normalizedHome.toLowerCase() : normalizedHome;
   if (candidate === prefix) return "~";
-  const nextChar = dir[normalizedHome.length];
-  if (candidate.startsWith(prefix) && (nextChar === "/" || nextChar === "\\")) {
-    return "~/" + dir.slice(normalizedHome.length + 1).replaceAll("\\", "/");
+  if (
+    candidate.startsWith(prefix) &&
+    normalizedDir[normalizedHome.length] === "/"
+  ) {
+    return "~/" + normalizedDir.slice(normalizedHome.length + 1);
   }
   return dir;
 }

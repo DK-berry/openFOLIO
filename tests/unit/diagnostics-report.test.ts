@@ -64,7 +64,7 @@ describe("redacted diagnostics report", () => {
 
     const parsed = redactedDiagnosticsReportV1.parse(await response.json());
     expect(parsed.schemaVersion).toBe(1);
-    expect(parsed.appVersion).toBe("0.19.1");
+    expect(parsed.appVersion).toBe("0.19.2-beta.1");
     expect(parsed.build).toBe("6fe4720");
     expect(parsed.engine.database).toBe("ok");
   });
@@ -294,8 +294,18 @@ describe("redacted diagnostics report", () => {
       formatDisplayDir("c:\\users\\carol\\Downloads\\Sub", "C:\\Users\\carol"),
     ).toBe("~/Downloads/Sub");
     expect(
+      formatDisplayDir("C:/Users/carol/Downloads", "C:\\Users\\carol"),
+    ).toBe("~/Downloads");
+    expect(
+      formatDisplayDir("c:/Users\\carol/Downloads\\Sub", "C:/Users/carol/"),
+    ).toBe("~/Downloads/Sub");
+    expect(formatDisplayDir("C:/Users/carol/", "C:\\Users\\carol")).toBe("~");
+    expect(
       formatDisplayDir("C:\\Users\\carol2\\Downloads", "C:\\Users\\carol"),
     ).toBe("C:\\Users\\carol2\\Downloads");
+    expect(
+      formatDisplayDir("C:/Users/carol2/Downloads", "C:\\Users\\carol"),
+    ).toBe("C:/Users/carol2/Downloads");
   });
 
   it("renders DiagnosticsExportCard cleanly in both zh-CN and en-US with no shortcut hints", () => {

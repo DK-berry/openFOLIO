@@ -8,9 +8,16 @@ import {
 import { join } from "node:path";
 
 const [dir, version, flag] = process.argv.slice(2);
-if (!dir || !/^\d+\.\d+\.\d+$/.test(version))
-	throw Error("Expected directory and stable version");
 const signed = flag === "--signed";
+const versionPattern = signed
+	? /^\d+\.\d+\.\d+$/
+	: /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+if (!dir || !versionPattern.test(version))
+	throw Error(
+		signed
+			? "Expected directory and stable version"
+			: "Expected directory and valid semver version",
+	);
 const prefix = `openFOLIO-${version}-`;
 const platforms = {};
 const files = [

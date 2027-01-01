@@ -44,6 +44,7 @@ export default async function RootLayout({
       data-library-session={librarySession}
       data-theme={initialResolved}
       data-theme-pref={initialTheme}
+      data-theme-source={storedPrefs.theme ? "server" : undefined}
       style={{ colorScheme: initialResolved }}
       suppressHydrationWarning
     >

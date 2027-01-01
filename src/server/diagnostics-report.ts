@@ -16,7 +16,7 @@ import {
   type RedactedDiagnosticsReportV1,
 } from "@/shared/diagnostics-report";
 
-const APP_VERSION = "0.19.1";
+const APP_VERSION = "0.19.2-beta.1";
 
 const FAILURE_EVENTS = new Set([
   "background-failure",

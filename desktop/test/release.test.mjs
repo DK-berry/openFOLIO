@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import {
 	containsBuildPath,
@@ -273,6 +274,44 @@ test("desktop version agrees across package locks, shell, API and About", () => 
 		)?.[1],
 		version,
 	);
+	assert.equal(
+		file("../../src/server/diagnostics-report.ts").match(
+			/APP_VERSION = "([^"]+)"/,
+		)?.[1],
+		version,
+	);
+	assert.equal(
+		file("../../src/server/desktop/update.ts").match(
+			/npm_package_version\?\.trim\(\) \|\| "([^"]+)"/,
+		)?.[1],
+		version,
+	);
+});
+
+test("assemble-release accepts community prerelease versions while keeping signed builds stable-only", () => {
+	const dir = mkdtempSync(join(tmpdir(), "of-assemble-"));
+	const script = fileURLToPath(
+		new URL("../scripts/assemble-release.mjs", import.meta.url),
+	);
+	try {
+		const beta = "0.19.2-beta.1";
+		writeFileSync(join(dir, `openFOLIO_${beta}_arm64.dmg`), "mac-beta");
+		writeFileSync(
+			join(dir, `openFOLIO-${beta}-windows-x86_64-setup.exe`),
+			"win-beta",
+		);
+		execFileSync(process.execPath, [script, dir, beta], { stdio: "pipe" });
+		const sums = readFileSync(join(dir, "SHA256SUMS.txt"), "utf8");
+		assert(sums.includes(`  openFOLIO_${beta}_arm64.dmg\n`));
+		assert(sums.includes(`  openFOLIO-${beta}-windows-x86_64-setup.exe\n`));
+		assert.throws(() =>
+			execFileSync(process.execPath, [script, dir, beta, "--signed"], {
+				stdio: "pipe",
+			}),
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("Windows profile cleanup retries locked files and preserves a prior failure", () => {

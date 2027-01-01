@@ -134,7 +134,15 @@ export function renderStartCss() {
 export function renderShellPages() {
 	/** @type {Record<string, string>} */
 	const files = {};
-	for (const [lang, localeKey, slogan, loading, privacy, retryLabel, retryHref] of [
+	for (const [
+		lang,
+		localeKey,
+		slogan,
+		loading,
+		privacy,
+		retryLabel,
+		retryHref,
+	] of [
 		[
 			"zh-CN",
 			"zh",

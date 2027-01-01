@@ -130,7 +130,7 @@ function nextGenerationFallbackInfo(error: unknown): z.infer<typeof updateInfo> 
   return {
     available: true,
     nextGeneration: true,
-    current: process.env.npm_package_version?.trim() || "0.19.1",
+    current: process.env.npm_package_version?.trim() || "0.19.2-beta.1",
     latest,
     releaseUrl,
   };
