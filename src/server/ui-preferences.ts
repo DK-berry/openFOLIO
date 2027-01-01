@@ -62,7 +62,9 @@ export function readClientPreferences(): ClientPrefs {
     if (!stat || !stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_PREFS_BYTES) {
       return {};
     }
-    const raw = JSON.parse(readFileSync(loc.file, "utf8")) as unknown;
+    const raw = JSON.parse(
+      readFileSync(/*turbopackIgnore: true*/ loc.file, "utf8"),
+    ) as unknown;
     const parsed = clientPrefsEnvelopeSchema.safeParse(raw);
     return parsed.success ? { ...parsed.data.prefs } : {};
   } catch {

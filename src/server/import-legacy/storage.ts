@@ -56,9 +56,10 @@ export function normalizeRealPath(
 
 export function directory(path: string) {
   const cleaned = stripWindowsVerbatimPrefix(path);
-  const full = normalizeRealPath(resolve(cleaned));
+  const full = normalizeRealPath(resolve(/*turbopackIgnore: true*/ cleaned));
   requireSafe(
-    lstatSync(full).isDirectory() && normalizeRealPath(realpathSync(full)) === full,
+    lstatSync(full).isDirectory() &&
+      normalizeRealPath(realpathSync(/*turbopackIgnore: true*/ full)) === full,
   );
   return full;
 }
@@ -456,7 +457,7 @@ export function markerExists(root: string, name: string) {
 // older managed trees, including attempts to create a missing file through a symlink.
 export function requireWritableLocation(root: string) {
   const cleaned = stripWindowsVerbatimPrefix(root);
-  let existing = resolve(cleaned);
+  let existing = resolve(/*turbopackIgnore: true*/ cleaned);
   while (!lstatSync(existing, { throwIfNoEntry: false })) {
     const parent = dirname(existing);
     requireSafe(parent !== existing);
@@ -464,8 +465,8 @@ export function requireWritableLocation(root: string) {
   }
   const target = normalizeRealPath(
     resolve(
-      normalizeRealPath(realpathSync(existing)),
-      relative(existing, resolve(cleaned)),
+      normalizeRealPath(realpathSync(/*turbopackIgnore: true*/ existing)),
+      relative(existing, resolve(/*turbopackIgnore: true*/ cleaned)),
     ),
   );
   requireSafe(!target.split(sep).some((part) => previousGenerations.includes(part.toLowerCase())));

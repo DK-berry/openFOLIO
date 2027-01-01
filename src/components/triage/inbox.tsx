@@ -11,7 +11,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   useTransition,
   type ReactNode,
 } from "react";
@@ -80,43 +79,17 @@ import { libraryPaperToFeedItem } from "./feed-perspective-model";
 import { ExploreHost } from "../discover/explore";
 import { InterestReasonPicker } from "../interests/interest-reason-picker";
 import { InterestExplanationBadge } from "../interests/interest-explanation-card";
+import {
+  getClientPref,
+  hydrateClientPrefs,
+  useClientPref,
+} from "@/lib/client-prefs";
 import { INTEREST_UPDATED_EVENT } from "@/shared/interests";
 import { registerFeedExploreHost, FeedExploreHostSlot } from "./adapters/explore-adapter";
 import { registerRecommendationExplainer, registerSaveReasonPicker } from "./adapters/recommendation-adapter";
 import styles from "./inbox.module.css";
 
-const VIEW_MODE_KEY = "folio:triage-view-mode";
-
 type ViewMode = "swipe" | "list";
-const viewModeListeners = new Set<() => void>();
-
-function subscribeViewMode(listener: () => void) {
-  viewModeListeners.add(listener);
-  window.addEventListener("storage", listener);
-  return () => {
-    viewModeListeners.delete(listener);
-    window.removeEventListener("storage", listener);
-  };
-}
-
-function getViewModeSnapshot(): ViewMode {
-  try {
-    return window.localStorage.getItem(VIEW_MODE_KEY) === "list"
-      ? "list"
-      : "swipe";
-  } catch {
-    return "swipe";
-  }
-}
-
-function setStoredViewMode(mode: ViewMode) {
-  try {
-    window.localStorage.setItem(VIEW_MODE_KEY, mode);
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
-  for (const listener of viewModeListeners) listener();
-}
 
 registerFeedExploreHost(ExploreHost);
 registerRecommendationExplainer(InterestExplanationBadge);
@@ -305,23 +278,26 @@ export function Inbox({
     ) {
       return;
     }
-    autoOnboardingRef.current = true;
-    let dismissed = false;
-    try {
-      dismissed =
-        window.localStorage.getItem("openfolio:onboarding-dismissed") === "1";
-    } catch {
-      dismissed = false;
+    if (getClientPref("onboardingDismissed", false)) {
+      autoOnboardingRef.current = true;
+      return;
     }
-    if (!dismissed) {
-      window.dispatchEvent(new Event("openfolio:open-onboarding"));
-    }
+    let cancelled = false;
+    void hydrateClientPrefs().then(() => {
+      if (cancelled || autoOnboardingRef.current) return;
+      autoOnboardingRef.current = true;
+      if (!getClientPref("onboardingDismissed", false)) {
+        window.dispatchEvent(new Event("openfolio:open-onboarding"));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [streamMode, isDesktop, onboardingCompleted]);
 
-  const storedViewMode = useSyncExternalStore(
-    subscribeViewMode,
-    getViewModeSnapshot,
-    () => "swipe" as const,
+  const [storedViewMode, setStoredViewMode] = useClientPref(
+    "triageViewMode",
+    "swipe",
   );
   const viewMode = controlledViewMode ?? storedViewMode;
 
@@ -540,7 +516,7 @@ export function Inbox({
       stateHydratedRef.current = true;
     }
     return () => cancelAnimationFrame(frame);
-  }, [routeStorageKey, entryState, restoreLocalDirection, session, origin, controlledViewMode]);
+  }, [routeStorageKey, entryState, restoreLocalDirection, session, origin, controlledViewMode, setStoredViewMode]);
 
   useEffect(() => {
     if (detachedFilters || !routeStorageKey || !stateHydratedRef.current || typeof window === "undefined") return;

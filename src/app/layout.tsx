@@ -7,15 +7,15 @@ import { DeskProvider } from "@/components/desk/provider";
 import { InterestSignalHost } from "@/components/interests/interest-signal-host";
 import { librarySession } from "@/server/library-session";
 import { readClientPreferences } from "@/server/ui-preferences";
-import { THEME_COOKIE } from "@/shared/client-prefs";
-import { cookies, headers } from "next/headers";
-import type { Metadata } from "next";
 import {
   DEFAULT_THEME,
-  parseThemePreference,
+  parseThemeCookieValue,
+  THEME_COOKIE,
   THEME_INIT_SCRIPT,
-  ThemeProvider,
-} from "@/components/theme/theme-provider";
+} from "@/shared/client-prefs";
+import { cookies, headers } from "next/headers";
+import type { Metadata } from "next";
+import { ThemeProvider } from "@/components/theme/theme-provider";
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -33,7 +33,7 @@ export default async function RootLayout({
   const core = await load(seed.locale, "core");
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const cookieStore = await cookies();
-  const cookieTheme = parseThemePreference(cookieStore.get(THEME_COOKIE)?.value);
+  const cookieTheme = parseThemeCookieValue(cookieStore.get(THEME_COOKIE)?.value);
   const storedPrefs = readClientPreferences();
   const initialTheme = storedPrefs.theme ?? cookieTheme ?? DEFAULT_THEME;
   const initialResolved = initialTheme === "dark" ? "dark" : "light";

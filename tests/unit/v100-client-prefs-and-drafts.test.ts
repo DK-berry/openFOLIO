@@ -283,6 +283,18 @@ describe("P0-2: cross-port UI preferences persistence & of_theme SSR cookie", ()
       style: { colorScheme: "light" },
     });
   });
+
+  it("keeps RootLayout RSC boundary clean by importing theme helpers from shared/client-prefs rather than use-client theme-provider", () => {
+    const layoutSrc = readFileSync(
+      join(process.cwd(), "src/app/layout.tsx"),
+      "utf8",
+    );
+    expect(layoutSrc).toContain('from "@/shared/client-prefs"');
+    expect(layoutSrc).toContain(
+      'import { ThemeProvider } from "@/components/theme/theme-provider"',
+    );
+    expect(layoutSrc).not.toContain("parseThemePreference");
+  });
 });
 
 describe("P0-2: SQLite note_drafts recovery & backup privacy boundary", () => {

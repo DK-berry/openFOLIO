@@ -54,4 +54,22 @@ describe("P1-6 triage multi-viewport toolbar and anti-clipping card layout", () 
     expect(swipeCss).toContain("clamp(46px, calc(100dvh - 510px), 78px)");
     expect(swipeCss).not.toContain("<kbd");
   });
+
+  it("wires triage view mode and onboarding dismissal through cross-port client-prefs without raw localStorage", () => {
+    const inboxTsx = readFileSync(
+      resolve(ROOT, "src/components/triage/inbox.tsx"),
+      "utf8",
+    );
+    expect(inboxTsx).toContain('@/lib/client-prefs');
+    expect(inboxTsx).toContain('useClientPref(\n    "triageViewMode"');
+    expect(inboxTsx).toContain('getClientPref("onboardingDismissed", false)');
+    expect(inboxTsx).not.toContain("localStorage");
+
+    const workspaceTsx = readFileSync(
+      resolve(ROOT, "src/components/layout/workspace.tsx"),
+      "utf8",
+    );
+    expect(workspaceTsx).toContain('setClientPref("onboardingDismissed", true)');
+    expect(workspaceTsx).not.toContain("localStorage");
+  });
 });

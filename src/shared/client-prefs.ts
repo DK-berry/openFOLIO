@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 export const THEME_COOKIE = "of_theme";
+export const THEME_STORAGE_KEY = "folio-theme";
+export const DEFAULT_THEME: ThemePref = "light";
+
+export const THEME_INIT_SCRIPT = `(function(){try{var d=document.documentElement;var p=null;try{p=localStorage.getItem("${THEME_STORAGE_KEY}");}catch(e){}if(p!=="light"&&p!=="dark"&&p!=="system"){var m=document.cookie.match(/(?:^|;\\s*)${THEME_COOKIE}=(light|dark|system)(?:;|$)/);if(m)p=m[1];}if(p!=="light"&&p!=="dark"&&p!=="system"){var a=d.dataset.themePref;if(a==="light"||a==="dark"||a==="system")p=a;}if(p!=="light"&&p!=="dark"&&p!=="system")p="${DEFAULT_THEME}";var r=p==="system"?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):p;d.dataset.theme=r;d.dataset.themePref=p;d.style.colorScheme=r;}catch(e){var d=document.documentElement;d.dataset.theme="${DEFAULT_THEME}";d.dataset.themePref="${DEFAULT_THEME}";d.style.colorScheme="${DEFAULT_THEME}";}})();`;
 
 export const themePrefSchema = z.enum(["light", "dark", "system"]);
 export const libraryViewModeSchema = z.enum(["compact", "cards", "gallery"]);
