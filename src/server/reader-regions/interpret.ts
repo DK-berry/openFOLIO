@@ -42,54 +42,63 @@ function near([x, y]: [number, number], r: RegionRect, margin = 0.055) {
   );
 }
 const cell = z.object({ text: z.string().max(96), rect: regionRect });
-export const visualResult = z
-  .object({
-    intuition: brief,
-    reading: z.string().trim().max(800).optional(),
-    steps: z
-      .array(z.object({ expression: brief, reason: brief }))
-      .max(12)
-      .default([]),
-    symbols: z
-      .array(
-        z.object({ label, meaning: brief, dimension: brief, purpose: brief, rect: regionRect.optional() }),
-      )
-      .max(32)
-      .default([]),
-    nodes: z
-      .array(z.object({ text: label, rect: regionRect, input: brief, output: brief, meaning: brief }))
-      .max(36)
-      .default([]),
-    edges: z
-      .array(
-        z.object({
-          from: z.int().nonnegative(),
-          to: z.int().nonnegative(),
-          path: z
-            .array(z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]))
-            .min(2)
-            .max(16),
-        }),
-      )
-      .max(64)
-      .default([]),
-    grid: z.array(z.array(cell).min(2).max(16)).max(36).default([]),
-  })
-  .refine(
-    (v) =>
-      v.edges.every(
-        (e) =>
-          e.from < v.nodes.length &&
-          e.to < v.nodes.length &&
-          near(e.path[0], v.nodes[e.from].rect) &&
-          near(e.path.at(-1)!, v.nodes[e.to].rect) &&
-          e.path.some(([x, y]) => Math.hypot(x - e.path[0][0], y - e.path[0][1]) > 0.003) &&
-          (e.from !== e.to ||
-            (e.path.length >= 4 && e.path.some((p) => !near(p, v.nodes[e.from].rect, 0.005)))),
-      ) && v.grid.every((row) => row.length === v.grid[0].length),
+const visualEdge = z.object({
+  from: z.int().nonnegative(),
+  to: z.int().nonnegative(),
+  path: z
+    .array(z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]))
+    .min(2)
+    .max(16),
+});
+const visualNode = z.object({
+  text: label,
+  rect: regionRect,
+  input: brief,
+  output: brief,
+  meaning: brief,
+});
+function isValidVisualEdge(
+  e: z.infer<typeof visualEdge>,
+  nodes: z.infer<typeof visualNode>[],
+) {
+  return (
+    e.from < nodes.length &&
+    e.to < nodes.length &&
+    near(e.path[0], nodes[e.from].rect) &&
+    near(e.path.at(-1)!, nodes[e.to].rect) &&
+    e.path.some(([x, y]) => Math.hypot(x - e.path[0][0], y - e.path[0][1]) > 0.003) &&
+    (e.from !== e.to ||
+      (e.path.length >= 4 && e.path.some((p) => !near(p, nodes[e.from].rect, 0.005))))
   );
+}
+const visualBase = z.object({
+  intuition: brief,
+  reading: z.string().trim().max(800).optional(),
+  steps: z
+    .array(z.object({ expression: brief, reason: brief }))
+    .max(12)
+    .default([]),
+  symbols: z
+    .array(
+      z.object({ label, meaning: brief, dimension: brief, purpose: brief, rect: regionRect.optional() }),
+    )
+    .max(32)
+    .default([]),
+  nodes: z.array(visualNode).max(36).default([]),
+  edges: z.array(visualEdge).max(64).default([]),
+  grid: z.array(z.array(cell).min(2).max(16)).max(36).default([]),
+});
+// Partial fault-tolerant schema used during live vision calls: structural fields
+// and rectangular grids are enforced, while individual off-margin edges are
+// filtered out in projectInsight rather than discarding the entire analysis.
+const visualResponse = visualBase.refine((v) =>
+  v.grid.every((row) => row.length === v.grid[0].length),
+);
+export const visualResult = visualResponse.refine((v) =>
+  v.edges.every((e) => isValidVisualEdge(e, v.nodes)),
+);
 
-export function projectInsight(data: z.infer<typeof visualResult>, r: RegionRect): RegionInsight {
+export function projectInsight(data: z.infer<typeof visualResponse>, r: RegionRect): RegionInsight {
   const absolute = (box: RegionRect) => ({
     x: r.x + box.x * r.width,
     y: r.y + box.y * r.height,
@@ -97,6 +106,8 @@ export function projectInsight(data: z.infer<typeof visualResult>, r: RegionRect
     height: box.height * r.height,
   });
   const { intuition, steps, symbols, nodes, edges, grid } = data;
+  const validEdges = edges.filter((e) => isValidVisualEdge(e, nodes));
+  const droppedEdges = edges.length - validEdges.length;
   const [headers, ...rows] = grid.map((row) =>
     row.map((c, i) => ({ ...c, rect: absolute(c.rect), value: i ? parseValue(c.text) : null })),
   );
@@ -106,16 +117,17 @@ export function projectInsight(data: z.infer<typeof visualResult>, r: RegionRect
     reading: data.reading,
     symbols: symbols.map(({ rect, ...s }) => ({ ...s, rect: rect ? absolute(rect) : undefined })),
     graph:
-      nodes.length && edges.length
+      nodes.length && validEdges.length
         ? {
             nodes: nodes.map((n) => ({ ...n, rect: absolute(n.rect) })),
-            edges: edges.map(({ from, to, path }) => ({
+            edges: validEdges.map(({ from, to, path }) => ({
               from,
               to,
               points: path.map(([x, y]): [number, number] => [r.x + x * r.width, r.y + y * r.height]),
             })),
           }
         : undefined,
+    ...(droppedEdges > 0 ? { uncertainEdges: droppedEdges } : {}),
     transcription: headers && rows.length ? { headers, rows } : undefined,
   };
 }
@@ -192,7 +204,7 @@ export async function interpret(
     const result = await chatJson({
       resolved,
       signal: AbortSignal.any([signal, deadline]),
-      schema: visualResult,
+      schema: visualResponse,
       system,
       prompt,
       ...(bytes ? { image: { mimeType: "image/png" as const, bytes } } : {}),

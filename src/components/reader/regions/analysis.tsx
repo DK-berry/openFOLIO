@@ -339,5 +339,16 @@ export function useAnalysis(
       }} />}
     </>
   );
-  return { buttons, status, insight, setInsight, reviewed, setReviewed, tool: source && name(source), dimensions };
+  return {
+    buttons,
+    status,
+    insight,
+    setInsight,
+    reviewed,
+    setReviewed,
+    tool: source && name(source),
+    dimensions,
+    startVision: () => void run("image", "analyze"),
+    visionDisabled: !ready || busy,
+  };
 }

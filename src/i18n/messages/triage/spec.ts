@@ -23,6 +23,7 @@ export type Spec = {
   scopeAll: Record<never, never>;
   directionSectionTitle: Record<never, never>;
   allDirections: Record<never, never>;
+  interestSectionTitle: Record<never, never>;
   relevanceSectionTitle: Record<never, never>;
   scoreCurated: Record<never, never>;
   scoreTop: Record<never, never>;

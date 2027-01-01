@@ -185,6 +185,12 @@ function getCachedPaperStory(item: TaggedRadarFeedItem, locale: Locale) {
   return cached;
 }
 
+export const COMPACT_TOOLBAR_MAIN_WIDTH = 1060;
+
+export function shouldCollapseToolbarTopSlot(containerWidth: number): boolean {
+  return containerWidth > 0 && containerWidth <= COMPACT_TOOLBAR_MAIN_WIDTH;
+}
+
 export type InboxProps = {
   streamMode?: "latest" | "backfill";
   fromToday?: boolean;
@@ -359,8 +365,30 @@ export function Inbox({
 
   const [sessionStats, setSessionStats] = useState({ saved: 0, dismissed: 0, snoozed: 0 });
   const [focusItemId, setFocusItemId] = useState<string | null>(null);
+  const [toolbarEl, setToolbarEl] = useState<HTMLDivElement | null>(null);
+  const [compactTopSlot, setCompactTopSlot] = useState(false);
   const queueRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!topSlot || renderBackfillFilter || !toolbarEl) return;
+    const host = toolbarEl.closest("main") ?? toolbarEl;
+    const sync = () => {
+      const width = host.getBoundingClientRect().width;
+      setCompactTopSlot(shouldCollapseToolbarTopSlot(width));
+    };
+    const frame = requestAnimationFrame(sync);
+    if (typeof ResizeObserver === "undefined") {
+      return () => cancelAnimationFrame(frame);
+    }
+    const observer = new ResizeObserver(sync);
+    observer.observe(host);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [topSlot, renderBackfillFilter, toolbarEl]);
+  const isCompactTopSlot = Boolean(topSlot && !renderBackfillFilter && compactTopSlot);
 
   const effectiveDirection = externalDirection ?? direction;
   const venueItems = venues.data;
@@ -1494,8 +1522,10 @@ export function Inbox({
     <>
       <ToolbarPortal>
         <div
+          ref={setToolbarEl}
           className={styles.toolbarControls}
           data-backfill-toolbar={streamMode === "backfill" ? "true" : undefined}
+          data-compact-toolbar={isCompactTopSlot ? "true" : undefined}
         >
           <div className={styles.toolbarLeft}>
             <div
@@ -1609,7 +1639,7 @@ export function Inbox({
           </div>
 
           <div className={styles.toolbarRight}>
-            {topSlot}
+            {!isCompactTopSlot && topSlot}
             {renderBackfillFilter ? renderBackfillFilter(scoreMode, (mode) => {
               setScoreMode(mode);
               setSelectedId(null);
@@ -1638,6 +1668,17 @@ export function Inbox({
                   role="region"
                   aria-label={t("filterPanelAria")}
                 >
+                  {isCompactTopSlot && topSlot && (
+                    <div
+                      className="popover-section"
+                      data-compact-interest-controls="true"
+                    >
+                      <span className="popover-section-title">
+                        {t("interestSectionTitle")}
+                      </span>
+                      <div className={styles.popoverTopSlot}>{topSlot}</div>
+                    </div>
+                  )}
                   {streamMode === "latest" && status !== "snoozed" && (
                     <div className="popover-section">
                       <span className="popover-section-title">

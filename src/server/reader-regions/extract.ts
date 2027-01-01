@@ -159,12 +159,18 @@ function propose(layout: PhysicalLayout) {
   const ordered = out.sort((a, b) =>
     a.label && a.label === b.label ? a.rect.x - b.rect.x : a.rect.y - b.rect.y || a.rect.x - b.rect.x,
   );
-  // In two-column layouts use the printed order of equation numbers, while
-  // leaving the positions of intervening figures and tables unchanged.
-  const numbered = ordered.filter((o) => o.kind === "formula" && /^\(\d+\)$/.test(o.caption ?? ""));
-  const sorted = [...numbered].sort(
-    (a, b) => parseInt(a.caption!.slice(1)) - parseInt(b.caption!.slice(1)),
-  );
+  // In two-column and side-by-side layouts use the printed order of equation
+  // numbers, while leaving the positions of intervening figures and tables unchanged.
+  const eqOrder = (caption?: string) => {
+    const m = /^\((\d+)([a-z]?)\)$/.exec(caption ?? "");
+    return m ? [parseInt(m[1], 10), m[2]] as const : null;
+  };
+  const numbered = ordered.filter((o) => o.kind === "formula" && eqOrder(o.caption) !== null);
+  const sorted = [...numbered].sort((a, b) => {
+    const [na, sa] = eqOrder(a.caption)!;
+    const [nb, sb] = eqOrder(b.caption)!;
+    return na - nb || sa.localeCompare(sb);
+  });
   return ordered.map((o) => (numbered.includes(o) ? sorted.shift()! : o)).slice(0, 24);
 }
 
@@ -255,13 +261,16 @@ export function extractRegions(
     const local = panelText(layout, all, caption, label, context).filter(
       (e) => e.page !== page || !within(rect, e.rect),
     );
+    const localShapes = shapes.filter((s) => within(rect, s.rect));
+    const graph = readGraph(sample, localShapes, local);
+    const rasterFigure =
+      !graph &&
+      localShapes.some((s) => s.type === "image") &&
+      !localShapes.some((s) => s.type === "tip");
     return {
       ...base,
-      graph: readGraph(
-        sample,
-        shapes.filter((s) => within(rect, s.rect)),
-        local,
-      ),
+      graph,
+      ...(rasterFigure ? { rasterFigure: true } : {}),
     };
   });
 }

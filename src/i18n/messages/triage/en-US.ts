@@ -26,6 +26,7 @@ const messages = {
   scopeAll: "All received",
   directionSectionTitle: "Research interests",
   allDirections: "All interests",
+  interestSectionTitle: "Recommendation & learning",
   relevanceSectionTitle: "Relevance",
   scoreCurated: "Curated (65+)",
   scoreTop: "Must-read only (80+)",

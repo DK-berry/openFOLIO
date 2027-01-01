@@ -101,6 +101,8 @@ export function Diagram({
   advanced,
   insight,
   onExplore,
+  onVisionAnalyze,
+  visionDisabled,
 }: WorkspaceProps) {
   const t = useCopy();
   const [custom, edit] = useState<FlowNode[] | null>(null);
@@ -254,10 +256,15 @@ export function Diagram({
               </div>
               {insight?.graph && (
                 <small>
-                  {t(
-                    "PDF 路径与分支数取自同位置、同方向的原图连线。AI 路径是估计值，可能合并分支或跨过断点，请核对箭头。",
-                    "PDF paths and counts use matching printed arrows here. AI paths are estimates and may merge branches or cross gaps. Check the arrowheads.",
-                  )}
+                  {insight.uncertainEdges
+                    ? t(
+                        `已自动过滤 ${insight.uncertainEdges} 条越界连线；PDF 路径取自原图连线，AI 路径为估计值，请对照箭头核对。`,
+                        `Filtered ${insight.uncertainEdges} off-margin edge(s). PDF paths use matching printed arrows; AI paths are estimates—check the arrowheads.`,
+                      )
+                    : t(
+                        "PDF 路径与分支数取自同位置、同方向的原图连线。AI 路径是估计值，可能合并分支或跨过断点，请核对箭头。",
+                        "PDF paths and counts use matching printed arrows here. AI paths are estimates and may merge branches or cross gaps. Check the arrowheads.",
+                      )}
                 </small>
               )}
               {active?.parallel && (
@@ -512,12 +519,29 @@ export function Diagram({
         </div>
       )}
       {!node && !custom && !graph.arrows && (
-        <p className={styles.notice}>
-          {t(
-            "无法核对模块与箭头方向。可直接对照原图，手动标出路径，或授权视觉模型分析。",
-            "No verifiable directed path. Inspect the original, mark a route, or opt into vision analysis.",
+        <div className={styles.notice} data-raster-figure={region.rasterFigure ? "true" : undefined}>
+          <p>
+            {region.rasterFigure
+              ? t(
+                  "光栅插图，不含可解析的矢量箭头。可一键视觉解读模块流向，或对照原图手动标出路径。",
+                  "Raster illustration without vector arrows in the PDF. Use vision analysis to inspect module flow, or trace a path manually.",
+                )
+              : t(
+                  "无法核对模块与箭头方向。可直接对照原图，手动标出路径，或授权视觉模型分析。",
+                  "No verifiable directed path. Inspect the original, mark a route, or opt into vision analysis.",
+                )}
+          </p>
+          {region.rasterFigure && onVisionAnalyze && (
+            <button
+              type="button"
+              data-raster-vision-cta="true"
+              disabled={visionDisabled}
+              onClick={onVisionAnalyze}
+            >
+              {t("一键视觉解读", "Run vision analysis")}
+            </button>
           )}
-        </p>
+        </div>
       )}
       {!custom ? (
         <button type="button" onClick={() => reset([])}>

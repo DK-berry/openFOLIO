@@ -53,6 +53,7 @@ import { Select } from "../ui/select";
 import styles from "./pulse.module.css";
 
 const CATEGORY_ORDER = [
+  "跨学科研究",
   "学术圈热议",
   "模型与架构",
   "大厂与产业",
@@ -335,9 +336,19 @@ const newsKey = (day: string) => `/api/news?day=${encodeURIComponent(day)}`;
 const serendipityKey = (day: string) =>
   `/api/news/serendipity?day=${encodeURIComponent(day)}`;
 
-// A source check may include queued feeds and a 45s distillation step.
-// Neither a caller-owned signal nor /refresh gets the normal request timeout.
-const NEWS_UPDATE_TIMEOUT_MS = 90_000;
+// Per-source timeouts are capped at 7s and run in parallel, so manual refresh
+// stays responsive and explicitly cancellable instead of blocking for 90s.
+const NEWS_UPDATE_TIMEOUT_MS = 35_000;
+
+export function shouldAutoFetchTodayNews(input: {
+  hasCachedItems: boolean;
+  scheduleActive: boolean;
+}): boolean {
+  // Never block cold start (empty cache) or disabled scheduling with a live
+  // external network fetch. Users open the actionable empty state immediately
+  // and click Refresh on demand.
+  return input.hasCachedItems && input.scheduleActive;
+}
 
 function allSourcesFailed(payload: V6NewsResponse) {
   return payload.sourcesChecked.length > 0 &&
@@ -556,9 +567,12 @@ export function PulseView() {
   const prefsRef = useRef<HTMLDivElement>(null);
   const scheduleRef = useRef<HTMLDivElement>(null);
   const feedbackBusyRef = useRef<Set<string>>(new Set());
+  const refreshAbortRef = useRef<AbortController | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
   const silentSyncingRef = useRef(false);
   const [freshnessClock, setFreshnessClock] = useState<number | null>(null);
+
+  useEffect(() => () => refreshAbortRef.current?.abort(), []);
 
   const activeDay = selectedDay || todayStr;
   const isViewingToday = activeDay === todayStr;
@@ -586,38 +600,6 @@ export function PulseView() {
   const checking = (isLoading || bgRefreshing) && !payload?.items.length && !offline;
   const showSkeleton = useDelayedLoading(checking);
   const ready = Boolean(data && !data.unavailable);
-  const needsFresh = !payload?.items.length;
-  const refreshedDay = useRef("");
-  useEffect(() => {
-    if (
-      !newsUrl ||
-      !isViewingToday ||
-      !ready ||
-      refreshedDay.current === activeDay
-    )
-      return;
-    refreshedDay.current = activeDay;
-    const controller = new AbortController();
-    const startFrame = requestAnimationFrame(() => {
-      if (needsFresh) setBgRefreshing(true);
-    });
-    void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl, controller.signal), {
-      revalidate: false,
-      populateCache: keepBriefing,
-    })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailedCheckDay(activeDay);
-      })
-      .finally(() => {
-        cancelAnimationFrame(startFrame);
-        if (!controller.signal.aborted) setBgRefreshing(false);
-      });
-    return () => {
-      controller.abort();
-      cancelAnimationFrame(startFrame);
-      setBgRefreshing(false);
-    };
-  }, [newsUrl, isViewingToday, ready, needsFresh, activeDay, revalidateGlobal]);
   const serendipityRes = useSWR(serendipityUrl, fetchSerendipitySafe, {
     shouldRetryOnError: false,
   });
@@ -630,6 +612,48 @@ export function PulseView() {
   const prefsRes = useSWR("/api/news/preferences", fetchPrefsSafe, {
     shouldRetryOnError: false,
   });
+  const scheduleConfig = scheduleRes.data?.config ?? DEFAULT_SCHEDULE;
+  const scheduleActive = Boolean(
+    scheduleRes.data?.supported && !scheduleRes.data.runtimeDisabled && scheduleConfig.enabled,
+  );
+  const hasCachedItems = Boolean(payload?.items.length);
+  const refreshedDay = useRef("");
+  useEffect(() => {
+    if (
+      !newsUrl ||
+      !isViewingToday ||
+      !ready ||
+      !scheduleRes.data ||
+      refreshedDay.current === activeDay ||
+      !shouldAutoFetchTodayNews({ hasCachedItems, scheduleActive })
+    )
+      return;
+    refreshedDay.current = activeDay;
+    const controller = new AbortController();
+    void revalidateGlobal(newsUrl, fetchNewsSafe(newsUrl, controller.signal), {
+      revalidate: false,
+      populateCache: keepBriefing,
+    })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailedCheckDay(activeDay);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setBgRefreshing(false);
+      });
+    return () => {
+      controller.abort();
+      setBgRefreshing(false);
+    };
+  }, [
+    newsUrl,
+    isViewingToday,
+    ready,
+    scheduleRes.data,
+    hasCachedItems,
+    scheduleActive,
+    activeDay,
+    revalidateGlobal,
+  ]);
 
   useEffect(() => {
     function handleStateMutated(event: Event) {
@@ -662,10 +686,6 @@ export function PulseView() {
   const archiveCountMap = useMemo(
     () => new Map(archiveDates.map((d) => [d.day, d.count])),
     [archiveDates],
-  );
-  const scheduleConfig = scheduleRes.data?.config ?? DEFAULT_SCHEDULE;
-  const scheduleActive = Boolean(
-    scheduleRes.data?.supported && !scheduleRes.data.runtimeDisabled && scheduleConfig.enabled,
   );
   const prefsProfile = prefsRes.data?.profile ?? EMPTY_PREFS;
   const scheduleSlotsKey = scheduleConfig.slots.join(",");
@@ -815,22 +835,35 @@ export function PulseView() {
   const checkingToday = refreshing || bgRefreshing;
   const checkFailed = Boolean(error) || failedCheckDay === activeDay;
 
+  function handleCancelRefresh() {
+    if (!refreshAbortRef.current) return;
+    refreshAbortRef.current.abort();
+    refreshAbortRef.current = null;
+    setRefreshing(false);
+    toast(t("refreshCancelledToast"));
+  }
+
   async function handleRefresh() {
     if (checkingToday) return;
     setRefreshError(undefined);
+    const controller = new AbortController();
+    refreshAbortRef.current = controller;
     setRefreshing(true);
     try {
       const res = await libraryFetch("/api/news/refresh", {
         method: "POST",
+        signal: controller.signal,
         timeoutMs: NEWS_UPDATE_TIMEOUT_MS,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
+      if (controller.signal.aborted) return;
       if (res.status === 404) {
         setRefreshError(t("refreshUnavailableToast"));
         return;
       }
       const parsed = v6NewsResponseSchema.safeParse(await res.json());
+      if (controller.signal.aborted) return;
       if (
         !parsed.success ||
         parsed.data.day !== todayStr ||
@@ -864,10 +897,15 @@ export function PulseView() {
           count: parsed.data.items.length,
         }),
       );
-    } catch {
-      setRefreshError(t("refreshFailedToast"));
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const isTimeout = err instanceof Error && err.name === "TimeoutError";
+      setRefreshError(isTimeout ? t("refreshTimeoutToast") : t("refreshFailedToast"));
     } finally {
-      setRefreshing(false);
+      if (refreshAbortRef.current === controller) {
+        refreshAbortRef.current = null;
+        setRefreshing(false);
+      }
     }
   }
 
@@ -1388,15 +1426,27 @@ export function PulseView() {
             )}
           </div>
 
-          <button
-            type="button"
-            className="secondary"
-            disabled={checkingToday || data?.unavailable}
-            onClick={() => void handleRefresh()}
-          >
-            <RefreshIcon pending={checkingToday} />
-            {t("refreshBtn")}
-          </button>
+          {refreshing ? (
+            <button
+              type="button"
+              className="secondary"
+              data-news-cancel-refresh="true"
+              onClick={handleCancelRefresh}
+            >
+              <X size={13} aria-hidden="true" />
+              {t("cancelRefreshBtn")}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="secondary"
+              disabled={checkingToday || data?.unavailable}
+              onClick={() => void handleRefresh()}
+            >
+              <RefreshIcon pending={checkingToday} />
+              {t("refreshBtn")}
+            </button>
+          )}
         </div>
       </ToolbarPortal>
 
@@ -1814,15 +1864,28 @@ export function PulseView() {
                     }
                   >
                     {isViewingToday ? (
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={checkingToday}
-                        onClick={() => void handleRefresh()}
-                      >
-                        <RefreshIcon pending={checkingToday} />
-                        {t("refreshBtn")}
-                      </button>
+                      refreshing ? (
+                        <button
+                          type="button"
+                          className="secondary"
+                          data-news-cancel-refresh="true"
+                          onClick={handleCancelRefresh}
+                        >
+                          <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
+                          <span>{t("refreshingStatus")}</span>
+                          <span>· {t("cancelRefreshBtn")}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={checkingToday}
+                          onClick={() => void handleRefresh()}
+                        >
+                          <RefreshIcon pending={checkingToday} />
+                          {t("refreshBtn")}
+                        </button>
+                      )
                     ) : (
                       <button
                         type="button"

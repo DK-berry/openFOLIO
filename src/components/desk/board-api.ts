@@ -1,3 +1,4 @@
+import type { DeskEntry } from "@/shared/desk";
 import type {
   DeskBoardEdgeV1,
   DeskBoardGroupToneV1,
@@ -7,18 +8,51 @@ import type {
   DeskBoardOrganizeResponseV1,
   DeskBoardStateV1,
   DeskBoardViewportV1,
+  DeskViewModeV1,
   SaveDeskBoardRequestV1,
 } from "@/shared/desk-board-v1";
 import type { Translator } from "@/i18n/core/types";
 import type { Spec } from "@/i18n/messages/desk/spec";
 import { formatHttpErrorMessage, libraryFetch, errors } from "../api";
+import { resolveDeskClipAttachment } from "./desk-clip-meta";
 
 export const MIN_BOARD_ZOOM = 0.4;
 export const MAX_BOARD_ZOOM = 1.8;
 export const BOARD_CARD_HEIGHT = 320;
+export const COMPACT_CARD_MIN_HEIGHT = 120;
+export const COMPACT_CARD_MAX_HEIGHT = 210;
 export const DEFAULT_CARD_WIDTH = 280;
 export const MIN_CARD_WIDTH = 220;
 export const MAX_CARD_WIDTH = 460;
+
+export function isCompactDeskCard(
+  node: Pick<DeskBoardNodeV1, "kind">,
+  entry?: DeskEntry,
+): boolean {
+  if (node.kind !== "desk_item" || !entry) return false;
+  if (entry.changed) return true;
+  if (resolveDeskClipAttachment(entry)) return false;
+  return !entry.anchor?.selection?.text?.trim();
+}
+
+export function estimateBoardCardHeight(
+  node: Pick<DeskBoardNodeV1, "kind" | "width">,
+  entry?: DeskEntry,
+): number {
+  if (!isCompactDeskCard(node, entry)) return BOARD_CARD_HEIGHT;
+  const title = entry?.title?.trim() ?? "";
+  const usableWidth = Math.max(140, (node.width || DEFAULT_CARD_WIDTH) - 24);
+  const cjkChars = (title.match(/[\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length;
+  const otherChars = Math.max(0, title.length - cjkChars);
+  const estimatedUnits = cjkChars * 13.5 + otherChars * 7.6;
+  const lines = Math.max(1, Math.min(4, Math.ceil(estimatedUnits / usableWidth)));
+  // header (~34) + body vertical padding (20) + title lines (lines * 19.5) + gap (10) + footer (~22)
+  const raw = Math.round(34 + 20 + lines * 19.5 + 10 + 22);
+  return Math.min(
+    COMPACT_CARD_MAX_HEIGHT,
+    Math.max(COMPACT_CARD_MIN_HEIGHT, raw),
+  );
+}
 
 export const BOARD_GROUP_TONES: ReadonlyArray<{
   value: DeskBoardGroupToneV1;
@@ -214,6 +248,7 @@ export function computeFitViewport(
   groups: DeskBoardGroupV1[],
   canvasWidth: number,
   canvasHeight: number,
+  heightForNode?: (node: DeskBoardNodeV1) => number,
 ): DeskBoardViewportV1 {
   if (nodes.length === 0 && groups.length === 0) {
     return { panX: 0, panY: 0, zoom: 1 };
@@ -233,7 +268,10 @@ export function computeFitViewport(
     minX = Math.min(minX, node.x);
     minY = Math.min(minY, node.y);
     maxX = Math.max(maxX, node.x + node.width);
-    maxY = Math.max(maxY, node.y + BOARD_CARD_HEIGHT);
+    maxY = Math.max(
+      maxY,
+      node.y + (heightForNode ? heightForNode(node) : BOARD_CARD_HEIGHT),
+    );
   }
 
   const padding = 72;
@@ -340,6 +378,39 @@ export async function saveDeskBoard(
   if (result.board.revision <= payload.expectedRevision)
     throw new Error(errors()("desk_notSaved"));
   return result;
+}
+
+export async function saveDeskBoardMode(
+  mode: DeskViewModeV1,
+  session?: string,
+  knownBoard?: DeskBoardStateV1 | null,
+): Promise<DeskBoardStateV1> {
+  let current = knownBoard ?? (await fetchDeskBoard(undefined, session)).board;
+  if (current.mode === mode) return current;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const saved = await saveDeskBoard(
+        {
+          expectedRevision: current.revision,
+          mode,
+          viewport: current.viewport,
+          nodes: current.nodes,
+          groups: current.groups,
+          edges: current.edges,
+        },
+        session,
+      );
+      return saved.board;
+    } catch (error) {
+      if (error instanceof BoardConflictError) {
+        current = error.board;
+        if (current.mode === mode) return current;
+        continue;
+      }
+      throw error;
+    }
+  }
+  return current;
 }
 
 export async function organizeDeskBoard(

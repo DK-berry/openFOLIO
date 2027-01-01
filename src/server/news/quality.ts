@@ -180,18 +180,35 @@ export function shortenNewsText(raw: string, max: number, summary = false) {
     : "";
 }
 
-export function isRelevantNews(title: string, summary: string) {
+const GENERAL_RESEARCH_TOPIC =
+  /\b(?:genomes?|genomics|transcriptomics|proteomics|oncology|immunology|immunity|biomedical|biomedicine|neuroscience|cancer|clinical trials?|epidemiology|public health|vaccines?|therapeutics|pharmacology|pathology|cell biology|molecular biology|climate|emissions|biodiversity|ecology|earth science|geoscience|oceanography|agriculture|quantum|cosmology|astrophysics|photonics|optics|physics|chemistry|catalysis|polymers?|solar energy|batteries|electrodes?|nanomaterials?|materials science|macroeconomic|microeconomic|monetary policy|fiscal policy|interest rates?|inflation|economics|finance|labou?r market|sociology|social inequality|public policy|governance|jurisprudence|bioethics|psychology|cognitive science|behavioral science|linguistics|archaeology|anthropology|mathematics|statistics|robotics|peer[- ]reviewed|meta[- ]analysis|cohort study|randomized trial|nature|science|lancet|nejm|pnas|jama|bmj)\b|单细胞|转录组|蛋白组|免疫|肿瘤|基因|生物医学|医学研究|临床试验|公共卫生|流行病|疫苗|药理|神经科学|天文|气候|碳排放|生物多样性|生态环境|地球科学|海洋科学|可再生能源|电池材料|电极材料|纳米材料|材料科学|量子|宇宙学|物理学|化学研究|催化|光子学|货币政策|财政政策|通胀|宏观经济|经济学|社会学|社会分层|公共政策|法学|伦理学|心理学|认知科学|语言学|历史学|考古学|人类学|数学研究|统计学/i;
+
+function matchesExtraTerms(text: string, extraTerms?: readonly string[]) {
+  if (!extraTerms?.length) return false;
+  const hay = text.toLowerCase();
+  return extraTerms.some((term) => {
+    const cleaned = term.trim().toLowerCase();
+    return cleaned.length >= 2 && hay.includes(cleaned);
+  });
+}
+
+export function isRelevantNews(
+  title: string,
+  summary: string,
+  extraTerms?: readonly string[],
+  category?: string,
+) {
   const text = title + " " + summary;
   if (CONSUMER_PROMOTION.test(title) || AUTOMOTIVE_LISTING.test(title)) return false;
   if (CONSUMER_LAUNCH_PRICE.test(text)) return false;
   if (AUTOMOTIVE_BRAND.test(title) && AUTOMOTIVE_LAUNCH.test(title)) return false;
   if (CONSUMER_PRODUCT.test(title) && PRODUCT_LAUNCH.test(title)) return false;
-  return (
-    TOPIC.test(text) ||
-    /\b(?:genomes?|transcriptomics|oncology|immunity|biomedical|neuroscience|cancer|climate|emissions|biodiversity|ecology|quantum|cosmology|physics|solar energy|electrodes?|nanomaterials?|macroeconomic|monetary policy|interest rates?|inflation|economics|labou?r market|sociology|social inequality|mathematics|statistics)\b|单细胞|免疫|肿瘤|基因|医学研究|临床试验|天文|气候|碳排放|生物多样性|生态环境|可再生能源|电极材料|纳米材料|量子|宇宙|货币政策|通胀|社会学|社会分层|数学研究|统计学/i.test(
-      text,
-    )
-  );
+  if (TOPIC.test(text) || GENERAL_RESEARCH_TOPIC.test(text)) return true;
+  if (matchesExtraTerms(text, extraTerms)) return true;
+  // Preserve explicitly categorized cross-disciplinary or custom-discipline items
+  // stored in the database once consumer/ad noise has been ruled out.
+  if (category?.trim() && category.trim() !== "大厂与产业") return true;
+  return false;
 }
 
 export function hasNewsDetail(text: string, minimum: number) {
@@ -241,6 +258,7 @@ function repeatsHeadline(title: string, summary: string) {
 export function hasBriefingQuality(
   title: string,
   summary: string | null | undefined,
+  options?: { topicTerms?: readonly string[]; category?: string },
 ) {
   title = stripNewsSource(title);
   if (
@@ -252,7 +270,7 @@ export function hasBriefingQuality(
     !hasNewsDetail(title, 6) ||
     isDegenerateTitle(title) ||
     !hasNewsDetail(summary, 10) ||
-    !isRelevantNews(title, summary)
+    !isRelevantNews(title, summary, options?.topicTerms, options?.category)
   )
     return false;
   let wordCount = 0;
