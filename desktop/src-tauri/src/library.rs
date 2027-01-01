@@ -1,10 +1,46 @@
 use super::{fs, Command, PathBuf, Result};
 use std::path::Path;
 
+pub fn generation_dir_from_version(version: &str) -> String {
+    let clean = version.trim().trim_start_matches('v');
+    let parsed = semver::Version::parse(clean)
+        .unwrap_or_else(|_| panic!("invalid package version for generation directory: {version}"));
+    format!("v{}.{}", parsed.major, parsed.minor)
+}
+
+pub fn current_generation_dir() -> String {
+    generation_dir_from_version(env!("CARGO_PKG_VERSION"))
+}
+
+pub fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let Some(raw) = path.to_str() else {
+        return path;
+    };
+    let Some(rest) = raw.strip_prefix(r"\\?\") else {
+        return path;
+    };
+    let bytes = rest.as_bytes();
+    if bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes.len() == 2 || bytes[2] == b'\\' || bytes[2] == b'/')
+    {
+        return PathBuf::from(rest);
+    }
+    if rest.len() > 4
+        && rest.is_char_boundary(4)
+        && rest[..4].eq_ignore_ascii_case(r"UNC\")
+        && !rest[4..].starts_with('\\')
+    {
+        return PathBuf::from(format!(r"\\{}", &rest[4..]));
+    }
+    path
+}
+
 // A session gets a new, unpublished directory until the engine confirms
 // migration and health. Never pass the old active-library to the new engine.
 pub fn plan(original: &Path) -> Result<(PathBuf, PathBuf)> {
-    let versions = original.join("v0.19");
+    let versions = original.join(current_generation_dir());
     if !original.symlink_metadata()?.is_dir() {
         return Err("invalid library root".into());
     }
@@ -123,5 +159,67 @@ pub fn choose(english: bool) -> Result<PathBuf> {
     if !path.symlink_metadata()?.is_dir() || !path.join("app.db").symlink_metadata()?.is_file() {
         return Err("invalid library".into());
     }
-    Ok(path.canonicalize()?)
+    Ok(strip_windows_verbatim_prefix(path.canonicalize()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generation_dir_derives_major_and_minor_without_bare_major_collision() {
+        assert_eq!(generation_dir_from_version("0.19.1"), "v0.19");
+        assert_eq!(generation_dir_from_version("1.0.0"), "v1.0");
+        assert_ne!(generation_dir_from_version("1.0.0"), "v1");
+        assert_eq!(generation_dir_from_version("1.2.3-rc.1"), "v1.2");
+        assert_eq!(generation_dir_from_version("v2.10.4"), "v2.10");
+        assert_eq!(
+            current_generation_dir(),
+            generation_dir_from_version(env!("CARGO_PKG_VERSION"))
+        );
+    }
+
+    #[test]
+    fn windows_verbatim_prefix_is_stripped_safely_including_unicode_and_spaces() {
+        let cases = [
+            (
+                r"\\?\C:\Users\测试 用户\AppData\Roaming\openFOLIO",
+                r"C:\Users\测试 用户\AppData\Roaming\openFOLIO",
+            ),
+            (
+                r"\\?\D:\Research Space\中文 目录\Folio Library\data",
+                r"D:\Research Space\中文 目录\Folio Library\data",
+            ),
+            (r"\\?\C:\", r"C:\"),
+            (
+                r"\\?\UNC\fileserver\科研 共享\openFOLIO",
+                r"\\fileserver\科研 共享\openFOLIO",
+            ),
+            (
+                r"\\?\unc\NAS\Lab Data\openFOLIO",
+                r"\\NAS\Lab Data\openFOLIO",
+            ),
+            (
+                r"C:\Users\测试 用户\AppData\Roaming\openFOLIO",
+                r"C:\Users\测试 用户\AppData\Roaming\openFOLIO",
+            ),
+            (r"\\server\share\openFOLIO", r"\\server\share\openFOLIO"),
+            (
+                "/Users/测试 用户/Library/Application Support/openFOLIO",
+                "/Users/测试 用户/Library/Application Support/openFOLIO",
+            ),
+            (
+                r"\\?\Volume{12345678-1234-1234-1234-123456789abc}\openFOLIO",
+                r"\\?\Volume{12345678-1234-1234-1234-123456789abc}\openFOLIO",
+            ),
+            (r"\\?\UNC\", r"\\?\UNC\"),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(
+                strip_windows_verbatim_prefix(PathBuf::from(input)),
+                PathBuf::from(expected),
+                "input={input}"
+            );
+        }
+    }
 }

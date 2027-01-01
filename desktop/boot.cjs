@@ -103,14 +103,18 @@ function native(op, args = {}, onProgress = (_data) => {}) {
 				currentLocale = state;
 				resolve(state);
 			} else if (kind === "result") resolve(payload);
-			else
-				reject(
-					Error(
-						payload?.code === "UPDATE_INTEGRITY"
-							? "UPDATE_INTEGRITY"
-							: "native operation failed",
-					),
+			else {
+				const code =
+					payload?.code === "UPDATE_INTEGRITY" ||
+					payload?.code === "UPDATE_NEXT_GENERATION"
+						? payload.code
+						: null;
+				const err = /** @type {Error & { code?: string }} */ (
+					Error(code ?? "native operation failed")
 				);
+				if (code) err.code = code;
+				reject(err);
+			}
 		});
 		send({ ...args, v: 2, seq: id, op });
 	});
@@ -243,6 +247,16 @@ control.once("frame", (frame) => {
 	const emit = http.Server.prototype.emit;
 	let launched = false;
 	http.Server.prototype.emit = function (event, req, res, ...rest) {
+		if (
+			event === "error" &&
+			!listening &&
+			req &&
+			typeof req === "object" &&
+			"code" in req &&
+			(req.code === "EADDRINUSE" || req.code === "EACCES")
+		) {
+			send({ op: "bind_error", code: req.code });
+		}
 		const address = event === "listening" ? this.address() : null;
 		if (
 			address &&
