@@ -6,6 +6,7 @@ import { normalizeTitle } from "../connectors/dedupe";
 import type { NewsKind } from "@/shared/v6";
 import { hasNewsDetail, isRelevantNews, shortenNewsText } from "./quality";
 import { createNewsFeedFetcher, FeedHttpError } from "./fetch";
+import type { ResearchContext } from "../ai/research-context";
 
 function googleNewsRss(query: string, locale: "zh-CN" | "en-US") {
   const params =
@@ -166,7 +167,7 @@ export const NEWS_SOURCES = [
     newsKind: "community",
     url: "https://www.reddit.com/r/MachineLearning/hot/.rss",
     fallbackUrl: REDDIT_FALLBACK_URL,
-    timeoutMs: 9000,
+    timeoutMs: 7000,
   },
   {
     key: "hn-discussions",
@@ -174,7 +175,7 @@ export const NEWS_SOURCES = [
     kind: "hn",
     newsKind: "community",
     url: "https://hn.algolia.com/api/v1/search?query=AI%20OR%20LLM%20OR%20research&tags=story&numericFilters=num_comments%3E%3D15&hitsPerPage=20",
-    timeoutMs: 9000,
+    timeoutMs: 7000,
   },
   {
     key: "cn-social",
@@ -182,7 +183,7 @@ export const NEWS_SOURCES = [
     kind: "xml",
     newsKind: "community",
     url: googleNewsRss("科研 论文 OR 成果 OR 实验 OR 预印本 OR 研究进展", "zh-CN"),
-    timeoutMs: 9000,
+    timeoutMs: 7000,
   },
   {
     key: "x-buzz",
@@ -193,7 +194,7 @@ export const NEWS_SOURCES = [
       '("research paper" OR preprint OR "clinical trial" OR "open dataset") (replication OR benchmark OR evidence)',
       "en-US",
     ),
-    timeoutMs: 9000,
+    timeoutMs: 7000,
   },
   {
     key: "conference-radar",
@@ -274,10 +275,12 @@ export function diversePicks<T extends { sourceName: string; newsKind?: string }
     "Carbon Brief",
     "ScienceDaily",
   ]);
+  const isScholarlySource = (name: string) =>
+    research.has(name) || /^(?:OpenAlex|Crossref)\s*·|学科动态/.test(name);
   const seen = new Set<string>();
   for (const item of ranked) {
     if (seen.size >= Math.ceil(limit / 3)) break;
-    if (research.has(item.sourceName) && !seen.has(item.sourceName)) {
+    if (isScholarlySource(item.sourceName) && !seen.has(item.sourceName)) {
       add(item);
       seen.add(item.sourceName);
     }
@@ -302,6 +305,149 @@ export function diversePicks<T extends { sourceName: string; newsKind?: string }
 }
 
 export type NewsSource = (typeof NEWS_SOURCES)[number];
+export type DynamicNewsSource = {
+  readonly key: string;
+  readonly name: string;
+  readonly kind: "xml" | "hn" | "reddit" | "papers" | "openalex" | "crossref";
+  readonly newsKind: NewsKind;
+  readonly url: string;
+  readonly fallbackUrl?: string;
+  readonly timeoutMs?: number;
+  readonly dynamicDiscipline?: boolean;
+};
+
+const AI_DIRECTION_PATTERN =
+  /\b(?:ai|artificial intelligence|llm|llms|gpt|machine learning|deep learning|neural networks?|transformers?|nlp|computer vision|reinforcement learning|generative ai|diffusion models?|foundation models?|multimodal|agents?)\b|人工智能|大模型|机器学习|深度学习|自然语言处理|计算机视觉|强化学习|多模态|智能体|语言模型/i;
+
+const GENERAL_SCIENCE_KEYS = new Set([
+  "nature",
+  "google-news",
+  "google-news-zh",
+  "science-daily",
+  "science-news",
+  "cn-social",
+  "x-buzz",
+]);
+
+export function extractResearchTopicTerms(research?: ResearchContext): string[] {
+  if (!research) return [];
+  const terms = new Set<string>();
+  for (const dir of research.directions ?? []) {
+    if (dir.name.trim()) terms.add(dir.name.trim());
+    for (const kw of dir.keywords ?? []) {
+      if (kw.trim().length >= 2) terms.add(kw.trim());
+    }
+  }
+  const details = research.research_profile?.details;
+  if (details) {
+    for (const key of ["researchLines", "theories", "technologies"] as const) {
+      const list = details[key];
+      if (!Array.isArray(list)) continue;
+      for (const value of list) {
+        if (typeof value === "string" && value.trim().length >= 2) terms.add(value.trim());
+      }
+    }
+  }
+  return [...terms].slice(0, 24);
+}
+
+export function classifyResearchDomains(research?: ResearchContext) {
+  const directions = (research?.directions ?? []).filter((d) => d.name.trim());
+  const profileLines = (research?.research_profile?.details?.researchLines ?? [])
+    .filter((v): v is string => typeof v === "string" && Boolean(v.trim()));
+  const entries = directions.length
+    ? directions.map((d) => ({
+        name: d.name.trim(),
+        queryTerms: [d.name.trim(), ...d.keywords.map((k) => k.trim()).filter(Boolean)].slice(0, 4),
+        isAi: AI_DIRECTION_PATTERN.test(`${d.name} ${d.keywords.join(" ")}`),
+      }))
+    : profileLines.slice(0, 3).map((line) => ({
+        name: line.trim(),
+        queryTerms: [line.trim()],
+        isAi: AI_DIRECTION_PATTERN.test(line),
+      }));
+  const nonAi = entries.filter((e) => !e.isAi);
+  const ai = entries.filter((e) => e.isAi);
+  return {
+    entries,
+    nonAi,
+    ai,
+    hasNonAi: nonAi.length > 0,
+    isPureNonAi: nonAi.length > 0 && ai.length === 0,
+  };
+}
+
+export function buildNewsSourcesForResearch(
+  research?: ResearchContext,
+  now = Date.now(),
+): readonly DynamicNewsSource[] {
+  const { nonAi, isPureNonAi } = classifyResearchDomains(research);
+  if (!nonAi.length) return NEWS_SOURCES;
+  const fromDate = new Date(now - 30 * 86_400_000).toISOString().slice(0, 10);
+  const dynamicSources: DynamicNewsSource[] = [];
+  for (const [idx, dir] of nonAi.slice(0, 3).entries()) {
+    const label = dir.name.slice(0, 24);
+    const hasHan = /\p{Script=Han}/u.test(dir.queryTerms.join(" "));
+    const newsQuery = dir.queryTerms
+      .map((term) => (term.includes(" ") ? `"${term}"` : term))
+      .join(" OR ");
+    dynamicSources.push({
+      key: `discipline-news-${idx + 1}`,
+      name: `${label} · 学科动态`,
+      kind: "xml",
+      newsKind: "industry",
+      url: googleNewsRss(`${newsQuery} when:7d`, hasHan ? "zh-CN" : "en-US"),
+      timeoutMs: 7000,
+      dynamicDiscipline: true,
+    });
+    const scholarQuery = dir.queryTerms.slice(0, 2).join(" ");
+    dynamicSources.push({
+      key: `discipline-openalex-${idx + 1}`,
+      name: `OpenAlex · ${label}`,
+      kind: "openalex",
+      newsKind: "official",
+      url:
+        "https://api.openalex.org/works?search=" +
+        encodeURIComponent(scholarQuery) +
+        `&filter=from_publication_date:${fromDate}&sort=publication_date:desc&per-page=8`,
+      timeoutMs: 7000,
+      dynamicDiscipline: true,
+    });
+    dynamicSources.push({
+      key: `discipline-crossref-${idx + 1}`,
+      name: `Crossref · ${label}`,
+      kind: "crossref",
+      newsKind: "official",
+      url:
+        "https://api.crossref.org/works?query=" +
+        encodeURIComponent(scholarQuery) +
+        `&filter=from-pub-date:${fromDate}&sort=published&order=desc&rows=6`,
+      timeoutMs: 7000,
+      dynamicDiscipline: true,
+    });
+  }
+  if (isPureNonAi) {
+    const generalBase: DynamicNewsSource[] = NEWS_SOURCES.filter((s) =>
+      GENERAL_SCIENCE_KEYS.has(s.key),
+    ).map((s) =>
+      s.key === "cn-social" || s.key === "x-buzz"
+        ? { ...s, dynamicDiscipline: true }
+        : s,
+    );
+    // Include Carbon Brief / ECB when matching climate/econ topics.
+    const joined = nonAi.map((d) => d.queryTerms.join(" ")).join(" ");
+    if (/climate|carbon|energy|environment|气候|碳|环境|能源/i.test(joined)) {
+      const cb = NEWS_SOURCES.find((s) => s.key === "carbon-brief");
+      if (cb) generalBase.push(cb);
+    }
+    if (/econ|finance|monetary|macro|policy|经济|金融|货币|政策/i.test(joined)) {
+      const ecb = NEWS_SOURCES.find((s) => s.key === "ecb-research");
+      if (ecb) generalBase.push(ecb);
+    }
+    return [...dynamicSources, ...generalBase];
+  }
+  return [...NEWS_SOURCES, ...dynamicSources];
+}
 
 export type NewsCandidate = {
   id: string;
@@ -331,7 +477,7 @@ export type NewsFetchResult = {
 };
 
 type NewsSourceIssue = {
-  sourceKey: NewsSource["key"];
+  sourceKey: string;
   attempt: "primary" | "fallback";
 } & (
   | { reason: "http"; status: number }
@@ -339,8 +485,8 @@ type NewsSourceIssue = {
 );
 
 const USER_AGENT = "Mozilla/5.0 FolioNews/5.0";
-const TIMEOUT_MS = 10_000;
-const FALLBACK_TIMEOUT_MS = 4500;
+const TIMEOUT_MS = 7_000;
+const FALLBACK_TIMEOUT_MS = 4_000;
 const MAX_XML_CHARS = 4_000_000;
 
 const TOP_CONFERENCES = [
@@ -574,7 +720,7 @@ export function isExcludedNewsCandidate(candidate: {
 }
 
 function buildCandidate(
-  source: NewsSource,
+  source: DynamicNewsSource,
   input: {
     title?: string;
     url?: string;
@@ -594,7 +740,9 @@ function buildCandidate(
     sourceUrl,
     publishedAt: normalizeDate(input.publishedAt),
   };
-  const filter = filters[source.key];
+  const filter = source.dynamicDiscipline
+    ? undefined
+    : filters[source.key as NewsSource["key"]];
   if (filter && !filter.test(title + " " + candidate.snippet)) return null;
   if (isExcludedNewsCandidate(candidate)) return null;
   return classifyCandidate({
@@ -605,7 +753,7 @@ function buildCandidate(
 
 export function parseRssOrAtom(
   xml: string,
-  source: NewsSource,
+  source: DynamicNewsSource,
 ): NewsCandidate[] {
   if (
     !xml ||
@@ -677,7 +825,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 export function parseHackerNews(
   payload: unknown,
-  source: NewsSource,
+  source: DynamicNewsSource,
 ): NewsCandidate[] {
   const hits = asRecord(payload)?.hits;
   if (!Array.isArray(hits)) throw new Error(source.name + " 响应无效");
@@ -733,7 +881,7 @@ export function parseHackerNews(
 
 export function parseDailyPapers(
   payload: unknown,
-  source: NewsSource,
+  source: DynamicNewsSource,
 ): NewsCandidate[] {
   if (!Array.isArray(payload)) throw new Error(source.name + " 响应无效");
   return payload.flatMap((raw) => {
@@ -754,9 +902,101 @@ export function parseDailyPapers(
   });
 }
 
+function reconstructOpenAlexAbstract(index: unknown): string {
+  const map = asRecord(index);
+  if (!map) return "";
+  const words: Array<[number, string]> = [];
+  for (const [word, positions] of Object.entries(map)) {
+    if (!Array.isArray(positions)) continue;
+    for (const pos of positions) {
+      if (typeof pos === "number" && Number.isFinite(pos) && pos >= 0 && pos < 120) {
+        words.push([pos, word]);
+      }
+    }
+  }
+  return words
+    .sort((a, b) => a[0] - b[0])
+    .map(([, w]) => w)
+    .join(" ");
+}
+
+export function parseOpenAlexNews(
+  payload: unknown,
+  source: DynamicNewsSource,
+): NewsCandidate[] {
+  const results = asRecord(payload)?.results;
+  if (!Array.isArray(results)) throw new Error(source.name + " 响应无效");
+  const candidates: NewsCandidate[] = [];
+  for (const raw of results) {
+    const work = asRecord(raw);
+    if (!work) continue;
+    const title = typeof work.display_name === "string" ? work.display_name.trim() : "";
+    const primary = asRecord(work.primary_location);
+    const venue = asRecord(primary?.source)?.display_name;
+    const url =
+      (typeof primary?.landing_page_url === "string" ? validHttp(primary.landing_page_url) : null) ??
+      (typeof work.doi === "string" ? validHttp(work.doi) : null);
+    if (!title || !url) continue;
+    const abstract = reconstructOpenAlexAbstract(work.abstract_inverted_index);
+    const venueText = typeof venue === "string" && venue.trim() ? `Published in ${venue.trim()}. ` : "";
+    const snippet = abstract || `${venueText}Recent peer-reviewed study indexed by OpenAlex.`;
+    const pubDate =
+      typeof work.publication_date === "string" ? work.publication_date : undefined;
+    const candidate = buildCandidate(source, {
+      title,
+      url,
+      snippet,
+      publishedAt: pubDate,
+    });
+    if (candidate) candidates.push(candidate);
+  }
+  return candidates;
+}
+
+export function parseCrossrefNews(
+  payload: unknown,
+  source: DynamicNewsSource,
+): NewsCandidate[] {
+  const items = asRecord(asRecord(payload)?.message)?.items;
+  if (!Array.isArray(items)) throw new Error(source.name + " 响应无效");
+  const candidates: NewsCandidate[] = [];
+  for (const raw of items) {
+    const item = asRecord(raw);
+    if (!item) continue;
+    const titles = Array.isArray(item.title) ? item.title : [];
+    const title = typeof titles[0] === "string" ? titles[0].trim() : "";
+    const doi = typeof item.DOI === "string" ? item.DOI.trim() : "";
+    const url =
+      (typeof item.URL === "string" ? validHttp(item.URL) : null) ??
+      (doi ? validHttp(`https://doi.org/${doi}`) : null);
+    if (!title || !url) continue;
+    const container =
+      Array.isArray(item["container-title"]) && typeof item["container-title"][0] === "string"
+        ? item["container-title"][0].trim()
+        : "";
+    const abstract = typeof item.abstract === "string" ? cleanText(item.abstract, 400) : "";
+    const snippet =
+      abstract ||
+      (container
+        ? `Published in ${container}. Recent scholarly research indexed by Crossref.`
+        : "Recent scholarly publication indexed by Crossref.");
+    const created = asRecord(item.created);
+    const publishedAt =
+      typeof created?.["date-time"] === "string" ? created["date-time"] : undefined;
+    const candidate = buildCandidate(source, {
+      title,
+      url,
+      snippet,
+      publishedAt,
+    });
+    if (candidate) candidates.push(candidate);
+  }
+  return candidates;
+}
+
 export function parseReddit(
   payload: unknown,
-  source: NewsSource,
+  source: DynamicNewsSource,
 ): NewsCandidate[] {
   const children = asRecord(asRecord(payload)?.data)?.children;
   if (!Array.isArray(children)) throw new Error(source.name + " 响应无效");
@@ -832,7 +1072,7 @@ export function parseReddit(
 
 export function parseRedditRss(
   xml: string,
-  source: NewsSource,
+  source: DynamicNewsSource,
 ): NewsCandidate[] {
   // Reddit's official .rss endpoint speaks Atom; reuse the hardened XML parser.
   return parseRssOrAtom(xml, source);
@@ -893,6 +1133,7 @@ async function enrichHuggingFacePosts(
 export function finalizeNewsCandidates(
   all: readonly NewsCandidate[],
   now = Date.now(),
+  topicTerms?: readonly string[],
 ): NewsCandidate[] {
   const seenUrls = new Set<string>();
   const seenTitles = new Set<string>();
@@ -902,7 +1143,7 @@ export function finalizeNewsCandidates(
     return ts && ts <= now && now - ts <= 72 * 3600_000 &&
       !isExcludedNewsCandidate(candidate) &&
       hasNewsDetail(candidate.title, 6) && hasNewsDetail(candidate.snippet, 10) &&
-      isRelevantNews(candidate.title, candidate.snippet);
+      isRelevantNews(candidate.title, candidate.snippet, topicTerms);
   });
   for(const candidate of distinctNewsEvents(valid)){
     const titleKey = normalizeTitle(candidate.title);
@@ -937,15 +1178,22 @@ export function finalizeNewsCandidates(
 
 export async function fetchNewsCandidates(
   now = Date.now(),
+  options?: { research?: ResearchContext },
 ): Promise<NewsFetchResult> {
   const fetcher = createNewsFeedFetcher();
-  const sourcesChecked = NEWS_SOURCES.map((source) => source.name);
+  const activeSources = buildNewsSourcesForResearch(options?.research, now);
+  const topicTerms = extractResearchTopicTerms(options?.research);
+  const sourcesChecked = activeSources.map((source) => source.name);
   try {
     const results = await Promise.all(
-      NEWS_SOURCES.map(async (source) => {
+      activeSources.map(async (source) => {
         let rawCount = 0;
         const issues: NewsSourceIssue[] = [];
-        const isJson = source.kind === "hn" || source.kind === "papers";
+        const isJson =
+          source.kind === "hn" ||
+          source.kind === "papers" ||
+          source.kind === "openalex" ||
+          source.kind === "crossref";
         const headers = {
           "User-Agent": source.kind === "reddit" ? REDDIT_FEED_USER_AGENT : USER_AGENT,
           Accept: isJson
@@ -977,11 +1225,22 @@ export async function fetchNewsCandidates(
           try {
             if (isJson) {
               const json = JSON.parse(body);
-              const rows = source.kind === "hn" ? json?.hits : json;
+              const rows =
+                source.kind === "hn"
+                  ? json?.hits
+                  : source.kind === "openalex"
+                    ? json?.results
+                    : source.kind === "crossref"
+                      ? json?.message?.items
+                      : json;
               rawCount += Array.isArray(rows) ? rows.length : 0;
               return source.kind === "hn"
                 ? parseHackerNews(json, source)
-                : parseDailyPapers(json, source);
+                : source.kind === "openalex"
+                  ? parseOpenAlexNews(json, source)
+                  : source.kind === "crossref"
+                    ? parseCrossrefNews(json, source)
+                    : parseDailyPapers(json, source);
             }
             rawCount +=
               body.match(/<(?:[\w-]+:)?(?:item|entry)\b/gi)?.length ?? 0;
@@ -1002,9 +1261,9 @@ export async function fetchNewsCandidates(
           }
         }
 
-        const timeoutMs = "timeoutMs" in source ? source.timeoutMs : TIMEOUT_MS;
+        const timeoutMs = source.timeoutMs ?? TIMEOUT_MS;
         let candidates = await read(source.url, timeoutMs, "primary");
-        if (!candidates?.length && "fallbackUrl" in source)
+        if (!candidates?.length && source.fallbackUrl)
           candidates =
             (await read(source.fallbackUrl, FALLBACK_TIMEOUT_MS, "fallback")) ??
             candidates;
@@ -1014,6 +1273,7 @@ export async function fetchNewsCandidates(
     const candidates = finalizeNewsCandidates(
       results.flatMap((result) => result.candidates ?? []),
       now,
+      topicTerms,
     );
     return {
       candidates,

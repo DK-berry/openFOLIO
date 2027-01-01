@@ -1114,34 +1114,75 @@
 
 @media (max-height: 640px) {
   .slide {
-    padding-top: 22px;
+    padding-top: 26px;
     padding-bottom: 6px;
   }
   .cardMasthead {
-    padding-top: 8px;
+    padding-top: 7px;
     gap: 4px;
   }
   .heroBlock {
-    gap: 5px;
+    gap: 4px;
   }
   .headline {
-    font-size: 16px;
+    font-size: 15.5px;
     line-height: 1.24;
   }
   .authorAffiliation {
     display: none;
   }
   .perspectiveTabBtn {
-    height: 29px;
+    height: 28px;
   }
   .cardBody {
     padding-top: 8px;
-    padding-bottom: 10px;
-    gap: 7px;
+    padding-bottom: 8px;
+    gap: 6px;
+  }
+  .cardBody :global([data-ai-digest="true"]) {
+    gap: 4px;
+    padding: 2px 0 2px 10px;
+  }
+  .cardBody :global([data-ai-digest="true"] p) {
+    font-size: 13.5px;
+    line-height: 1.44;
+  }
+  /* Dynamic height clamp + bottom fade mask for collapsed abstracts at 580px
+     viewport height so the "Read full abstract" button stays cleanly visible
+     above the bottom action dock without mid-line hard clipping. */
+  .cardBody :global([data-editorial-abstract="true"]) {
+    padding-top: 6px;
+    gap: 5px;
+  }
+  .cardBody
+    :global(
+      [data-editorial-abstract="true"][data-bilingual-active="false"]:has(
+          > div:last-child > button[aria-expanded="false"]
+        )
+        > div:nth-child(2)
+        > div:first-child
+    ) {
+    max-height: clamp(46px, calc(100dvh - 510px), 78px);
+    overflow: hidden;
+  }
+  .cardBody
+    :global(
+      [data-editorial-abstract="true"][data-bilingual-active="false"]:has(
+          > div:last-child > button[aria-expanded="false"]
+        )
+        > div:nth-child(2)
+        > div:first-child
+        > div:last-child:not(:first-child)
+    ) {
+    height: 28px;
+  }
+  .cardUtilityBar {
+    padding-top: 6px;
+    gap: 4px 10px;
   }
   .actionDock {
-    padding-top: 6px;
-    padding-bottom: 6px;
+    padding-top: 5px;
+    padding-bottom: 5px;
   }
 }
 

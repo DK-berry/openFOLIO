@@ -462,6 +462,24 @@
   border-color: color-mix(in srgb, var(--accent) 32%, var(--line-strong));
 }
 
+/* Pure-paper cards without clips or text excerpts hug their content snugly
+   instead of keeping a fixed 320px box with ~160px empty bottom space. */
+.nodeCard[data-compact-card="true"] {
+  height: auto;
+  min-height: 120px;
+  max-height: 210px;
+}
+
+.nodeCard[data-compact-card="true"] .cardBody {
+  flex: 0 1 auto;
+  padding: 10px 12px;
+  gap: 10px;
+}
+
+.nodeCard[data-compact-card="true"] .cardFootRow {
+  margin-top: 2px;
+}
+
 .nodeCard[data-connect-target="true"] {
   border-color: var(--amber);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 28%, transparent);

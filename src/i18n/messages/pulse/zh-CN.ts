@@ -11,6 +11,10 @@ const messages = {
   loadError: "无法加载学术与 AI 圈热点快报",
   refreshUnavailableToast: "学术圈快报接口尚未就绪，请稍后再试",
   refreshFailedToast: "更新快报失败，请稍后重试",
+  refreshTimeoutToast: "拉取快报超时，请检查网络或代理设置后重试",
+  refreshCancelledToast: "已取消本次快报拉取",
+  cancelRefreshBtn: "取消拉取",
+  refreshingStatus: "正在联网拉取今日快报…",
   refreshedToast: {
     one: "已更新 {day} 快报（精选 {count} 条）",
     other: "已更新 {day} 快报（精选 {count} 条）",

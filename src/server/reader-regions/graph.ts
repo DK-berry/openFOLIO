@@ -26,11 +26,19 @@ function closest<T>(items: T[], metric: (item: T) => number, limit: number) {
   }
   return best;
 }
-function blocks(shapes: Shape[]) {
+function blocks(shapes: Shape[], labels: SourceMark[]) {
   const unique = new Map<string, Rect>();
   for (const { rect, type } of shapes) {
     if (type !== "box" && type !== "round") continue;
-    if (type === "round" && (rect.width > 0.048 || rect.height > 0.042)) continue;
+    if (type === "round" && (rect.width > 0.048 || rect.height > 0.042)) {
+      // Allow larger oval/rounded-box module frames when they enclose a label
+      // and have reasonable module dimensions, while discarding decorative rings.
+      const labelled =
+        rect.width <= 0.36 &&
+        rect.height <= 0.2 &&
+        labels.some((l) => within(rect, l.rect));
+      if (!labelled) continue;
+    }
     const key = Object.values(rect)
       .map((v) => v.toFixed(3))
       .join("-");
@@ -57,7 +65,7 @@ export function readGraph(
   shapes: Shape[],
   evidence: RegionEvidence[],
 ): FlowGraph | undefined {
-  if (!shapes.some((s) => s.type === "tip") || shapes.length > 1600 || runs.length > 700) return;
+  if (!shapes.some((s) => s.type === "tip") || shapes.length > 3600 || runs.length > 1400) return;
   const attached = new Set<SourceMark>();
   const names = runs.map((label) => {
     if (!/^\p{L}+$/u.test(label.text)) return label;
@@ -100,7 +108,7 @@ export function readGraph(
   const labels = lines(names.filter((m, i) => !attached.has(runs[i]) && !/^(?:~|\d+|′)$/.test(m.text)))
     .flatMap((row) => words(row.parts, 0.004))
     .filter((m) => m.text.length <= 54);
-  const grouped = blocks(shapes).filter(
+  const grouped = blocks(shapes, labels).filter(
     (rect, _, boxes) =>
       boxes.filter(
         (g) =>
@@ -148,8 +156,11 @@ export function readGraph(
     );
     const plus = cross.some((s) => s.rect.height < 0.001) && cross.some((s) => s.rect.width < 0.001);
     const times = cross.filter((s) => s.rect.height > 0.004 && s.rect.width > 0.004).length === 2;
+    const freeLabels = labels.filter(
+      (l) => !grouped.some((other) => other !== rect && within(other, l.rect)),
+    );
     const nearest = closest(
-      labels,
+      freeLabels,
       (l) => {
         const p = centre(l.rect);
         const aligned = cy(l.rect) >= rect.y && cy(l.rect) <= bottom(rect);
@@ -166,7 +177,8 @@ export function readGraph(
     );
     // Unlabelled circles are still real, selectable endpoints. Preserve
     // their physical identity instead of borrowing an adjacent edge label.
-    const fallback = round && rect.width >= 0.01 ? "○" + (nodes.length + 1) : nearest?.text;
+    const smallCircle = round && rect.width >= 0.01 && rect.width <= 0.048 && rect.height <= 0.042;
+    const fallback = smallCircle ? "○" + (nodes.length + 1) : nearest?.text;
     const text = hits.join(" ") || (plus ? "+" : times ? "×" : fallback);
     if (text) node(rect, text);
   }
@@ -174,12 +186,53 @@ export function readGraph(
     const found = closest(
       nodes,
       (n) => (n.text.startsWith("◇") ? distance(p, centre(n.rect)) * 8 : gap(p, n.rect)),
-      0.012,
+      0.015,
     );
     if (found) return nodes.indexOf(found);
     // A free label at the end of an arrow (e.g. x) is an endpoint.
-    const label = closest(labels, (l) => gap(p, l.rect), 0.017);
+    const label = closest(labels, (l) => gap(p, l.rect), 0.02);
     return label && nodes.length < 80 ? node(label.rect, label.text) : -1;
+  }
+  function pushEdge(source: number, target: number, ordered: Point[], dashed?: boolean) {
+    if (
+      source < 0 ||
+      target < 0 ||
+      (source === target &&
+        (ordered.length < 4 || !ordered.some((p) => gap(p, nodes[source].rect) > 0.009)))
+    )
+      return;
+    const end = ordered.at(-1)!;
+    const previous = edges.find((e) => e.from === source && e.to === target);
+    if (previous) {
+      const alternatives = previous.parallel ?? [];
+      const distinct = [previous, ...alternatives].every(
+        (e) => e.points && distance(e.points.at(-1)!, end) > 0.001,
+      );
+      if (distinct && alternatives.length < 7)
+        previous.parallel = [...alternatives, { points: ordered, dashed }];
+    } else edges.push({ from: source, to: target, points: ordered, dashed });
+  }
+  // When an exporter draws a single straight arrow shaft behind a stack of
+  // aligned modules (e.g. Conv -> SSM -> Linear projection), collect the
+  // modules whose interior the shaft passes straight through in travel order.
+  function traversedNodes(start: Point, end: Point, exclude: Set<number>) {
+    const dx = end[0] - start[0],
+      dy = end[1] - start[1];
+    const len2 = dx * dx + dy * dy;
+    if (len2 < 0.0004) return [];
+    const hits: { index: number; t: number }[] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      if (exclude.has(i) || nodes[i].text.startsWith("◇")) continue;
+      const r = nodes[i].rect;
+      const t = ((cx(r) - start[0]) * dx + (cy(r) - start[1]) * dy) / len2;
+      if (t <= 0.03 || t >= 0.97) continue;
+      const px = start[0] + t * dx,
+        py = start[1] + t * dy;
+      if (px >= r.x && px <= right(r) && py >= r.y && py <= bottom(r)) {
+        hits.push({ index: i, t });
+      }
+    }
+    return hits.sort((a, b) => a.t - b.t).map((h) => h.index);
   }
   const arrows: NonNullable<FlowGraph["arrows"]> = [];
   let openPoints = 0;
@@ -188,22 +241,19 @@ export function readGraph(
       return -1;
     return node({ x: x - 0.005, y: y - 0.004, width: 0.01, height: 0.008 }, "◇" + ++openPoints);
   };
-  for (const tip of shapes.filter((s) => s.type === "tip").slice(0, 220)) {
+  for (const tip of shapes.filter((s) => s.type === "tip").slice(0, 260)) {
     const complex = (tip.points?.length ?? 0) > 7;
     const shaft = directedShaft(tip, complex ? strokes : shafts);
     if (!shaft) continue;
     const ordered = shaft.points;
     const end = ordered.at(-1)!;
     if (
-      arrows.length < 96 &&
+      arrows.length < 120 &&
       !arrows.some(
         (a) => distance(a.points[0], ordered[0]) < 0.001 && distance(a.points.at(-1)!, end) < 0.001,
       )
     )
       arrows.push(shaft);
-    // Flattened vector art frequently labels dimensions on the shafts.
-    // Keep directions visible even when the modules cannot be identified.
-    if (complex) continue;
     let target = lookup(end);
     let source = lookup(ordered[0]);
     // The second branch of a dashed fork can start at a junction along
@@ -218,26 +268,38 @@ export function readGraph(
       );
       if (trunk) source = trunk.from;
     }
+    const straightShaft =
+      ordered.length <= 3 &&
+      ordered.every(
+        (p) =>
+          Math.abs(
+            (end[1] - ordered[0][1]) * (p[0] - ordered[0][0]) -
+              (end[0] - ordered[0][0]) * (p[1] - ordered[0][1]),
+          ) < 0.0005,
+      );
+    if (straightShaft) {
+      const middle = traversedNodes(ordered[0], end, new Set([source, target].filter((i) => i >= 0)));
+      if (middle.length) {
+        const chain = [
+          ...(source >= 0 ? [source] : []),
+          ...middle,
+          ...(target >= 0 ? [target] : []),
+        ];
+        if (chain.length >= 2) {
+          for (let k = 0; k + 1 < chain.length; k++) {
+            const fromRect = nodes[chain[k]].rect;
+            const toRect = nodes[chain[k + 1]].rect;
+            pushEdge(chain[k], chain[k + 1], [centre(fromRect), centre(toRect)], shaft.dashed);
+          }
+          continue;
+        }
+      }
+    }
     // A switch or open port may have no label and no enclosure. Track
     // the exact endpoint, without jumping the gap to a nearby module.
     if (source >= 0 && target < 0) target = endpoint(end);
     else if (target >= 0 && source < 0) source = endpoint(ordered[0]);
-    if (
-      source < 0 ||
-      target < 0 ||
-      (source === target &&
-        (ordered.length < 4 || !ordered.some((p) => gap(p, nodes[source].rect) > 0.009)))
-    )
-      continue;
-    const previous = edges.find((e) => e.from === source && e.to === target);
-    if (previous) {
-      const alternatives = previous.parallel ?? [];
-      const distinct = [previous, ...alternatives].every(
-        (e) => e.points && distance(e.points.at(-1)!, end) > 0.001,
-      );
-      if (distinct && alternatives.length < 7)
-        previous.parallel = [...alternatives, { points: ordered, dashed: shaft.dashed }];
-    } else edges.push({ from: source, to: target, points: ordered, dashed: shaft.dashed });
+    pushEdge(source, target, ordered, shaft.dashed);
   }
   if (!edges.some((e) => ![nodes[e.from], nodes[e.to]].some((n) => n.text.startsWith("◇"))))
     return arrows.length

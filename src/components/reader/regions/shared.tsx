@@ -18,6 +18,8 @@ export type WorkspaceProps = {
   onSource: (mark: RegionEvidence) => void;
   onExplore: (text: string, rect: RegionRect) => void;
   onFocus: (rect?: RegionRect, points?: [number, number][], dashed?: boolean) => void;
+  onVisionAnalyze?: () => void;
+  visionDisabled?: boolean;
 };
 export function Evidence({
   mark,

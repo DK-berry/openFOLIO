@@ -11,6 +11,10 @@ const messages = {
   loadError: "Unable to load Academic Pulse",
   refreshUnavailableToast: "Pulse service is not ready yet. Please try again later.",
   refreshFailedToast: "Could not refresh Pulse. Please try again.",
+  refreshTimeoutToast: "Briefing refresh timed out. Check your connection or proxy settings and try again.",
+  refreshCancelledToast: "Briefing refresh cancelled",
+  cancelRefreshBtn: "Cancel",
+  refreshingStatus: "Fetching today's briefing…",
   refreshedToast: {
     one: "Updated {day} Pulse ({count} item)",
     other: "Updated {day} Pulse ({count} items)",

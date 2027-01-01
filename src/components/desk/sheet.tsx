@@ -25,8 +25,9 @@ import {
   X,
 } from "lucide-react";
 import { excerptContext, type DeskChange, type DeskEntry } from "@/shared/desk";
-import type { DeskViewModeV1 } from "@/shared/desk-board-v1";
+import type { DeskBoardStateV1, DeskViewModeV1 } from "@/shared/desk-board-v1";
 import { libraryFetch } from "../api";
+import { fetchDeskBoard, saveDeskBoardMode } from "./board-api";
 import { useDesk, type ReaderHere } from "./provider";
 import { ContinueReading, DeskReaderLink, Leaves } from "./controls";
 import { beginPresentation } from "./audience-session";
@@ -179,9 +180,54 @@ function DeskSheetBody({
   const [viewMode, setViewMode] = useState<DeskViewModeV1>(() =>
     typeof window !== "undefined" ? readStoredDeskMode() : "list",
   );
+  const boardSnapshotRef = useRef<DeskBoardStateV1 | null>(null);
+  const modeSaveChainRef = useRef<Promise<DeskBoardStateV1 | null>>(
+    Promise.resolve(null),
+  );
+  const userSwitchedModeRef = useRef(false);
+
+  // Hydrate persisted list/board mode from SQLite desk_board_state.mode so
+  // desktop restarts (across ephemeral ports) keep the user's last view mode.
+  useEffect(() => {
+    const controller = new AbortController();
+    userSwitchedModeRef.current = false;
+    boardSnapshotRef.current = null;
+    void fetchDeskBoard(controller.signal, session)
+      .then(({ board }) => {
+        if (controller.signal.aborted) return;
+        boardSnapshotRef.current = board;
+        if (userSwitchedModeRef.current) return;
+        if (restore !== undefined && board.mode !== "list") return;
+        setViewMode(board.mode);
+        writeStoredDeskMode(board.mode);
+      })
+      .catch(() => {
+        // Offline or transient error: retain optimistic session cache cleanly.
+      });
+    return () => controller.abort();
+  }, [session, restore]);
+
+  const waitForModeSync = useCallback(
+    () => modeSaveChainRef.current,
+    [],
+  );
+
+  const handleBoardSynced = useCallback((board: DeskBoardStateV1) => {
+    boardSnapshotRef.current = board;
+  }, []);
+
   function switchMode(next: DeskViewModeV1) {
+    userSwitchedModeRef.current = true;
     setViewMode(next);
     writeStoredDeskMode(next);
+    modeSaveChainRef.current = modeSaveChainRef.current
+      .catch(() => null)
+      .then(() => saveDeskBoardMode(next, session, boardSnapshotRef.current))
+      .then((saved) => {
+        boardSnapshotRef.current = saved;
+        return saved;
+      })
+      .catch(() => null);
   }
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -473,6 +519,8 @@ function DeskSheetBody({
                 session={session}
                 items={data?.items ?? []}
                 onCloseDesk={close}
+                waitForModeSync={waitForModeSync}
+                onBoardSynced={handleBoardSynced}
                 onStartPresentation={(orderedIds) => {
                   try {
                     beginPresentation(session, orderedIds, 0, {

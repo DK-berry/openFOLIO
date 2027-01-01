@@ -8,6 +8,10 @@ export type Spec = {
   loadError: Record<never, never>;
   refreshUnavailableToast: Record<never, never>;
   refreshFailedToast: Record<never, never>;
+  refreshTimeoutToast: Record<never, never>;
+  refreshCancelledToast: Record<never, never>;
+  cancelRefreshBtn: Record<never, never>;
+  refreshingStatus: Record<never, never>;
   refreshedToast: { day: string; count: number };
   swapUnavailableToast: Record<never, never>;
   swapSameToast: Record<never, never>;

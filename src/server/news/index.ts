@@ -17,7 +17,11 @@ import {
   stripNewsSource,
 } from "./quality";
 import { getNewsPreferences, newsAffinity } from "./personalization";
-import { diversePicks, fetchNewsCandidates } from "./sources";
+import {
+  diversePicks,
+  extractResearchTopicTerms,
+  fetchNewsCandidates,
+} from "./sources";
 
 export const newsItemV6 = newsItem.extend({
   commentaryZh: z.string().default(""),
@@ -112,14 +116,15 @@ function newsRows(repo: Repository, day: string) {
 
 type NewsRow = ReturnType<typeof newsRows>[number];
 
-function cleanRows(rows: NewsRow[]) {
+function cleanRows(rows: NewsRow[], topicTerms?: readonly string[]) {
   return rows.flatMap((row) => {
     if (!isFreshNews(row.publishedAt, row.day)) return [];
     const title = stripNewsSource(row.headlineZh, row.sourceName);
-    if (!hasBriefingQuality(title, row.summaryZh)) return [];
+    const qualityOpts = { topicTerms, category: row.category };
+    if (!hasBriefingQuality(title, row.summaryZh, qualityOpts)) return [];
     const headlineZh = shortenNewsText(title, 48);
     const summaryZh = shortenNewsText(row.summaryZh ?? "", 60, true);
-    if (!hasBriefingQuality(headlineZh, summaryZh)) return [];
+    if (!hasBriefingQuality(headlineZh, summaryZh, qualityOpts)) return [];
     return [
       {
         ...row,
@@ -168,12 +173,13 @@ function curatedNews(repo: Repository, rows: NewsRow[], previous: NewsRow[]) {
 
 export function readNewsDates(repo: Repository) {
   ensureV6NewsCasing(repo);
+  const topicTerms = extractResearchTopicTerms(researchContext(repo));
   const rows = repo.db
     .select(newsColumnsV6)
     .from(newsItemsV6)
     .orderBy(desc(newsItemsV6.day), newsItemsV6.rank, newsItemsV6.id)
     .all();
-  const days = Map.groupBy(cleanRows(rows), (row) => row.day);
+  const days = Map.groupBy(cleanRows(rows, topicTerms), (row) => row.day);
   return Array.from(days, ([day, items]) => ({
     day,
     count: curatedNews(repo, items, days.get(previousDay(day)) ?? []).length,
@@ -184,10 +190,11 @@ export function readNews(
   repo: Repository,
   day = shanghaiDay(),
 ): NewsResponseV6 {
+  const topicTerms = extractResearchTopicTerms(researchContext(repo));
   const rows = curatedNews(
     repo,
-    cleanRows(newsRows(repo, day)),
-    cleanRows(newsRows(repo, previousDay(day))),
+    cleanRows(newsRows(repo, day), topicTerms),
+    cleanRows(newsRows(repo, previousDay(day)), topicTerms),
   );
   const profile = rows.length ? getNewsPreferences(repo) : null;
   const items = rows.map((row, index) => {
@@ -257,7 +264,9 @@ async function fetchAndPublish(
   const generation = randomUUID();
   const generationKey = "news:generation:" + day;
   writeCache(repo, generationKey, generation, 86400_000);
-  const fetched = await fetchNewsCandidates();
+  const research = researchContext(repo);
+  const topicTerms = extractResearchTopicTerms(research);
+  const fetched = await fetchNewsCandidates(Date.now(), { research });
   if (fetched.failedSources.length) {
     const problems = fetched.sourceIssues.map(
       (issue) =>
@@ -267,14 +276,14 @@ async function fetchAndPublish(
   }
   const allFailed =
     fetched.failedSources.length === fetched.sourcesChecked.length;
-  const previous = cleanRows(newsRows(repo, previousDay(day)));
+  const previous = cleanRows(newsRows(repo, previousDay(day)), topicTerms);
   const distilled = allFailed
     ? { items: [] }
     : await distillNews(distinctNewsEvents(fetched.candidates, previous), {
         day,
         useLlm: input.useLlm,
         profile: getNewsPreferences(repo),
-        research: researchContext(repo),
+        research,
       });
   const previousUrls = new Set(previous.map((row) => row.sourceUrl));
   const seenUrls = new Set<string>();
@@ -282,7 +291,10 @@ async function fetchAndPublish(
     .filter((item) => {
       if (
         !isFreshNews(item.publishedAt, day) ||
-        !hasBriefingQuality(item.headlineZh, item.summaryZh) ||
+        !hasBriefingQuality(item.headlineZh, item.summaryZh, {
+          topicTerms,
+          category: item.category,
+        }) ||
         previousUrls.has(item.sourceUrl) ||
         seenUrls.has(item.sourceUrl)
       ) {
@@ -378,7 +390,7 @@ async function fetchAndPublish(
           );
         if (prior) {
           const best = distinctNewsEvents([prior, item])[0]!;
-          const cleanPrior = cleanRows([prior])[0];
+          const cleanPrior = cleanRows([prior], topicTerms)[0];
           const needsRepair =
             !cleanPrior ||
             cleanPrior.headlineZh !== prior.headlineZh ||
@@ -524,6 +536,9 @@ export async function getNews(
 
 export {
   NEWS_SOURCES,
+  buildNewsSourcesForResearch,
+  classifyResearchDomains,
+  extractResearchTopicTerms,
   fetchNewsCandidates,
   finalizeNewsCandidates,
   isExcludedNewsCandidate,
@@ -531,17 +546,21 @@ export {
   classifyNewsKind,
   extractConferenceTag,
   isCommunityOrConference,
+  parseCrossrefNews,
   parseHackerNews,
+  parseOpenAlexNews,
   parseReddit,
   parseRedditRss,
   parseRssOrAtom,
   REDDIT_FALLBACK_URL,
+  type DynamicNewsSource,
   type NewsCandidate,
   type NewsFetchResult,
   type NewsSource,
 } from "./sources";
 export {
   NEWS_CATEGORIES,
+  buildDistillSystemPrompt,
   classifyNewsCategory,
   distillNews,
   distillNewsItems,

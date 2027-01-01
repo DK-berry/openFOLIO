@@ -65,6 +65,7 @@ export type ReadingRegion = {
   uncertainGlyphs?: boolean;
   matrix?: boolean;
   graph?: FlowGraph;
+  rasterFigure?: boolean;
 };
 export type RegionPage = Pick<RegionRequest, "paperId" | "page" | "attachment"> & {
   regions: ReadingRegion[];
@@ -89,5 +90,6 @@ export type RegionInsight = {
   steps: { expression: string; reason: string }[];
   symbols: { label: string; meaning: string; dimension: string; purpose: string; rect?: RegionRect }[];
   graph?: FlowGraph;
+  uncertainEdges?: number;
   transcription?: ReadingTable;
 };

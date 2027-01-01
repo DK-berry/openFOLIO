@@ -39,8 +39,10 @@ import {
   computePresentationOrder,
   createClientId,
   createEdgeBetween,
+  estimateBoardCardHeight,
   fetchDeskBoard,
   formatSynthesisCardMarkdown,
+  isCompactDeskCard,
   organizeDeskBoard,
   sanitizeEdgeLabel,
   saveDeskBoard,
@@ -56,6 +58,10 @@ export interface DeskBoardCanvasProps {
   onCloseDesk: () => void;
   /** Optional initial board state (used for instant rendering & tests). */
   initialBoard?: DeskBoardStateV1;
+  /** Awaits any in-flight list/board mode persistence before reading the board. */
+  waitForModeSync?: () => Promise<DeskBoardStateV1 | null>;
+  /** Notifies DeskSheet of the latest authoritative board snapshot. */
+  onBoardSynced?: (board: DeskBoardStateV1) => void;
 }
 
 type DragInteraction =
@@ -180,6 +186,8 @@ function SessionBoard({
   onStartPresentation,
   onCloseDesk,
   initialBoard,
+  waitForModeSync,
+  onBoardSynced,
 }: DeskBoardCanvasProps) {
   const t = useT("desk");
   const { locale } = useLocale();
@@ -226,14 +234,33 @@ function SessionBoard({
   const animation = useRef<ReturnType<typeof setTimeout> | null>(null);
   const moved = useRef(false);
 
-  const replaceBoard = useCallback((next: DeskBoardStateV1) => {
-    boardRef.current = next;
-    renderBoard(next);
-  }, []);
+  const replaceBoard = useCallback(
+    (next: DeskBoardStateV1) => {
+      boardRef.current = next;
+      onBoardSynced?.(next);
+      renderBoard(next);
+    },
+    [onBoardSynced],
+  );
 
   const itemsById = useMemo(
     () => new Map(items.map((item) => [item.id, item])),
     [items],
+  );
+  const itemsByIdRef = useRef(itemsById);
+  useEffect(() => {
+    itemsByIdRef.current = itemsById;
+  }, [itemsById]);
+
+  const cardHeightForNode = useCallback(
+    (node: DeskBoardNodeV1) => {
+      const entry =
+        node.kind === "desk_item" && node.deskItemId
+          ? itemsByIdRef.current.get(node.deskItemId)
+          : undefined;
+      return estimateBoardCardHeight(node, entry);
+    },
+    [],
   );
   const availableIds = useMemo(
     () => new Set(items.filter((i) => !i.changed).map((i) => i.id)),
@@ -296,6 +323,7 @@ function SessionBoard({
           const nextBoard =
             sent === latest ? saved : { ...latest, revision: saved.revision };
           boardRef.current = nextBoard;
+          onBoardSynced?.(saved);
           if (mounted.current) renderBoard(nextBoard);
         } catch (error) {
           if (error instanceof BoardConflictError) {
@@ -317,7 +345,7 @@ function SessionBoard({
       writing.current = null;
     });
     return writing.current;
-  }, [session, showNotice, synchronize, t]);
+  }, [onBoardSynced, session, showNotice, synchronize, t]);
 
   const scheduleSave = useCallback(
     (delay = 0) => {
@@ -373,6 +401,10 @@ function SessionBoard({
       )
         return;
       try {
+        if (waitForModeSync) {
+          await waitForModeSync();
+          if (controller.signal.aborted) return;
+        }
         const { board: loaded } = await fetchDeskBoard(
           controller.signal,
           session,
@@ -412,7 +444,7 @@ function SessionBoard({
       controller.abort();
       window.removeEventListener("focus", refresh);
     };
-  }, [initialBoard, membership, reload, replaceBoard, session, showNotice, t]);
+  }, [initialBoard, membership, reload, replaceBoard, session, showNotice, t, waitForModeSync]);
 
   // Pointer drag lifecycle (canvas pan / node drag / group move / group resize)
   // Batched through requestAnimationFrame to hold 60fps on 120Hz trackpads.
@@ -454,7 +486,7 @@ function SessionBoard({
         const x = Math.round(drag.originX + dxWorld);
         const y = Math.round(drag.originY + dyWorld);
         const centerX = x + target.width / 2;
-        const centerY = y + BOARD_CARD_HEIGHT / 2;
+        const centerY = y + cardHeightForNode(target) / 2;
         const group = current.groups.find(
           (g) =>
             centerX >= g.x &&
@@ -547,7 +579,7 @@ function SessionBoard({
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", handlePointerUp);
     };
-  }, [replaceBoard, scheduleSave]);
+  }, [cardHeightForNode, replaceBoard, scheduleSave]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -621,6 +653,7 @@ function SessionBoard({
       current.groups,
       width,
       height,
+      cardHeightForNode,
     );
     mutateBoard((prev) => ({ ...prev, viewport: fitted }));
   }
@@ -640,12 +673,12 @@ function SessionBoard({
       ? Math.max(...selected.map((n) => n.x + n.width)) - x + 40
       : 360;
     const height = selected.length
-      ? Math.max(...selected.map((n) => n.y + BOARD_CARD_HEIGHT)) - y + 40
+      ? Math.max(...selected.map((n) => n.y + cardHeightForNode(n))) - y + 40
       : 432;
     // Keep the frame header reachable even when the first row is already full.
     if (!selected.length) {
       const obstacles = [
-        ...current.nodes.map((n) => ({ ...n, height: BOARD_CARD_HEIGHT })),
+        ...current.nodes.map((n) => ({ ...n, height: cardHeightForNode(n) })),
         ...current.groups,
       ];
       for (const box of obstacles.sort((a, b) => a.y - b.y)) {
@@ -680,6 +713,7 @@ function SessionBoard({
       groups,
       viewportRef.current?.clientWidth ?? 1080,
       viewportRef.current?.clientHeight ?? 680,
+      cardHeightForNode,
     );
     if (
       y * viewport.zoom + viewport.panY >
@@ -856,6 +890,7 @@ function SessionBoard({
             next.groups,
             host.clientWidth,
             host.clientHeight,
+            cardHeightForNode,
           )
         : next.viewport;
       const draft = res.createdSynthesisNode;
@@ -912,17 +947,23 @@ function SessionBoard({
   const nodeBoxes = useMemo(
     () =>
       new Map(
-        board?.nodes.map((node) => [
-          node.id,
-          {
-            x: node.x,
-            y: node.y,
-            width: node.width,
-            height: BOARD_CARD_HEIGHT,
-          },
-        ]),
+        board?.nodes.map((node) => {
+          const entry =
+            node.kind === "desk_item" && node.deskItemId
+              ? itemsById.get(node.deskItemId)
+              : undefined;
+          return [
+            node.id,
+            {
+              x: node.x,
+              y: node.y,
+              width: node.width,
+              height: estimateBoardCardHeight(node, entry),
+            },
+          ];
+        }),
       ),
-    [board],
+    [board, itemsById],
   );
 
   const edgeGeometries = useMemo(() => {
@@ -1281,6 +1322,7 @@ function SessionBoard({
                 entry && !entry.changed
                   ? resolveDeskClipAttachment(entry)
                   : null;
+              const isCompactCard = isCompactDeskCard(node, entry);
               const isSelected = selectedIds.has(node.id);
               const isConnectSource = connectingFromId === node.id;
               const isConnectTarget =
@@ -1299,6 +1341,7 @@ function SessionBoard({
                   className={styles.nodeCard}
                   data-board-node={node.id}
                   data-kind={node.kind}
+                  data-compact-card={isCompactCard ? "true" : undefined}
                   data-selected={isSelected}
                   data-dragging={draggingNodeId === node.id}
                   data-connect-target={isConnectTarget}
@@ -1306,7 +1349,7 @@ function SessionBoard({
                     left: node.x,
                     top: node.y,
                     width: node.width,
-                    height: BOARD_CARD_HEIGHT,
+                    ...(isCompactCard ? {} : { height: BOARD_CARD_HEIGHT }),
                   }}
                   onPointerDown={(event) => {
                     if (

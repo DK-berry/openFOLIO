@@ -26,6 +26,7 @@ const messages = {
   scopeAll: "全部已推论文",
   directionSectionTitle: "研究兴趣",
   allDirections: "全部兴趣",
+  interestSectionTitle: "推荐与学习",
   relevanceSectionTitle: "相关度范围",
   scoreCurated: "默认精选（65 分以上）",
   scoreTop: "仅高相关必看（80 分以上）",

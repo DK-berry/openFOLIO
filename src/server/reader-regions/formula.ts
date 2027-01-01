@@ -155,6 +155,15 @@ export function formulas(runs: Mark[], shapes: Shape[] = []) {
       (s) => s.type === "line" && s.rect.height < 0.00085 && s.rect.width > 0.008 && s.rect.width < 0.45,
     )
     .map((s) => s.rect);
+  const overbars = shapes
+    .filter(
+      (s) =>
+        s.type === "line" &&
+        s.rect.height < 0.0015 &&
+        s.rect.width >= 0.0035 &&
+        s.rect.width <= 0.032,
+    )
+    .map((s) => s.rect);
   const out = alignedFractions(runs, rules, columns, prose);
   if (out.length === 18) return out;
   let candidatesLeft = 64;
@@ -169,28 +178,45 @@ export function formulas(runs: Mark[], shapes: Shape[] = []) {
   }
   for (const row of rows) {
     if (row.parts.length > 256) continue;
-    const labels = row.parts.filter(
-      (p, i) =>
-        tag.test(p.text) && (!row.parts[i + 1] || (p.rect.x < 0.5 && row.parts[i + 1].rect.x > 0.5)),
-    );
-    const cols = labels.length ? labels.slice(0, 2) : [undefined];
-    for (const label of cols) {
+    const labels = row.parts.filter((p, i) => {
+      if (!tag.test(p.text)) return false;
+      const prev = row.parts[i - 1];
+      const next = row.parts[i + 1];
+      if (!prev) return false;
+      const gapAfter = next ? next.rect.x - right(p.rect) : Infinity;
+      const gapBefore = p.rect.x - right(prev.rect);
+      // Accept an equation tag at the end of the row, across a column gutter,
+      // or cleanly separated between side-by-side numbered equations (e.g. (1a)/(2a)/(3a)).
+      if (!next) return true;
+      if (p.rect.x < 0.5 && next.rect.x > 0.5) return true;
+      return gapAfter > 0.025 && gapBefore > Math.min(0.012, p.rect.height * 0.8);
+    });
+    const cols = labels.length ? labels.slice(0, 4) : [undefined];
+    for (let colIdx = 0; colIdx < cols.length; colIdx++) {
+      const label = cols[colIdx];
       if (label && continued.has(label)) continue;
-      const left =
-        label && label.rect.x > 0.54 && row.parts.some((m) => cx(m.rect) < 0.5 && tag.test(m.text));
+      const prevLabel = colIdx > 0 ? cols[colIdx - 1] : undefined;
+      const minX = prevLabel
+        ? right(prevLabel.rect) + 0.002
+        : label && label.rect.x > 0.54 && row.parts.some((m) => cx(m.rect) < 0.5 && tag.test(m.text))
+          ? 0.5
+          : 0;
       const candidates = row.parts.filter(
-        (m) => (!left || cx(m.rect) > 0.5) && (!label || cx(m.rect) < label.rect.x),
+        (m) => cx(m.rect) >= minX && (!label || cx(m.rect) < label.rect.x),
       );
       if (!candidates.length) continue;
       // A numbered display in the right column may share its baseline with
       // prose in the left. Stop at the column gutter, not at the page edge.
-      const cut = candidates.findIndex(
-        (p, i) =>
-          i > 0 &&
-          p.rect.x > 0.49 &&
-          right(candidates[i - 1].rect) < 0.5 &&
-          p.rect.x - right(candidates[i - 1].rect) > 0.035,
-      );
+      const cut =
+        !prevLabel
+          ? candidates.findIndex(
+              (p, i) =>
+                i > 0 &&
+                p.rect.x > 0.49 &&
+                right(candidates[i - 1].rect) < 0.5 &&
+                p.rect.x - right(candidates[i - 1].rect) > 0.035,
+            )
+          : -1;
       const parts =
         cut > 0 && label && candidates.slice(cut).some((p) => math.test(p.text))
           ? candidates.slice(cut)
@@ -295,11 +321,12 @@ export function formulas(runs: Mark[], shapes: Shape[] = []) {
             overhang = { x: close.rect.x, y: cy(r) - h * 0.85, width: close.rect.width, height: h * 1.7 };
         }
       }
+      const leftBound = Math.max(minX, main.rect.x - reach);
       const nearby = runs.filter(
         ({ rect: r }) =>
           (matrix && within(matrix, r)) ||
           (sameColumn(r) &&
-            cx(r) >= main.rect.x - reach &&
+            cx(r) >= leftBound &&
             cx(r) < Math.min(side, end) &&
             Math.abs(cy(r) - cy(axis?.rect ?? main.rect)) <
               (axis?.rect.height ?? main.rect.height) * (large ? 1.72 : 1.22) &&
@@ -324,18 +351,36 @@ export function formulas(runs: Mark[], shapes: Shape[] = []) {
       // limits. Leave room for their ink without decoding either glyph.
       const paired = large && parts.filter((p) => /^\p{Co}$/u.test(p.text)).length >= 2;
       const padding = paired ? 0.005 : large ? 0.0025 : 0.0035;
-      const rect = union(
-        [main.rect, ...spans, ...extras.map((n) => n.rect), ...(overhang ? [overhang] : [])],
-        padding,
-      );
+      // Include short horizontal overbars (\bar{}) sitting directly above any
+      // formula letter so the crop never chops them off.
+      const cropMembers = [main.rect, ...spans, ...extras.map((n) => n.rect), ...(overhang ? [overhang] : [])];
+      const baseBounds = union(cropMembers);
+      const barRects = overbars
+        .filter(
+          (b) =>
+            b.x >= Math.max(minX, baseBounds.x - 0.004) &&
+            right(b) <= Math.min(side, right(baseBounds) + 0.004) &&
+            b.y >= baseBounds.y - maxHeight * 0.55 &&
+            b.y <= baseBounds.y + maxHeight * 0.35,
+        )
+        .map((b) => ({
+          x: b.x,
+          y: Math.max(0, b.y - Math.min(0.0018, maxHeight * 0.14)),
+          width: b.width,
+          height: b.height + Math.min(0.0024, maxHeight * 0.18),
+        }));
+      const minTopForBars = barRects.length ? Math.min(...barRects.map((b) => b.y)) : Infinity;
+      const rect = union([...cropMembers, ...barRects], padding);
       // Math extension glyphs can have excess ascender space. Clip only
-      // the spare margin where a neighbouring prose line would intrude.
+      // the spare margin where a neighbouring prose line would intrude,
+      // while never clipping an overbar above the formula.
       for (const p of prose) {
         if (right(p.rect) <= rect.x || p.rect.x >= right(rect)) continue;
         const top = bottom(p.rect) + Math.min(0.0012, p.rect.height * 0.1);
-        if (top > rect.y && top < main.rect.y && top - rect.y < 0.009) {
-          rect.height -= top - rect.y;
-          rect.y = top;
+        const safeTop = Math.min(top, minTopForBars);
+        if (safeTop > rect.y && safeTop < main.rect.y && safeTop - rect.y < 0.009) {
+          rect.height -= safeTop - rect.y;
+          rect.y = safeTop;
         }
         if (p.rect.y > bottom(main.rect) && bottom(rect) > p.rect.y && bottom(rect) - p.rect.y < 0.009)
           rect.height = p.rect.y - rect.y;
@@ -349,7 +394,7 @@ export function formulas(runs: Mark[], shapes: Shape[] = []) {
 
 export function symbolMatches(symbol: string, evidence: RegionEvidence[]) {
   const key = symbol.replace(/[ _^]/g, "");
-  if (!/^[\p{L}\p{N}]+$/u.test(key)) return [];
+  if (!/^[\p{L}\p{N}\p{M}]+$/u.test(key)) return [];
   const pattern = new RegExp("(?<![\\p{L}\\p{N}])" + key + "(?![\\p{L}\\p{N}])", "u");
   return evidence.filter(
     (e) =>

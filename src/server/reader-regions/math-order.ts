@@ -3,9 +3,81 @@ import { cx, cy, lines, right, union, within, type Shape } from "./layout";
 
 export const unknown = /[\p{Co}□\uFFFD\u0000-\u001F]/u;
 const sum = /^[∑∏‖]$/;
-const limit = /^(?:\p{L}+(?:[_^].+)?|\d+|[<>≤≥′〈〉=+−,∈∞/⊤])$/u;
+const limit = /^(?:\p{L}+(?:[_^].+)?|\d+|[<>≤≥≠′〈〉=+−,∈∞/⊤()[\]·⋅∗*])$/u;
 const token =
-  /\p{L}{1,32}[\u0302\u0303]?|[\u0302\u0303]|\d+(?:\.\d+)?|[∑∏‖∫√∈∞∂∇⊙⊕±∥∼=≈≤≥∝+−×÷/′〈〉,˜<>□⊤|]/gu;
+  /\p{L}{1,32}[\u0302\u0303\u0304]?|[\u0302\u0303\u0304]|\d+(?:\.\d+)?|[∑∏‖∫√∈∞∂∇⊙⊕⊗±∥∼=≈≤≥≠∝+−×÷/′〈〉,˜<>□⊤|∗*·⋅→←⇒()[\]{}]/gu;
+
+// Standard multi-letter math identifiers, functions and acronyms that must
+// never be split into single-letter factor products.
+const PRESERVED_IDENTIFIERS = new Set([
+  "PE",
+  "FFN",
+  "MLP",
+  "SSM",
+  "KL",
+  "LN",
+  "BN",
+  "GN",
+  "IN",
+  "CNN",
+  "RNN",
+  "GNN",
+  "GRU",
+  "LSTM",
+  "SVD",
+  "PCA",
+  "MLE",
+  "MAP",
+  "MSE",
+  "MAE",
+  "RMSE",
+  "AUC",
+  "IOU",
+  "BLEU",
+  "ROUGE",
+  "ELBO",
+  "MDP",
+  "SGD",
+  "AI",
+  "ML",
+  "RL",
+  "LM",
+  "LLM",
+  "ReLU",
+  "GELU",
+  "SiLU",
+  "ELU",
+  "LayerNorm",
+  "MultiHead",
+  "Attention",
+  "Concat",
+  "Linear",
+  "Conv",
+  "sin",
+  "cos",
+  "tan",
+  "exp",
+  "log",
+  "ln",
+  "max",
+  "min",
+  "arg",
+  "argmax",
+  "argmin",
+  "sup",
+  "inf",
+  "det",
+  "dim",
+  "tr",
+  "diag",
+  "softmax",
+  "sigmoid",
+  "tanh",
+]);
+
+const KERNED_IDENTIFIER = /^(?:P E|F F N|M L P|S S M|K L|L N|B N)$/;
+const MATH_ALPHANUM_LETTERS = /^[\u{1D400}-\u{1D7FF}]{2,4}$/u;
+const HARMLESS_NON_TOKEN = /^[\s.,;:'"…⋯⋮⋱\-~`^_]+$/u;
 
 type Atom = Omit<FormulaSymbol, "mentions">;
 
@@ -37,21 +109,36 @@ export function delimiters(runs: SourceMark[]) {
 
 function tokenize(parts: SourceMark[]) {
   const atoms: Atom[] = [];
-  const single = new Set(parts.flatMap((p) => p.text.match(/\p{L}+/gu) ?? []));
+  let unmappedChars = false;
+  const single = new Set(
+    parts.flatMap((p) => (p.text.match(/\p{L}+/gu) ?? []).map((w) => w.normalize("NFKD"))),
+  );
   for (const p of parts) {
     // PDF.js inserts spaces between kerned math letters in the same run.
-    // Offsets are in glyphs, not UTF-16 units (math alphabets use pairs).
-    const source = p.text.replace(/(?<=[\u{1d400}-\u{1d7ff}]) (?=[\u{1d400}-\u{1d7ff}])/gu, "");
+    // Collapse math-alphabet kerning spaces and known two-letter identifiers
+    // (such as "P E" -> "PE"). Offsets are in glyphs, not UTF-16 units.
+    let source = p.text.replace(/(?<=[\u{1d400}-\u{1d7ff}]) (?=[\u{1d400}-\u{1d7ff}])/gu, "");
+    if (KERNED_IDENTIFIER.test(source.trim())) source = source.replace(/\s+/g, "");
     const length = [...source].length;
+    let covered = 0;
     for (const m of source.matchAll(token)) {
+      if (m.index > covered) {
+        const gap = source.slice(covered, m.index);
+        if (gap && !HARMLESS_NON_TOKEN.test(gap)) unmappedChars = true;
+      }
+      covered = m.index + m[0].length;
       const word = m[0];
-      // A space-free product can share a run. Only split when the factors
-      // occur separately, or the adjacent characters change alphabet.
-      const items =
-        (/^[A-Z]{2,3}$/.test(word) && [...word].every((s) => single.has(s))) ||
-        /^[a-zA-Z][\p{Script=Greek}]$/u.test(word)
-          ? [...word]
-          : [word];
+      const norm = word.normalize("NFKD");
+      // Split implicit products (e.g. CB, CAB, QK, xW, math-italic products)
+      // while preserving standard multi-letter functions and acronyms (PE, FFN, sin, exp).
+      const shouldSplit =
+        !PRESERVED_IDENTIFIERS.has(norm) &&
+        ((/^[A-Z]{2,4}$/.test(norm) &&
+          ([...norm].every((s) => single.has(s)) || MATH_ALPHANUM_LETTERS.test(word))) ||
+          /^[a-z][A-Z]{1,2}$/.test(norm) ||
+          /^[a-zA-Z][\p{Script=Greek}]$/u.test(norm) ||
+          /^[\p{Script=Greek}][a-zA-Z]$/u.test(norm));
+      const items = shouldSplit ? [...word] : [word];
       let offset = [...source.slice(0, m.index)].length;
       for (const text of items) {
         atoms.push({
@@ -63,23 +150,38 @@ function tokenize(parts: SourceMark[]) {
           },
         });
         offset += [...text].length;
-        if (atoms.length === 420) return atoms;
+        if (atoms.length === 420) return { atoms, unmappedChars };
       }
     }
+    if (covered < source.length) {
+      const tail = source.slice(covered);
+      if (tail && !HARMLESS_NON_TOKEN.test(tail)) unmappedChars = true;
+    }
   }
-  return atoms;
+  return { atoms, unmappedChars };
+}
+
+function isRadicalVinculum(bar: RegionRect, atoms: Atom[]) {
+  return atoms.some(
+    (a) =>
+      a.text === "√" &&
+      Math.abs(right(a.rect) - bar.x) < Math.max(0.004, a.rect.height * 0.38) &&
+      bar.y >= a.rect.y - a.rect.height * 0.2 &&
+      bar.y <= a.rect.y + a.rect.height * 1.35,
+  );
 }
 
 // Work from smaller scripts to their parents. Two tracks may start at
 // exactly the same x. An index may itself be indexed (e.g. j ∈ N_i).
-function attach(atoms: Atom[]) {
+function attach(atoms: Atom[], shapes: Shape[] = []) {
   const used = new Set<Atom>();
+  const usedOverbars = new Set<Shape>();
   const live = () => atoms.filter((p) => !used.has(p));
   // Keep the original baseline after attaching a child. Its expanded
   // hit area must not change the height used to recognize a parent.
   const nominal = new Map(atoms.map((a) => [a, a.rect]));
   const box = (a: Atom) => nominal.get(a)!;
-  const isAccent = (a: Atom) => /^[ˆ˜\u0302\u0303]$/.test(a.text);
+  const isAccent = (a: Atom) => /^[ˆ˜\u0302\u0303\u0304]$/.test(a.text);
   for (const accent of atoms.filter(isAccent)) {
     const bases = atoms.filter((a) => {
       const r = a.rect,
@@ -102,14 +204,61 @@ function attach(atoms: Atom[]) {
       continue;
     }
     const base = bases[0];
-    base.text += /^[ˆ\u0302]$/.test(accent.text) ? "\u0302" : "\u0303";
+    base.text += /^[ˆ\u0302]$/.test(accent.text)
+      ? "\u0302"
+      : accent.text === "\u0304"
+        ? "\u0304"
+        : "\u0303";
     base.rect = union([accent.rect, base.rect]);
     used.add(accent);
+  }
+  // Associate short horizontal vector overbars (\bar{}) with the single letter
+  // directly beneath them (e.g. Ā, B̄, K̄), excluding fraction bars and radical vinculums.
+  for (const s of shapes) {
+    if (
+      s.type !== "line" ||
+      s.rect.height >= 0.0015 ||
+      s.rect.width < 0.0035 ||
+      s.rect.width > 0.032
+    )
+      continue;
+    const bar = s.rect;
+    if (isRadicalVinculum(bar, atoms)) continue;
+    const hasAbove = atoms.some(
+      (a) =>
+        !used.has(a) &&
+        cx(a.rect) >= bar.x - 0.002 &&
+        cx(a.rect) <= right(bar) + 0.002 &&
+        cy(a.rect) < bar.y &&
+        bar.y - cy(a.rect) < Math.max(0.018, a.rect.height * 1.3),
+    );
+    if (hasAbove) continue;
+    const candidates = atoms.filter((a) => {
+      if (used.has(a) || !/^\p{L}$/u.test(a.text)) return false;
+      const r = box(a),
+        h = r.height;
+      return (
+        Math.abs(cx(bar) - cx(r)) < Math.max(r.width * 0.55, h * 0.38) &&
+        bar.y >= r.y - h * 0.45 &&
+        bar.y <= r.y + h * 0.25 &&
+        bar.width <= Math.max(r.width * 1.65, h * 1.45)
+      );
+    });
+    if (candidates.length === 1) {
+      const target = candidates[0];
+      target.text += "\u0304";
+      target.rect = union([target.rect, bar]);
+      usedOverbars.add(s);
+    }
   }
   const ordered = atoms.slice().sort((a, b) => box(a).height - box(b).height);
   const byX = (a: Atom, b: Atom) => a.rect.x - b.rect.x;
   for (const base of ordered) {
-    if (used.has(base) || !/^(?:\p{L}+\p{M}?|∥)$/u.test(base.text)) continue;
+    if (
+      used.has(base) ||
+      !/^(?:\p{L}+\p{M}?|∥|\d+(?:\.\d+)?|[)\]}])$/u.test(base.text)
+    )
+      continue;
     const r = box(base),
       h = r.height;
     const smaller = live()
@@ -124,6 +273,8 @@ function attach(atoms: Atom[]) {
       .sort(byX);
     const group = [base.rect];
     for (const sign of [1, -1]) {
+      // Closing delimiters like )^−1 only accept superscripts or subscripts
+      // directly adjacent to their right edge; numbers like 10000^{...} accept scripts too.
       const track = smaller.filter((a) => sign * (cy(box(a)) - cy(r)) > h * 0.055);
       let end = right(r);
       const script: Atom[] = [];
@@ -134,7 +285,7 @@ function attach(atoms: Atom[]) {
           (script.length && Math.abs(cy(box(a)) - cy(box(script[0]))) > h * 0.23)
         )
           break;
-        if (!script.length && /^[=∈,〉]$/.test(a.text)) break;
+        if (!script.length && /^[=∈,〉)\]}]$/.test(a.text)) break;
         script.push(a);
         end = right(a.rect);
       }
@@ -255,14 +406,41 @@ function attach(atoms: Atom[]) {
     }
     s.rect = union(group);
   }
-  return live().filter((a) => !/^[,˜]$/.test(a.text));
+  const remaining = live().filter((a) => !/^[,˜]$/.test(a.text));
+  // Drop unpaired stray delimiters (e.g. a clipped "(" from an adjacent run)
+  // while keeping balanced pairs and any delimiter carrying a script (e.g. )^−1).
+  const pairs: Array<[string, string]> = [
+    ["(", ")"],
+    ["[", "]"],
+    ["{", "}"],
+  ];
+  const drop = new Set<Atom>();
+  for (const [open, close] of pairs) {
+    const stack: Atom[] = [];
+    for (const a of remaining) {
+      if (a.text === open) stack.push(a);
+      else if (a.text === close || a.text.startsWith(close + "^") || a.text.startsWith(close + "_")) {
+        if (stack.length) stack.pop();
+        else if (a.text === close) drop.add(a);
+      }
+    }
+    for (const unmatched of stack) drop.add(unmatched);
+  }
+  return {
+    atoms: remaining.filter((a) => !drop.has(a)),
+    usedOverbars,
+    unbalancedDelimiters: drop.size > 0,
+  };
 }
 
 export function orderFormula(parts: SourceMark[], rect: RegionRect, shapes: Shape[]) {
-  const atoms = attach(tokenize(parts));
+  const { atoms: rawAtoms, unmappedChars } = tokenize(parts);
+  const { atoms, usedOverbars, unbalancedDelimiters } = attach(rawAtoms, shapes);
   const stacks = delimiters(parts).sort((a, b) => a.x - b.x);
   const matrix = stacks.length >= 2;
   const uncertainGlyphs =
+    unmappedChars ||
+    unbalancedDelimiters ||
     atoms.some((a) => a.text.includes("□")) ||
     parts.some((p) => unknown.test(p.text) || p.text === "~") ||
     atoms.length > 120;
@@ -284,6 +462,7 @@ export function orderFormula(parts: SourceMark[], rect: RegionRect, shapes: Shap
     .filter(
       (s) =>
         s.type === "line" &&
+        !usedOverbars.has(s) &&
         within(rect, s.rect) &&
         s.rect.height < 0.00085 &&
         s.rect.width > 0.008 &&

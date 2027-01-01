@@ -128,7 +128,18 @@ export function RegionWorkspace({
   );
   const [zoom, setZoom] = useState(false),
     [original, setOriginal] = useState(false);
-  const { buttons, status, insight, setInsight, reviewed, setReviewed, tool, dimensions } = useAnalysis(
+  const {
+    buttons,
+    status,
+    insight,
+    setInsight,
+    reviewed,
+    setReviewed,
+    tool,
+    dimensions,
+    startVision,
+    visionDisabled,
+  } = useAnalysis(
     region,
     query,
     advanced,
@@ -221,6 +232,8 @@ export function RegionWorkspace({
     onExplore: explore,
     supplement,
     surface: original ? null : surface,
+    onVisionAnalyze: startVision,
+    visionDisabled,
   };
   return (
     <div className={styles.workspace} data-region-kind={kind}>
@@ -372,6 +385,14 @@ export function RegionWorkspace({
                 <MathText text={[s.meaning, s.dimension, s.purpose].filter(Boolean).join(" · ")} />
               </p>
             ))}
+            {insight.uncertainEdges ? (
+              <p className={styles.notice} data-uncertain-edges={insight.uncertainEdges}>
+                {t(
+                  `已过滤 ${insight.uncertainEdges} 条坐标偏差较大的连线，其余节点与结论已保留，请对照原图核对。`,
+                  `Filtered ${insight.uncertainEdges} edge(s) with off-margin coordinates. Remaining nodes and summary were kept—verify against the original.`,
+                )}
+              </p>
+            ) : null}
             {insight.graph && (
               <p>
                 <MathText

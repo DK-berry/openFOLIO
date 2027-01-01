@@ -30,8 +30,17 @@ function operator(s: string, t: Copy) {
     ),
     "=": t("等号左右给出同一个量。", "Both sides represent the same quantity."),
     "≤": t("左侧是右侧的下界。", "The left side is a lower bound for the right side."),
+    "≥": t("左侧不小于右侧。", "The left side is greater than or equal to the right side."),
+    "≠": t("左右两边取值不相等。", "The two sides are not equal."),
     "+": t("合并相加的项，留意它们的量纲或形状。", "Add the terms, checking compatible units or shapes."),
     "−": t("减去后一项，或对单项取负。", "Subtract the following term or negate a single term."),
+    "∗": t("表示卷积或其他双目复合运算，结合上下文确认定义。", "Convolution or binary star operator; check the surrounding definition."),
+    "*": t("表示卷积、乘法或特定共轭/最优标记，请对照原文。", "Convolution, multiplication, or special star notation; check the source."),
+    "·": t("点乘或标量/矩阵乘法，留意左右两项的维度匹配。", "Dot or scalar/matrix product; verify matching dimensions."),
+    "⋅": t("点乘或标量/矩阵乘法，留意左右两项的维度匹配。", "Dot or scalar/matrix product; verify matching dimensions."),
+    "→": t("表示映射方向、极限趋近或数据流向。", "Indicates mapping, limit approach, or directional flow."),
+    "←": t("表示赋值或反向依赖方向。", "Indicates assignment or reverse dependency."),
+    "⇒": t("表示逻辑蕴含或由前式推出后式。", "Indicates logical implication from left to right."),
   };
   return defs[s.toLowerCase()] ?? "";
 }
