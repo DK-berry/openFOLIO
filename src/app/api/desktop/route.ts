@@ -24,6 +24,7 @@ import {
 } from "@/server/desktop/accounts";
 
 import { isPersonalDiscovery, workspaceStatus } from "@/server/seed/bootstrap";
+import { readMigrationNotice } from "@/server/research/work/holds";
 import { repository } from "@/server/db";
 const DESKTOP_VERSION = "0.19.1";
 
@@ -47,15 +48,27 @@ const action = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("pair") }),
   z.strictObject({ action: z.literal("check_update") }),
 ]);
+function readVaultStatus(): "ok" | "denied" {
+  return process.env.OPENFOLIO_VAULT_STATUS?.trim().toLowerCase() === "denied"
+    ? "denied"
+    : "ok";
+}
+
 export function GET() {
   const repo = repository();
-  const status = { ...workspaceStatus(repo), personalDiscovery: isPersonalDiscovery(repo) };
+  const migrationNotice = readMigrationNotice(repo.client);
+  const status = {
+    ...workspaceStatus(repo),
+    personalDiscovery: isPersonalDiscovery(repo),
+    ...(migrationNotice ? { migrationNotice } : {}),
+  };
   if (!globalThis.openfolio) return Response.json({ desktop: false, ...status });
   const skipSubprocess = process.env.OPENFOLIO_SMOKE === "1";
   return Response.json(
     {
       desktop: true,
       ...status,
+      vaultStatus: readVaultStatus(),
       app: {
         version: DESKTOP_VERSION,
         build: process.env.OPENFOLIO_BUILD ?? "dev",

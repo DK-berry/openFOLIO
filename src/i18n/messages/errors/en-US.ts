@@ -11,6 +11,7 @@ const messages = {
   BUSY: "The database is busy. Try again shortly.",
   UNSUPPORTED_MEDIA_TYPE: "Send the request as JSON.",
   UPDATE_UNAVAILABLE: "The update service is unavailable.",
+  UPDATE_NEXT_GENERATION: "A new major generation is available. Download it from the Releases page to install side by side (your existing library and rollback capability remain intact).",
   LIBRARY_CHANGED: "The library has changed. Refresh and try again.",
   SCOPE_CHANGED: "The library scope has changed. Refresh and try again.",
   SOURCE_CHANGED: "The attachment has changed. Generate the result again.",

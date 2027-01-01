@@ -57,6 +57,11 @@ async function measure(
   for (const file of ["app.db", "app.db-wal", "app.db-shm", "app.db-journal"])
     if (markerExists(path, file))
       databaseBytes += regular(join(/* turbopackIgnore: true */ path, file)).size;
+  if (markerExists(path, "rollback"))
+    databaseBytes += await treeBytes(
+      join(/* turbopackIgnore: true */ path, "rollback"),
+      signal,
+    );
   for (const name of attachmentRoots)
     if (markerExists(path, name))
       attachmentBytes += await treeBytes(

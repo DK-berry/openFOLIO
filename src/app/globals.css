@@ -1690,19 +1690,62 @@ body:has([data-reader-preview]) [data-toast-top-layer] {
   margin-top: 6px;
 }
 
-@media (min-width: 760px) and (max-width: 1120px) {
+.migration-notice-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+  flex-shrink: 0;
+}
+.migration-notice-banner svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.migration-notice-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+}
+.migration-notice-text strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.migration-notice-dismiss {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.migration-notice-dismiss:hover {
+  color: var(--ink);
+  background: var(--fill);
+}
+.migration-notice-dismiss svg {
+  width: 12px;
+  height: 12px;
+  color: currentColor;
+}
+
+@media (min-width: 960px) and (max-width: 1120px) {
   .sidebar {
     max-width: 196px;
   }
 }
 
-@media (max-width: 759px) {
-  .toast-region {
-    bottom: 92px;
-  }
-  body:has([data-swipe-feed], [data-detail-body]) .toast-region {
-    bottom: 146px;
-  }
+@media (max-width: 959px) {
   .sidebar {
     position: fixed;
     top: 0;
@@ -1713,6 +1756,15 @@ body:has([data-reader-preview]) [data-toast-top-layer] {
   }
   .resizer.left {
     display: none;
+  }
+}
+
+@media (max-width: 759px) {
+  .toast-region {
+    bottom: 92px;
+  }
+  body:has([data-swipe-feed], [data-detail-body]) .toast-region {
+    bottom: 146px;
   }
   .toolbar {
     padding: 8px 12px;

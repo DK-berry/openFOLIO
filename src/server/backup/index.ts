@@ -11,8 +11,7 @@ import { existingRepository } from "../db";
 import { scheduleDue, track } from "../lifecycle";
 import { safeDownloadJob } from "@/server/pipeline/pdf";
 import Database from "better-sqlite3";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { createTarArchive, extractTarArchive, listTarEntries } from "./tar";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
 import { createCipheriv, createDecipheriv, randomBytes, createHash, randomUUID } from "node:crypto";
@@ -419,14 +418,14 @@ export async function getBackupStatus() {
     : [];
   const bytes = checked?.exists
     ? await Promise.all([
-        ...["database", "pdfs", "parsed", "clips"].map((dir) =>
+        ...["database", "pdfs", "parsed", "clips", "logos"].map((dir) =>
           directoryBytes(
             join(/* turbopackIgnore: true */ checked.target, dir),
           ).catch(() => 0),
         ),
         metadataBytes(checked.target),
       ])
-    : [0, 0, 0, 0, 0];
+    : [0, 0, 0, 0, 0, 0];
   return {
     config,
     candidates,
@@ -441,7 +440,8 @@ export async function getBackupStatus() {
       pdfBytes: bytes[1],
       parsedBytes: bytes[2],
       clipsBytes: bytes[3],
-      metadataBytes: bytes[4],
+      logosBytes: bytes[4],
+      metadataBytes: bytes[5],
       totalBytes: bytes.reduce((a, b) => a + b, 0),
     },
   };
@@ -592,6 +592,9 @@ async function makeSnapshot(path: string) {
     for (const name of ["platform_due", "desk_board_ops", "desk_state", "reader_workspace", "paper_reading_positions"]) {
       if (tables.get(name)) snapshot.exec(`DELETE FROM ${name}`);
     }
+    if (tables.get("v3_cache")) {
+      snapshot.exec("DELETE FROM v3_cache WHERE key LIKE 'reader:note-draft:%'");
+    }
     scrubWorkSnapshot(snapshot);
     // Drop deleted pages before the snapshot leaves the machine.
     snapshot.exec("VACUUM");
@@ -634,15 +637,20 @@ async function ensureDirectory(path: string) {
 async function mirror(
   source: string,
   target: string,
-  kind: "pdfs" | "parsed" | "clips",
+  kind: "pdfs" | "parsed" | "clips" | "logos",
   check: CredentialCheck,
   protectedAttachments: ReadonlySet<string>,
 ) {
   const stats = { copied: 0, skipped: 0 };
   if (!(await directory(source))) return stats;
   const supported =
-    kind === "pdfs" ? /\.(?:pdf|txt|md|json)$/i :
-      kind === "clips" ? /\.(?:png|webp)$/i : /\.(?:txt|md|json)$/i;
+    kind === "pdfs"
+      ? /\.(?:pdf|txt|md|json)$/i
+      : kind === "clips"
+        ? /\.(?:png|webp)$/i
+        : kind === "logos"
+          ? /\.(?:png|webp|jpe?g|gif|svg|ico)$/i
+          : /\.(?:txt|md|json)$/i;
   await ensureDirectory(target);
   for await (const file of regularFiles(source, (name) =>
     supported.test(name),
@@ -696,7 +704,11 @@ async function mirror(
   return stats;
 }
 
-type AttachmentRef = { kind: "pdfs" | "parsed" | "clips"; path: string; sha256?: string };
+type AttachmentRef = {
+  kind: "pdfs" | "parsed" | "clips" | "logos";
+  path: string;
+  sha256?: string;
+};
 
 function snapshotAttachments(path: string): AttachmentRef[] {
   const db = new Database(path, { readonly: true, fileMustExist: true });
@@ -717,6 +729,10 @@ function snapshotAttachments(path: string): AttachmentRef[] {
       const rows = db.prepare("SELECT image_path FROM highlights WHERE image_path IS NOT NULL").all() as Array<{ image_path: string }>;
       for (const row of rows) refs.push({ kind: "clips", path: row.image_path });
     }
+    if (columnExists.get("venues", "logo_path")) {
+      const rows = db.prepare("SELECT logo_path FROM venues WHERE logo_path IS NOT NULL").all() as Array<{ logo_path: string }>;
+      for (const row of rows) refs.push({ kind: "logos", path: row.logo_path });
+    }
     return refs;
   } finally {
     db.close();
@@ -728,9 +744,17 @@ function attachmentKey(kind: AttachmentRef["kind"], offset: string) {
 }
 
 function attachmentOffset(ref: AttachmentRef) {
-  const sources = { pdfs: getPdfsDir(), parsed: getParsedDir(), clips: join(getDataDir(), "clips") };
+  const sources = {
+    pdfs: getPdfsDir(),
+    parsed: getParsedDir(),
+    clips: join(getDataDir(), "clips"),
+    logos: join(getDataDir(), "logos"),
+  };
   const sourceRoot = sources[ref.kind];
-  const sourcePath = ref.kind === "clips" ? resolve(getDataDir(), ref.path) : resolve(ref.path);
+  const sourcePath =
+    ref.kind === "clips" || (ref.kind === "logos" && !isAbsolute(ref.path))
+      ? resolve(getDataDir(), ref.path)
+      : resolve(ref.path);
   if (!contains(sourceRoot, sourcePath) || sourcePath === sourceRoot)
     throw new BackupError("数据库快照包含无效的附件引用", 500);
   return { offset: relative(sourceRoot, sourcePath), sourcePath, sourceRoot };
@@ -888,7 +912,7 @@ function snapshotTime(name: string | undefined) {
 // Format: ASCII FOLIO1, 12-byte nonce, AES-256-GCM ciphertext, 16-byte tag.
 async function sealBackup(folder: string, destination: string, key: Buffer) {
   const archive = join(dirname(folder), "snapshot.tar");
-  await promisify(execFile)("tar", ["-cf", archive, "-C", folder, "."]);
+  await createTarArchive(folder, archive);
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
   await atomicFile(destination, async (temp) => {
@@ -935,6 +959,7 @@ async function createBackup(
     const pdfs = await mirror(getPdfsDir(), join(target, "pdfs"), "pdfs", check, protectedAttachments);
     await mirror(getParsedDir(), join(target, "parsed"), "parsed", check, protectedAttachments);
     await mirror(join(getDataDir(), "clips"), join(target, "clips"), "clips", check, protectedAttachments);
+    await mirror(join(getDataDir(), "logos"), join(target, "logos"), "logos", check, protectedAttachments);
     const attachments = await verifySnapshotAttachments(db, target, check);
     if (downloads)
       await atomicWrite(join(target, "downloads-bridge.json"), json(downloads));
@@ -1091,12 +1116,9 @@ export async function restoreDesktopBackup(name: string) {
       await pipeline(createReadStream(source,{fd:file.fd,autoClose:false,start:18,end:size-17}),
         decipher,createWriteStream(archive,{flags:"wx",mode:0o600}));
     } finally {await file.close();}
-    const tar=promisify(execFile);
-    const {stdout}=await tar("tar",["-tf",archive],{maxBuffer:16*1024*1024});
-    for(const entry of stdout.trimEnd().split(/\r?\n/)) {
-      if(!entry.startsWith("./") || entry.includes("\\") || entry.includes(":") || entry.split("/").includes(".."))throw Error();
-    }
-    await tar("tar",["-xf",archive,"-C",folder]);
+    const tarEntries = await listTarEntries(archive);
+    if (tarEntries.length === 0) throw Error();
+    await extractTarArchive(archive, folder);
     await rm(archive);
     const manifest=JSON.parse((await readLocalFile(join(folder,"manifest.json"))).toString("utf8"));
     const dbFile=join(folder,"app.db");
@@ -1126,16 +1148,22 @@ export async function restoreDesktopBackup(name: string) {
         freezeCopiedWork(db, { kind: "restore", runId: id.slice(9) });
       }
       db.transaction(()=>{
-        for(const [table,column,kind] of [["papers","pdf_path","pdfs"],["papers","parsed_md_path","parsed"],["highlights","image_path","clips"]]){
+        for(const [table,column,kind] of [
+          ["papers","pdf_path","pdfs"],
+          ["papers","parsed_md_path","parsed"],
+          ["highlights","image_path","clips"],
+          ["venues","logo_path","logos"],
+        ]){
           if(!db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name=?").get(table,column))continue;
           const rows=db.prepare(`SELECT DISTINCT ${column} AS path FROM ${table} WHERE ${column} IS NOT NULL`).all() as {path:string}[];
           const update=db.prepare(`UPDATE ${table} SET ${column}=? WHERE ${column}=?`);
           for(const row of rows){
-            const path=row.path.replaceAll("\\","/");
-            const pos=path.lastIndexOf("/"+kind+"/");
-            const relative=path.slice(pos+1);
-            if(!relative.startsWith(kind + "/") || !paths.has(relative))throw Error();
-            update.run(kind === "clips" ? relative : join(folder,relative),row.path);
+            const normalized=row.path.replaceAll("\\","/");
+            const marker=kind+"/";
+            const pos=normalized.startsWith(marker)?-1:normalized.lastIndexOf("/"+marker);
+            const rel=pos===-1&&normalized.startsWith(marker)?normalized:pos>=0?normalized.slice(pos+1):"";
+            if(!rel.startsWith(marker) || !paths.has(rel))throw Error();
+            update.run(kind === "clips" ? rel : join(folder,rel),row.path);
           }
         }
       })();

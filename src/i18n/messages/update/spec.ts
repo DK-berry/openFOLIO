@@ -42,4 +42,7 @@ export type Spec = {
   close: Record<never, never>;
   retry: Record<never, never>;
   ok: Record<never, never>;
+  nextGenerationTitle: Record<never, never>;
+  nextGenerationBody: { version: string | number };
+  nextGenerationDownloadBtn: Record<never, never>;
 };

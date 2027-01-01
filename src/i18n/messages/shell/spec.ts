@@ -137,6 +137,12 @@ export type Spec = {
   restarting: Record<never, never>;
   installerOpened: Record<never, never>;
   launchFailed: Record<never, never>;
+  nextGeneration: Record<never, never>;
+  migrationNoticeTitle: Record<never, never>;
+  migrationNoticeBoth: { plans: string | number; watches: string | number };
+  migrationNoticePlansOnly: { plans: string | number };
+  migrationNoticeWatchesOnly: { watches: string | number };
+  migrationNoticeDismiss: Record<never, never>;
   syncFailed: Record<never, never>;
   failedVenues: { total: string | number };
 };

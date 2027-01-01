@@ -3,6 +3,7 @@
 import { useState } from "react";
 import useSWR from "swr";
 import {
+  ArrowUpRight,
   CheckCircle2,
   CircleAlert,
   Cpu,
@@ -10,6 +11,7 @@ import {
   Globe,
   LoaderCircle,
   RefreshCw,
+  ShieldAlert,
 } from "lucide-react";
 import { useLocale } from "@/i18n/client/provider";
 import { useT } from "@/i18n/client/use-t";
@@ -17,6 +19,7 @@ import type { AiModelProviderId } from "@/shared";
 import {
   DesktopAiPanel,
   describeProxyBanner,
+  type DesktopMigrationNotice,
   type DesktopSnapshot,
 } from "./desktop-ai-panel";
 import { useDesktopUpdate } from "../update/update-context";
@@ -29,7 +32,11 @@ import {
 } from "../brand/openfolio-mark";
 import styles from "./desktop-ai.module.css";
 
-export type { DesktopSnapshot, DesktopAccount } from "./desktop-ai-panel";
+export type {
+  DesktopSnapshot,
+  DesktopAccount,
+  DesktopMigrationNotice,
+} from "./desktop-ai-panel";
 
 export function useDesktop() {
   return useSWR<
@@ -39,10 +46,66 @@ export function useDesktop() {
         personalDiscovery?: boolean;
         onboardingCompleted?: boolean;
         totalPapersCount?: number;
+        migrationNotice?: DesktopMigrationNotice | null;
       }
   >("/api/desktop", async (url) => (await libraryFetch(url)).json(), {
     revalidateOnFocus: false,
   });
+}
+
+export function VaultStatusBanner({
+  vaultStatus,
+}: {
+  vaultStatus?: "ok" | "denied";
+}) {
+  const t = useT("settings");
+  if (vaultStatus !== "denied") return null;
+  return (
+    <div
+      role="alert"
+      className={styles.vaultAlert}
+      data-vault-status-banner="denied"
+    >
+      <ShieldAlert aria-hidden="true" />
+      <div className={styles.vaultAlertBody}>
+        <strong className={styles.vaultAlertTitle}>
+          {t("vaultDeniedTitle")}
+        </strong>
+        <span>{t("vaultDeniedBody")}</span>
+      </div>
+    </div>
+  );
+}
+
+export function NextGenerationUpdateBanner({
+  latest,
+  releaseUrl,
+}: {
+  latest: string;
+  releaseUrl?: string;
+}) {
+  const t = useT("settings");
+  return (
+    <div
+      role="status"
+      className={styles.nextGenBanner}
+      data-desktop-next-generation-banner="true"
+    >
+      <span>{t("nextGenerationNotice", { version: latest })}</span>
+      <a
+        href={
+          releaseUrl ?? "https://github.com/DK-berry/openFOLIO/releases/latest"
+        }
+        target="_blank"
+        rel="noreferrer"
+        className={styles.nextGenLink}
+        data-desktop-next-generation-link="true"
+      >
+        {t("nextGenerationLinkBtn")}
+        <ArrowUpRight size={13} aria-hidden="true" />
+      </a>
+    </div>
+  );
 }
 
 /**
@@ -66,6 +129,8 @@ export function DesktopAiCredentialsCard({ initialApiProvider }: { initialApiPro
           </span>
         </div>
       </div>
+
+      <VaultStatusBanner vaultStatus={data.vaultStatus} />
 
       <DesktopAiPanel
         desktop={data}
@@ -262,6 +327,15 @@ export function DesktopAboutUpdateCard() {
       </div>
 
       <span className={styles.cardSubtitle}>{t("aboutPrivacyNote")}</span>
+
+      <VaultStatusBanner vaultStatus={data.vaultStatus} />
+
+      {updater.info?.nextGeneration && (
+        <NextGenerationUpdateBanner
+          latest={updater.info.latest}
+          releaseUrl={updater.info.releaseUrl}
+        />
+      )}
 
       {updater.phase === "up_to_date" && updater.info && (
         <div

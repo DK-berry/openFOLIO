@@ -121,21 +121,58 @@ function rebind(db: Database.Database, files: FileRecord[], from: string, to: st
     }
     return kind === "clips" ? key : dest;
   }
+  const hasInterestSignals = Boolean(
+    db
+      .prepare(
+        "SELECT 1 FROM sqlite_schema WHERE name='interest_signals' AND type='table'",
+      )
+      .get(),
+  );
+  const hasInterestTrigger =
+    hasInterestSignals &&
+    Boolean(
+      db
+        .prepare(
+          "SELECT 1 FROM sqlite_schema WHERE name='interest_pdf_changed' AND type='trigger'",
+        )
+        .get(),
+    );
+  const beforeInterestSignals = hasInterestSignals
+    ? (db.prepare("SELECT COUNT(*) FROM interest_signals").pluck().get() as number)
+    : 0;
+  let purgedInterestSignals = 0;
+
   db.transaction(() => {
     const papers = db
       .prepare(
-        "SELECT id, pdf_path, parsed_md_path, pdf_status, json_extract(metadata_json,'$.pdfSha256') AS sha FROM papers",
+        "SELECT id, pdf_path, parsed_md_path, pdf_status, metadata_json, json_extract(metadata_json,'$.pdfSha256') AS sha FROM papers",
       )
       .all() as {
       id: string;
       pdf_path: string | null;
       parsed_md_path: string | null;
       pdf_status: string;
+      metadata_json: string | null;
       sha?: string;
     }[];
     const update = db.prepare(
       "UPDATE papers SET pdf_path=?, parsed_md_path=? WHERE id=?",
     );
+    const countPurgedSignals = hasInterestTrigger
+      ? db.prepare(`
+          SELECT COUNT(*) FROM interest_signals
+          WHERE paper_id = ?
+            AND attachment_token IS NOT NULL
+            AND (
+              ? IS NULL
+              OR attachment_token IS NOT (
+                ? || ':' ||
+                coalesce(CASE WHEN json_valid(?) THEN json_extract(?, '$.pdfVersion') END, 0) || ':' ||
+                coalesce(CASE WHEN json_valid(?) THEN json_extract(?, '$.pdfSha256') END, ?)
+              )
+            )
+        `)
+      : undefined;
     const hasDesk = db.prepare(
       "SELECT 1 FROM sqlite_schema WHERE name='desk_entries' AND type='table'",
     ).get();
@@ -148,12 +185,28 @@ function rebind(db: Database.Database, files: FileRecord[], from: string, to: st
         AND CASE WHEN json_valid(anchor_json) THEN json_extract(anchor_json,'$.version') END=?
     `) : undefined;
     for (const paper of papers) {
-      const { pdf_path: pdf, parsed_md_path: parsed, sha } = paper;
+      const { pdf_path: pdf, parsed_md_path: parsed, sha, metadata_json: meta } = paper;
       requireSafe(pdf || (!sha && !parsed && paper.pdf_status !== "ready"));
       const nextPdf = pdf && map(pdf, "pdfs", sha);
       const nextParsed = parsed && map(parsed, "parsed");
-      if (pdf !== nextPdf || parsed !== nextParsed)
+      if (pdf !== nextPdf || parsed !== nextParsed) {
+        if (countPurgedSignals && pdf !== nextPdf) {
+          purgedInterestSignals +=
+            (countPurgedSignals
+              .pluck()
+              .get(
+                paper.id,
+                nextPdf ?? null,
+                paper.id,
+                meta,
+                meta,
+                meta,
+                meta,
+                nextPdf ?? null,
+              ) as number) ?? 0;
+        }
         update.run(nextPdf, nextParsed, paper.id);
+      }
       // A byte-verified copy has a new file identity. Never carry a stale
       // excerpt over to a different PDF version, even on a pending restore.
       if (bindAnchor && anchored.has(paper.id) && nextPdf && sha) {
@@ -183,6 +236,17 @@ function rebind(db: Database.Database, files: FileRecord[], from: string, to: st
       }
     }
   }).immediate();
+
+  if (hasInterestSignals) {
+    const afterInterestSignals = db
+      .prepare("SELECT COUNT(*) FROM interest_signals")
+      .pluck()
+      .get() as number;
+    requireSafe(
+      afterInterestSignals === beforeInterestSignals - purgedInterestSignals,
+    );
+  }
+  return { purgedInterestSignals };
 }
 
 // The previous managed root has its own explicit "base" marker. Never use
@@ -265,10 +329,11 @@ async function capture(original: string, root: string) {
     const config = settings(source, root);
     assertSame(config, settings(root));
     const copy = new Database(file, { fileMustExist: true });
+    let purgedInterestSignals = 0;
     try {
       check(copy);
       assertSame([...counts], [...userCounts(copy)]);
-      rebind(copy, files, source, root);
+      ({ purgedInterestSignals } = rebind(copy, files, source, root));
     } finally {
       copy.close();
     }
@@ -277,10 +342,16 @@ async function capture(original: string, root: string) {
       const actual = userCounts(db);
       for (const [name, count] of counts) {
         // A preceding journal may add migrations, never drop user rows.
+        // Legacy interest_signals with non-canonical path attachment tokens
+        // are deterministically purged by interest_pdf_changed during rebind.
         const after = actual.get(name);
         requireSafe(
           after !== undefined &&
-            (name === "__drizzle_migrations" ? after >= count : after === count),
+            (name === "__drizzle_migrations"
+              ? after >= count
+              : name === "interest_signals"
+                ? after === count - purgedInterestSignals
+                : after === count),
         );
       }
     }

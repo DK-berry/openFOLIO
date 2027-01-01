@@ -31,9 +31,13 @@ import {
   type SelectionContext,
 } from "./types";
 import craftTactile from "../ui-craft/craft-tactile.module.css";
+import {
+  getClientPref,
+  hydrateClientPrefs,
+  setClientPref,
+  subscribeClientPref,
+} from "@/lib/client-prefs";
 import styles from "./reader.module.css";
-
-const LAST_COLOR_KEY = "folio:reader-highlight-color";
 
 // PDF.js emits separate spans for font changes and explicit breaks between
 // lines. Limit the lookup to adjacent fragments on the same visual line.
@@ -57,20 +61,14 @@ function adjacentCitationText(span: HTMLElement, before: boolean) {
 }
 
 function readLastColor(): string {
-  try {
-    const saved = window.localStorage.getItem(LAST_COLOR_KEY);
-    if (saved && HIGHLIGHT_COLORS.some((c) => c.hex === saved)) return saved;
-  } catch {
-    // Ignore storage errors
-  }
+  const saved = getClientPref("lastHighlightColor", HIGHLIGHT_COLORS[0].hex);
+  if (HIGHLIGHT_COLORS.some((c) => c.hex === saved)) return saved;
   return HIGHLIGHT_COLORS[0].hex;
 }
 
 function writeLastColor(hex: string) {
-  try {
-    window.localStorage.setItem(LAST_COLOR_KEY, hex);
-  } catch {
-    // Ignore storage errors
+  if (HIGHLIGHT_COLORS.some((c) => c.hex === hex)) {
+    setClientPref("lastHighlightColor", hex);
   }
 }
 
@@ -234,6 +232,12 @@ export const PdfPage = memo(function PdfPage({
   const [activeColor, setActiveColor] = useState<string>(() =>
     typeof window === "undefined" ? HIGHLIGHT_COLORS[0].hex : readLastColor(),
   );
+  useEffect(() => {
+    void hydrateClientPrefs();
+    const syncColor = () => setActiveColor(readLastColor());
+    syncColor();
+    return subscribeClientPref("lastHighlightColor", syncColor);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [failedScale, setFailedScale] = useState<number | null>(null);
   const [previousMode, setPreviousMode] = useState(mode);

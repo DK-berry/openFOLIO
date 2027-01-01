@@ -105,6 +105,12 @@ import {
   type SelectionContext,
 } from "./types";
 import { SegmentedCapsule } from "../ui-craft";
+import {
+  getClientPref,
+  hydrateClientPrefs,
+  setClientPref,
+  subscribeClientPref,
+} from "@/lib/client-prefs";
 import styles from "./reader.module.css";
 
 const LEFT_DEFAULT = "(min-width: 1400px)";
@@ -119,34 +125,26 @@ function subscribeViewport(listener: () => void) {
   };
 }
 
-const PAPER_TONE_KEY = "folio:reader-paper-tone";
 const PAPER_TONE_EVENT = "folio:reader-paper-tone-change";
 
 function subscribePaperTone(listener: () => void) {
+  void hydrateClientPrefs();
+  const unsub = subscribeClientPref("readerPaperTone", listener);
   window.addEventListener("storage", listener);
   window.addEventListener(PAPER_TONE_EVENT, listener);
   return () => {
+    unsub();
     window.removeEventListener("storage", listener);
     window.removeEventListener(PAPER_TONE_EVENT, listener);
   };
 }
 
 function readPaperTone(): "soft" | "original" {
-  try {
-    const saved = window.localStorage.getItem(PAPER_TONE_KEY);
-    if (saved === "original" || saved === "soft") return saved;
-  } catch {
-    // Ignore storage access errors.
-  }
-  return "soft";
+  return getClientPref("readerPaperTone", "soft");
 }
 
 function writePaperTone(next: "soft" | "original") {
-  try {
-    window.localStorage.setItem(PAPER_TONE_KEY, next);
-  } catch {
-    // Ignore storage access errors.
-  }
+  setClientPref("readerPaperTone", next);
   window.dispatchEvent(new Event(PAPER_TONE_EVENT));
 }
 

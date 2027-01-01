@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   createReadStream,
   lstatSync,
+  readdirSync,
   realpathSync,
   mkdirSync,
   unlinkSync,
@@ -79,13 +80,116 @@ export async function verifyDownload(
     throw e;
   }
 }
+const ROLLBACK_KEEP_COUNT = 2;
+const ROLLBACK_FILE_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.db$/i;
+const DEFAULT_RELEASES_URL = "https://github.com/DK-berry/openFOLIO/releases/latest";
+
+export function isNextGenerationError(error: unknown): boolean {
+  if (!error) return false;
+  if (typeof error === "string") {
+    return (
+      error.includes("UPDATE_NEXT_GENERATION") ||
+      /next[-_ ]generation/i.test(error)
+    );
+  }
+  if (error instanceof Error) {
+    const code =
+      "code" in error && typeof (error as { code?: unknown }).code === "string"
+        ? (error as { code: string }).code
+        : "";
+    return (
+      code.includes("UPDATE_NEXT_GENERATION") ||
+      error.message.includes("UPDATE_NEXT_GENERATION") ||
+      /next[-_ ]generation/i.test(error.message)
+    );
+  }
+  if (typeof error === "object") {
+    const obj = error as Record<string, unknown>;
+    return (
+      isNextGenerationError(obj.code) ||
+      isNextGenerationError(obj.reason) ||
+      isNextGenerationError(obj.message)
+    );
+  }
+  return false;
+}
+
+function nextGenerationFallbackInfo(error: unknown): z.infer<typeof updateInfo> {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "";
+  const match = /\bv?(\d+\.\d+\.\d+)\b/.exec(message);
+  const latest = match?.[1] ?? "next";
+  const releaseUrl = match?.[1]
+    ? `https://github.com/DK-berry/openFOLIO/releases/tag/v${match[1]}`
+    : DEFAULT_RELEASES_URL;
+  return {
+    available: true,
+    nextGeneration: true,
+    current: process.env.npm_package_version?.trim() || "0.19.1",
+    latest,
+    releaseUrl,
+  };
+}
+
+export function pruneRollbackSnapshots(
+  dir: string,
+  keep = ROLLBACK_KEEP_COUNT,
+  newestName?: string,
+) {
+  const maxKeep = Math.max(1, keep);
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  const snapshots: Array<{ name: string; mtimeMs: number; ctimeMs: number }> = [];
+  for (const name of names) {
+    if (!ROLLBACK_FILE_RE.test(name)) continue;
+    const full = join(dir, name);
+    try {
+      const st = lstatSync(full);
+      if (!st.isFile() || st.isSymbolicLink()) continue;
+      snapshots.push({ name, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs });
+    } catch {
+      // Ignore vanished entries.
+    }
+  }
+  snapshots.sort((a, b) => {
+    if (newestName) {
+      if (a.name === newestName && b.name !== newestName) return -1;
+      if (b.name === newestName && a.name !== newestName) return 1;
+    }
+    if (b.mtimeMs !== a.mtimeMs) return b.mtimeMs - a.mtimeMs;
+    if (b.ctimeMs !== a.ctimeMs) return b.ctimeMs - a.ctimeMs;
+    return b.name.localeCompare(a.name);
+  });
+  for (const stale of snapshots.slice(maxKeep)) {
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const candidate = join(dir, stale.name + suffix);
+      try {
+        const st = lstatSync(candidate, { throwIfNoEntry: false });
+        if (st?.isFile()) unlinkSync(candidate);
+      } catch {
+        // Best-effort cleanup; never fail a verified update install.
+      }
+    }
+  }
+}
+
 async function protect(repo: Repository) {
   const result = repo.client.pragma("wal_checkpoint(FULL)") as { busy: number }[];
   if (result[0]?.busy !== 0) throw Error("Busy");
   const dir = join(/*turbopackIgnore: true*/ getDataDir(), "rollback");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!lstatSync(dir).isDirectory()) throw Error("Unsafe rollback");
-  const path = join(dir, crypto.randomUUID() + ".db");
+  const fileName = crypto.randomUUID() + ".db";
+  const path = join(dir, fileName);
   await repo.client.backup(path);
   const { default: Database } = await import("better-sqlite3");
   const backup = new Database(path, { readonly: true, fileMustExist: true });
@@ -95,6 +199,7 @@ async function protect(repo: Repository) {
   } finally {
     backup.close();
   }
+  pruneRollbackSnapshots(dir, ROLLBACK_KEEP_COUNT, fileName);
 }
 export function updateRequest(op: string, request: Request) {
   return endpoint(async (repo) => {
@@ -130,12 +235,23 @@ export function updateRequest(op: string, request: Request) {
         Object.assign(state, {
           info,
           phase: info.available ? "available" : "idle",
-          runId: info.runId,
+          runId: info.nextGeneration ? undefined : info.runId,
           token: undefined,
           event: undefined,
         });
         return info;
-      } catch {
+      } catch (error) {
+        if (isNextGenerationError(error)) {
+          const info = nextGenerationFallbackInfo(error);
+          Object.assign(state, {
+            info,
+            phase: "available",
+            runId: undefined,
+            token: undefined,
+            event: undefined,
+          });
+          return info;
+        }
         throw new InvalidInput(
           "暂时无法连接更新服务，请检查网络或代理设置后重试",
           undefined,
@@ -146,6 +262,14 @@ export function updateRequest(op: string, request: Request) {
       }
     }
     if (op === "install") {
+      if (state.info?.nextGeneration) {
+        throw new InvalidInput(
+          "新大版本已发布，请前往发布页下载并列安装（旧版数据与回退能力保持完整）",
+          undefined,
+          409,
+          "UPDATE_NEXT_GENERATION",
+        );
+      }
       const input = await body(request, z.strictObject({ installToken: digest }));
       if (
         !state.token ||
@@ -162,11 +286,31 @@ export function updateRequest(op: string, request: Request) {
         await protect(repo);
         return await call("install_update", args);
       } catch (e) {
+        if (isNextGenerationError(e)) {
+          state.info = state.info
+            ? { ...state.info, available: true, nextGeneration: true }
+            : nextGenerationFallbackInfo(e);
+          state.phase = "available";
+          throw new InvalidInput(
+            "新大版本已发布，请前往发布页下载并列安装（旧版数据与回退能力保持完整）",
+            undefined,
+            409,
+            "UPDATE_NEXT_GENERATION",
+          );
+        }
         state.phase = "failed";
         throw e;
       } finally {
         release();
       }
+    }
+    if (state.info?.nextGeneration) {
+      throw new InvalidInput(
+        "新大版本已发布，请前往发布页下载并列安装（旧版数据与回退能力保持完整）",
+        undefined,
+        409,
+        "UPDATE_NEXT_GENERATION",
+      );
     }
     const requested = request.body
       ? await body(request, z.strictObject({ runId: digest.optional() }))

@@ -283,7 +283,7 @@ export function openRepository(filename: string, options: {
   try {
     if (filename !== ":memory:") mkdirSync(dirname(filename), { recursive: true });
     client = new Database(filename, {
-      timeout: 80,
+      timeout: 500,
       fileMustExist:
         direct || options.desktop === "existing" || options.desktop === "captured",
     });

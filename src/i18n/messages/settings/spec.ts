@@ -66,6 +66,10 @@ export type Spec = {
   checkUpdateBtn: Record<never, never>;
   aboutPrivacyNote: Record<never, never>;
   upToDateNotice: { version: string };
+  nextGenerationNotice: { version: string };
+  nextGenerationLinkBtn: Record<never, never>;
+  vaultDeniedTitle: Record<never, never>;
+  vaultDeniedBody: Record<never, never>;
 
   // Desktop AI panel (desktop-ai-panel.tsx)
   accountAgySub: Record<never, never>;
